@@ -65,6 +65,7 @@ import static org.dromara.heron.service.impl.shared.production.NewsAudioStage.si
 import static org.dromara.heron.service.impl.shared.production.NewsAudioStage.safeTail;
 import static org.dromara.heron.service.impl.shared.production.NewsAudioStage.flat;
 import static org.dromara.heron.service.impl.shared.production.DeliveryFiles.*;
+import static org.dromara.heron.service.impl.shared.production.NewsDirectorStage.*;
 import static org.dromara.heron.service.impl.shared.production.NewsCompositionStage.*;
 import static org.dromara.heron.service.impl.shared.production.NewsCompositionStage.sceneText;
 import static org.dromara.heron.service.impl.shared.production.NewsCompositionStage.applyTimeline;
@@ -619,15 +620,6 @@ public class NewsProductionPipeline {
     }
 
     /** 镜头任务卡：单镜信息 + 整片视觉世界 + 叙事母版 + Vibe 增补的完整拼装。 */
-    private static String shotGoal(DirectorPipeline.Shot shot, JsonNode script,
-                                   TreatmentDirector.Treatment treatment, BeatAnalysis.Beats beats) {
-        return "镜头 " + shot.id() + "：画面目的「" + shot.title() + "」，时长 "
-            + String.format(Locale.ROOT, "%.2f", (shot.endMs() - shot.startMs()) / 1000.0) + " 秒。"
-            + (shot.image().isEmpty() ? "" : "可用配图 " + shot.image() + "（相对路径引用）。")
-            + visualWorldGoal(treatment)
-            + storyTemplateGoal(treatment)
-            + vibeGoal(treatment, beats, shot);
-    }
 
     /**
      * 单镜渲染反馈返工：渲一个镜头（用整片同款 HyperFrames 渲染器，只渲 shots/&lt;id&gt;.html），
@@ -683,95 +675,15 @@ public class NewsProductionPipeline {
     }
 
     /** 从审稿回复里提取返工笔记；解析不出结构化 findings 就当没问题。 */
-    private static List<String> parseShotFindings(String review) {
-        try {
-            JsonNode node = JSON.readTree(ModelJson.unwrap(review));
-            List<String> notes = new ArrayList<>();
-            for (JsonNode finding : node.path("findings")) {
-                String issue = finding.path("issue").asString("");
-                String fix = finding.path("fix").asString("");
-                if (!issue.isBlank()) {
-                    notes.add(issue + (fix.isBlank() ? "" : "；建议：" + fix));
-                }
-            }
-            return notes;
-        } catch (RuntimeException e) {
-            return List.of();
-        }
-    }
 
     /** Vibe 模式的镜头任务卡增补：无旁白/节拍标记交给镜头导演。 */
-    private static String vibeGoal(TreatmentDirector.Treatment treatment, BeatAnalysis.Beats beats,
-                                   DirectorPipeline.Shot shot) {
-        if (treatment == null || !treatment.vibe()) {
-            return "";
-        }
-        StringBuilder extra = new StringBuilder("；Vibe 模式开启。");
-        if (treatment.noNarration()) {
-            extra.append("无旁白模式：字幕承担叙事，关键结论大字呈现并停留 ≥1 秒。");
-        }
-        if (beats != null && !beats.times().isEmpty()) {
-            // 只给本镜头时间窗内的节拍（相对镜头起点）
-            List<String> local = beats.times().stream()
-                .filter(t -> t >= shot.startMs() / 1000.0 && t < shot.endMs() / 1000.0)
-                .map(t -> String.format(Locale.ROOT, "%.2f", t - shot.startMs() / 1000.0))
-                .toList();
-            if (!local.isEmpty()) {
-                extra.append("节拍时刻（秒，相对镜头起点）：").append(String.join("、", local))
-                    .append("；关键视觉冲击落在节拍上。");
-            }
-        }
-        return extra.toString();
-    }
 
     /**
      * 整片视觉世界的镜头任务卡增补：母题、镜头语言要点、运动纪律必须传到每个镜头，
      * 否则各镜都不错但拼起来像几部不同的作品——这是整片统一性的关键约束。
      */
-    private static String visualWorldGoal(TreatmentDirector.Treatment treatment) {
-        if (treatment == null) {
-            return "";
-        }
-        StringBuilder extra = new StringBuilder();
-        try {
-            JsonNode visual = JSON.readTree(treatment.visual());
-            String motif = visual.path("motif").asString("");
-            if (!motif.isBlank()) {
-                extra.append("；整片视觉母题：").append(motif).append("——本镜头必须延续这个母题。");
-            }
-            JsonNode lensNotes = visual.path("lensNotes");
-            if (lensNotes.isArray() && !lensNotes.isEmpty()) {
-                List<String> notes = new ArrayList<>();
-                for (JsonNode note : lensNotes) {
-                    notes.add(note.asString(""));
-                }
-                extra.append("；整片镜头语言：").append(String.join("；", notes)).append("。");
-            }
-            String motion = visual.path("motionDiscipline").asString("");
-            if (!motion.isBlank()) {
-                extra.append("；运动纪律：").append(motion);
-            }
-        } catch (RuntimeException e) {
-            // visual 段解析失败即不带母题约束——Treatment 校验已保证格式，这里只是防御
-        }
-        return extra.toString();
-    }
 
     /** 叙事母版的镜头任务卡增补：整片选了结构，每个镜头要知道自己在结构里的位置。 */
-    private static String storyTemplateGoal(TreatmentDirector.Treatment treatment) {
-        if (treatment == null) {
-            return "";
-        }
-        return switch (treatment.storyTemplate()) {
-            case "riddle" -> "；整片是猜谜片结构：先呈现现象让观众猜，画面埋线索但不提前揭底。";
-            case "dilemma" -> "；整片是两难片结构：把选择的两面都摆出来，画面给对比不替观众站队。";
-            case "pain_point" -> "；整片是痛点原理片结构：先让观众认出熟悉的困境，再揭示背后的机制。";
-            case "single_thread" -> "；整片是一条主线片结构：一个主体贯穿到底，镜头间是它的变化不是换话题。";
-            case "quest" -> "；整片是闯关片结构：镜头像关卡，一镜解决一个层次，难度或信息量递进。";
-            case "montage" -> "；整片是六面轮转片结构：同一主题换角度切片，镜头间是并列不是递进。";
-            default -> "";
-        };
-    }
 
     private record ReworkedVideo(Path finalFile, Path sheet, Path composition, String checks, JsonNode report,
                                  NewsCover.Result cover) { }
@@ -843,11 +755,6 @@ public class NewsProductionPipeline {
         }
     }
 
-    private static String withRepairNote(JsonNode report, String note) {
-        ObjectNode screenshot = (ObjectNode) report.path("screenshot");
-        screenshot.put("reason", note + screenshot.path("reason").asString(""));
-        return report.toString();
-    }
 
     /** 审稿不阻断草稿交付；已启用视觉审稿时，未通过的版本不走自动确认。 */
     private String qualityReport(ProductionRunVo run, JsonNode script, JsonNode dataset, String checks,
@@ -868,22 +775,6 @@ public class NewsProductionPipeline {
      * <p>焦点由同一份稿子推出来，所以它只能证明「引用可解析」，不能证明「画面讲了另一件事」——
      * 这层局限写在审稿报告的 reason 里，不假装能做画面比对。
      */
-    private static java.util.Map<Integer, DatasetVisualFocus.Focus> focusMap(JsonNode script, JsonNode dataset) {
-        java.util.Map<Integer, DatasetVisualFocus.Focus> focus = new java.util.LinkedHashMap<>();
-        JsonNode scenes = script.path("scenes");
-        if (!scenes.isArray() || dataset == null) {
-            return focus;
-        }
-        for (int index = 0; index < scenes.size(); index++) {
-            try {
-                focus.put(index + 1, DatasetVisualFocus.forScene(scenes.get(index), dataset));
-            } catch (RuntimeException e) {
-                // 焦点算不出来就当这一段没有焦点证据，不让审稿整体失败。
-                log.warn("第 {} 段的画面焦点无法解析：{}", index + 1, e.getMessage());
-            }
-        }
-        return focus;
-    }
 
     // ---------- 十道闸 ----------
 
