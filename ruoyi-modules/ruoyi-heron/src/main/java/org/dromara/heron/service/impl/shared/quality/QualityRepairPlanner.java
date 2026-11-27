@@ -92,7 +92,7 @@ public final class QualityRepairPlanner {
      * 动作与草稿态逐条相同，区别在执行方式——冻结修复稿、跑整条流水线、再复检一次。
      * 白名单外一律不修，与草稿态同一条规矩。
      */
-    public static Optional<RepairPlan> planForReproduction(JsonNode report) {
+    static Optional<RepairPlan> planForReproduction(JsonNode report) {
         if (report == null || !report.isObject()) {
             return Optional.empty();
         }
@@ -169,7 +169,7 @@ public final class QualityRepairPlanner {
      * 「只改点名的地方」变成一句口号。所以不比对、不校验它的省心，而是按原稿深拷贝，
      * 只把允许改的字段从修复稿里搬过来——白名单之外的任何改动都在这里消失。
      */
-    public static Narrowed narrow(String originalJson, String repairedJson, RepairPlan plan) {
+    static Narrowed narrow(String originalJson, String repairedJson, RepairPlan plan) {
         List<String> violations = new ArrayList<>();
         List<String> changed = new ArrayList<>();
         JsonNode original = read(originalJson);

@@ -51,7 +51,7 @@ public final class BgmCatalog {
     public record Track(String key, String file, int weight, Set<String> lines,
                  Set<String> emotions, Set<String> rhythms) {
 
-        public boolean accepts(String line) {
+        boolean accepts(String line) {
             return lines.isEmpty() || lines.contains(line);
         }
 
