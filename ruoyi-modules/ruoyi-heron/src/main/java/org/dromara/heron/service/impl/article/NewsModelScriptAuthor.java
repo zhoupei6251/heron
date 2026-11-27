@@ -1,5 +1,6 @@
 package org.dromara.heron.service.impl.article;
 
+import org.dromara.heron.service.impl.shared.production.ProductionGates;
 import org.dromara.heron.service.contract.NewsScriptContract;
 import org.dromara.heron.service.contract.NewsArticleBody;
 import lombok.RequiredArgsConstructor;
@@ -202,7 +203,7 @@ public class NewsModelScriptAuthor implements NewsScriptAuthor {
             return new SceneCapability("", false);
         }
         Path templateDir = root.resolve(templateKey);
-        java.util.Set<String> types = NewsProductionPipeline.supportedSceneTypes(templateDir);
+        java.util.Set<String> types = ProductionGates.supportedSceneTypes(templateDir);
         StringBuilder capability = new StringBuilder();
         if (!types.isEmpty()) {
             capability.append("\n本次模板（").append(templateKey).append("）只支持这些 scene_type，只能用这些：")

@@ -1,5 +1,6 @@
 package org.dromara.heron.service.impl;
 
+import org.dromara.heron.service.impl.shared.production.ProductionGates;
 import org.dromara.heron.config.properties.HeronProductionProperties;
 import org.dromara.heron.enums.ProductionBizType;
 import org.dromara.heron.domain.bo.ProductionProcessBo;
@@ -62,7 +63,7 @@ class NewsProductionPipelineSoundIntegrationTest {
         org.junit.jupiter.api.Assertions.assertNull(result.bed());
         assertFalse(result.checks().isEmpty());
         String checks = NewsProductionPipeline.gateJson(result.checks().stream()
-            .map(NewsProductionPipeline::soundCueGate).toList());
+            .map(ProductionGates::soundCueGate).toList());
         for (JsonNode check : JSON.readTree(checks)) {
             assertTrue(check.path("passed").asBoolean(), check.toString());
             assertEquals("SKIP", check.path("status").asString());

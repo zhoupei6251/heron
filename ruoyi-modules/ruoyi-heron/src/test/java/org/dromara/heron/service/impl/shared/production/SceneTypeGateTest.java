@@ -31,7 +31,7 @@ class SceneTypeGateTest {
 
     /** Gate 是 private record；测试只关心「过不过」，不关心返回结构。 */
     private static void check(JsonNode script, Path templateDir) {
-        NewsProductionPipeline.sceneTypeGate(script, templateDir);
+        ProductionGates.sceneTypeGate(script, templateDir);
     }
 
     private static JsonNode script(String sceneTypes) {

@@ -55,7 +55,7 @@ public record VideoLanePipelines(NewsProductionPipeline video, NewsScriptAuthor 
         var review = video.reviewScript(run, draft.script(), data.dataset().path("facts").toString(), data.fetched(),
             draft.hookType(), trend, data.story(), null, "editorial-review");
         var script = NewsProductionPipeline.validateDraft(input, review, data);
-        input.gates().add(NewsProductionPipeline.trendGate(trend, script, data.dataset()));
+        input.gates().add(ProductionGates.trendGate(trend, script, data.dataset()));
         return video.deliver(run, input, review, script, data, trend, null);
     }
 
