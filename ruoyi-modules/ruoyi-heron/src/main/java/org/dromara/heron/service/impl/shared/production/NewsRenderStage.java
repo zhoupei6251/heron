@@ -1,0 +1,187 @@
+package org.dromara.heron.service.impl.shared.production;
+
+import org.dromara.heron.config.properties.HeronProductionProperties;
+import org.dromara.heron.domain.HeronBusinessException;
+import org.dromara.heron.domain.bo.ProductionProcessBo;
+import org.dromara.heron.domain.vo.ProductionProcessVo;
+import org.dromara.heron.domain.vo.ProductionRunVo;
+import org.dromara.heron.service.impl.shared.support.ProductionProcessService;
+import org.dromara.heron.service.impl.shared.support.ProductionArtifactService;
+import tools.jackson.databind.JsonNode;
+import static org.dromara.heron.service.impl.shared.production.DeliveryFiles.*;
+import static org.dromara.heron.service.impl.shared.production.NewsAudioStage.size;
+import static org.dromara.heron.service.impl.shared.production.NewsAudioStage.safeTail;
+import static org.dromara.heron.service.impl.shared.production.NewsAudioStage.round2;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
+
+/** 渲染与交付文件阶段：模板/Profile 定位、渲染命令、联络表、静音音轨。 */
+public final class NewsRenderStage {
+
+final ProductionProcessService processes;
+final HeronProductionProperties properties;
+final ProductionArtifactService artifacts;
+
+    public NewsRenderStage(ProductionProcessService processes, HeronProductionProperties properties,
+                           ProductionArtifactService artifacts) {
+        this.processes = processes;
+        this.properties = properties;
+        this.artifacts = artifacts;
+    }
+
+void render(ProductionRunVo run, Path work, boolean legacy, String composition, String output) {
+        List<String> command = new ArrayList<>(List.of(cliEntry(), "render", composition));
+        if (legacy) {
+            command.addAll(List.of("--variables-file", VARS_FILE, "--strict-variables"));
+        }
+        command.addAll(List.of("--fps", "30", "--quality", "looks", "--workers", "1", "--no-best-effort", "--quiet", "--output", output));
+        ProductionProcessVo result = processes.run(run, new ProductionProcessBo("node", command, work, RENDER_TIMEOUT));
+        if (result.exitCode() != 0 || size(work.resolve(output)) <= 0) {
+            throw new HeronBusinessException(503, "news_render_failed",
+                "渲染失败：" + safeTail(result.stdout()) + safeTail(result.stderr()));
+        }
+    }
+
+Path contactSheet(ProductionRunVo run, Path work, Path finalFile, Path sheet,
+                              List<DirectorVisualRework.Sample> samples) {
+        String frames = samples.isEmpty()
+            ? "fps=1/" + Math.max(1, (int) Math.floor(probeDuration(run, finalFile) / SHEET_TILES))
+            : "select=" + samples.stream().map(sample -> "eq(n\\," + sample.frame() + ")")
+                .collect(java.util.stream.Collectors.joining("+"));
+        ProductionProcessVo result = processes.run(run, new ProductionProcessBo("ffmpeg",
+            List.of("-y", "-loglevel", "error", "-i", relative(work, finalFile), "-vf",
+                frames + ",scale=360:-2,tile=3x2", "-frames:v", "1", relative(work, sheet)), work, PACKAGE_TIMEOUT));
+        if (result.exitCode() != 0 || size(sheet) <= 0) {
+            throw new HeronBusinessException(503, "news_contact_sheet_failed", "联络表生成失败");
+        }
+        return sheet;
+    }
+
+static String relative(Path work, Path path) {
+        return work.relativize(path).toString().replace('\\', '/');
+    }
+
+static void copyDirectory(Path source, Path target) throws IOException {
+        try (Stream<Path> paths = Files.walk(source)) {
+            for (Path file : paths.toList()) {
+                Files.copy(file, target.resolve(source.relativize(file).toString()), StandardCopyOption.REPLACE_EXISTING);
+            }
+        }
+    }
+
+    private Path work(ProductionRunVo run) {
+        return artifacts.prepareWorkDirectory(run);
+    }
+
+    double probeDuration(ProductionRunVo run, Path file) {
+        String relative = work(run).relativize(file.toAbsolutePath().normalize()).toString().replace('\\', '/');
+        ProductionProcessVo result = processes.run(run, new ProductionProcessBo("ffprobe",
+            List.of("-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1", relative),
+            work(run), PROBE_TIMEOUT));
+        Matcher matcher = Pattern.compile("duration=([0-9.]+)").matcher(result.stdout());
+        if (result.exitCode() != 0 || !matcher.find()) {
+            throw new HeronBusinessException(409, "news_probe_failed", "读不到时长：" + safeTail(result.stderr()));
+        }
+        return Double.parseDouble(matcher.group(1));
+    }
+
+String cliEntry() {
+        String configured = properties.getHyperframes();
+        if (configured == null || configured.isBlank() || !Files.isRegularFile(Path.of(configured))) {
+            throw new HeronBusinessException(503, "news_tool_missing", "未配置或找不到 hyperframes CLI 入口");
+        }
+        return Path.of(configured).toAbsolutePath().normalize().toString();
+    }
+
+Path templateDir(String templateKey) {
+        Path root = properties.getNewsTemplate();
+        if (root == null || templateKey == null || !templateKey.matches("[a-zA-Z0-9_-]{1,80}")) {
+            throw new HeronBusinessException(503, "news_template_missing", "找不到锁定的 composition 模板目录");
+        }
+        Path dir = root.toAbsolutePath().normalize().resolve(templateKey).normalize();
+        if (!dir.startsWith(root.toAbsolutePath().normalize()) || !Files.isDirectory(dir)) {
+            throw new HeronBusinessException(503, "news_template_missing", "找不到锁定的 composition 模板目录：" + templateKey);
+        }
+        return dir;
+    }
+
+Path profileDir(JsonNode input) {
+        String styleKey = input.path("assets").path("styleKey").asString("article");
+        Path root = properties.getNewsProfile();
+        if (root == null || !styleKey.matches("[a-zA-Z0-9_-]{1,80}")) {
+            throw new HeronBusinessException(503, "news_profile_missing", "Profile 根目录未配置或风格 id 非法：" + styleKey);
+        }
+        Path dir = root.toAbsolutePath().normalize().resolve(styleKey).normalize();
+        if (!dir.startsWith(root.toAbsolutePath().normalize()) || !Files.isDirectory(dir)) {
+            throw new HeronBusinessException(503, "news_profile_missing", "找不到 Profile 目录：" + styleKey);
+        }
+        return dir;
+    }
+
+Path copyTemplate(Path work, Path template) {
+        if (template == null || !Files.isDirectory(template)) {
+            throw new HeronBusinessException(503, "news_template_missing", "找不到锁定的 composition 模板目录");
+        }
+        template = template.toAbsolutePath().normalize();
+        Path composition = work.resolve(COMPOSITION_DIR);
+        try (Stream<Path> paths = Files.walk(template)) {
+            for (Path source : paths.toList()) {
+                Path relative = template.relativize(source);
+                // 模板里可能留着工具自己的缓存目录，不进工作副本，也不进资产清单。
+                if (!relative.toString().isEmpty() && relative.getName(0).toString().startsWith(".")) {
+                    continue;
+                }
+                Path target = composition.resolve(relative.toString());
+                if (Files.isDirectory(source)) {
+                    Files.createDirectories(target);
+                } else {
+                    Files.copy(source, target, StandardCopyOption.REPLACE_EXISTING);
+                }
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        copySharedFont(composition);
+        return composition;
+    }
+
+void copySharedFont(Path composition) {
+        // 模板自带的 fonts/ 优先，只有模板目录没带字体时才补模板根同级的共用字体。
+        if (Files.isRegularFile(composition.resolve("fonts").resolve(FONT_NAME))) {
+            return;
+        }
+        Path root = properties.getNewsTemplate();
+        Path dir = root == null ? null : root.toAbsolutePath().normalize().getParent();
+        Path font = dir == null ? null : dir.resolve("fonts").resolve(FONT_NAME);
+        if (font == null || !Files.isRegularFile(font)) {
+            throw new HeronBusinessException(503, "news_font_missing", "找不到模板共用字体：" + font);
+        }
+        try {
+            Path target = composition.resolve("fonts").resolve(FONT_NAME);
+            Files.createDirectories(target.getParent());
+            Files.copy(font, target, StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+void writeSilentAudio(ProductionRunVo run, Path work, Path voice, double seconds) {
+        ProductionProcessVo result = processes.run(run, new ProductionProcessBo("ffmpeg",
+            List.of("-y", "-loglevel", "error", "-f", "lavfi", "-i",
+                "anullsrc=r=48000:cl=mono:d=" + String.format(Locale.ROOT, "%.3f", seconds),
+                "-c:a", "libmp3lame", "-q:a", "9", relative(work, voice)), work, PACKAGE_TIMEOUT));
+        if (result.exitCode() != 0 || size(voice) <= 0) {
+            throw new HeronBusinessException(503, "news_voice_failed", "无旁白模式的静音音轨生成失败");
+        }
+    }
+}

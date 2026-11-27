@@ -65,6 +65,8 @@ import static org.dromara.heron.service.impl.shared.production.NewsAudioStage.si
 import static org.dromara.heron.service.impl.shared.production.NewsAudioStage.safeTail;
 import static org.dromara.heron.service.impl.shared.production.NewsAudioStage.flat;
 import static org.dromara.heron.service.impl.shared.production.DeliveryFiles.*;
+import static org.dromara.heron.service.impl.shared.production.NewsRenderStage.relative;
+import static org.dromara.heron.service.impl.shared.production.NewsRenderStage.copyDirectory;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.JsonNodeFactory;
@@ -108,21 +110,16 @@ import java.util.stream.Stream;
 public class NewsProductionPipeline {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
-    private static final Duration PROBE_TIMEOUT = Duration.ofSeconds(30);
     private static final Duration VOICE_TIMEOUT = Duration.ofSeconds(120);
     private static final Duration CHECK_TIMEOUT = Duration.ofSeconds(240);
-    private static final Duration RENDER_TIMEOUT = Duration.ofSeconds(600);
     /** 响度对齐最多试几轮：混一次、测一次、按差值修正后再来。 */
     private static final String COMPOSITION_DIR = "composition";
     private static final String VOICE_FILE = "narration.mp3";
     private static final String SUBTITLES_FILE = "subs.vtt";
-    private static final String VARS_FILE = "vars.json";
     private static final String SHEET_FILE = "contact.png";
     private static final String BURNED_FINAL_FILE = "final-burned.mp4";
     /** 模板共用一份字体，落在模板根目录同级的 fonts/ 下，复制模板时注入 composition。 */
-    private static final String FONT_NAME = "NotoSansSC-Regular.otf";
     private static final int MAX_SCENE_SLOTS = 6;
-    private static final int SHEET_TILES = 6;
     private static final int MIN_AUDIO_SECONDS = 30;
     private static final Pattern CUE = Pattern.compile(
         "(?m)^(\\d+):(\\d+):(\\d+)[.,](\\d+) --> (\\d+):(\\d+):(\\d+)[.,](\\d+)[^\\r\\n]*\\r?\\n"
@@ -221,6 +218,10 @@ public class NewsProductionPipeline {
      * 冻结输入的读取口径：有上下文行的任务必须与冻结 hash 吻合，没有的是迁移前的老任务。
      * 校验失败在这里就抛，不会走到任何取数/写稿步骤。
      */
+    private NewsRenderStage renderStage() {
+        return new NewsRenderStage(processes, properties, artifacts);
+    }
+
     private JsonNode frozenInput(ProductionRunVo run) {
         contexts.verify(run.taskId(), run.inputJson());
         return JSON.readTree(run.inputJson());
@@ -306,8 +307,8 @@ public class NewsProductionPipeline {
         var fetched = evidence == null ? null : evidence.fetched();
         boolean datasetLine = evidence != null;
         Path work = artifacts.prepareWorkDirectory(run);
-        Path templateDir = profile == null ? templateDir(locked.path("templateKey").asString("")) : null;
-        Path composition = profile == null ? copyTemplate(work, templateDir) : DirectorPipeline.prepare(work, profile);
+        Path templateDir = profile == null ? renderStage().templateDir(locked.path("templateKey").asString("")) : null;
+        Path composition = profile == null ? renderStage().copyTemplate(work, templateDir) : DirectorPipeline.prepare(work, profile);
         // 占位稿入库供 data 闸复核；TTS 与模板用解析后的可读文本。
         JsonNode renderScript = datasetLine ? DatasetPlaceholders.resolve(script, dataset, trendDoc) : script;
         // 解说线的图片场景由 V5 selector 选定许可素材，下载到工作目录后交给模板。
@@ -358,14 +359,14 @@ public class NewsProductionPipeline {
             vtt = scriptToVtt(renderScript, audioSeconds);
             write(composition.resolve(SUBTITLES_FILE), vtt);
             // 空音轨：混音时 BGM 是唯一音源，不需要旁白文件
-            writeSilentAudio(run, work, voice, audioSeconds);
+            renderStage().writeSilentAudio(run, work, voice, audioSeconds);
             timeline = NewsNarrationTiming.align(renderScript, JSON.readTree(subtitleJson(vtt)),
                 Math.round(audioSeconds * 1000));
             log.info("无旁白模式：跳过 TTS，时间轴按脚本估算 {}s（versionId={}）", audioSeconds, run.versionId());
         } else {
             stages.beginStage(run, "voice", 25);
             speak(run, work, renderScript, input.path("assets").path("voiceKey").asString(""));
-            audioSeconds = probeDuration(run, voice);
+            audioSeconds = renderStage().probeDuration(run, voice);
             gates.add(voiceGate(voice, audioSeconds));
             vtt = read(composition.resolve(SUBTITLES_FILE));
             timeline = NewsNarrationTiming.align(renderScript, JSON.readTree(subtitleJson(vtt)),
@@ -374,7 +375,7 @@ public class NewsProductionPipeline {
         }
         String subtitles = subtitleJson(vtt);
         SubtitleBurn.Prepared burnedSubtitles = newsProperties.getSubtitles().isBurn()
-            ? SubtitleBurn.prepare(work, profile == null ? profileDir(input) : composition, vtt) : null;
+            ? SubtitleBurn.prepare(work, profile == null ? renderStage().profileDir(input) : composition, vtt) : null;
 
         stages.beginStage(run, "render", 45);
         JsonNode subtitleNodes = JSON.readTree(subtitles);
@@ -420,7 +421,7 @@ public class NewsProductionPipeline {
         }
         JsonNode check = checkComposition(run, work, COMPOSITION_DIR);
         long renderStartedAt = System.nanoTime();
-        render(run, work, profile == null, COMPOSITION_DIR, RAW_FILE);
+        renderStage().render(run, work, profile == null, COMPOSITION_DIR, RAW_FILE);
         long renderMs = (System.nanoTime() - renderStartedAt) / 1_000_000L;
         gates.add(renderGate(work.resolve(RAW_FILE), renderMs, audioSeconds));
         int[] canvas = profile == null ? templateSize(templateDir) : new int[]{profile.width(), profile.height()};
@@ -435,7 +436,7 @@ public class NewsProductionPipeline {
             gates.add(SubtitleBurn.verify(processes, run, work, RAW_FILE, FINAL_FILE, burnedSubtitles));
         }
         gates.add(aigcMetadataGate(run, finalFile));
-        Path sheet = contactSheet(run, work, finalFile, work.resolve(SHEET_FILE), samples);
+        Path sheet = renderStage().contactSheet(run, work, finalFile, work.resolve(SHEET_FILE), samples);
         gates.add(visualGate(check, sheet));
         gates.add(videoSignalGate(run, work, finalFile));
         NewsCover.Result cover = newsProperties.getCover().isEnabled()
@@ -640,7 +641,7 @@ public class NewsProductionPipeline {
         try {
             double duration = (shot.endMs() - shot.startMs()) / 1000.0;
             ProductionProcessVo renderResult = processes.run(run, new ProductionProcessBo("node",
-                List.of(cliEntry(), "render", "composition/shots/" + shot.id() + ".html",
+                List.of(renderStage().cliEntry(), "render", "composition/shots/" + shot.id() + ".html",
                     "--fps", "30", "--quality", "looks", "--workers", "1", "--no-best-effort", "--quiet",
                     "--output", "composition/shots/" + shot.id() + ".rework.mp4"),
                 work(run), RENDER_TIMEOUT));
@@ -798,7 +799,7 @@ public class NewsProductionPipeline {
         JsonNode check = checkComposition(run, work, component);
         Path raw = attempt.resolve(RAW_FILE);
         long began = System.nanoTime();
-        render(run, work, false, component, relative(work, raw));
+        renderStage().render(run, work, false, component, relative(work, raw));
         long renderMs = (System.nanoTime() - began) / 1_000_000;
         Path finalFile = attempt.resolve(FINAL_FILE);
         List<ProductionGate> checked = new ArrayList<>(originalGates.stream().filter(gate -> !Set.of("render", "decode", "subtitles_burn",
@@ -811,7 +812,7 @@ public class NewsProductionPipeline {
             checked.add(SubtitleBurn.verify(processes, run, work, relative(work, raw), relative(work, finalFile), burn));
         }
         checked.add(aigcMetadataGate(run, finalFile));
-        Path sheet = contactSheet(run, work, finalFile, attempt.resolve(SHEET_FILE), samples);
+        Path sheet = renderStage().contactSheet(run, work, finalFile, attempt.resolve(SHEET_FILE), samples);
         checked.add(visualGate(check, sheet));
         checked.add(videoSignalGate(run, work, finalFile));
         checked.add(aigcVisibleGate(check, composition));
@@ -920,7 +921,7 @@ public class NewsProductionPipeline {
      * 冻结帧不一样——静帧有时是刻意的表达，而且阈值需要先收一段量，暂不拦，只把数字记进 checks。
      */
     private ProductionGate videoSignalGate(ProductionRunVo run, Path work, Path finalFile) {
-        double seconds = probeDuration(run, finalFile);
+        double seconds = renderStage().probeDuration(run, finalFile);
         VideoSignalCheck.Result signal = VideoSignalCheck.run(processes, run, work, relative(work, finalFile), seconds);
         Map<String, Object> measured = new TreeMap<>();
         measured.put("blackSpans", signal.black().size());
@@ -1484,7 +1485,7 @@ public class NewsProductionPipeline {
 
     private JsonNode checkComposition(ProductionRunVo run, Path work, String composition) {
         ProductionProcessVo result = processes.run(run, new ProductionProcessBo("node",
-            List.of(cliEntry(), "check", composition, "--json"), work, CHECK_TIMEOUT));
+            List.of(renderStage().cliEntry(), "check", composition, "--json"), work, CHECK_TIMEOUT));
         if (result.exitCode() != 0) {
             throw new HeronBusinessException(409, "news_check_failed",
                 "版式闸失败：" + safeHead(result.stdout() + " " + result.stderr()));
@@ -1492,18 +1493,6 @@ public class NewsProductionPipeline {
         return JSON.readTree(result.stdout().substring(result.stdout().indexOf('{')));
     }
 
-    private void render(ProductionRunVo run, Path work, boolean legacy, String composition, String output) {
-        List<String> command = new ArrayList<>(List.of(cliEntry(), "render", composition));
-        if (legacy) {
-            command.addAll(List.of("--variables-file", VARS_FILE, "--strict-variables"));
-        }
-        command.addAll(List.of("--fps", "30", "--quality", "looks", "--workers", "1", "--no-best-effort", "--quiet", "--output", output));
-        ProductionProcessVo result = processes.run(run, new ProductionProcessBo("node", command, work, RENDER_TIMEOUT));
-        if (result.exitCode() != 0 || size(work.resolve(output)) <= 0) {
-            throw new HeronBusinessException(503, "news_render_failed",
-                "渲染失败：" + safeTail(result.stdout()) + safeTail(result.stderr()));
-        }
-    }
 
 
     /** 三段视频硬切拼接，原音轨直接复制；AIGC 标签随新容器重新写入。 */
@@ -1570,52 +1559,10 @@ public class NewsProductionPipeline {
             run.inputJson());
     }
 
-    private Path contactSheet(ProductionRunVo run, Path work, Path finalFile, Path sheet,
-                              List<DirectorVisualRework.Sample> samples) {
-        String frames = samples.isEmpty()
-            ? "fps=1/" + Math.max(1, (int) Math.floor(probeDuration(run, finalFile) / SHEET_TILES))
-            : "select=" + samples.stream().map(sample -> "eq(n\\," + sample.frame() + ")")
-                .collect(java.util.stream.Collectors.joining("+"));
-        ProductionProcessVo result = processes.run(run, new ProductionProcessBo("ffmpeg",
-            List.of("-y", "-loglevel", "error", "-i", relative(work, finalFile), "-vf",
-                frames + ",scale=360:-2,tile=3x2", "-frames:v", "1", relative(work, sheet)), work, PACKAGE_TIMEOUT));
-        if (result.exitCode() != 0 || size(sheet) <= 0) {
-            throw new HeronBusinessException(503, "news_contact_sheet_failed", "联络表生成失败");
-        }
-        return sheet;
-    }
 
-    private static String relative(Path work, Path path) {
-        return work.relativize(path).toString().replace('\\', '/');
-    }
 
-    private static void copyDirectory(Path source, Path target) throws IOException {
-        try (Stream<Path> paths = Files.walk(source)) {
-            for (Path file : paths.toList()) {
-                Files.copy(file, target.resolve(source.relativize(file).toString()), StandardCopyOption.REPLACE_EXISTING);
-            }
-        }
-    }
 
-    private double probeDuration(ProductionRunVo run, Path file) {
-        String relative = work(run).relativize(file.toAbsolutePath().normalize()).toString().replace('\\', '/');
-        ProductionProcessVo result = processes.run(run, new ProductionProcessBo("ffprobe",
-            List.of("-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1", relative),
-            work(run), PROBE_TIMEOUT));
-        Matcher matcher = Pattern.compile("duration=([0-9.]+)").matcher(result.stdout());
-        if (result.exitCode() != 0 || !matcher.find()) {
-            throw new HeronBusinessException(409, "news_probe_failed", "读不到时长：" + safeTail(result.stderr()));
-        }
-        return Double.parseDouble(matcher.group(1));
-    }
 
-    private String cliEntry() {
-        String configured = properties.getHyperframes();
-        if (configured == null || configured.isBlank() || !Files.isRegularFile(Path.of(configured))) {
-            throw new HeronBusinessException(503, "news_tool_missing", "未配置或找不到 hyperframes CLI 入口");
-        }
-        return Path.of(configured).toAbsolutePath().normalize().toString();
-    }
 
     // ---------- 变量映射与时间轴补丁 ----------
 
@@ -2036,34 +1983,11 @@ public class NewsProductionPipeline {
     }
 
     /** 模板根目录下的单个模板；key 只允许锁定的字符集，避免拼出目录穿越。 */
-    private Path templateDir(String templateKey) {
-        Path root = properties.getNewsTemplate();
-        if (root == null || templateKey == null || !templateKey.matches("[a-zA-Z0-9_-]{1,80}")) {
-            throw new HeronBusinessException(503, "news_template_missing", "找不到锁定的 composition 模板目录");
-        }
-        Path dir = root.toAbsolutePath().normalize().resolve(templateKey).normalize();
-        if (!dir.startsWith(root.toAbsolutePath().normalize()) || !Files.isDirectory(dir)) {
-            throw new HeronBusinessException(503, "news_template_missing", "找不到锁定的 composition 模板目录：" + templateKey);
-        }
-        return dir;
-    }
 
     /**
      * Profile 根目录：字幕/封面画布与令牌的真源（导演架构 S0b）。
      * 冻结快照 assets.styleKey 指向风格 id（article/data-board/...）；缺省回退 article（解说线既有令牌）。
      */
-    private Path profileDir(JsonNode input) {
-        String styleKey = input.path("assets").path("styleKey").asString("article");
-        Path root = properties.getNewsProfile();
-        if (root == null || !styleKey.matches("[a-zA-Z0-9_-]{1,80}")) {
-            throw new HeronBusinessException(503, "news_profile_missing", "Profile 根目录未配置或风格 id 非法：" + styleKey);
-        }
-        Path dir = root.toAbsolutePath().normalize().resolve(styleKey).normalize();
-        if (!dir.startsWith(root.toAbsolutePath().normalize()) || !Files.isDirectory(dir)) {
-            throw new HeronBusinessException(503, "news_profile_missing", "找不到 Profile 目录：" + styleKey);
-        }
-        return dir;
-    }
 
     /** 弹药库根目录：镜头配方/风格配方/官方组件的参照资产，与 Profile 根平级（data/creative-knowledge）。目录缺失时返回 null，镜头 Agent 照常创作。 */
     private Path creativeKnowledgeRoot() {
@@ -2098,52 +2022,7 @@ public class NewsProductionPipeline {
         }
     }
 
-    private Path copyTemplate(Path work, Path template) {
-        if (template == null || !Files.isDirectory(template)) {
-            throw new HeronBusinessException(503, "news_template_missing", "找不到锁定的 composition 模板目录");
-        }
-        template = template.toAbsolutePath().normalize();
-        Path composition = work.resolve(COMPOSITION_DIR);
-        try (Stream<Path> paths = Files.walk(template)) {
-            for (Path source : paths.toList()) {
-                Path relative = template.relativize(source);
-                // 模板里可能留着工具自己的缓存目录，不进工作副本，也不进资产清单。
-                if (!relative.toString().isEmpty() && relative.getName(0).toString().startsWith(".")) {
-                    continue;
-                }
-                Path target = composition.resolve(relative.toString());
-                if (Files.isDirectory(source)) {
-                    Files.createDirectories(target);
-                } else {
-                    Files.copy(source, target, StandardCopyOption.REPLACE_EXISTING);
-                }
-            }
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
-        copySharedFont(composition);
-        return composition;
-    }
 
-    private void copySharedFont(Path composition) {
-        // 模板自带的 fonts/ 优先，只有模板目录没带字体时才补模板根同级的共用字体。
-        if (Files.isRegularFile(composition.resolve("fonts").resolve(FONT_NAME))) {
-            return;
-        }
-        Path root = properties.getNewsTemplate();
-        Path dir = root == null ? null : root.toAbsolutePath().normalize().getParent();
-        Path font = dir == null ? null : dir.resolve("fonts").resolve(FONT_NAME);
-        if (font == null || !Files.isRegularFile(font)) {
-            throw new HeronBusinessException(503, "news_font_missing", "找不到模板共用字体：" + font);
-        }
-        try {
-            Path target = composition.resolve("fonts").resolve(FONT_NAME);
-            Files.createDirectories(target.getParent());
-            Files.copy(font, target, StandardCopyOption.REPLACE_EXISTING);
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
-    }
 
     private static String assetManifest(Path composition, JsonNode locked) {
         return assetManifest(composition, locked, List.of(), null);
@@ -2319,15 +2198,6 @@ public class NewsProductionPipeline {
     }
 
     /** 无旁白模式：静音音轨占位（render 需要 narration.mp3 存在），混音时 BGM 是唯一音源。 */
-    private void writeSilentAudio(ProductionRunVo run, Path work, Path voice, double seconds) {
-        ProductionProcessVo result = processes.run(run, new ProductionProcessBo("ffmpeg",
-            List.of("-y", "-loglevel", "error", "-f", "lavfi", "-i",
-                "anullsrc=r=48000:cl=mono:d=" + String.format(Locale.ROOT, "%.3f", seconds),
-                "-c:a", "libmp3lame", "-q:a", "9", relative(work, voice)), work, PACKAGE_TIMEOUT));
-        if (result.exitCode() != 0 || size(voice) <= 0) {
-            throw new HeronBusinessException(503, "news_voice_failed", "无旁白模式的静音音轨生成失败");
-        }
-    }
 
     private static Path write(Path file, String content) {
         try {
