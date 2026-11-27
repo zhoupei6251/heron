@@ -1,5 +1,6 @@
 package org.dromara.heron.service.impl.shared.research;
 
+import org.dromara.heron.service.impl.shared.support.NewsDedup;
 import cn.hutool.core.util.IdUtil;
 import cn.hutool.crypto.digest.DigestUtil;
 import lombok.RequiredArgsConstructor;

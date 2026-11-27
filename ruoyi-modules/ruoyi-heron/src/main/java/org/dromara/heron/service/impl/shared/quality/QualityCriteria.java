@@ -47,7 +47,7 @@ public final class QualityCriteria {
      * <p>唯一消费者是两份稿件契约（{@code NewsScriptContract} / {@code DatasetScriptContract}）：
      * 超长段在写稿阶段就被退回，不用等渲染完钱花出去才发现。
      */
-    public static final long LONG_SCENE_MS = org.dromara.heron.service.impl.shared.support.ScriptTiming.LONG_SCENE_MS;
+    public static final long LONG_SCENE_MS = org.dromara.heron.service.contract.ScriptTiming.LONG_SCENE_MS;
     /** 声明时长与实测时长差过这个值即算对不上。 */
     static final long DURATION_TOLERANCE_MS = 2_500L;
     /** 同一个数据路径在这么多段里反复出现即判冗余。 */

@@ -14,7 +14,7 @@ import org.dromara.heron.service.impl.lane.databoard.DatasetRouter;
 import org.dromara.heron.service.impl.lane.databoard.DatasetStoryAngle;
 import org.dromara.heron.service.impl.lane.databoard.DatasetStoryPlanner;
 import org.dromara.heron.service.impl.lane.trend.TrendAnalysis;
-import org.dromara.heron.service.impl.shared.support.VisualMode;
+import org.dromara.heron.service.contract.VisualMode;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
 

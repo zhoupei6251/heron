@@ -6,7 +6,7 @@ import lombok.RequiredArgsConstructor;
 import org.dromara.heron.service.impl.shared.support.HeronNewsProperties;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.HeronNewsSource;
-import org.dromara.heron.service.impl.shared.support.NewsArticleBody;
+import org.dromara.heron.service.contract.NewsArticleBody;
 import org.dromara.heron.service.impl.shared.source.NewsAddressPolicy;
 import org.dromara.heron.service.impl.shared.source.NewsFeedItem;
 import org.dromara.heron.service.impl.shared.source.NewsNowCatalog;

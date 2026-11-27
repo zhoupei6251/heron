@@ -1,5 +1,6 @@
 package org.dromara.heron.service.impl.shared.research;
 
+import org.dromara.heron.service.impl.shared.support.NewsDedup;
 import java.time.LocalDateTime;
 import java.util.HashSet;
 import java.util.List;

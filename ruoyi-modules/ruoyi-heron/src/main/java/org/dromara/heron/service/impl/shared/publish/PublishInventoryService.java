@@ -13,7 +13,6 @@ import org.dromara.heron.domain.bo.PublishInventoryQuery;
 import org.dromara.heron.domain.vo.PublishInventoryVo;
 import org.dromara.heron.domain.vo.PublishReservationVo;
 import org.dromara.heron.mapper.HeronPublishInventoryMapper;
-import org.dromara.heron.service.impl.shared.production.NewsWorkServiceImpl;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -43,8 +42,8 @@ public class PublishInventoryService {
     @Transactional(propagation = Propagation.MANDATORY)
     public void admit(HeronVideoVersion version, long workId, Long candidateId, ProductionBizType line,
                       String editorialReview, String qualityReport) {
-        NewsWorkServiceImpl.checkEditorialPass(editorialReview);
-        NewsWorkServiceImpl.checkVisualPass(qualityReport);
+        org.dromara.heron.service.impl.shared.support.PublishGateChecks.checkEditorialPass(editorialReview);
+        org.dromara.heron.service.impl.shared.support.PublishGateChecks.checkVisualPass(qualityReport);
         inventoryMapper.lambda()
             .set(HeronPublishInventory::getPublishStatus, HeronPublishInventory.PUBLISH_SUPERSEDED)
             .set(HeronPublishInventory::getUpdateTime, LocalDateTime.now())

@@ -1,6 +1,7 @@
 package org.dromara.heron.service.impl.shared.media;
 
 import org.dromara.heron.domain.HeronBusinessException;
+import org.dromara.heron.service.impl.shared.media.ImageChecks;
 import org.dromara.heron.domain.bo.ProductionProcessBo;
 import org.dromara.heron.domain.vo.ProductionProcessVo;
 import org.dromara.heron.domain.vo.ProductionRunVo;
@@ -17,8 +18,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
-import org.dromara.heron.service.impl.shared.production.NewsNarrationTiming;
-import org.dromara.heron.service.impl.shared.production.NewsProductionPipeline;
+import org.dromara.heron.service.contract.NewsNarrationTiming;
+import org.dromara.heron.service.contract.ProductionGate;
 import org.dromara.heron.service.impl.shared.support.ProductionProcessService;
 
 /** 从首屏运动代表帧生成原比例封面与平台方图。 */
@@ -29,7 +30,7 @@ public final class NewsCover {
 
     private NewsCover() { }
 
-    public record Result(Path cover, Path thumb, NewsProductionPipeline.Gate gate) { }
+    public record Result(Path cover, Path thumb, ProductionGate gate) { }
 
     /** 在 work 目录内生成封面，等价于把输出目录设为 work。 */
     public static Result create(ProductionProcessService processes, ProductionRunVo run, Path work, Path finalFile,
@@ -67,8 +68,8 @@ public final class NewsCover {
             BufferedImage image = ImageIO.read(cover.toFile());
             BufferedImage square = ImageIO.read(thumb.toFile());
             boolean nonBlank = image != null && square != null
-                && NewsProductionPipeline.blankCells(image, 1, 1) == 0
-                && NewsProductionPipeline.blankCells(square, 1, 1) == 0;
+                && ImageChecks.blankCells(image, 1, 1) == 0
+                && ImageChecks.blankCells(square, 1, 1) == 0;
             if (image == null || square == null || image.getWidth() != size[0] || image.getHeight() != size[1]
                 || square.getWidth() != THUMB_SIZE || square.getHeight() != THUMB_SIZE || !nonBlank) {
                 throw new HeronBusinessException(409, "news_cover_invalid",
@@ -84,7 +85,7 @@ public final class NewsCover {
             measured.put("thumbHeight", square.getHeight());
             measured.put("motion", motion(candidates.get(selected), candidates.get(Math.max(0, selected - 1))));
             measured.put("nonBlank", true);
-            return new Result(cover, thumb, new NewsProductionPipeline.Gate("cover", "final.mp4#first-frame",
+            return new Result(cover, thumb, new ProductionGate("cover", "final.mp4#first-frame",
                 "封面取自首屏运动代表帧，原比例与方图尺寸正确且不是纯色纯黑帧", measured));
         } catch (IOException e) {
             throw new HeronBusinessException(409, "news_cover_invalid", "封面图片不可读", e);

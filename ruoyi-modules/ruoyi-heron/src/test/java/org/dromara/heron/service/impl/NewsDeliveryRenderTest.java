@@ -1,5 +1,6 @@
 package org.dromara.heron.service.impl;
 
+import org.dromara.heron.service.contract.ProductionGate;
 import cn.hutool.crypto.digest.DigestUtil;
 import org.dromara.heron.service.impl.shared.support.HeronProductionProperties;
 import org.dromara.heron.enums.ProductionBizType;
@@ -9,7 +10,7 @@ import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.service.impl.shared.media.AudioLoudness;
 import org.dromara.heron.service.impl.shared.media.NewsCover;
 import org.dromara.heron.service.impl.shared.media.SubtitleBurn;
-import org.dromara.heron.service.impl.shared.production.NewsNarrationTiming;
+import org.dromara.heron.service.contract.NewsNarrationTiming;
 import org.dromara.heron.service.impl.shared.production.NewsProductionPipeline;
 import org.dromara.heron.service.impl.shared.support.ProductionArtifactService;
 import org.dromara.heron.service.impl.shared.support.ProductionProcessService;
@@ -81,7 +82,7 @@ class NewsDeliveryRenderTest {
         assertEquals(firstHash, DigestUtil.sha256Hex(work.resolve("final.mp4").toFile()), "关闭烧录必须逐字节稳定");
 
         pipeline.mixTo(run, work, null, "volume=1", voiceGain, 0, null, subtitles);
-        NewsProductionPipeline.Gate burnGate = SubtitleBurn.verify(processes, run, work, "raw.mp4", "final.mp4", subtitles);
+        ProductionGate burnGate = SubtitleBurn.verify(processes, run, work, "raw.mp4", "final.mp4", subtitles);
         assertTrue(burnGate.passed());
         assertTrue(((Number) burnGate.measured().get("changedPixels")).longValue() >= 16);
         assertTrue(((Number) burnGate.measured().get("durationDeltaMs")).longValue() < 20);

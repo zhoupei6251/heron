@@ -7,7 +7,7 @@ import org.dromara.common.mybatis.core.query.QueryBuilder;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.HeronProductionArtifact;
 import org.dromara.heron.mapper.HeronProductionArtifactMapper;
-import org.dromara.heron.service.impl.shared.support.NewsArticleBody;
+import org.dromara.heron.service.contract.NewsArticleBody;
 import org.dromara.heron.service.impl.shared.source.NewsSourceFetcher;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;

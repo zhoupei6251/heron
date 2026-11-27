@@ -1,6 +1,6 @@
-package org.dromara.heron.service.impl.shared.support;
+package org.dromara.heron.service.contract;
 
-import org.dromara.heron.service.impl.shared.support.ScriptTiming;
+import org.dromara.heron.service.contract.ScriptTiming;
 import tools.jackson.databind.JsonNode;
 
 import java.util.ArrayList;

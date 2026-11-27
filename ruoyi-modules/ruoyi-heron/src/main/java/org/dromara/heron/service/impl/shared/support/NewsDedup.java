@@ -1,4 +1,4 @@
-package org.dromara.heron.service.impl.shared.research;
+package org.dromara.heron.service.impl.shared.support;
 
 import org.dromara.common.json.utils.JsonUtils;
 import org.dromara.heron.domain.HeronBusinessException;

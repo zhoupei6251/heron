@@ -4,8 +4,8 @@ import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.bo.ProductionProcessBo;
 import org.dromara.heron.domain.vo.ProductionProcessVo;
 import org.dromara.heron.domain.vo.ProductionRunVo;
-import org.dromara.heron.service.impl.shared.production.NewsNarrationTiming;
-import org.dromara.heron.service.impl.shared.production.NewsProductionPipeline;
+import org.dromara.heron.service.contract.NewsNarrationTiming;
+import org.dromara.heron.service.contract.ProductionGate;
 import org.dromara.heron.service.impl.shared.support.ProductionProcessService;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -106,7 +106,7 @@ public final class SubtitleBurn {
      *
      * @throws HeronBusinessException 409 抽帧尺寸不符、安全带内无字幕像素或时长偏差超过 20ms
      */
-    public static NewsProductionPipeline.Gate verify(ProductionProcessService processes, ProductionRunVo run, Path work,
+    public static ProductionGate verify(ProductionProcessService processes, ProductionRunVo run, Path work,
                                                String rawFile, String finalFile, Prepared prepared) {
         Path rawFrame = work.resolve("subtitle-raw.png");
         Path finalFrame = work.resolve("subtitle-final.png");
@@ -136,7 +136,7 @@ public final class SubtitleBurn {
             measured.put("changedPixels", diff.inside());
             measured.put("outsideBandChangedPixels", diff.outside());
             measured.put("durationDeltaMs", durationDeltaMs);
-            return new NewsProductionPipeline.Gate("subtitles_burn", "subs.vtt#" + Path.of(finalFile).getFileName(),
+            return new ProductionGate("subtitles_burn", "subs.vtt#" + Path.of(finalFile).getFileName(),
                 "ASS 已烧入画面，字幕安全带存在像素且时长偏差不超过二十毫秒", measured);
         } catch (IOException e) {
             throw new HeronBusinessException(409, "news_subtitles_burn_failed", "字幕烧录抽帧不可读", e);

@@ -10,7 +10,7 @@ import org.dromara.heron.service.impl.shared.media.SoundCue;
 import org.dromara.heron.service.impl.shared.media.SoundCueMixer;
 import org.dromara.heron.service.impl.shared.media.SubtitleBurn;
 import org.dromara.heron.service.impl.shared.production.FrozenContextService;
-import org.dromara.heron.service.impl.shared.production.NewsNarrationTiming;
+import org.dromara.heron.service.contract.NewsNarrationTiming;
 import org.dromara.heron.service.impl.shared.production.NewsProductionDomain;
 import org.dromara.heron.service.impl.shared.production.NewsProductionPipeline;
 import org.dromara.heron.service.impl.shared.support.ProductionArtifactService;

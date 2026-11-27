@@ -1,4 +1,4 @@
-package org.dromara.heron.service.impl.shared.support;
+package org.dromara.heron.service.contract;
 
 import java.time.LocalDateTime;
 

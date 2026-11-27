@@ -22,9 +22,9 @@ import org.dromara.heron.service.NewsScriptAuthor;
 import org.dromara.heron.service.impl.lane.databoard.DatasetScriptAuthor;
 import org.dromara.heron.service.impl.lane.databoard.DatasetScriptContract;
 import org.dromara.heron.service.impl.lane.knowledge.KnowledgeScriptAuthor;
-import org.dromara.heron.service.impl.shared.support.NewsScriptContract;
+import org.dromara.heron.service.contract.NewsScriptContract;
 import org.dromara.heron.service.impl.lane.trend.TrendContract;
-import org.dromara.heron.service.impl.shared.production.NewsProductionDomain;
+import org.dromara.heron.service.IProductionDomainView;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Service;
@@ -86,7 +86,7 @@ public class QualityRepairService {
     private final HeronVideoVersionMapper versionMapper;
     private final HeronNewsWorkMapper workMapper;
     private final IProductionService production;
-    private final NewsProductionDomain domain;
+    private final IProductionDomainView domain;
     private final NewsScriptAuthor author;
     private final KnowledgeScriptAuthor knowledgeAuthor;
     private final DatasetScriptAuthor datasetAuthor;
@@ -97,7 +97,7 @@ public class QualityRepairService {
     private final Set<Long> attempted = ConcurrentHashMap.newKeySet();
 
     public QualityRepairService(HeronVideoVersionMapper versionMapper, HeronNewsWorkMapper workMapper,
-                                IProductionService production, NewsProductionDomain domain,
+                                IProductionService production, IProductionDomainView domain,
                                 NewsScriptAuthor author, KnowledgeScriptAuthor knowledgeAuthor,
                                 DatasetScriptAuthor datasetAuthor, Environment environment,
                                 @Qualifier("scheduledExecutorService") ScheduledExecutorService scheduler) {

@@ -5,7 +5,7 @@ import org.dromara.heron.service.impl.shared.support.HeronProductionProperties;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.service.NewsScriptAuthor;
-import org.dromara.heron.service.impl.shared.support.NewsScriptContract;
+import org.dromara.heron.service.contract.NewsScriptContract;
 import org.dromara.heron.service.impl.shared.support.ModelJson;
 import org.dromara.heron.service.impl.shared.support.OpenAiModelClient;
 import org.springframework.stereotype.Service;

@@ -1,5 +1,6 @@
 package org.dromara.heron.service.impl.shared.production;
 
+import org.dromara.heron.service.contract.NewsNarrationTiming;
 import cn.hutool.core.util.EscapeUtil;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.springframework.core.io.ClassPathResource;

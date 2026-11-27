@@ -3,7 +3,7 @@ package org.dromara.heron.service.impl;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.enums.ProductionBizType;
 import org.dromara.heron.service.impl.shared.production.DirectorPipeline;
-import org.dromara.heron.service.impl.shared.production.NewsNarrationTiming;
+import org.dromara.heron.service.contract.NewsNarrationTiming;
 import org.dromara.heron.service.impl.shared.production.ProfileRegistry;
 import org.dromara.heron.service.impl.shared.production.TreatmentDirector;
 import org.junit.jupiter.api.DisplayName;

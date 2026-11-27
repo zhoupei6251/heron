@@ -1,7 +1,7 @@
 package org.dromara.heron.service.impl.lane.databoard;
 
-import org.dromara.heron.service.impl.shared.support.StoryboardContract;
-import org.dromara.heron.service.impl.shared.support.ScriptTiming;
+import org.dromara.heron.service.contract.StoryboardContract;
+import org.dromara.heron.service.contract.ScriptTiming;
 import tools.jackson.databind.JsonNode;
 
 import java.util.ArrayList;

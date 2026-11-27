@@ -1,5 +1,6 @@
 package org.dromara.heron.service.impl.shared.media;
 
+import org.dromara.heron.service.contract.NewsNarrationTiming;
 import org.dromara.heron.domain.HeronBusinessException;
 import tools.jackson.databind.JsonNode;
 

@@ -64,8 +64,6 @@ public final class DirectorVisualRework {
     }
 
     public static boolean accepted(JsonNode report) {
-        JsonNode shot = report.path("screenshot");
-        return "pass".equals(shot.path("verdict").asString("")) && shot.path("frames").asInt(0) > 0
-            && shot.path("findings").isArray() && shot.path("findings").isEmpty();
+        return org.dromara.heron.service.impl.shared.support.PublishGateChecks.visualAccepted(report);
     }
 }

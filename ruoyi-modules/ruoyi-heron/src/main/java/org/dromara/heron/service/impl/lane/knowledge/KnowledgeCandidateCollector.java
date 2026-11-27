@@ -8,7 +8,7 @@ import org.dromara.common.mybatis.core.query.QueryBuilder;
 import org.dromara.heron.service.impl.shared.support.HeronProductionProperties;
 import org.dromara.heron.domain.HeronNewsCandidate;
 import org.dromara.heron.mapper.HeronNewsCandidateMapper;
-import org.dromara.heron.service.impl.shared.research.NewsDedup;
+import org.dromara.heron.service.impl.shared.support.NewsDedup;
 import org.dromara.heron.service.impl.shared.support.ModelJson;
 import org.dromara.heron.service.impl.shared.support.OpenAiModelClient;
 import org.springframework.stereotype.Service;

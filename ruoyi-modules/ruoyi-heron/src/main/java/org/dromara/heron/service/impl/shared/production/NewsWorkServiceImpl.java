@@ -30,7 +30,7 @@ import org.dromara.heron.service.impl.shared.publish.SandboxPublishAdapter;
 import org.dromara.heron.service.impl.shared.publish.YouTubePublishAdapter;
 import org.dromara.heron.service.impl.shared.quality.QualityFrameService;
 import org.dromara.heron.service.impl.shared.research.EditorialDecisionService;
-import org.dromara.heron.service.impl.shared.research.NewsDedup;
+import org.dromara.heron.service.impl.shared.support.NewsDedup;
 import org.dromara.heron.service.impl.shared.support.HeronAccessService;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
@@ -659,59 +659,7 @@ public class NewsWorkServiceImpl implements INewsWorkService {
      * 因为没有记录就无法证明审稿发生过。
      */
     public static void checkEditorialPass(String raw) {
-        if (raw == null || raw.isBlank()) {
-            throw new HeronBusinessException(409, "review_required", "该版本没有 AI 审稿记录，不能自动发布");
-        }
-        JsonNode record;
-        try {
-            // 用本地 mapper 而不是 JsonUtils：门禁要在纯单测里可验，不能依赖 Spring 上下文
-            record = tools.jackson.databind.json.JsonMapper.builder().build().readTree(raw);
-        } catch (RuntimeException e) {
-            throw new HeronBusinessException(409, "review_invalid", "AI 审稿记录无法解析，不能自动发布");
-        }
-        if (record == null || !record.isObject()) {
-            throw new HeronBusinessException(409, "review_invalid", "AI 审稿记录结构不合法，不能自动发布");
-        }
-        // 只判非空会被一个 {} 绕过，必须逐项校验
-        String result = record.path("result").asString("");
-        if (!"PASS".equals(result)) {
-            throw new HeronBusinessException(409, "review_not_passed", "AI 审稿结论为 " + result + "，不能自动发布");
-        }
-        // 缺失不算「没问题」：审稿器每次都写 issues（哪怕是空数组），
-        // 字段不见说明这条记录不是我们的审稿器产的，不能拿它当 PASS
-        JsonNode issues = record.path("issues");
-        if (!issues.isArray()) {
-            throw new HeronBusinessException(409, "review_invalid", "AI 审稿记录的问题清单不合法");
-        }
-        for (JsonNode issue : issues) {
-            String severity = issue.path("severity").asString("").strip();
-            // 白名单之外的级别不能默认当低风险：拼错的 BLOCKER 也必须拦住
-            if (!REVIEW_SEVERITIES.contains(severity)) {
-                throw new HeronBusinessException(409, "review_invalid",
-                    "AI 审稿记录含未知严重级别：" + (severity.isBlank() ? "（空）" : severity));
-            }
-            if (!"MINOR".equals(severity)) {
-                throw new HeronBusinessException(409, "review_not_passed",
-                    "AI 审稿仍带 " + severity + "，不能自动发布");
-            }
-        }
-        // 版本最后判：先给出「明确阻断」的原因，再判记录本身是否可信。
-        // 没有版本号的是旧契约记录，放行等于承认一条来路不明的 PASS。
-        String schema = record.path("schemaVersion").asString("").strip();
-        if (!REVIEW_SCHEMAS.contains(schema)) {
-            throw new HeronBusinessException(409, "review_legacy",
-                "AI 审稿记录早于当前契约（schemaVersion=" + (schema.isBlank() ? "缺失" : schema) + "），不能自动发布");
-        }
-        // 解说线的依据是证据片段，核不了的核心断言不能发。这里不信任上游解析结果，
-        // 直接看落盘记录：旧记录没有 coreFacts 字段的同样不放行——「没写」不等于「核过」。
-        if ("evidence-review".equals(record.path("promptVersion").asString("").strip())) {
-            String coreFacts = record.path("coreFacts").asString("").strip();
-            if (!"supported".equals(coreFacts)) {
-                throw new HeronBusinessException(409, "review_core_facts_unsupported",
-                    "解说线审稿没有确认核心断言有据（coreFacts="
-                        + (coreFacts.isBlank() ? "缺失" : coreFacts) + "），不能自动发布");
-            }
-        }
+        org.dromara.heron.service.impl.shared.support.PublishGateChecks.checkEditorialPass(raw);
     }
 
     /**
@@ -720,22 +668,7 @@ public class NewsWorkServiceImpl implements INewsWorkService {
      * @throws HeronBusinessException 409，fail-closed——「审稿没跑成」不能当默认通过
      */
     public static void checkVisualPass(String qualityReport) {
-        // fail-closed：没有质量报告也是没审过——无人值守自动发布不能拿「审稿没跑成」当默认通过。
-        if (qualityReport == null || qualityReport.isBlank()) {
-            throw new HeronBusinessException(409, "visual_review_missing", "该版本没有质量报告，不能入发布库存");
-        }
-        JsonNode report;
-        try {
-            report = JSON.readTree(qualityReport);
-        } catch (RuntimeException e) {
-            throw new HeronBusinessException(409, "visual_review_invalid", "质量报告无法解析，不能入发布库存");
-        }
-        if (!report.path("screenshot").has("verdict")) {
-            throw new HeronBusinessException(409, "visual_review_missing", "视觉审稿未给出结论，不能自动发布");
-        }
-        if (!DirectorVisualRework.accepted(report)) {
-            throw new HeronBusinessException(409, "visual_review_required", "成片视觉审稿未通过，保留待人工确认");
-        }
+        org.dromara.heron.service.impl.shared.support.PublishGateChecks.checkVisualPass(qualityReport);
     }
 
     public record PreparedPublish(NewsVideoVersionVo reviewed, PublishRequest request, Long attemptId) { }

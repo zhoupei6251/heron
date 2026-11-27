@@ -1,4 +1,4 @@
-package org.dromara.heron.service.impl.shared.support;
+package org.dromara.heron.service.contract;
 
 /**
  * 脚本与质检共用的时长口径。

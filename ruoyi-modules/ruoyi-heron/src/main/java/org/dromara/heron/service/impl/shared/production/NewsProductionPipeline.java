@@ -1,5 +1,8 @@
 package org.dromara.heron.service.impl.shared.production;
 
+import org.dromara.heron.service.contract.NewsNarrationTiming;
+import org.dromara.heron.service.contract.ProductionGate;
+import org.dromara.heron.service.impl.shared.media.ImageChecks;
 import org.dromara.heron.service.impl.shared.support.ProductionProcessService;
 import org.dromara.heron.service.impl.shared.support.ProductionArtifactService;
 import cn.hutool.crypto.digest.DigestUtil;
@@ -36,7 +39,7 @@ import org.dromara.heron.service.impl.lane.databoard.DatasetVisualFocus;
 import org.dromara.heron.service.impl.lane.databoard.DatasetWindowContract;
 import org.dromara.heron.service.impl.lane.knowledge.KnowledgePack;
 import org.dromara.heron.service.impl.lane.knowledge.KnowledgeScriptAuthor;
-import org.dromara.heron.service.impl.shared.support.NewsScriptContract;
+import org.dromara.heron.service.contract.NewsScriptContract;
 import org.dromara.heron.service.impl.lane.trend.TrendAnalysis;
 import org.dromara.heron.service.impl.lane.trend.TrendContract;
 import org.dromara.heron.service.impl.shared.media.AudioLoudness;
@@ -241,7 +244,7 @@ public class NewsProductionPipeline {
         return lanes::knowledgeExplainer;
     }
 
-    record LaneInput(JsonNode snapshot, ProfileRegistry.Profile profile, List<Gate> gates) { }
+    record LaneInput(JsonNode snapshot, ProfileRegistry.Profile profile, List<ProductionGate> gates) { }
 
     record DataInput(DatasetFetchService.Result fetched, JsonNode dataset, boolean digest, EditorialStory story) { }
 
@@ -320,7 +323,7 @@ public class NewsProductionPipeline {
             gates.add(sceneTypeGate(script, templateDir));
             write(composition.resolve("index.html"), bindVariablesString(read(composition.resolve("index.html")), variables));
         } else {
-            gates.add(new Gate("assets", "assets#profileSha256", "Profile 与共用渲染资产均与冻结摘要一致",
+            gates.add(new ProductionGate("assets", "assets#profileSha256", "Profile 与共用渲染资产均与冻结摘要一致",
                 Map.of("profileVersion", profile.version(), "profileMatched", true)));
         }
 
@@ -773,7 +776,7 @@ public class NewsProductionPipeline {
                                        Path originalComposition, JsonNode script, JsonNode renderScript, JsonNode dataset,
                                        List<DirectorPipeline.Shot> shots, List<DirectorVisualRework.Sample> samples,
                                        DirectorVisualRework.Patch patch, Path originalFinal, SubtitleBurn.Prepared burn,
-                                       double audioSeconds, String subtitles, List<Gate> originalGates,
+                                       double audioSeconds, String subtitles, List<ProductionGate> originalGates,
                                        NewsNarrationTiming.Span first) throws IOException {
         Path attempt = Files.createDirectory(work.resolve("visual-rework"));
         Path composition = DirectorPipeline.prepare(attempt, profile);
@@ -796,7 +799,7 @@ public class NewsProductionPipeline {
         render(run, work, false, component, relative(work, raw));
         long renderMs = (System.nanoTime() - began) / 1_000_000;
         Path finalFile = attempt.resolve(FINAL_FILE);
-        List<Gate> checked = new ArrayList<>(originalGates.stream().filter(gate -> !Set.of("render", "decode", "subtitles_burn",
+        List<ProductionGate> checked = new ArrayList<>(originalGates.stream().filter(gate -> !Set.of("render", "decode", "subtitles_burn",
             "aigc_metadata", "visual", "video_signal", "cover", "aigc_visible").contains(gate.gate())).toList());
         checked.add(renderGate(raw, renderMs, audioSeconds));
         checked.add(decodeGate(decode(run, raw), audioSeconds, profile.width(), profile.height()));
@@ -813,7 +816,7 @@ public class NewsProductionPipeline {
         NewsCover.Result cover = newsProperties.getCover().isEnabled()
             ? NewsCover.create(processes, run, work, finalFile, profile.width(), profile.height(), first, attempt) : null;
         if (cover != null) checked.add(cover.gate());
-        checked.sort(java.util.Comparator.comparing(Gate::gate));
+        checked.sort(java.util.Comparator.comparing(ProductionGate::gate));
         String checks = gateJson(checked);
         String report = qualityReport(run, script, dataset, checks, subtitles, sheet, profile);
         return new ReworkedVideo(finalFile, sheet, composition, checks, report == null ? JsonNodeFactory.instance.objectNode()
@@ -880,16 +883,6 @@ public class NewsProductionPipeline {
 
     // ---------- 十道闸 ----------
 
-    public record Gate(String gate, String inputLocator, String reason, Map<String, Object> measured, boolean passed,
-                String status, String code) {
-        public Gate(String gate, String inputLocator, String reason, Map<String, Object> measured, boolean passed) {
-            this(gate, inputLocator, reason, measured, passed, null, null);
-        }
-        public Gate(String gate, String inputLocator, String reason, Map<String, Object> measured) {
-            this(gate, inputLocator, reason, measured, true);
-        }
-    }
-
     /** 混音定稿的结果：成片位置与响度闸。 */
     /**
      * 一轮「混 → 测 → 修正」的結果。
@@ -901,7 +894,7 @@ public class NewsProductionPipeline {
      */
     private record MixAttempt(boolean ok, double voiceGain, AudioLoudness.Measurement measured, int attempts) { }
 
-    private record AudioMix(Path finalFile, Gate gate) { }
+    private record AudioMix(Path finalFile, ProductionGate gate) { }
 
 
 
@@ -925,13 +918,13 @@ public class NewsProductionPipeline {
      * 类型，画面和稿子就会对不上。这里在渲染前拦住，而不是渲完才发现。
      * 没有 scene_type 的段落不参与判定——那是 v1 稿，本来就只有文字。
      */
-    public static Gate sceneTypeGate(JsonNode script, Path templateDir) {
+    public static ProductionGate sceneTypeGate(JsonNode script, Path templateDir) {
         java.util.Set<String> supported = supportedSceneTypes(templateDir);
         if (supported.isEmpty()) {
             // 没声明能力就不做类型约束：空集是「未声明」，不是「什么都不支持」
             Map<String, Object> none = new TreeMap<>();
             none.put("declared", 0);
-            return new Gate("scene_type", "template.json",
+            return new ProductionGate("scene_type", "template.json",
                 "模板未声明场景能力，不做类型约束", none);
         }
         List<String> unsupported = new ArrayList<>();
@@ -948,7 +941,7 @@ public class NewsProductionPipeline {
         }
         Map<String, Object> measured = new TreeMap<>();
         measured.put("declared", supported.size());
-        return new Gate("scene_type", "template.json",
+        return new ProductionGate("scene_type", "template.json",
             "场景类型必须落在模板声明的能力里", measured);
     }
 
@@ -959,7 +952,7 @@ public class NewsProductionPipeline {
      * 这样的片不该走到审稿人面前（渲染已经跑完，拦下来不多花渲染的钱，只省下人工）。
      * 冻结帧不一样——静帧有时是刻意的表达，而且阈值需要先收一段量，暂不拦，只把数字记进 checks。
      */
-    private Gate videoSignalGate(ProductionRunVo run, Path work, Path finalFile) {
+    private ProductionGate videoSignalGate(ProductionRunVo run, Path work, Path finalFile) {
         double seconds = probeDuration(run, finalFile);
         VideoSignalCheck.Result signal = VideoSignalCheck.run(processes, run, work, relative(work, finalFile), seconds);
         Map<String, Object> measured = new TreeMap<>();
@@ -978,7 +971,7 @@ public class NewsProductionPipeline {
             ? "全片没有黑场与冻结段"
             : "无黑场；检出冻结 " + signal.freeze().size() + " 段（最长 "
                 + round2(signal.longestFreeze()) + " 秒），冻结只记不拦";
-        return new Gate("video_signal", FINAL_FILE + ":vf", reason, measured);
+        return new ProductionGate("video_signal", FINAL_FILE + ":vf", reason, measured);
     }
 
 
@@ -1004,14 +997,14 @@ public class NewsProductionPipeline {
         }
     }
 
-    private static Gate contractGate(JsonNode script, JsonNode dataset, boolean dataBoard) {
+    private static ProductionGate contractGate(JsonNode script, JsonNode dataset, boolean dataBoard) {
         List<String> violations = dataBoard
             ? DatasetScriptContract.violations(script, dataset)
             : NewsScriptContract.violations(script);
         if (!violations.isEmpty()) {
             throw new HeronBusinessException(409, "news_script_contract", "稿件退回写稿：" + String.join("；", violations));
         }
-        return new Gate("schema", "script", "字段、时长合计与重复检查全过", Map.of("violations", 0));
+        return new ProductionGate("schema", "script", "字段、时长合计与重复检查全过", Map.of("violations", 0));
     }
 
     /**
@@ -1026,7 +1019,7 @@ public class NewsProductionPipeline {
      * 趋势闸：判定契约、方向词、推测词、证据锚点、占位符可解析全过。
      * 机器判定是唯一对外结论，旁白违背它就退稿；模型异议只进质量报告的推测区，不上画面。
      */
-    static Gate trendGate(JsonNode trend, JsonNode script, JsonNode dataset) {
+    static ProductionGate trendGate(JsonNode trend, JsonNode script, JsonNode dataset) {
         if (trend == null || !trend.isObject()) {
             throw new HeronBusinessException(409, "trend_contract_missing", "趋势线缺少 trend/1 判定，不能出片");
         }
@@ -1046,10 +1039,10 @@ public class NewsProductionPipeline {
         measured.put("evidence", trend.path("evidence").size());
         measured.put("directional", TrendAnalysis.directional(trend));
         measured.put("violations", 0);
-        return new Gate("trend", "trend.json#verdict", "方向、推测边界与证据锚点全由机器判定覆盖", measured);
+        return new ProductionGate("trend", "trend.json#verdict", "方向、推测边界与证据锚点全由机器判定覆盖", measured);
     }
 
-    private static Gate dataGate(JsonNode dataset, DatasetWindowContract.Window window) {
+    private static ProductionGate dataGate(JsonNode dataset, DatasetWindowContract.Window window) {
         List<String> problems = DatasetWindowContract.violations(window, dataset);
         if (!problems.isEmpty()) {
             throw new HeronBusinessException(409, "dataset_window_mismatch",
@@ -1074,7 +1067,7 @@ public class NewsProductionPipeline {
                     + window.expectedDataSha256() + "，实得 sha " + dataset.path("data_sha256").asString("");
             }
         }
-        return new Gate("data", "dataset.json", reason, measured);
+        return new ProductionGate("data", "dataset.json", reason, measured);
     }
 
     /**
@@ -1083,7 +1076,7 @@ public class NewsProductionPipeline {
      * <p>只核四个粗粒度不变量——引用还能解析、方向没翻转、覆盖没塌陷、极值没失效。
      * 策划快照与生产快照本来就可能不是同一批数据，所以不做逐点相等；两个哈希都留痕。
      */
-    private static Gate storyGate(EditorialStory story, JsonNode dataset) {
+    private static ProductionGate storyGate(EditorialStory story, JsonNode dataset) {
         List<String> problems = DatasetStoryContract.evidenceViolations(story, dataset);
         if (!problems.isEmpty()) {
             throw new HeronBusinessException(409, "news_story_evidence_mismatch",
@@ -1095,7 +1088,7 @@ public class NewsProductionPipeline {
         measured.put("directionStable", true);
         measured.put("coverageStable", true);
         String planning = story.basis() == null ? "" : story.basis().planningDataSha256();
-        return new Gate("story", "dataset.json#facts",
+        return new ProductionGate("story", "dataset.json#facts",
             "策划结论的引用、方向、覆盖与极值在生产快照里成立（策划哈希 " + planning
                 + "，生产哈希 " + dataset.path("data_sha256").asString("") + "）",
             measured);
@@ -1231,7 +1224,7 @@ public class NewsProductionPipeline {
         return new DatasetRouter.Route(sourceKey, selection.path("digest").asBoolean(false));
     }
 
-    private static Gate datasetEvidenceGate(JsonNode dataset) {
+    private static ProductionGate datasetEvidenceGate(JsonNode dataset) {
         String url = dataset.path("source_url").asString("");
         String at = dataset.path("retrieved_at").asString("");
         String sha = dataset.path("data_sha256").asString("");
@@ -1242,10 +1235,10 @@ public class NewsProductionPipeline {
         measured.put("dataSha", true);
         measured.put("retrievedAt", true);
         measured.put("sourceUrl", true);
-        return new Gate("evidence", "dataset.json:source_url", "数据集出处由快照覆盖，不信模型自述", measured);
+        return new ProductionGate("evidence", "dataset.json:source_url", "数据集出处由快照覆盖，不信模型自述", measured);
     }
 
-    private static Gate evidenceGate(JsonNode script) {
+    private static ProductionGate evidenceGate(JsonNode script) {
         String url = script.path("source_url").asString("");
         String fetchedAt = script.path("fetched_at").asString("");
         String sha = script.path("body_sha256").asString("");
@@ -1256,7 +1249,7 @@ public class NewsProductionPipeline {
         measured.put("bodySha", true);
         measured.put("fetchedAt", true);
         measured.put("sourceUrl", true);
-        return new Gate("evidence", "script.source_url", "出处由抓取覆盖，不信模型自述", measured);
+        return new ProductionGate("evidence", "script.source_url", "出处由抓取覆盖，不信模型自述", measured);
     }
 
     /** 知识包按 sourceKey 从 data/knowledge 读取；selection.dataSourceKey 在知识线里存的是它。 */
@@ -1294,7 +1287,7 @@ public class NewsProductionPipeline {
      * <p>四件事缺一不可：前三条是 CC BY 4.0 的许可义务，最后一条是平台原创度与「有修改」的边界。
      * 阈值可配，但只放宽不取消——照抄整段原文永远不能过。
      */
-    public static Gate citationGate(JsonNode script, String citationsJson, KnowledgePack pack, int maxVerbatim) {
+    public static ProductionGate citationGate(JsonNode script, String citationsJson, KnowledgePack pack, int maxVerbatim) {
         List<String> violations = new ArrayList<>();
         Map<Integer, List<String>> refs = sceneRefs(script);
         long longest = 0;
@@ -1339,7 +1332,7 @@ public class NewsProductionPipeline {
         measured.put("scenes", refs.size());
         measured.put("longestVerbatim", longest);
         measured.put("attribution", true);
-        return new Gate("citation", "script.scenes.entry_ids",
+        return new ProductionGate("citation", "script.scenes.entry_ids",
             "每条引用都能在固定版本知识包里定位，署名与照抄上限通过", measured);
     }
 
@@ -1366,7 +1359,7 @@ public class NewsProductionPipeline {
         return longest;
     }
 
-    private static Gate voiceGate(Path voice, double audioSeconds) {
+    private static ProductionGate voiceGate(Path voice, double audioSeconds) {
         long bytes = size(voice);
         if (bytes <= 0 || audioSeconds <= 0) {
             throw new HeronBusinessException(503, "news_audio_failed", "配音没有产出可用音频，且不启用本地兜底");
@@ -1379,10 +1372,10 @@ public class NewsProductionPipeline {
         Map<String, Object> measured = new TreeMap<>();
         measured.put("audioMs", (long) Math.round(audioSeconds * 1000));
         measured.put("voiceBytes", bytes);
-        return new Gate("audio", VOICE_FILE, "edge-tts 退出 0、实测时长为正且不低于 30 秒", measured);
+        return new ProductionGate("audio", VOICE_FILE, "edge-tts 退出 0、实测时长为正且不低于 30 秒", measured);
     }
 
-    private static Gate subtitleGate(Path vtt, double audioSeconds, List<NewsNarrationTiming.Span> timeline) {
+    private static ProductionGate subtitleGate(Path vtt, double audioSeconds, List<NewsNarrationTiming.Span> timeline) {
         String text = read(vtt);
         int cues = 0;
         long covered = 0;
@@ -1395,7 +1388,7 @@ public class NewsProductionPipeline {
         return subtitleGate(cues, covered, audioSeconds, timeline);
     }
 
-    private static Gate subtitleGate(JsonNode subtitles, double audioSeconds, List<NewsNarrationTiming.Span> timeline) {
+    private static ProductionGate subtitleGate(JsonNode subtitles, double audioSeconds, List<NewsNarrationTiming.Span> timeline) {
         int cues = subtitles.size();
         long covered = 0;
         for (JsonNode cue : subtitles) {
@@ -1404,7 +1397,7 @@ public class NewsProductionPipeline {
         return subtitleGate(cues, covered, audioSeconds, timeline);
     }
 
-    private static Gate subtitleGate(int cues, long covered, double audioSeconds,
+    private static ProductionGate subtitleGate(int cues, long covered, double audioSeconds,
                                      List<NewsNarrationTiming.Span> timeline) {
         long audioMs = Math.round(audioSeconds * 1000);
         // 末条 cue 早于音频收尾是 edge-tts 的常态（尾部静音），按覆盖比例判而不是卡绝对差。
@@ -1423,10 +1416,10 @@ public class NewsProductionPipeline {
             measured.put(key + "StartMs", span.startMs());
             measured.put(key + "EndMs", span.endMs());
         }
-        return new Gate("subtitles", SUBTITLES_FILE, "字幕覆盖音频九成以上，口播文本与各分镜及结尾对应", measured);
+        return new ProductionGate("subtitles", SUBTITLES_FILE, "字幕覆盖音频九成以上，口播文本与各分镜及结尾对应", measured);
     }
 
-    private Gate renderGate(Path raw, long renderMs, double videoSeconds) {
+    private ProductionGate renderGate(Path raw, long renderMs, double videoSeconds) {
         long bytes = size(raw);
         if (bytes <= 0) {
             throw new HeronBusinessException(503, "news_render_failed", "渲染退出 0 但没有成片文件");
@@ -1438,14 +1431,14 @@ public class NewsProductionPipeline {
         measured.put("renderMs", renderMs);
         measured.put("videoSeconds", round2(videoSeconds));
         measured.put("msPerVideoSecond", videoSeconds > 0 ? Math.round(renderMs / videoSeconds) : 0);
-        return new Gate("render", RAW_FILE, "hyperframes render 退出 0 且产物非空", measured);
+        return new ProductionGate("render", RAW_FILE, "hyperframes render 退出 0 且产物非空", measured);
     }
 
-    private static Gate decodeGate(JsonNode probe, double audioSeconds, int expectedWidth, int expectedHeight) {
+    private static ProductionGate decodeGate(JsonNode probe, double audioSeconds, int expectedWidth, int expectedHeight) {
         return decodeGate(probe, audioSeconds, RAW_FILE, expectedWidth, expectedHeight);
     }
 
-    private static Gate decodeGate(JsonNode probe, double audioSeconds, String locator,
+    private static ProductionGate decodeGate(JsonNode probe, double audioSeconds, String locator,
                                    int expectedWidth, int expectedHeight) {
         int video = 0;
         int audio = 0;
@@ -1485,7 +1478,7 @@ public class NewsProductionPipeline {
         measured.put("durationMs", (long) Math.round(duration * 1000));
         measured.put("fps", fps);
         measured.put("videoStreams", video);
-        return new Gate("decode", locator + ":streams", "容器、尺寸、流数与时长实测通过", measured);
+        return new ProductionGate("decode", locator + ":streams", "容器、尺寸、流数与时长实测通过", measured);
     }
 
     private JsonNode decode(ProductionRunVo run, Path file) {
@@ -1501,7 +1494,7 @@ public class NewsProductionPipeline {
         }
         return JSON.readTree(result.stdout().substring(result.stdout().indexOf('{')));
     }
-    private Gate aigcMetadataGate(ProductionRunVo run, Path finalFile) {
+    private ProductionGate aigcMetadataGate(ProductionRunVo run, Path finalFile) {
         Path work = work(run);
         ProductionProcessVo probe = processes.run(run, new ProductionProcessBo("ffprobe",
             List.of("-v", "error", "-show_entries", "format_tags=" + AIGC_TAG, "-of", "default=nw=1:nk=1",
@@ -1509,7 +1502,7 @@ public class NewsProductionPipeline {
         if (probe.exitCode() != 0 || !AIGC_STATEMENT.equals(probe.stdout().trim())) {
             throw new HeronBusinessException(409, "news_aigc_metadata_missing", "成片缺少 AIGC 元数据声明，拒绝进入发布");
         }
-        return new Gate("aigc_metadata", FINAL_FILE + ":tags", "ffprobe 读回的 AIGC 文本与声明一致",
+        return new ProductionGate("aigc_metadata", FINAL_FILE + ":tags", "ffprobe 读回的 AIGC 文本与声明一致",
             Map.of("aigcTag", true));
     }
 
@@ -1551,14 +1544,14 @@ public class NewsProductionPipeline {
         return errors;
     }
 
-    private static Gate visualGate(JsonNode check, Path sheet) {
+    private static ProductionGate visualGate(JsonNode check, Path sheet) {
         int errors = checkErrors(check);
         int warnings = 0;
         // check --json 的每一段是 {ok, errorCount, warningCount, findings:[…]}，计数只认它自己的计数器。
         for (String section : List.of("lint", "runtime", "layout", "contrast", "craft", "audio")) {
             warnings += check.path(section).path("warningCount").asInt(0);
         }
-        int blank = blankCells(sheet);
+        int blank = ImageChecks.blankCells(sheet);
         if (!check.path("ok").asBoolean(false) || errors > 0 || blank > 0) {
             throw new HeronBusinessException(409, "news_visual_failed", "版式闸未过：errors=" + errors + " blankFrames=" + blank);
         }
@@ -1567,10 +1560,10 @@ public class NewsProductionPipeline {
         measured.put("checkErrors", errors);
         measured.put("checkWarnings", warnings);
         // inputLocator 与 reason 都禁含路径分隔符（NewsProductionDomain.validateChecks），只能用 # 定位。
-        return new Gate("visual", "composition#index.html", "check 无 error 且联络表逐格非空白", measured);
+        return new ProductionGate("visual", "composition#index.html", "check 无 error 且联络表逐格非空白", measured);
     }
 
-    private static Gate aigcVisibleGate(JsonNode check, Path composition) {
+    private static ProductionGate aigcVisibleGate(JsonNode check, Path composition) {
         if (!Files.isRegularFile(composition.resolve("index.motion.json"))) {
             throw new HeronBusinessException(409, "news_aigc_assertion_missing", "模板缺少 AIGC 角标的 motion 断言");
         }
@@ -1578,7 +1571,7 @@ public class NewsProductionPipeline {
         if (!motion.path("ok").asBoolean(false) || motion.path("errorCount").asInt(0) > 0) {
             throw new HeronBusinessException(409, "news_aigc_visible_failed", "AIGC 角标的 motion 断言未过");
         }
-        return new Gate("aigc_visible", "#aigc-badge", "角标 appearsBy 与 staysInFrame 断言随 check 一起通过",
+        return new ProductionGate("aigc_visible", "#aigc-badge", "角标 appearsBy 与 staysInFrame 断言随 check 一起通过",
             Map.of("badgeAssertion", true, "motionSamples", motion.path("samples").asInt(0)));
     }
 
@@ -1588,7 +1581,7 @@ public class NewsProductionPipeline {
 
 
 
-    private static Gate assetsGate(Path composition, JsonNode locked, Path templateDir) {
+    private static ProductionGate assetsGate(Path composition, JsonNode locked, Path templateDir) {
         String manifestSha = sha256(composition.resolve("assets-manifest.json"));
         String fontSha = sha256(composition.resolve("fonts").resolve(FONT_NAME));
         String templateKey = templateDir.getFileName().toString();
@@ -1602,16 +1595,16 @@ public class NewsProductionPipeline {
         measured.put("fontMatched", fontMatched);
         measured.put("manifestMatched", manifestMatched);
         measured.put("templateMatched", templateMatched);
-        return new Gate("assets", "LOCK.json", "模板目录实算哈希逐项等于 LOCK.json 声明", measured);
+        return new ProductionGate("assets", "LOCK.json", "模板目录实算哈希逐项等于 LOCK.json 声明", measured);
     }
 
     public static String coverUrl(long workId, long versionId, String artifactId) {
         return "/heron/newsWork/" + workId + "/versions/" + versionId + "/preview/" + artifactId;
     }
 
-    public static String gateJson(List<Gate> gates) {
+    public static String gateJson(List<ProductionGate> gates) {
         List<Map<String, Object>> list = new ArrayList<>();
-        for (Gate gate : gates) {
+        for (ProductionGate gate : gates) {
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("gate", gate.gate());
             item.put("inputLocator", gate.inputLocator());
@@ -1707,10 +1700,10 @@ public class NewsProductionPipeline {
             timeline.getLast().endMs());
     }
 
-    public static Gate soundCueGate(SoundCue.Check check) {
+    public static ProductionGate soundCueGate(SoundCue.Check check) {
         Map<String, Object> measured = JSON.convertValue(check.toMap().get("measured"), Map.class);
         boolean skip = "SKIP".equals(check.status());
-        return new Gate("sfx", check.toMap().get("inputLocator").toString(), check.reason(), measured,
+        return new ProductionGate("sfx", check.toMap().get("inputLocator").toString(), check.reason(), measured,
             check.passed(), skip ? check.status() : null, skip ? check.code() : null);
     }
 
@@ -1880,7 +1873,7 @@ public class NewsProductionPipeline {
     /**
      * 响度闸：把两侧的实测值都留痕，让人能复核这条片子为什么是现在这个响度。
      */
-    private static Gate audioMixGate(AudioLoudness.Measurement voice, MixAttempt attempt, Path bgm,
+    private static ProductionGate audioMixGate(AudioLoudness.Measurement voice, MixAttempt attempt, Path bgm,
                                      AudioLoudness.Measurement bgmMeasured, double bgmGain,
                                      boolean bgmDropped, boolean withSfx, BgmCatalog.Pick pick) {
         Map<String, Object> measured = new TreeMap<>();
@@ -1909,7 +1902,7 @@ public class NewsProductionPipeline {
         String reason = bgmDropped
             ? "配乐导致响度超标，去掉配乐重混后达标；配乐是加分项，不为它卡住出片"
             : "旁白与配乐按响度口径对齐，成片整体响度与真峰值均在交付范围内";
-        return new Gate("audio_mix", FINAL_FILE + ":loudness", reason, measured);
+        return new ProductionGate("audio_mix", FINAL_FILE + ":loudness", reason, measured);
     }
 
     private static String fmt(double seconds) {
@@ -2192,12 +2185,12 @@ public class NewsProductionPipeline {
         return selected;
     }
 
-    private static Gate mediaAssetGate(MediaAssetSelectionVo selection) {
+    private static ProductionGate mediaAssetGate(MediaAssetSelectionVo selection) {
         JsonNode gate = JSON.readTree(JSON.writeValueAsString(selection.getGate()));
         boolean attributionOk = !MediaAssetLicensePolicy.requiresAttribution(selection.getLicenseCode())
             || (selection.getAttribution() != null && !selection.getAttribution().isBlank());
         String reason = attributionOk ? gate.path("reason").asString("") : "CC_BY/CC_BY_SA 素材缺少署名，拒绝发布";
-        return new Gate("assets", gate.path("inputLocator").asString(""), reason,
+        return new ProductionGate("assets", gate.path("inputLocator").asString(""), reason,
             JSON.convertValue(gate.path("measured"), Map.class), gate.path("passed").asBoolean(false) && attributionOk);
     }
 
@@ -2606,50 +2599,14 @@ public class NewsProductionPipeline {
         }
     }
 
-    /** 联络表按 3x2 分格逐格取样；整格只剩一两种颜色即判为空白帧。 */
-    public static int blankCells(Path sheet) {
-        try {
-            return blankCells(ImageIO.read(sheet.toFile()), 3, 2);
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
-    }
-
     private static int blankSingleFrame(Path frame) {
         try {
-            return blankCells(ImageIO.read(frame.toFile()), 1, 1);
+            return ImageChecks.blankCells(ImageIO.read(frame.toFile()), 1, 1);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
     }
 
-    /**
-     * 统计画面网格中的空白格数：每格采样不足 3 种颜色即判空白。
-     *
-     * @return 空白格数，0 表示整幅都有内容；图像不可读抛 409
-     */
-    public static int blankCells(BufferedImage image, int columns, int rows) {
-        if (image == null) {
-            throw new HeronBusinessException(409, "news_contact_sheet_unreadable", "画面帧不可读");
-        }
-        int cellWidth = image.getWidth() / columns;
-        int cellHeight = image.getHeight() / rows;
-        int blank = 0;
-        for (int row = 0; row < rows; row++) {
-            for (int column = 0; column < columns; column++) {
-                Set<Integer> colors = new HashSet<>();
-                for (int y = row * cellHeight + 4; y < (row + 1) * cellHeight - 4 && colors.size() < 3; y += 17) {
-                    for (int x = column * cellWidth + 4; x < (column + 1) * cellWidth - 4 && colors.size() < 3; x += 17) {
-                        colors.add(image.getRGB(x, y) & 0xFFFFFF);
-                    }
-                }
-                if (colors.size() < 3) {
-                    blank++;
-                }
-            }
-        }
-        return blank;
-    }
 
     private static String safeHead(String text) {
         String flat = flat(text);

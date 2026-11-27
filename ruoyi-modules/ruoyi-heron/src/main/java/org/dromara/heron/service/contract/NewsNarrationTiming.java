@@ -1,8 +1,8 @@
-package org.dromara.heron.service.impl.shared.production;
+package org.dromara.heron.service.contract;
 
 import cn.hutool.core.util.EscapeUtil;
 import org.dromara.heron.domain.HeronBusinessException;
-import org.dromara.heron.service.impl.shared.research.NewsDedup;
+import org.dromara.heron.service.impl.shared.support.NewsDedup;
 import tools.jackson.databind.JsonNode;
 
 import java.util.ArrayList;
@@ -22,7 +22,7 @@ public final class NewsNarrationTiming {
     private record Cue(int startOffset, int endOffset, long startMs, long endMs) { }
 
     /** 配音与对齐共用同一段文本；显式句号让服务端保留段落边界。 */
-    static List<String> spoken(JsonNode script) {
+    public static List<String> spoken(JsonNode script) {
         List<String> text = new ArrayList<>();
         for (JsonNode scene : script.path("scenes")) {
             text.add(sentence(scene.path("lead").asString("") + "。" + scene.path("body").asString("")));

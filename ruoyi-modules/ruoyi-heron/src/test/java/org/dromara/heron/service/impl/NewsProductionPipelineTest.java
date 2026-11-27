@@ -2,7 +2,7 @@ package org.dromara.heron.service.impl;
 
 import cn.hutool.core.util.EscapeUtil;
 import org.dromara.heron.domain.HeronBusinessException;
-import org.dromara.heron.service.impl.shared.production.NewsNarrationTiming;
+import org.dromara.heron.service.contract.NewsNarrationTiming;
 import org.dromara.heron.service.impl.shared.production.NewsProductionPipeline;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

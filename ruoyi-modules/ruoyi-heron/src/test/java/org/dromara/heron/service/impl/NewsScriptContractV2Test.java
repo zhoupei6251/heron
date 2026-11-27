@@ -1,6 +1,6 @@
 package org.dromara.heron.service.impl;
 
-import org.dromara.heron.service.impl.shared.support.NewsScriptContract;
+import org.dromara.heron.service.contract.NewsScriptContract;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;

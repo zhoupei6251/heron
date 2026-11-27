@@ -1,7 +1,7 @@
 package org.dromara.heron.service.impl.lane.databoard;
 
-import org.dromara.heron.service.impl.shared.support.StoryboardContract;
-import org.dromara.heron.service.impl.shared.support.StoryScriptAlignment;
+import org.dromara.heron.service.contract.StoryboardContract;
+import org.dromara.heron.service.contract.StoryScriptAlignment;
 import org.dromara.heron.domain.EditorialStory;
 import org.dromara.heron.service.impl.lane.databoard.DatasetFacts;
 import org.dromara.heron.service.impl.lane.databoard.DatasetTitleAuthor;

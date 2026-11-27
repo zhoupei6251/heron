@@ -1,5 +1,6 @@
 package org.dromara.heron.service.impl.shared.research;
 
+import org.dromara.heron.service.impl.shared.support.NewsDedup;
 import org.dromara.heron.agentscope.research.ResearchGrade;
 import org.dromara.heron.domain.HeronDataOpportunity;
 import org.dromara.heron.domain.HeronNewsCandidate;
