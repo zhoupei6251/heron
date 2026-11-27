@@ -11,6 +11,9 @@ public final class DeliveryFiles {
     public static final Duration CHECK_TIMEOUT = Duration.ofSeconds(240);
     public static final int SHEET_TILES = 6;
     public static final String VARS_FILE = "vars.json";
+    public static final String SHEET_FILE = "contact.png";
+    public static final String VOICE_FILE = "narration.mp3";
+    public static final String SUBTITLES_FILE = "subs.vtt";
     public static final String COMPOSITION_DIR = "composition";
     public static final String FONT_NAME = "NotoSansSC-Regular.otf";
     public static final int MIX_ATTEMPTS = 3;

@@ -1,6 +1,8 @@
 package org.dromara.heron.service.impl.shared.production;
 
 import org.dromara.heron.service.impl.shared.media.SubtitleBurn;
+import org.dromara.heron.service.impl.shared.quality.VideoSignalCheck;
+import org.dromara.heron.service.contract.ProductionGate;
 import org.dromara.heron.config.properties.HeronProductionProperties;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.bo.ProductionProcessBo;
@@ -23,6 +25,8 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -221,4 +225,54 @@ void writeSilentAudio(ProductionRunVo run, Path work, Path voice, double seconds
         }
         return JSON.readTree(result.stdout().substring(result.stdout().indexOf('{')));
     }
+
+    ProductionGate videoSignalGate(ProductionRunVo run, Path work, Path finalFile) {
+        double seconds = probeDuration(run, finalFile);
+        VideoSignalCheck.Result signal = VideoSignalCheck.run(processes, run, work, relative(work, finalFile), seconds);
+        Map<String, Object> measured = new TreeMap<>();
+        measured.put("blackSpans", signal.black().size());
+        measured.put("longestBlackSeconds", round2(signal.longestBlack()));
+        measured.put("freezeSpans", signal.freeze().size());
+        measured.put("longestFreezeSeconds", round2(signal.longestFreeze()));
+        measured.put("videoSeconds", round2(seconds));
+        VideoSignalCheck.Span black = VideoSignalCheck.blockingBlack(signal);
+        if (black != null) {
+            throw new HeronBusinessException(409, "news_video_black_frame",
+                "画面信号闸：成片第 " + round2(black.start()) + "–" + round2(black.end())
+                    + " 秒整段纯黑（" + round2(black.seconds()) + " 秒），画面上没有内容可讲");
+        }
+        String reason = signal.freeze().isEmpty()
+            ? "全片没有黑场与冻结段"
+            : "无黑场；检出冻结 " + signal.freeze().size() + " 段（最长 "
+                + round2(signal.longestFreeze()) + " 秒），冻结只记不拦";
+        return new ProductionGate("video_signal", FINAL_FILE + ":vf", reason, measured);
+    }
+
+    ProductionGate aigcMetadataGate(ProductionRunVo run, Path finalFile) {
+        Path work = work(run);
+        ProductionProcessVo probe = processes.run(run, new ProductionProcessBo("ffprobe",
+            List.of("-v", "error", "-show_entries", "format_tags=" + AIGC_TAG, "-of", "default=nw=1:nk=1",
+                relative(work, finalFile)), work, PROBE_TIMEOUT));
+        if (probe.exitCode() != 0 || !AIGC_STATEMENT.equals(probe.stdout().trim())) {
+            throw new HeronBusinessException(409, "news_aigc_metadata_missing", "成片缺少 AIGC 元数据声明，拒绝进入发布");
+        }
+        return new ProductionGate("aigc_metadata", FINAL_FILE + ":tags", "ffprobe 读回的 AIGC 文本与声明一致",
+            Map.of("aigcTag", true));
+    }
+
+    JsonNode decode(ProductionRunVo run, Path file) {
+        Path work = work(run);
+        return decodeFile(run, work, relative(work, file));
+    }
+
+
+    JsonNode decodeFile(ProductionRunVo run, Path work, String relativeFile) {
+        ProductionProcessVo result = processes.run(run, new ProductionProcessBo("ffprobe",
+            List.of("-v", "error", "-show_format", "-show_streams", "-of", "json", relativeFile), work, PROBE_TIMEOUT));
+        if (result.exitCode() != 0) {
+            throw new HeronBusinessException(409, "news_probe_failed", "ffprobe 读取成片失败");
+        }
+        return JSON.readTree(result.stdout().substring(result.stdout().indexOf('{')));
+    }
+
 }

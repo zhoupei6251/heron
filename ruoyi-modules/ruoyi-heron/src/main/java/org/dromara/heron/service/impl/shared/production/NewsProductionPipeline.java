@@ -117,8 +117,6 @@ public class NewsProductionPipeline {
     private static final Duration VOICE_TIMEOUT = Duration.ofSeconds(120);
     private static final Duration CHECK_TIMEOUT = Duration.ofSeconds(240);
     private static final String COMPOSITION_DIR = "composition";
-    private static final String VOICE_FILE = "narration.mp3";
-    private static final String SUBTITLES_FILE = "subs.vtt";
     private static final String SHEET_FILE = "contact.png";
     private static final String BURNED_FINAL_FILE = "final-burned.mp4";
     private static final int MIN_AUDIO_SECONDS = 30;
@@ -218,6 +216,10 @@ public class NewsProductionPipeline {
      */
     private NewsRenderStage renderStage() {
         return new NewsRenderStage(processes, properties, artifacts);
+    }
+
+    private NewsRepairStage repairStage() {
+        return new NewsRepairStage(processes, newsProperties, renderStage(), qualityStage());
     }
 
     private NewsDirectorExecutionStage directorExecutionStage() {
@@ -436,7 +438,7 @@ public class NewsProductionPipeline {
         long renderMs = (System.nanoTime() - renderStartedAt) / 1_000_000L;
         gates.add(renderGate(work.resolve(RAW_FILE), renderMs, audioSeconds));
         int[] canvas = profile == null ? templateSize(templateDir) : new int[]{profile.width(), profile.height()};
-        gates.add(decodeGate(decode(run, work.resolve(RAW_FILE)), audioSeconds, canvas[0], canvas[1]));
+        gates.add(decodeGate(renderStage().decode(run, work.resolve(RAW_FILE)), audioSeconds, canvas[0], canvas[1]));
 
         stages.beginStage(run, "finalize", 85);
         var audio = new NewsAudioStage(processes, properties).mixAndTag(run, work, timeline.get(timeline.size() - 1), sound.bed(), renderScript,
@@ -446,10 +448,10 @@ public class NewsProductionPipeline {
         if (burnedSubtitles != null) {
             gates.add(SubtitleBurn.verify(processes, run, work, RAW_FILE, FINAL_FILE, burnedSubtitles));
         }
-        gates.add(aigcMetadataGate(run, finalFile));
+        gates.add(renderStage().aigcMetadataGate(run, finalFile));
         Path sheet = renderStage().contactSheet(run, work, finalFile, work.resolve(SHEET_FILE), samples);
         gates.add(visualGate(check, sheet));
-        gates.add(videoSignalGate(run, work, finalFile));
+        gates.add(renderStage().videoSignalGate(run, work, finalFile));
         NewsCover.Result cover = newsProperties.getCover().isEnabled()
             ? NewsCover.create(processes, run, work, finalFile, canvas[0], canvas[1], timeline.get(0)) : null;
         if (cover != null) {
@@ -483,7 +485,7 @@ public class NewsProductionPipeline {
                             visualRework.put("planner", choice.isPresent() ? "agentscope" : "rules_after_agent_failed");
                         }
                         visualRework.set("patch", JSON.valueToTree(patch));
-                        var repair = renderRepair(run, work, profile, composition, script, renderScript, dataset, shots,
+                        var repair = repairStage().renderRepair(run, work, profile, composition, script, renderScript, dataset, shots,
                             samples, patch, finalFile, burnedSubtitles, audioSeconds, subtitles, gates, timeline.getFirst());
                         visualRework.set("after", repair.report().path("screenshot"));
                         if (DirectorVisualRework.accepted(repair.report())) {
@@ -609,59 +611,7 @@ public class NewsProductionPipeline {
 
     /** 叙事母版的镜头任务卡增补：整片选了结构，每个镜头要知道自己在结构里的位置。 */
 
-    private record ReworkedVideo(Path finalFile, Path sheet, Path composition, String checks, JsonNode report,
-                                 NewsCover.Result cover) { }
 
-    private ReworkedVideo renderRepair(ProductionRunVo run, Path work, ProfileRegistry.Profile profile,
-                                       Path originalComposition, JsonNode script, JsonNode renderScript, JsonNode dataset,
-                                       List<DirectorPipeline.Shot> shots, List<DirectorVisualRework.Sample> samples,
-                                       DirectorVisualRework.Patch patch, Path originalFinal, SubtitleBurn.Prepared burn,
-                                       double audioSeconds, String subtitles, List<ProductionGate> originalGates,
-                                       NewsNarrationTiming.Span first) throws IOException {
-        Path attempt = Files.createDirectory(work.resolve("visual-rework"));
-        Path composition = DirectorPipeline.prepare(attempt, profile);
-        Files.copy(originalComposition.resolve(VOICE_FILE), composition.resolve(VOICE_FILE));
-        Files.copy(originalComposition.resolve(SUBTITLES_FILE), composition.resolve(SUBTITLES_FILE));
-        if (burn != null) Files.copy(burn.file(), composition.resolve(burn.file().getFileName()));
-        for (String image : shots.stream().map(DirectorPipeline.Shot::image).filter(name -> !name.isBlank()).distinct().toList()) {
-            Files.copy(originalComposition.resolve(image), composition.resolve(image));
-        }
-        // 返工沿用 Agent 创作的镜头 HTML：只重排问题镜头的版式，其余镜头保持 Agent 原作
-        boolean agentShots = Files.isDirectory(originalComposition.resolve("shots"));
-        if (agentShots) {
-            copyDirectory(originalComposition.resolve("shots"), composition.resolve("shots"));
-        }
-        DirectorPipeline.compose(composition, profile, renderScript, dataset, shots, patch, agentShots);
-        String component = relative(work, composition);
-        JsonNode check = renderStage().checkComposition(run, work, component);
-        Path raw = attempt.resolve(RAW_FILE);
-        long began = System.nanoTime();
-        renderStage().render(run, work, false, component, relative(work, raw));
-        long renderMs = (System.nanoTime() - began) / 1_000_000;
-        Path finalFile = attempt.resolve(FINAL_FILE);
-        List<ProductionGate> checked = new ArrayList<>(originalGates.stream().filter(gate -> !Set.of("render", "decode", "subtitles_burn",
-            "aigc_metadata", "visual", "video_signal", "cover", "aigc_visible").contains(gate.gate())).toList());
-        checked.add(renderGate(raw, renderMs, audioSeconds));
-        checked.add(decodeGate(decode(run, raw), audioSeconds, profile.width(), profile.height()));
-        renderStage().remuxRepair(run, work, raw, originalFinal, finalFile, burn);
-        decodeGate(decode(run, finalFile), audioSeconds, profile.width(), profile.height());
-        if (burn != null) {
-            checked.add(SubtitleBurn.verify(processes, run, work, relative(work, raw), relative(work, finalFile), burn));
-        }
-        checked.add(aigcMetadataGate(run, finalFile));
-        Path sheet = renderStage().contactSheet(run, work, finalFile, attempt.resolve(SHEET_FILE), samples);
-        checked.add(visualGate(check, sheet));
-        checked.add(videoSignalGate(run, work, finalFile));
-        checked.add(aigcVisibleGate(check, composition));
-        NewsCover.Result cover = newsProperties.getCover().isEnabled()
-            ? NewsCover.create(processes, run, work, finalFile, profile.width(), profile.height(), first, attempt) : null;
-        if (cover != null) checked.add(cover.gate());
-        checked.sort(java.util.Comparator.comparing(ProductionGate::gate));
-        String checks = gateJson(checked);
-        String report = qualityStage().qualityReport(run, script, dataset, checks, subtitles, sheet, profile);
-        return new ReworkedVideo(finalFile, sheet, composition, checks, report == null ? JsonNodeFactory.instance.objectNode()
-            : JSON.readTree(report), cover);
-    }
 
 
 
@@ -710,27 +660,6 @@ public class NewsProductionPipeline {
      * 这样的片不该走到审稿人面前（渲染已经跑完，拦下来不多花渲染的钱，只省下人工）。
      * 冻结帧不一样——静帧有时是刻意的表达，而且阈值需要先收一段量，暂不拦，只把数字记进 checks。
      */
-    private ProductionGate videoSignalGate(ProductionRunVo run, Path work, Path finalFile) {
-        double seconds = renderStage().probeDuration(run, finalFile);
-        VideoSignalCheck.Result signal = VideoSignalCheck.run(processes, run, work, relative(work, finalFile), seconds);
-        Map<String, Object> measured = new TreeMap<>();
-        measured.put("blackSpans", signal.black().size());
-        measured.put("longestBlackSeconds", round2(signal.longestBlack()));
-        measured.put("freezeSpans", signal.freeze().size());
-        measured.put("longestFreezeSeconds", round2(signal.longestFreeze()));
-        measured.put("videoSeconds", round2(seconds));
-        VideoSignalCheck.Span black = VideoSignalCheck.blockingBlack(signal);
-        if (black != null) {
-            throw new HeronBusinessException(409, "news_video_black_frame",
-                "画面信号闸：成片第 " + round2(black.start()) + "–" + round2(black.end())
-                    + " 秒整段纯黑（" + round2(black.seconds()) + " 秒），画面上没有内容可讲");
-        }
-        String reason = signal.freeze().isEmpty()
-            ? "全片没有黑场与冻结段"
-            : "无黑场；检出冻结 " + signal.freeze().size() + " 段（最长 "
-                + round2(signal.longestFreeze()) + " 秒），冻结只记不拦";
-        return new ProductionGate("video_signal", FINAL_FILE + ":vf", reason, measured);
-    }
 
 
     /** 模板没写 supportedSceneTypes 时返回空集，表示不做类型约束（老模板）。 */
@@ -1046,31 +975,6 @@ public class NewsProductionPipeline {
 
 
 
-
-    private JsonNode decode(ProductionRunVo run, Path file) {
-        Path work = work(run);
-        return decodeFile(run, work, relative(work, file));
-    }
-
-    private JsonNode decodeFile(ProductionRunVo run, Path work, String relativeFile) {
-        ProductionProcessVo result = processes.run(run, new ProductionProcessBo("ffprobe",
-            List.of("-v", "error", "-show_format", "-show_streams", "-of", "json", relativeFile), work, PROBE_TIMEOUT));
-        if (result.exitCode() != 0) {
-            throw new HeronBusinessException(409, "news_probe_failed", "ffprobe 读取成片失败");
-        }
-        return JSON.readTree(result.stdout().substring(result.stdout().indexOf('{')));
-    }
-    private ProductionGate aigcMetadataGate(ProductionRunVo run, Path finalFile) {
-        Path work = work(run);
-        ProductionProcessVo probe = processes.run(run, new ProductionProcessBo("ffprobe",
-            List.of("-v", "error", "-show_entries", "format_tags=" + AIGC_TAG, "-of", "default=nw=1:nk=1",
-                relative(work, finalFile)), work, PROBE_TIMEOUT));
-        if (probe.exitCode() != 0 || !AIGC_STATEMENT.equals(probe.stdout().trim())) {
-            throw new HeronBusinessException(409, "news_aigc_metadata_missing", "成片缺少 AIGC 元数据声明，拒绝进入发布");
-        }
-        return new ProductionGate("aigc_metadata", FINAL_FILE + ":tags", "ffprobe 读回的 AIGC 文本与声明一致",
-            Map.of("aigcTag", true));
-    }
 
     /** 稳定 scene_id 对应的零基下标；不存在或脚本形态畸形返回 -1。 */
     public static int sceneIndex(JsonNode script, String sceneId) {
