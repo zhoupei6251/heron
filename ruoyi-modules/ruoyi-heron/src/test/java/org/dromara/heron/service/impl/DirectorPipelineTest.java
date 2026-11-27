@@ -2,7 +2,7 @@ package org.dromara.heron.service.impl;
 
 import org.dromara.heron.config.HeronProductionProperties;
 import org.dromara.heron.domain.HeronBusinessException;
-import org.dromara.heron.domain.ProductionBizType;
+import org.dromara.heron.enums.ProductionBizType;
 import org.dromara.heron.service.impl.shared.production.DirectorPipeline;
 import org.dromara.heron.service.impl.shared.production.DirectorVisualRework;
 import org.dromara.heron.service.impl.shared.production.NewsNarrationTiming;

@@ -2,10 +2,10 @@ package org.dromara.heron.service;
 
 import org.dromara.heron.config.HeronProductionProperties;
 import org.dromara.heron.domain.HeronBusinessException;
-import org.dromara.heron.domain.ProductionBizType;
+import org.dromara.heron.enums.ProductionBizType;
 import org.dromara.heron.domain.vo.ProductionArtifactVo;
 import org.dromara.heron.domain.vo.ProductionRunVo;
-import org.dromara.heron.service.impl.ProductionArtifactService;
+import org.dromara.heron.service.impl.shared.production.ProductionArtifactService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -14,7 +14,6 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;

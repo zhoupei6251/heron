@@ -2,6 +2,7 @@ package org.dromara.heron.service.impl;
 
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.vo.ProductionRunVo;
+import org.dromara.heron.enums.ProductionBizType;
 import org.dromara.heron.service.impl.lane.databoard.DatasetScriptAuthor;
 import org.dromara.heron.service.impl.lane.databoard.DatasetTitleAuthor;
 import org.dromara.heron.service.impl.lane.trend.TrendAnalysis;
@@ -138,7 +139,7 @@ class DatasetTrendScriptAuthorTest {
             + "\"storyAngle\":\"先立区间，再讲斜率\"},"
             + "\"selection\":{\"candidateId\":1,\"dataSourceKey\":\"sample-attention\",\"digest\":false,"
             + "\"templateId\":\"news-trend-9x16\",\"storyAngle\":\"先立区间，再讲斜率\",\"sourceEvidenceIds\":[]}}";
-        return new ProductionRunVo(1L, org.dromara.heron.domain.ProductionBizType.news_explainer, 1L, 1L, 1,
+        return new ProductionRunVo(1L, ProductionBizType.news_explainer, 1L, 1L, 1,
             "token", input);
     }
 

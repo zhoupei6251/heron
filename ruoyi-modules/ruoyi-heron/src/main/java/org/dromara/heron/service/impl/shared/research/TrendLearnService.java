@@ -6,7 +6,7 @@ import org.dromara.heron.agentscope.agent.TrendLearningAgent;
 import org.dromara.heron.config.HeronNewsProperties;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.HeronTrendVideo;
-import org.dromara.heron.domain.TrendLearnState;
+import org.dromara.heron.enums.TrendLearnState;
 import org.dromara.heron.domain.TrendTechniqueCard;
 import org.dromara.heron.mapper.HeronTrendVideoMapper;
 import org.dromara.heron.service.impl.shared.media.ReferenceVideoDownloader;

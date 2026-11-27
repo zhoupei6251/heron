@@ -3,7 +3,7 @@ package org.dromara.heron.service.impl.shared.production;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.dromara.heron.domain.HeronBusinessException;
-import org.dromara.heron.domain.ProductionBizType;
+import org.dromara.heron.enums.ProductionBizType;
 import org.dromara.heron.service.impl.shared.support.ModelJson;
 import org.dromara.heron.service.impl.shared.support.OpenAiModelClient;
 import org.springframework.stereotype.Service;

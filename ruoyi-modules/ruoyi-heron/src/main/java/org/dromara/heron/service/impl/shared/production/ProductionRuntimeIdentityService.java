@@ -1,7 +1,7 @@
 package org.dromara.heron.service.impl.shared.production;
 
 import org.dromara.heron.domain.HeronTaskStep;
-import org.dromara.heron.domain.ProductionStatus;
+import org.dromara.heron.enums.ProductionStatus;
 import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.mapper.HeronTaskStepMapper;
 import org.springframework.stereotype.Service;

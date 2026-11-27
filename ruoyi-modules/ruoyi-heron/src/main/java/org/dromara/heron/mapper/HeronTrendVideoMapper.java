@@ -3,7 +3,7 @@ package org.dromara.heron.mapper;
 import org.dromara.common.mybatis.core.mapper.BaseMapperPlus;
 import org.dromara.common.mybatis.core.query.QueryBuilder;
 import org.dromara.heron.domain.HeronTrendVideo;
-import org.dromara.heron.domain.TrendLearnState;
+import org.dromara.heron.enums.TrendLearnState;
 import org.dromara.heron.domain.vo.TrendVideoVo;
 
 import java.util.List;

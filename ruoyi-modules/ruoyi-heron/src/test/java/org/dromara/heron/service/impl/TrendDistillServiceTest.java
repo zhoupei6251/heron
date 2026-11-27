@@ -3,6 +3,7 @@ package org.dromara.heron.service.impl;
 import org.dromara.heron.config.HeronNewsProperties;
 import org.dromara.heron.config.HeronProductionProperties;
 import org.dromara.heron.domain.HeronBusinessException;
+import org.dromara.heron.enums.ProductionBizType;
 import org.dromara.heron.service.impl.shared.production.ProfileRegistry;
 import org.dromara.heron.service.impl.shared.research.TrendDistillService;
 import org.dromara.heron.service.impl.shared.research.TrendLearnDocuments;
@@ -63,7 +64,7 @@ class TrendDistillServiceTest {
         // -draft 目录不被 ProfileRegistry 认：未过审资产不进生产线
         assertThrows(HeronBusinessException.class,
             () -> new ProfileRegistry(profileProperties()).load(
-                org.dromara.heron.domain.ProductionBizType.news_explainer, "neon-pulse-draft",
+                ProductionBizType.news_explainer, "neon-pulse-draft",
                 ProfileRegistry.DEFAULT_VOICE));
     }
 

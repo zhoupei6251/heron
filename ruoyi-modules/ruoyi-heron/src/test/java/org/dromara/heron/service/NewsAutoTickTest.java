@@ -2,8 +2,8 @@ package org.dromara.heron.service;
 
 import org.dromara.heron.config.HeronNewsProperties;
 import org.dromara.heron.mapper.*;
-import org.dromara.heron.service.impl.NewsAutoService;
-import org.dromara.heron.service.impl.NewsCandidateScreener;import org.dromara.heron.support.NewsMysqlTestSupport;
+import org.dromara.heron.service.impl.shared.production.NewsAutoService;
+import org.dromara.heron.service.impl.shared.research.NewsCandidateScreener;import org.dromara.heron.support.NewsMysqlTestSupport;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -70,13 +70,13 @@ class NewsAutoTickTest extends NewsMysqlTestSupport {
             org.mockito.Mockito.mock(org.dromara.heron.mapper.HeronDataOpportunityMapper.class),
             org.mockito.Mockito.mock(org.dromara.heron.mapper.HeronDataSourceMapper.class),
             maintenance, memoryPause(), noModelScreener(),
-            org.mockito.Mockito.mock(org.dromara.heron.service.impl.EditorialDecisionService.class),
-            org.mockito.Mockito.mock(org.dromara.heron.service.impl.NewsProductionDomain.class),
-            org.mockito.Mockito.mock(org.dromara.heron.service.impl.EditorialLineEditor.class),
-            org.mockito.Mockito.mock(org.dromara.heron.service.impl.DatasetRouter.class),
-            org.mockito.Mockito.mock(org.dromara.heron.service.impl.StrategyReferenceService.class),
-            org.mockito.Mockito.mock(org.dromara.heron.service.impl.KnowledgeCandidateCollector.class),
-            org.mockito.Mockito.mock(org.dromara.heron.service.impl.StoryRewriter.class),
+            org.mockito.Mockito.mock(org.dromara.heron.service.impl.shared.research.EditorialDecisionService.class),
+            org.mockito.Mockito.mock(org.dromara.heron.service.impl.shared.production.NewsProductionDomain.class),
+            org.mockito.Mockito.mock(org.dromara.heron.service.impl.shared.research.EditorialLineEditor.class),
+            org.mockito.Mockito.mock(org.dromara.heron.service.impl.lane.databoard.DatasetRouter.class),
+            org.mockito.Mockito.mock(org.dromara.heron.service.impl.shared.research.StrategyReferenceService.class),
+            org.mockito.Mockito.mock(org.dromara.heron.service.impl.lane.knowledge.KnowledgeCandidateCollector.class),
+            org.mockito.Mockito.mock(org.dromara.heron.service.impl.shared.production.StoryRewriter.class),
             clock);
     }
 

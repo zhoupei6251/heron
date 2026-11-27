@@ -2,6 +2,7 @@ package org.dromara.heron.service.impl;
 
 import com.sun.net.httpserver.HttpServer;
 import org.dromara.heron.domain.vo.ProductionRunVo;
+import org.dromara.heron.enums.ProductionBizType;
 import org.dromara.heron.service.impl.lane.databoard.DatasetVisualFocus;
 import org.dromara.heron.service.impl.shared.production.ProductionUsageService;
 import org.dromara.heron.service.impl.shared.quality.QualityCriteria;
@@ -103,7 +104,7 @@ class QualityReviewerTest {
     }
 
     private static ProductionRunVo run() {
-        return new ProductionRunVo(1L, org.dromara.heron.domain.ProductionBizType.news_explainer, 1L,
+        return new ProductionRunVo(1L, ProductionBizType.news_explainer, 1L,
             1900000000000000001L, 1, "token", "{}");
     }
 

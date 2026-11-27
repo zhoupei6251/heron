@@ -1,4 +1,4 @@
-package org.dromara.heron.domain;
+package org.dromara.heron.enums;
 
 import java.util.List;
 
@@ -24,7 +24,11 @@ public enum ProductionBizType {
      */
     music_video;
 
-    /** 共用新闻流水线的四条线。 */
+    /**
+     * 共用新闻流水线的四条线。
+     *
+     * @return 不含 {@link #music_video} 的固定线列表
+     */
     public static List<ProductionBizType> videoLanes() {
         return List.of(news_explainer, data_board, trend_insight, knowledge_explainer);
     }
@@ -72,10 +76,20 @@ public enum ProductionBizType {
         return this == music_video ? null : "newsProductionDomain";
     }
 
+    /**
+     * 提交/生成该业务线作品所需的权限串。
+     *
+     * @return Sa-Token 权限标识
+     */
     public String generatePermission() {
         return this == music_video ? "heron:musicVideo:generate" : "heron:newsWork:generate";
     }
 
+    /**
+     * 管理该业务线全部作品所需的权限串。
+     *
+     * @return Sa-Token 权限标识
+     */
     public String allPermission() {
         return this == music_video ? "heron:musicVideo:all" : "heron:newsWork:all";
     }

@@ -3,7 +3,7 @@ package org.dromara.heron.mapper;
 import org.dromara.common.mybatis.core.mapper.BaseMapperPlus;
 import org.dromara.common.mybatis.core.query.QueryBuilder;
 import org.dromara.heron.domain.HeronProductionLane;
-import org.dromara.heron.domain.ProductionBizType;
+import org.dromara.heron.enums.ProductionBizType;
 import org.dromara.heron.domain.vo.ProductionLaneVo;
 
 public interface HeronProductionLaneMapper extends BaseMapperPlus<HeronProductionLane, ProductionLaneVo> {

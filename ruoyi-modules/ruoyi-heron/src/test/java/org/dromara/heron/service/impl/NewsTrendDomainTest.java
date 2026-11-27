@@ -6,7 +6,7 @@ import org.dromara.heron.domain.EditorialSelection;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.HeronProductionTask;
 import org.dromara.heron.domain.HeronVideoVersion;
-import org.dromara.heron.domain.ProductionBizType;
+import org.dromara.heron.enums.ProductionBizType;
 import org.dromara.heron.domain.vo.ProductionArtifactVo;
 import org.dromara.heron.service.impl.shared.production.NewsProductionDomain;
 import org.junit.jupiter.api.BeforeAll;

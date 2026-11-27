@@ -4,7 +4,7 @@ import org.dromara.common.core.constant.SystemConstants;
 import org.dromara.common.mybatis.core.page.PageQuery;
 import org.dromara.heron.domain.HeronAccessException;
 import org.dromara.heron.domain.HeronBusinessException;
-import org.dromara.heron.domain.ProductionBizType;
+import org.dromara.heron.enums.ProductionBizType;
 import org.dromara.heron.domain.bo.ProductionFailureBo;
 import org.dromara.heron.domain.bo.ProductionQueryBo;
 import org.dromara.heron.domain.bo.ProductionSubmitBo;

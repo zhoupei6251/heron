@@ -2,7 +2,7 @@ package org.dromara.heron.service.impl;
 
 import org.dromara.heron.domain.EditorialStory;
 import org.dromara.heron.domain.HeronDataSource;
-import org.dromara.heron.domain.ProductionBizType;
+import org.dromara.heron.enums.ProductionBizType;
 import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.mapper.HeronDataSourceMapper;
 import org.dromara.heron.mapper.HeronDatasetUsageMapper;

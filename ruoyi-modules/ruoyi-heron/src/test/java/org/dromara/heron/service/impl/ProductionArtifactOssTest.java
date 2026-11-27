@@ -8,7 +8,7 @@ import org.dromara.common.oss.model.Options;
 import org.dromara.common.oss.model.PutObjectResult;
 import org.dromara.heron.config.HeronProductionProperties;
 import org.dromara.heron.domain.HeronBusinessException;
-import org.dromara.heron.domain.ProductionBizType;
+import org.dromara.heron.enums.ProductionBizType;
 import org.dromara.heron.domain.vo.ProductionArtifactVo;
 import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.service.impl.shared.production.ProductionArtifactService;

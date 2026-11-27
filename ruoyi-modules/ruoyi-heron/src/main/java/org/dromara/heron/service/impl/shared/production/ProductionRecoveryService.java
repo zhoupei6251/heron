@@ -2,8 +2,8 @@ package org.dromara.heron.service.impl.shared.production;
 
 import lombok.extern.slf4j.Slf4j;
 import org.dromara.heron.domain.HeronProductionTask;
-import org.dromara.heron.domain.ProductionBizType;
-import org.dromara.heron.domain.ProductionStatus;
+import org.dromara.heron.enums.ProductionBizType;
+import org.dromara.heron.enums.ProductionStatus;
 import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.mapper.HeronProductionTaskMapper;
 import org.dromara.heron.service.IProductionExecutionService;

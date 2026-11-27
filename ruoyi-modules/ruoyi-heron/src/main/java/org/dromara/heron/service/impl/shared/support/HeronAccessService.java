@@ -3,7 +3,7 @@ package org.dromara.heron.service.impl.shared.support;
 import cn.dev33.satoken.stp.StpUtil;
 import org.dromara.common.satoken.utils.LoginHelper;
 import org.dromara.heron.domain.HeronAccessException;
-import org.dromara.heron.domain.ProductionBizType;
+import org.dromara.heron.enums.ProductionBizType;
 import org.springframework.stereotype.Service;
 
 /**

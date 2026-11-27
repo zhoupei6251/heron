@@ -8,7 +8,7 @@ import org.dromara.common.mybatis.core.query.QueryBuilder;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.HeronPublishInventory;
 import org.dromara.heron.domain.HeronVideoVersion;
-import org.dromara.heron.domain.ProductionBizType;
+import org.dromara.heron.enums.ProductionBizType;
 import org.dromara.heron.domain.bo.PublishInventoryQuery;
 import org.dromara.heron.domain.vo.PublishInventoryVo;
 import org.dromara.heron.domain.vo.PublishReservationVo;

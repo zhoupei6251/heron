@@ -8,7 +8,7 @@ import org.dromara.heron.domain.EditorialStory;
 import org.dromara.heron.domain.HeronDataOpportunity;
 import org.dromara.heron.domain.HeronDataSource;
 import org.dromara.heron.domain.HeronNewsCandidate;
-import org.dromara.heron.domain.ProductionBizType;
+import org.dromara.heron.enums.ProductionBizType;
 import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.service.impl.lane.databoard.DatasetRouter;
 import org.dromara.heron.service.impl.lane.databoard.DatasetStoryAngle;

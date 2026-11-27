@@ -1,12 +1,12 @@
 package org.dromara.heron.config;
 
 import org.dromara.heron.domain.HeronBusinessException;
-import org.dromara.heron.domain.ProductionBizType;
+import org.dromara.heron.enums.ProductionBizType;
 import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.service.IProductionExecutionService;
 import org.dromara.heron.service.IProductionPipeline;
-import org.dromara.heron.service.impl.FrozenContextService;
-import org.dromara.heron.service.impl.NewsProductionPipeline;
+import org.dromara.heron.service.impl.shared.production.FrozenContextService;
+import org.dromara.heron.service.impl.shared.production.NewsProductionPipeline;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 

@@ -3,8 +3,8 @@ package org.dromara.heron.domain.vo;
 import io.github.linpeilie.annotations.AutoMapper;
 import lombok.Data;
 import org.dromara.heron.domain.HeronProductionTask;
-import org.dromara.heron.domain.ProductionBizType;
-import org.dromara.heron.domain.ProductionStatus;
+import org.dromara.heron.enums.ProductionBizType;
+import org.dromara.heron.enums.ProductionStatus;
 
 import java.io.Serial;
 import java.io.Serializable;
@@ -25,16 +25,22 @@ public class ProductionTaskVo implements Serializable {
 
     private ProductionBizType bizType;
 
+    /** 业务对象 id；新闻视频线为作品 id。 */
     private Long bizId;
 
+    /** 版本 id。 */
     private Long versionId;
 
+    /** 任务状态：queued / running / cancelling / succeeded / failed / cancelled。 */
     private ProductionStatus status;
 
+    /** 当前阶段名。 */
     private String stage;
 
+    /** 进度 0~100；阶段开始时写 0~99，成功完成写 100。 */
     private Integer progress;
 
+    /** 第几次执行；每次领取递增。 */
     private Integer attemptNo;
 
     private LocalDateTime startedAt;
@@ -45,9 +51,12 @@ public class ProductionTaskVo implements Serializable {
 
     private String errorReason;
 
+    /** 阶段轨迹，详情查询时拼装。 */
     private List<ProductionStepVo> steps;
 
+    /** 外部调用用量，详情查询时拼装。 */
     private List<ProductionUsageVo> usage;
 
+    /** 任务视图不返回产物，当前恒为空列表；成功产物在版本详情里。 */
     private List<ProductionFileVo> artifacts;
 }

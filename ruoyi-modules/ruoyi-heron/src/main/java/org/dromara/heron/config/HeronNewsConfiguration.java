@@ -1,16 +1,16 @@
 package org.dromara.heron.config;
 
 import org.dromara.heron.service.INewsSourceService;
-import org.dromara.heron.service.impl.ApacheNewsTransport;
-import org.dromara.heron.service.impl.DataOpportunityRunner;
-import org.dromara.heron.service.impl.DataOpportunityService;
-import org.dromara.heron.service.impl.NewsAutoRunner;
-import org.dromara.heron.service.impl.NewsAutoService;
-import org.dromara.heron.service.impl.NewsCleanupRunner;
-import org.dromara.heron.service.impl.NewsSourceRunner;
-import org.dromara.heron.service.impl.NewsWorkServiceImpl;
-import org.dromara.heron.service.impl.TrendCollectRunner;
-import org.dromara.heron.service.impl.TrendCollectService;
+import org.dromara.heron.service.impl.shared.source.ApacheNewsTransport;
+import org.dromara.heron.service.impl.shared.research.DataOpportunityRunner;
+import org.dromara.heron.service.impl.shared.research.DataOpportunityService;
+import org.dromara.heron.service.impl.shared.production.NewsAutoRunner;
+import org.dromara.heron.service.impl.shared.production.NewsAutoService;
+import org.dromara.heron.service.impl.shared.production.NewsCleanupRunner;
+import org.dromara.heron.service.impl.shared.research.NewsSourceRunner;
+import org.dromara.heron.service.impl.shared.production.NewsWorkServiceImpl;
+import org.dromara.heron.service.impl.shared.research.TrendCollectRunner;
+import org.dromara.heron.service.impl.shared.research.TrendCollectService;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -42,7 +42,7 @@ public class HeronNewsConfiguration {
     @Bean
     @ConditionalOnProperty(prefix = "heron.news", name = "auto-enabled", havingValue = "true")
     public NewsAutoRunner newsAutoRunner(NewsAutoService auto, HeronNewsProperties news,
-                                         org.dromara.heron.service.impl.PublishScheduler publisher,
+                                         org.dromara.heron.service.impl.shared.publish.PublishScheduler publisher,
                                          @Qualifier("scheduledExecutorService") ScheduledExecutorService scheduler) {
         return new NewsAutoRunner(auto, news, publisher, scheduler);
     }

@@ -1,11 +1,11 @@
 package org.dromara.heron.service;
 
 import org.dromara.common.core.constant.SystemConstants;
-import org.dromara.heron.domain.ProductionBizType;
+import org.dromara.heron.enums.ProductionBizType;
 import org.dromara.heron.domain.bo.ProductionSubmitBo;
 import org.dromara.heron.domain.vo.ProductionReceiptVo;
 import org.dromara.heron.domain.vo.ProductionRunVo;
-import org.dromara.heron.service.impl.ProductionUsageService;
+import org.dromara.heron.service.impl.shared.production.ProductionUsageService;
 import org.dromara.heron.support.HeronMysqlTestSupport;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;

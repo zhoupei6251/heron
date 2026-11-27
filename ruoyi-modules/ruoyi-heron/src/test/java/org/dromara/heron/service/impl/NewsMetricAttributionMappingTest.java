@@ -4,7 +4,7 @@ import org.dromara.common.core.utils.SpringUtils;
 import org.dromara.heron.config.HeronProductionProperties;
 import org.dromara.heron.domain.EditorialSelection;
 import org.dromara.heron.domain.HeronNewsWork;
-import org.dromara.heron.domain.ProductionBizType;
+import org.dromara.heron.enums.ProductionBizType;
 import org.dromara.heron.domain.bo.ProductionSubmitBo;
 import org.dromara.heron.mapper.HeronNewsMetricMapper;
 import org.dromara.heron.service.impl.lane.databoard.DatasetSignal;

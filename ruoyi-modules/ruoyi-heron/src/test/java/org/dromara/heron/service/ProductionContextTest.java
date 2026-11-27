@@ -3,7 +3,7 @@ package org.dromara.heron.service;
 import org.dromara.heron.domain.FrozenContext;
 import org.dromara.heron.domain.vo.NewsWorkVo;
 import org.dromara.heron.domain.vo.ProductionReceiptVo;
-import org.dromara.heron.service.impl.FrozenContextService;
+import org.dromara.heron.service.impl.shared.production.FrozenContextService;
 import org.dromara.heron.domain.bo.NewsGenerateBo;
 import org.dromara.heron.support.NewsMysqlTestSupport;
 import org.junit.jupiter.api.DisplayName;

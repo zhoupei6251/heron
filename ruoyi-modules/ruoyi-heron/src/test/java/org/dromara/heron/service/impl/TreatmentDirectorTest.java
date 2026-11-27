@@ -1,7 +1,7 @@
 package org.dromara.heron.service.impl;
 
 import org.dromara.heron.domain.HeronBusinessException;
-import org.dromara.heron.domain.vo.ProductionRunVo;
+import org.dromara.heron.enums.ProductionBizType;
 import org.dromara.heron.service.impl.shared.production.DirectorPipeline;
 import org.dromara.heron.service.impl.shared.production.NewsNarrationTiming;
 import org.dromara.heron.service.impl.shared.production.ProfileRegistry;
@@ -11,11 +11,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import tools.jackson.databind.json.JsonMapper;
 
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -77,7 +75,7 @@ class TreatmentDirectorTest {
         var properties = new org.dromara.heron.config.HeronProductionProperties();
         properties.setNewsProfile(Path.of("../..").toAbsolutePath().normalize().resolve("data/profiles"));
         var profile = new ProfileRegistry(properties).load(
-            org.dromara.heron.domain.ProductionBizType.data_board, "data-board", ProfileRegistry.DEFAULT_VOICE);
+            ProductionBizType.data_board, "data-board", ProfileRegistry.DEFAULT_VOICE);
         var script = JSON.readTree("""
             {"title":"测试","scenes":[{"lead":"一","body":"甲"},{"lead":"二","body":"乙"}]}
             """);

@@ -2,13 +2,13 @@ package org.dromara.heron.service;
 
 import cn.hutool.crypto.digest.DigestUtil;
 import org.dromara.heron.domain.HeronBusinessException;
-import org.dromara.heron.domain.ProductionBizType;
+import org.dromara.heron.enums.ProductionBizType;
 import org.dromara.heron.domain.vo.ProductionRunVo;
-import org.dromara.heron.service.impl.NewsArticleBody;
-import org.dromara.heron.service.impl.NewsModelScriptAuthor;
-import org.dromara.heron.service.impl.OpenAiModelClient;
-import org.dromara.heron.service.impl.NewsScriptContract;
-import org.dromara.heron.service.impl.NewsSourceFetcher;
+import org.dromara.heron.service.impl.lane.news.NewsArticleBody;
+import org.dromara.heron.service.impl.lane.news.NewsModelScriptAuthor;
+import org.dromara.heron.service.impl.shared.support.OpenAiModelClient;
+import org.dromara.heron.service.impl.lane.news.NewsScriptContract;
+import org.dromara.heron.service.impl.shared.research.NewsSourceFetcher;
 import org.dromara.heron.service.ModelClientTest.ConfigStub;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -134,7 +134,7 @@ class NewsScriptContractTest {
 
     /** 正文由冻结层提供：单测里用假 mapper（读不到已冻结正文）让它走「抓取后冻结」这条真实路径。 */
     private static NewsModelScriptAuthor author(ScriptClient client) {
-        return new NewsModelScriptAuthor(client, new org.dromara.heron.service.impl.FrozenArticleService(
+        return new NewsModelScriptAuthor(client, new org.dromara.heron.service.impl.shared.production.FrozenArticleService(
             org.mockito.Mockito.mock(org.dromara.heron.mapper.HeronProductionArtifactMapper.class),
             new StubFetcher()), new org.dromara.heron.config.HeronProductionProperties());
     }

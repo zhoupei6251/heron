@@ -2,7 +2,7 @@ package org.dromara.heron.service;
 
 import org.dromara.common.json.utils.JsonUtils;
 import org.dromara.heron.domain.HeronBusinessException;
-import org.dromara.heron.domain.ProductionBizType;
+import org.dromara.heron.enums.ProductionBizType;
 import org.dromara.heron.domain.bo.*;
 import org.dromara.heron.domain.vo.*;
 import org.dromara.heron.support.NewsMysqlTestSupport;

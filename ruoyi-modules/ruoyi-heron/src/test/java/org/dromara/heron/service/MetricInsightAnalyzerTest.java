@@ -1,8 +1,8 @@
 package org.dromara.heron.service;
 
 import org.dromara.heron.domain.vo.NewsPerformanceInsightVo;
-import org.dromara.heron.service.impl.MetricInsightAnalyzer;
-import org.dromara.heron.service.impl.MetricInsightAnalyzer.Sample;
+import org.dromara.heron.service.impl.shared.research.MetricInsightAnalyzer;
+import org.dromara.heron.service.impl.shared.research.MetricInsightAnalyzer.Sample;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 

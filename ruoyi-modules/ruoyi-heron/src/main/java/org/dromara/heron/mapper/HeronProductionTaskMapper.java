@@ -3,8 +3,8 @@ package org.dromara.heron.mapper;
 import org.dromara.common.mybatis.core.mapper.BaseMapperPlus;
 import org.dromara.common.mybatis.core.query.QueryBuilder;
 import org.dromara.heron.domain.HeronProductionTask;
-import org.dromara.heron.domain.ProductionBizType;
-import org.dromara.heron.domain.ProductionStatus;
+import org.dromara.heron.enums.ProductionBizType;
+import org.dromara.heron.enums.ProductionStatus;
 import org.dromara.heron.domain.vo.ProductionTaskVo;
 
 import java.time.LocalDateTime;

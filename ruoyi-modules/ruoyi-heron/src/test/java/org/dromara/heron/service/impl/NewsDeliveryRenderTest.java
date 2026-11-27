@@ -2,7 +2,7 @@ package org.dromara.heron.service.impl;
 
 import cn.hutool.crypto.digest.DigestUtil;
 import org.dromara.heron.config.HeronProductionProperties;
-import org.dromara.heron.domain.ProductionBizType;
+import org.dromara.heron.enums.ProductionBizType;
 import org.dromara.heron.domain.bo.ProductionProcessBo;
 import org.dromara.heron.domain.vo.ProductionProcessVo;
 import org.dromara.heron.domain.vo.ProductionRunVo;
