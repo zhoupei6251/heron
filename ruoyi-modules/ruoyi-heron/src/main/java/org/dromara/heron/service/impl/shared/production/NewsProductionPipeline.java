@@ -60,6 +60,11 @@ import tools.jackson.databind.JsonNode;
 
 import static org.dromara.heron.service.impl.shared.production.ProductionGates.*;
 import static org.dromara.heron.service.impl.shared.production.NewsAudioStage.fmt;
+import static org.dromara.heron.service.impl.shared.production.NewsAudioStage.round2;
+import static org.dromara.heron.service.impl.shared.production.NewsAudioStage.size;
+import static org.dromara.heron.service.impl.shared.production.NewsAudioStage.safeTail;
+import static org.dromara.heron.service.impl.shared.production.NewsAudioStage.flat;
+import static org.dromara.heron.service.impl.shared.production.DeliveryFiles.*;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.JsonNodeFactory;
@@ -107,21 +112,15 @@ public class NewsProductionPipeline {
     private static final Duration VOICE_TIMEOUT = Duration.ofSeconds(120);
     private static final Duration CHECK_TIMEOUT = Duration.ofSeconds(240);
     private static final Duration RENDER_TIMEOUT = Duration.ofSeconds(600);
-    private static final Duration PACKAGE_TIMEOUT = Duration.ofSeconds(120);
     /** 响度对齐最多试几轮：混一次、测一次、按差值修正后再来。 */
-    private static final int MIX_ATTEMPTS = 3;
     private static final String COMPOSITION_DIR = "composition";
     private static final String VOICE_FILE = "narration.mp3";
     private static final String SUBTITLES_FILE = "subs.vtt";
     private static final String VARS_FILE = "vars.json";
-    private static final String RAW_FILE = "raw.mp4";
-    private static final String FINAL_FILE = "final.mp4";
     private static final String SHEET_FILE = "contact.png";
     private static final String BURNED_FINAL_FILE = "final-burned.mp4";
     /** 模板共用一份字体，落在模板根目录同级的 fonts/ 下，复制模板时注入 composition。 */
     private static final String FONT_NAME = "NotoSansSC-Regular.otf";
-    private static final String AIGC_TAG = "AIGC";
-    private static final String AIGC_STATEMENT = "内容由 AI 生成";
     private static final int MAX_SCENE_SLOTS = 6;
     private static final int SHEET_TILES = 6;
     private static final int MIN_AUDIO_SECONDS = 30;
@@ -428,7 +427,7 @@ public class NewsProductionPipeline {
         gates.add(decodeGate(decode(run, work.resolve(RAW_FILE)), audioSeconds, canvas[0], canvas[1]));
 
         stages.beginStage(run, "finalize", 85);
-        AudioMix audio = mixAndTag(run, work, timeline.get(timeline.size() - 1), sound.bed(), renderScript,
+        var audio = new NewsAudioStage(processes, properties).mixAndTag(run, work, timeline.get(timeline.size() - 1), sound.bed(), renderScript,
             input, burnedSubtitles, bgmPick);
         gates.add(audio.gate());
         Path finalFile = audio.finalFile();
@@ -895,9 +894,7 @@ public class NewsProductionPipeline {
      * @param measured  最后一次成片的实测值
      * @param attempts  混了几次
      */
-    private record MixAttempt(boolean ok, double voiceGain, AudioLoudness.Measurement measured, int attempts) { }
 
-    private record AudioMix(Path finalFile, ProductionGate gate) { }
 
 
 
@@ -1536,38 +1533,6 @@ public class NewsProductionPipeline {
      * <p>失败分两级：旁白自身不达标是内容主体的问题，直接阻塞出片；
      * 配乐导致超标则去掉配乐重混——音乐是加分项，不该为它卡住一条片子。
      */
-    private AudioMix mixAndTag(ProductionRunVo run, Path work, NewsNarrationTiming.Span closing, Path sfxBed,
-                               JsonNode script, JsonNode input, SubtitleBurn.Prepared subtitles,
-                               BgmCatalog.Pick pick) {
-        // 测旁白：量的是渲染后成片里的那条音轨，不是工作目录里的配音文件
-        AudioLoudness.Measurement voice = AudioLoudness.measureFile(processes, run, work, RAW_FILE);
-        double voiceGain = AudioLoudness.voiceGain(voice);
-        Path bgm = pick.file();
-        String envelope = bgmEnvelope(closing);
-        AudioLoudness.Measurement bgmMeasured = null;
-        double bgmGain = 0;
-        if (bgm != null) {
-            // 配乐连包络一起测：正文与片尾音量不同，只测原始曲目会算错增益
-            bgmMeasured = AudioLoudness.measureBgm(processes, run, work, bgm, envelope);
-            bgmGain = AudioLoudness.bgmGain(bgmMeasured);
-        }
-        MixAttempt attempt = mixAndMeasure(run, work, bgm, envelope, voiceGain, bgmGain, sfxBed, subtitles, MIX_ATTEMPTS);
-        boolean bgmDropped = false;
-        if (!attempt.ok() && bgm != null) {
-            // 配乐导致超标：去掉配乐重来一次，不为音乐卡住出片
-            attempt = mixAndMeasure(run, work, null, envelope, voiceGain, 0, sfxBed, subtitles, MIX_ATTEMPTS);
-            bgmDropped = true;
-        }
-        if (!attempt.ok()) {
-            throw new HeronBusinessException(409, "news_audio_loudness_failed",
-                "成片响度不达标：整体 " + fmt(attempt.measured().integratedLufs()) + " LUFS，真峰值 "
-                    + fmt(attempt.measured().truePeakDb()) + " dBTP；目标 " + fmt(AudioLoudness.TARGET_LUFS)
-                    + " LUFS ±" + fmt(AudioLoudness.TOLERANCE_LUFS) + "，真峰值上限 "
-                    + fmt(AudioLoudness.MAX_TRUE_PEAK) + " dBTP");
-        }
-        return new AudioMix(work.resolve(FINAL_FILE),
-            audioMixGate(voice, attempt, bgm, bgmMeasured, bgmGain, bgmDropped, sfxBed != null, pick));
-    }
 
     /**
      * 混一次、测一次，不达标就按实测差值修正旁白增益再混。
@@ -1575,110 +1540,15 @@ public class NewsProductionPipeline {
      * <p>增益与实测响度近似线性（限幅器没介入时），所以第二轮一般就收敛；
      * 限幅器介入后关系会被压平，再多试也上不去，那就该按「旁白不达标」处理。
      */
-    private MixAttempt mixAndMeasure(ProductionRunVo run, Path work, Path bgm, String envelope,
-                                      double voiceGain, double bgmGain, Path sfxBed,
-                                      SubtitleBurn.Prepared subtitles, int maxAttempts) {
-        double gain = voiceGain;
-        AudioLoudness.Measurement measured = null;
-        for (int attempt = 1; attempt <= maxAttempts; attempt++) {
-            mixTo(run, work, bgm, envelope, gain, bgmGain, sfxBed, subtitles);
-            measured = AudioLoudness.measureFile(processes, run, work, FINAL_FILE);
-            if (measured.deliveryOk()) {
-                return new MixAttempt(true, gain, measured, attempt);
-            }
-            double residual = AudioLoudness.TARGET_LUFS - measured.integratedLufs();
-            if (Math.abs(residual) < 0.2) {
-                // 差得不多但仍在范围外：再混一次也不会变，去留由失败分支处理
-                break;
-            }
-            gain += residual;
-        }
-        return new MixAttempt(false, gain, measured, maxAttempts);
-    }
 
     /** 混音与 AIGC 元数据一条命令完成；BGM 为空时就是只贴标签。 */
-    public void mixTo(ProductionRunVo run, Path work, Path bgm, String envelope,
-               double voiceGain, double bgmGain, Path sfxBed) {
-        mixTo(run, work, bgm, envelope, voiceGain, bgmGain, sfxBed, null);
-    }
 
-    public void mixTo(ProductionRunVo run, Path work, Path bgm, String envelope,
-               double voiceGain, double bgmGain, Path sfxBed, SubtitleBurn.Prepared subtitles) {
-        List<String> command = new ArrayList<>();
-        command.addAll(List.of("-y", "-loglevel", "error", "-i", RAW_FILE));
-        int sfxInput = 1;
-        if (bgm != null) {
-            command.addAll(List.of("-stream_loop", "-1", "-i", bgm.toAbsolutePath().toString()));
-            sfxInput = 2;
-        }
-        if (sfxBed != null) {
-            command.addAll(List.of("-i", sfxBed.toAbsolutePath().toString()));
-        }
-        String filter = mixFilter(envelope, voiceGain, bgmGain, bgm != null);
-        if (sfxBed != null) {
-            filter = SoundCueMixer.mixIntoBus(filter, "[" + sfxInput + ":a]");
-        }
-        if (subtitles != null) {
-            filter = "[0:v]" + SubtitleBurn.videoFilter(subtitles) + "[v];" + filter;
-        }
-        command.addAll(List.of("-filter_complex", filter));
-        command.addAll(List.of("-map", subtitles == null ? "0:v:0" : "[v]", "-map", "[mix]"));
-        if (subtitles == null) {
-            command.addAll(List.of("-c:v", "copy"));
-        } else {
-            command.addAll(List.of("-c:v", "libx264", "-preset", "medium", "-crf", "16", "-pix_fmt", "yuv420p"));
-        }
-        command.addAll(List.of("-c:a", "aac", "-b:a", "160k"));
-        command.addAll(List.of("-movflags", "+use_metadata_tags",
-            "-metadata", AIGC_TAG + "=" + AIGC_STATEMENT, FINAL_FILE));
-        ProductionProcessVo result = processes.run(run, new ProductionProcessBo("ffmpeg", command,
-            work, PACKAGE_TIMEOUT));
-        if (result.exitCode() != 0 || size(work.resolve(FINAL_FILE)) <= 0) {
-            // 混音失败不静默降级成无 BGM：退回去等于掩盖一次真实的编码失败
-            if (subtitles != null) {
-                throw new HeronBusinessException(503, "news_subtitles_burn_failed",
-                    "字幕烧录或 AIGC 元数据写入失败：" + safeTail(result.stderr()));
-            }
-            throw new HeronBusinessException(503, "news_aigc_metadata_failed", "写入 AIGC 元数据失败");
-        }
-    }
 
 
 
     /**
      * 响度闸：把两侧的实测值都留痕，让人能复核这条片子为什么是现在这个响度。
      */
-    private static ProductionGate audioMixGate(AudioLoudness.Measurement voice, MixAttempt attempt, Path bgm,
-                                     AudioLoudness.Measurement bgmMeasured, double bgmGain,
-                                     boolean bgmDropped, boolean withSfx, BgmCatalog.Pick pick) {
-        Map<String, Object> measured = new TreeMap<>();
-        measured.put("voiceLufs", round2(voice.integratedLufs()));
-        measured.put("voiceTruePeakDb", round2(voice.truePeakDb()));
-        measured.put("voiceGainDb", round2(attempt.voiceGain()));
-        measured.put("finalLufs", round2(attempt.measured().integratedLufs()));
-        measured.put("finalTruePeakDb", round2(attempt.measured().truePeakDb()));
-        measured.put("targetLufs", AudioLoudness.TARGET_LUFS);
-        measured.put("toleranceLufs", AudioLoudness.TOLERANCE_LUFS);
-        measured.put("truePeakLimitDb", AudioLoudness.MAX_TRUE_PEAK);
-        measured.put("bgmDropped", bgmDropped);
-        measured.put("sfxMixed", withSfx);
-        measured.put("mixAttempts", attempt.attempts());
-        // 选曲留痕：一首配乐凭什么被选中，事后要能逐条复核
-        if (pick != null) {
-            measured.put("bgmKey", pick.track() == null ? null : pick.track().key());
-            measured.put("bgmReason", pick.reason());
-            measured.putAll(pick.measured());
-        }
-        if (bgm != null && !bgmDropped && bgmMeasured != null) {
-            measured.put("bgmLufs", round2(bgmMeasured.integratedLufs()));
-            measured.put("bgmGainDb", round2(bgmGain));
-            measured.put("bgmOffsetLufs", AudioLoudness.BGM_OFFSET_LUFS);
-        }
-        String reason = bgmDropped
-            ? "配乐导致响度超标，去掉配乐重混后达标；配乐是加分项，不为它卡住出片"
-            : "旁白与配乐按响度口径对齐，成片整体响度与真峰值均在交付范围内";
-        return new ProductionGate("audio_mix", FINAL_FILE + ":loudness", reason, measured);
-    }
 
 
     /**
@@ -2155,9 +2025,6 @@ public class NewsProductionPipeline {
         return html.contains("id=\"" + id + "\"") ? replaceTiming(html, id, start, duration) : html;
     }
 
-    private static double round2(double value) {
-        return Math.round(value * 100) / 100d;
-    }
 
     private static String number(double value) {
         return String.format(Locale.ROOT, "%.3f", value);
@@ -2377,14 +2244,7 @@ public class NewsProductionPipeline {
         return flat.length() > 1400 ? flat.substring(0, 1400) : flat;
     }
 
-    private static String flat(String text) {
-        return text == null ? "" : text.replaceAll("[/\\\\]", "-").replaceAll("\\s+", " ").trim();
-    }
 
-    private static String safeTail(String text) {
-        String flat = flat(text);
-        return flat.length() > 900 ? flat.substring(flat.length() - 900) : flat;
-    }
 
     private static String sha256(Path file) {
         try (var input = Files.newInputStream(file)) {
@@ -2394,13 +2254,6 @@ public class NewsProductionPipeline {
         }
     }
 
-    private static long size(Path file) {
-        try {
-            return Files.isRegularFile(file) ? Files.size(file) : -1;
-        } catch (IOException e) {
-            return -1;
-        }
-    }
 
     private static String read(Path file) {
         try {
@@ -2498,6 +2351,18 @@ public class NewsProductionPipeline {
     /** 配乐包络委托。 */
     public static String bgmEnvelope(NewsNarrationTiming.Span closing) {
         return NewsAudioStage.bgmEnvelope(closing);
+    }
+
+    /** 混音委托；保留原入口给流水线和测试。 */
+    public void mixTo(ProductionRunVo run, Path work, Path bgm, String envelope,
+                      double voiceGain, double bgmGain, Path sfxBed) {
+        new NewsAudioStage(processes, properties).mixTo(run, work, bgm, envelope, voiceGain, bgmGain, sfxBed);
+    }
+
+    /** 混音委托（带字幕烧录）。 */
+    public void mixTo(ProductionRunVo run, Path work, Path bgm, String envelope,
+                      double voiceGain, double bgmGain, Path sfxBed, SubtitleBurn.Prepared subtitles) {
+        new NewsAudioStage(processes, properties).mixTo(run, work, bgm, envelope, voiceGain, bgmGain, sfxBed, subtitles);
     }
 
 }
