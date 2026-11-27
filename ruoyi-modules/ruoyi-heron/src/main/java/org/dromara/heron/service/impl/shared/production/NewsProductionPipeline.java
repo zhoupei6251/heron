@@ -65,6 +65,9 @@ import static org.dromara.heron.service.impl.shared.production.NewsAudioStage.si
 import static org.dromara.heron.service.impl.shared.production.NewsAudioStage.safeTail;
 import static org.dromara.heron.service.impl.shared.production.NewsAudioStage.flat;
 import static org.dromara.heron.service.impl.shared.production.DeliveryFiles.*;
+import static org.dromara.heron.service.impl.shared.production.NewsCompositionStage.*;
+import static org.dromara.heron.service.impl.shared.production.NewsCompositionStage.sceneText;
+import static org.dromara.heron.service.impl.shared.production.NewsCompositionStage.applyTimeline;
 import static org.dromara.heron.service.impl.shared.production.NewsRenderStage.relative;
 import static org.dromara.heron.service.impl.shared.production.NewsRenderStage.copyDirectory;
 import tools.jackson.databind.json.JsonMapper;
@@ -112,18 +115,12 @@ public class NewsProductionPipeline {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final Duration VOICE_TIMEOUT = Duration.ofSeconds(120);
     private static final Duration CHECK_TIMEOUT = Duration.ofSeconds(240);
-    /** 响度对齐最多试几轮：混一次、测一次、按差值修正后再来。 */
     private static final String COMPOSITION_DIR = "composition";
     private static final String VOICE_FILE = "narration.mp3";
     private static final String SUBTITLES_FILE = "subs.vtt";
     private static final String SHEET_FILE = "contact.png";
     private static final String BURNED_FINAL_FILE = "final-burned.mp4";
-    /** 模板共用一份字体，落在模板根目录同级的 fonts/ 下，复制模板时注入 composition。 */
-    private static final int MAX_SCENE_SLOTS = 6;
     private static final int MIN_AUDIO_SECONDS = 30;
-    private static final Pattern CUE = Pattern.compile(
-        "(?m)^(\\d+):(\\d+):(\\d+)[.,](\\d+) --> (\\d+):(\\d+):(\\d+)[.,](\\d+)[^\\r\\n]*\\r?\\n"
-            + "([\\s\\S]*?)(?=\\r?\\n\\s*\\r?\\n|\\z)");
     private static final Pattern STAMP = Pattern.compile(
         "(\\d+):(\\d+):(\\d+)[.,](\\d+) --> (\\d+):(\\d+):(\\d+)[.,](\\d+)");
 
@@ -1174,9 +1171,6 @@ public class NewsProductionPipeline {
             "每条引用都能在固定版本知识包里定位，署名与照抄上限通过", measured);
     }
 
-    private static String sceneText(JsonNode scene) {
-        return scene.path("lead").asString("") + scene.path("body").asString("");
-    }
 
     /** 最长连续相同片段（按字符，去掉空白）：只用来判照抄，不做模糊相似度。 */
     public static long longestCommonRun(String left, String right) {
@@ -1567,47 +1561,16 @@ public class NewsProductionPipeline {
     // ---------- 变量映射与时间轴补丁 ----------
 
     /** 稿件 → 变量：只搬文本；时长一律走磁盘补丁，因为根时长编译期就读一次。 */
-    public static String templateVariables(JsonNode script) {
-        return templateVariables(script, Map.of(), java.util.Set.of());
-    }
 
     /**
      * @param images 场景序号 → 已落到工作目录的相对文件名；没有图的场景不出键，
      *               模板据此决定是否展开图片区，避免留一块空白。
      */
-    public static String templateVariables(JsonNode script, Map<String, String> images) {
-        return templateVariables(script, images, java.util.Set.of());
-    }
 
     /**
      * @param declared 模板声明过的变量名；空集表示模板没声明能力，全部输出（旧模板与预览用）。
      *                 非空时只输出声明过的键——多给的变量会被 --strict-variables 判成未声明并中止渲染。
      */
-    public static String templateVariables(JsonNode script, Map<String, String> images, java.util.Set<String> declared) {
-        JsonNode scenes = script.path("scenes");
-        Map<String, Object> vars = new TreeMap<>();
-        vars.put("title", script.path("title").asString(""));
-        vars.put("closing", script.path("closing").asString(""));
-        vars.put("source_name", script.path("source_name").asString(""));
-        vars.put("scene_count", Math.min(scenes.size(), MAX_SCENE_SLOTS));
-        for (int index = 0; index < Math.min(scenes.size(), MAX_SCENE_SLOTS); index++) {
-            JsonNode scene = scenes.get(index);
-            vars.put("scene" + (index + 1) + "_lead", scene.path("lead").asString(""));
-            vars.put("scene" + (index + 1) + "_body", scene.path("body").asString(""));
-            // 模板为每个场景都声明了 data-var-src，--strict-variables 要求全部有值。
-            // 无图的场景给空串，模板的 has-image 判断据此保持关闭。
-            vars.put("scene" + (index + 1) + "_image", images.getOrDefault(String.valueOf(index + 1), ""));
-            // 场景类型是渲染信号，不只是契约层的分类：模板按它切换版式变体
-            vars.put("scene" + (index + 1) + "_type", scene.path("scene_type").asString(""));
-            // 分镜另两件：叙事节点给版式一条辅线，上屏文字与旁白解耦
-            vars.put("scene" + (index + 1) + "_beat", scene.path("beat").asString(""));
-            vars.put("scene" + (index + 1) + "_text", scene.path("on_screen_text").asString(""));
-        }
-        if (!declared.isEmpty()) {
-            vars.keySet().retainAll(declared);
-        }
-        return JSON.writeValueAsString(vars);
-    }
 
     /**
      * 把稿子里引用的图片落到工作目录。只认稿子里声明的 asset_id → source_url 对应关系，
@@ -1830,152 +1793,23 @@ public class NewsProductionPipeline {
     }
 
     /** 数据看板变量：沿用文章线文本变量，再补图表类型与整份快照（模板自己解析）。 */
-    public static String dataTemplateVariables(JsonNode script, JsonNode dataset) {
-        return dataTemplateVariables(script, dataset, java.util.Set.of());
-    }
 
-    public static String dataTemplateVariables(JsonNode script, JsonNode dataset, java.util.Set<String> declared) {
-        return dataTemplateVariables(script, dataset, null, declared);
-    }
 
-    public static String dataTemplateVariables(JsonNode script, JsonNode dataset, JsonNode trend,
-                                        java.util.Set<String> declared) {
-        ObjectNode vars = (ObjectNode) JSON.readTree(templateVariables(DatasetPlaceholders.resolve(script, dataset, trend),
-            Map.of(), declared));
-        vars.put("chart", DatasetScriptContract.chartFor(dataset.path("shape").asString("")));
-        vars.put("dataset_json", dataset.toString());
-        for (int index = 0; index < script.path("scenes").size(); index++) {
-            vars.put("scene" + (index + 1) + "_focus", JSON.writeValueAsString(
-                DatasetVisualFocus.forScene(script.path("scenes").get(index), dataset)));
-        }
-        if (!declared.isEmpty()) {
-            java.util.List<String> extra = new ArrayList<>();
-            for (String key : vars.propertyNames()) {
-                if (!declared.contains(key)) {
-                    extra.add(key);
-                }
-            }
-            extra.forEach(vars::remove);
-        }
-        return JSON.writeValueAsString(vars);
-    }
 
     /**
      * 模板声明过的变量名，取自 index.html 的 data-composition-variables。
      * 读不到就返回空集，交给调用方按「未声明」处理（不因为读不到就拒绝渲染）。
      */
-    static java.util.Set<String> declaredVariables(java.nio.file.Path templateDir) {
-        java.nio.file.Path index = templateDir.resolve("index.html");
-        if (!java.nio.file.Files.isRegularFile(index)) {
-            return java.util.Set.of();
-        }
-        String marker = "data-composition-variables='";
-        try {
-            String html = java.nio.file.Files.readString(index, java.nio.charset.StandardCharsets.UTF_8);
-            int at = html.indexOf(marker);
-            if (at < 0) {
-                return java.util.Set.of();
-            }
-            int start = at + marker.length();
-            int end = html.indexOf('\'', start);
-            if (end < 0) {
-                return java.util.Set.of();
-            }
-            java.util.Set<String> out = new java.util.LinkedHashSet<>();
-            JSON.readTree(html.substring(start, end)).forEach(item -> {
-                String id = item.path("id").asString("");
-                if (!id.isBlank()) {
-                    out.add(id);
-                }
-            });
-            return out;
-        } catch (RuntimeException | java.io.IOException e) {
-            return java.util.Set.of();
-        }
-    }
 
     /** 把真实输入写入工作副本的默认声明，让不支持 variables-file 的 check 也验证同一份内容。 */
-    public static String bindVariablesString(String html, String variablesJson) {
-        Matcher attribute = Pattern.compile("\\bdata-composition-variables\\s*=\\s*(['\"])(.*?)\\1", Pattern.DOTALL)
-            .matcher(html);
-        if (!attribute.find()) {
-            throw new HeronBusinessException(409, "news_variables_invalid", "模板没有变量声明，无法检查真实稿件");
-        }
-        JsonNode declarations;
-        JsonNode values;
-        try {
-            declarations = JSON.readTree(EscapeUtil.unescapeHtml4(attribute.group(2)));
-            values = JSON.readTree(variablesJson);
-        } catch (RuntimeException e) {
-            throw new HeronBusinessException(409, "news_variables_invalid", "模板声明或真实变量不是有效 JSON");
-        }
-        if (declarations == null || values == null || !declarations.isArray() || !values.isObject()) {
-            throw new HeronBusinessException(409, "news_variables_invalid", "模板声明必须为数组，真实变量必须为对象");
-        }
-        Set<String> remaining = new HashSet<>(values.propertyNames());
-        for (JsonNode declaration : declarations) {
-            if (!declaration.isObject()) {
-                throw new HeronBusinessException(409, "news_variables_invalid", "模板变量声明不是对象");
-            }
-            String id = declaration.path("id").asString("");
-            if (values.has(id)) {
-                ((ObjectNode) declaration).set("default", values.get(id));
-                remaining.remove(id);
-            }
-        }
-        if (!remaining.isEmpty()) {
-            throw new HeronBusinessException(409, "news_variables_invalid", "模板未声明真实变量：" + String.join("、", remaining));
-        }
-        String encoded = EscapeUtil.escapeHtml4(JSON.writeValueAsString(declarations)).replace("'", "&#39;");
-        return html.substring(0, attribute.start(2)) + encoded + html.substring(attribute.end(2));
-    }
 
     /** 使用配音字幕的真实句界写入时间轴，声明时长只作写稿预算。 */
-    public static String timeCompositionString(String html, JsonNode script, double totalSeconds, String vtt) {
-        return applyTimeline(html, NewsNarrationTiming.align(script, JSON.readTree(subtitleJson(vtt)),
-            Math.round(totalSeconds * 1000)), totalSeconds);
-    }
 
-    private static String applyTimeline(String html, List<NewsNarrationTiming.Span> timeline, double totalSeconds) {
-        String patched = replaceTiming(html, "root", 0, totalSeconds);
-        patched = replaceTiming(patched, "narration", 0, totalSeconds);
-        // 常驻层也要跟成片走：模板默认 45 秒，长片超过 45 秒会整层消失。
-        patched = replaceTimingIfPresent(patched, "title-card", 0, totalSeconds);
-        patched = replaceTimingIfPresent(patched, "chart-slot", 0, totalSeconds);
-        for (NewsNarrationTiming.Span span : timeline) {
-            patched = replaceTiming(patched, span.id(), span.startMs() / 1000.0,
-                (span.endMs() - span.startMs()) / 1000.0);
-        }
-        // 没有口播的槽位不占用成片窗口，scene_count 也已绑定为真实段数。
-        for (int index = timeline.size() - 1; index < MAX_SCENE_SLOTS; index++) {
-            patched = replaceTiming(patched, "scene-" + (index + 1), totalSeconds, 0.01);
-        }
-        return patched;
-    }
 
-    private static String replaceTiming(String html, String id, double start, double duration) {
-        Matcher tag = Pattern.compile("<[a-z]+[^<>]*\\bid=\"" + id + "\"[^<>]*>").matcher(html);
-        if (!tag.find()) {
-            throw new HeronBusinessException(503, "news_template_broken", "模板里找不到时间轴槽位 " + id);
-        }
-        String open = tag.group();
-        String rewritten = open.replaceAll("data-duration=\"[0-9.]+\"", "data-duration=\"" + number(duration) + "\"");
-        rewritten = rewritten.replaceAll("data-start=\"[0-9.]+\"", "data-start=\"" + number(start) + "\"");
-        if (rewritten.equals(open) && !open.contains("data-duration")) {
-            throw new HeronBusinessException(503, "news_template_broken", "槽位 " + id + " 缺少时长属性");
-        }
-        return html.substring(0, tag.start()) + rewritten + html.substring(tag.end());
-    }
 
     /** 模板可能没有这个常驻层（文章模板没有 chart-slot），存在才补时间轴。 */
-    private static String replaceTimingIfPresent(String html, String id, double start, double duration) {
-        return html.contains("id=\"" + id + "\"") ? replaceTiming(html, id, start, duration) : html;
-    }
 
 
-    private static String number(double value) {
-        return String.format(Locale.ROOT, "%.3f", value);
-    }
 
     private void timeComposition(Path composition, List<NewsNarrationTiming.Span> timeline, double totalSeconds) {
         write(composition.resolve("index.html"),
@@ -2071,23 +1905,7 @@ public class NewsProductionPipeline {
         return hashes;
     }
 
-    public static String subtitleJson(String vtt) {
-        List<Map<String, Object>> cues = new ArrayList<>();
-        Matcher matcher = CUE.matcher(vtt);
-        while (matcher.find()) {
-            Map<String, Object> cue = new LinkedHashMap<>();
-            cue.put("startMs", millis(matcher.group(1), matcher.group(2), matcher.group(3), matcher.group(4)));
-            cue.put("endMs", millis(matcher.group(5), matcher.group(6), matcher.group(7), matcher.group(8)));
-            cue.put("text", matcher.group(9).trim());
-            cues.add(cue);
-        }
-        return JSON.writeValueAsString(cues);
-    }
 
-    private static long millis(String hours, String minutes, String seconds, String fraction) {
-        return (Long.parseLong(hours) * 3600 + Long.parseLong(minutes) * 60 + Long.parseLong(seconds)) * 1000
-            + Long.parseLong((fraction + "000").substring(0, 3));
-    }
 
     // ---------- 小工具 ----------
 
@@ -2098,16 +1916,6 @@ public class NewsProductionPipeline {
 
 
 
-    private static double rate(String fraction) {
-        String[] parts = fraction.split("/");
-        try {
-            double numerator = Double.parseDouble(parts[0]);
-            double denominator = parts.length > 1 ? Double.parseDouble(parts[1]) : 1;
-            return denominator <= 0 ? 0 : round2(numerator / denominator);
-        } catch (NumberFormatException e) {
-            return 0;
-        }
-    }
 
     private static int blankSingleFrame(Path frame) {
         try {
@@ -2143,59 +1951,9 @@ public class NewsProductionPipeline {
     }
 
     /** 无旁白模式：时长按脚本各段 duration_s 之和加结尾估算，缺字段时按字数兜底（中文约 4 字/秒）。 */
-    static double estimateScriptSeconds(JsonNode script) {
-        double total = 0;
-        for (JsonNode scene : script.path("scenes")) {
-            double declared = scene.path("duration_s").asDouble(0);
-            if (declared > 0) {
-                total += declared;
-            } else {
-                total += sceneText(scene).length() / 4.0;
-            }
-        }
-        String closing = script.path("closing").asString("");
-        total += closing.isEmpty() ? 0 : Math.max(closing.length() / 4.0, 3);
-        return Math.max(total, 30);
-    }
 
     /** 无旁白模式：字幕不来自 TTS，直接用脚本段落文本生成与 TTS 同格式的 VTT。 */
-    static String scriptToVtt(JsonNode script, double totalSeconds) {
-        List<double[]> windows = new ArrayList<>();
-        double declared = 0;
-        for (JsonNode scene : script.path("scenes")) {
-            double duration = scene.path("duration_s").asDouble(0);
-            declared += duration > 0 ? duration : sceneText(scene).length() / 4.0;
-        }
-        String closing = script.path("closing").asString("");
-        declared += closing.isEmpty() ? 0 : Math.max(closing.length() / 4.0, 3);
-        double scale = declared > 0 ? totalSeconds / declared : 1;
-        StringBuilder vtt = new StringBuilder("WEBVTT\n");
-        double cursor = 0;
-        int index = 1;
-        for (JsonNode scene : script.path("scenes")) {
-            double duration = scene.path("duration_s").asDouble(0);
-            if (duration <= 0) {
-                duration = sceneText(scene).length() / 4.0;
-            }
-            duration *= scale;
-            vtt.append('\n').append(index++).append('\n')
-                .append(vttTime(cursor)).append(" --> ").append(vttTime(cursor + duration * 0.9)).append('\n')
-                .append(sceneText(scene).isBlank() ? script.path("title").asString("") : sceneText(scene)).append('\n');
-            cursor += duration;
-        }
-        if (!closing.isBlank()) {
-            vtt.append('\n').append(index).append('\n')
-                .append(vttTime(cursor)).append(" --> ").append(vttTime(totalSeconds)).append('\n')
-                .append(closing).append('\n');
-        }
-        return vtt.toString();
-    }
 
-    private static String vttTime(double seconds) {
-        long total = Math.round(seconds * 1000);
-        return String.format(Locale.ROOT, "%02d:%02d:%02d.%03d",
-            total / 3_600_000, total / 60_000 % 60, total / 1000 % 60, total % 1000);
-    }
 
     /** 无旁白模式：静音音轨占位（render 需要 narration.mp3 存在），混音时 BGM 是唯一音源。 */
 
@@ -2233,6 +1991,54 @@ public class NewsProductionPipeline {
     public void mixTo(ProductionRunVo run, Path work, Path bgm, String envelope,
                       double voiceGain, double bgmGain, Path sfxBed, SubtitleBurn.Prepared subtitles) {
         new NewsAudioStage(processes, properties).mixTo(run, work, bgm, envelope, voiceGain, bgmGain, sfxBed, subtitles);
+    }
+
+    public static String templateVariables(JsonNode script) {
+        return NewsCompositionStage.templateVariables(script);
+    }
+
+    public static String templateVariables(JsonNode script, Map<String, String> images) {
+        return NewsCompositionStage.templateVariables(script, images);
+    }
+
+    public static String templateVariables(JsonNode script, Map<String, String> images, Set<String> declared) {
+        return NewsCompositionStage.templateVariables(script, images, declared);
+    }
+
+    public static String dataTemplateVariables(JsonNode script, JsonNode dataset) {
+        return NewsCompositionStage.dataTemplateVariables(script, dataset);
+    }
+
+    public static String dataTemplateVariables(JsonNode script, JsonNode dataset, Set<String> declared) {
+        return NewsCompositionStage.dataTemplateVariables(script, dataset, declared);
+    }
+
+    public static String dataTemplateVariables(JsonNode script, JsonNode dataset, JsonNode trend, Set<String> declared) {
+        return NewsCompositionStage.dataTemplateVariables(script, dataset, trend, declared);
+    }
+
+    public static String bindVariablesString(String html, String variablesJson) {
+        return NewsCompositionStage.bindVariablesString(html, variablesJson);
+    }
+
+    public static String timeCompositionString(String html, JsonNode script, double totalSeconds, String vtt) {
+        return NewsCompositionStage.timeCompositionString(html, script, totalSeconds, vtt);
+    }
+
+    public static String subtitleJson(String vtt) {
+        return NewsCompositionStage.subtitleJson(vtt);
+    }
+
+    static String scriptToVtt(JsonNode script, double totalSeconds) {
+        return NewsCompositionStage.scriptToVtt(script, totalSeconds);
+    }
+
+    static double estimateScriptSeconds(JsonNode script) {
+        return NewsCompositionStage.estimateScriptSeconds(script);
+    }
+
+    static Set<String> declaredVariables(Path templateDir) {
+        return NewsCompositionStage.declaredVariables(templateDir);
     }
 
 }
