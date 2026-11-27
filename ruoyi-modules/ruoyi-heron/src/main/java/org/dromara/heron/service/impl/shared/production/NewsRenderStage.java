@@ -9,8 +9,10 @@ import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.service.impl.shared.support.ProductionProcessService;
 import org.dromara.heron.service.impl.shared.support.ProductionArtifactService;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 import static org.dromara.heron.service.impl.shared.production.DeliveryFiles.*;
 import static org.dromara.heron.service.impl.shared.production.NewsAudioStage.size;
+import static org.dromara.heron.service.impl.shared.production.NewsAudioStage.flat;
 import static org.dromara.heron.service.impl.shared.production.NewsAudioStage.safeTail;
 import static org.dromara.heron.service.impl.shared.production.NewsAudioStage.round2;
 
@@ -28,6 +30,8 @@ import java.util.stream.Stream;
 
 /** 渲染与交付文件阶段：模板/Profile 定位、渲染命令、联络表、静音音轨。 */
 public final class NewsRenderStage {
+
+    private static final JsonMapper JSON = JsonMapper.builder().build();
 
 final ProductionProcessService processes;
 final HeronProductionProperties properties;
@@ -200,5 +204,21 @@ void writeSilentAudio(ProductionRunVo run, Path work, Path voice, double seconds
         if (result.exitCode() != 0 || size(target) <= 0) {
             throw new HeronBusinessException(503, "visual_rework_mux_failed", "返工画面与原音轨无法合成");
         }
+    }
+
+    private static String safeHead(String text) {
+        String flat = flat(text);
+        return flat.length() > 1400 ? flat.substring(0, 1400) : flat;
+    }
+
+
+    JsonNode checkComposition(ProductionRunVo run, Path work, String composition) {
+        ProductionProcessVo result = processes.run(run, new ProductionProcessBo("node",
+            List.of(cliEntry(), "check", composition, "--json"), work, CHECK_TIMEOUT));
+        if (result.exitCode() != 0) {
+            throw new HeronBusinessException(409, "news_check_failed",
+                "版式闸失败：" + safeHead(result.stdout() + " " + result.stderr()));
+        }
+        return JSON.readTree(result.stdout().substring(result.stdout().indexOf('{')));
     }
 }

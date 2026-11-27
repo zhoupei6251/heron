@@ -8,6 +8,7 @@ public final class DeliveryFiles {
     public static final Duration PACKAGE_TIMEOUT = Duration.ofSeconds(120);
     public static final Duration RENDER_TIMEOUT = Duration.ofSeconds(600);
     public static final Duration PROBE_TIMEOUT = Duration.ofSeconds(30);
+    public static final Duration CHECK_TIMEOUT = Duration.ofSeconds(240);
     public static final int SHEET_TILES = 6;
     public static final String VARS_FILE = "vars.json";
     public static final String COMPOSITION_DIR = "composition";

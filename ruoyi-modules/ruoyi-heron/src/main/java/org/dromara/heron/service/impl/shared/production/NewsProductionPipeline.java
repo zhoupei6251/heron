@@ -220,6 +220,11 @@ public class NewsProductionPipeline {
         return new NewsRenderStage(processes, properties, artifacts);
     }
 
+    private NewsDirectorExecutionStage directorExecutionStage() {
+        return new NewsDirectorExecutionStage(shotDirector, qualityReviewer, processes, artifacts,
+            properties, renderStage());
+    }
+
     private NewsQualityStage qualityStage() {
         return new NewsQualityStage(qualityReviewer);
     }
@@ -422,10 +427,10 @@ public class NewsProductionPipeline {
         } else {
             DirectorPipeline.compose(composition, profile, renderScript, dataset, shots);
             if (shotDirector.enabled()) {
-                composeAgentShots(run, composition, profile, renderScript, dataset, shots, treatment, beats);
+                directorExecutionStage().composeAgentShots(run, composition, profile, renderScript, dataset, shots, treatment, beats);
             }
         }
-        JsonNode check = checkComposition(run, work, COMPOSITION_DIR);
+        JsonNode check = renderStage().checkComposition(run, work, COMPOSITION_DIR);
         long renderStartedAt = System.nanoTime();
         renderStage().render(run, work, profile == null, COMPOSITION_DIR, RAW_FILE);
         long renderMs = (System.nanoTime() - renderStartedAt) / 1_000_000L;
@@ -583,45 +588,6 @@ public class NewsProductionPipeline {
      * <p>Agent 画面只替换通过静态检查的镜头，检查失败或 Agent 不可用时保留确定性画面——
      * Agent 是创作自由度，不是可用性依赖。检查整体失败时全部回退，不在半新半旧的时间轴上渲染。
      */
-    void composeAgentShots(ProductionRunVo run, Path composition, ProfileRegistry.Profile profile,
-                           JsonNode script, JsonNode dataset, List<DirectorPipeline.Shot> shots,
-                           TreatmentDirector.Treatment treatment, BeatAnalysis.Beats beats) {
-        for (DirectorPipeline.Shot shot : shots) {
-            Path shotDir = composition.resolve("shots");
-            try {
-                Files.createDirectories(shotDir);
-                var shotBudget = new org.dromara.heron.agentscope.research.ResearchBudget(6, 40_000,
-                    Duration.ofSeconds(60), java.time.Clock.systemDefaultZone(), null);
-                var tools = new ShotRenderTools(shotDir, dataset, Map.of(
-                    "profileId", profile.id(), "canvas", profile.width() + "x" + profile.height(),
-                    "mode", profile.mode(), "line", profile.line()),
-                    read(composition.resolve("tokens.css")), DirectorPipeline.shotBrief(script, shot), shot.id(),
-                    shotBudget, creativeKnowledgeRoot());
-                String goal = shotGoal(shot, script, treatment, beats);
-                shotDirector.direct(run, tools, goal, shotDir.resolve(shot.id() + ".html"), shotBudget);
-                // 单镜渲染反馈闭环：Agent 写完就渲这一个镜头、抽帧给视觉审稿，
-                // 有问题把返工笔记写进 rework.json，同一个 Agent 读笔记修自己的 HTML（最多一轮）
-                reworkShotOnce(run, composition, shotDir, shot, tools, goal, treatment);
-            } catch (IOException | RuntimeException e) {
-                log.warn("镜头 {} 的 Agent 创作未完成，保留确定性画面: {}", shot.id(), e.toString());
-            }
-        }
-        int written = (int) shots.stream().filter(shot -> Files
-            .isRegularFile(composition.resolve("shots").resolve(shot.id() + ".html"))).count();
-        try {
-            DirectorPipeline.compose(composition, profile, script, dataset, shots, null, written > 0);
-            JsonNode check = checkComposition(run, composition.getParent(), "composition");
-            if (check.path("ok").asBoolean(false)) {
-                log.info("Agent 创作镜头 {}/{} 通过静态检查", written, shots.size());
-            } else {
-                DirectorPipeline.compose(composition, profile, script, dataset, shots);
-                log.info("Agent 画面检查未过，回退确定性画面");
-            }
-        } catch (RuntimeException e) {
-            DirectorPipeline.compose(composition, profile, script, dataset, shots);
-            log.warn("Agent 画面静态检查失败，回退确定性画面: {}", e.toString());
-        }
-    }
 
     /** 镜头任务卡：单镜信息 + 整片视觉世界 + 叙事母版 + Vibe 增补的完整拼装。 */
 
@@ -631,52 +597,6 @@ public class NewsProductionPipeline {
      * 同镜 Agent 在下一轮 read_rework_notes 里读到并修——只返工一轮，不无限循环。
      * 视觉审稿不可用或渲染失败时静默跳过（返工是质量增益不是可用性依赖）。
      */
-    private void reworkShotOnce(ProductionRunVo run, Path composition, Path shotDir, DirectorPipeline.Shot shot,
-                                ShotRenderTools tools, String goal, TreatmentDirector.Treatment treatment) {
-        Path shotHtml = shotDir.resolve(shot.id() + ".html");
-        Path shotClip = shotDir.resolve(shot.id() + ".rework.mp4");
-        try {
-            double duration = (shot.endMs() - shot.startMs()) / 1000.0;
-            ProductionProcessVo renderResult = processes.run(run, new ProductionProcessBo("node",
-                List.of(renderStage().cliEntry(), "render", "composition/shots/" + shot.id() + ".html",
-                    "--fps", "30", "--quality", "looks", "--workers", "1", "--no-best-effort", "--quiet",
-                    "--output", "composition/shots/" + shot.id() + ".rework.mp4"),
-                work(run), RENDER_TIMEOUT));
-            if (renderResult.exitCode() != 0 || !Files.isRegularFile(shotClip)) {
-                log.debug("镜头 {} 单镜渲染失败，跳过视觉返工", shot.id());
-                return;
-            }
-            // 抽中间一帧作为这一镜的联络帧
-            Path frame = shotDir.resolve(shot.id() + ".rework.png");
-            ProductionProcessVo extract = processes.run(run, new ProductionProcessBo("ffmpeg",
-                List.of("-y", "-loglevel", "error", "-ss", String.format(Locale.ROOT, "%.2f", duration / 2),
-                    "-i", relative(work(run), shotClip), "-frames:v", "1", relative(work(run), frame)),
-                work(run), PACKAGE_TIMEOUT));
-            if (extract.exitCode() != 0 || !Files.isRegularFile(frame)) {
-                return;
-            }
-            // 视觉审稿只评这一帧：构图、可读性、母题一致性
-            String review = qualityReviewer.reviewShotFrame(run, shot.id(), shot.title(),
-                visualWorldGoal(treatment), frame);
-            if (review == null || !review.contains("needs_review")) {
-                return;
-            }
-            // 写返工笔记：同镜 Agent 下一轮 read_rework_notes 读到
-            List<String> findings = parseShotFindings(review);
-            if (findings.isEmpty()) {
-                return;
-            }
-            write(shotDir.resolve(shot.id() + ".rework.json"), JSON.writeValueAsString(Map.of("notes", findings)));
-            log.info("镜头 {} 视觉返工：{} 条问题，同镜 Agent 重写", shot.id(), findings.size());
-            // 同镜 Agent 修自己的 HTML：预算再加一轮
-            var reworkBudget = new org.dromara.heron.agentscope.research.ResearchBudget(6, 40_000,
-                Duration.ofSeconds(60), java.time.Clock.systemDefaultZone(), null);
-            shotDirector.direct(run, tools, goal + "；这是返工轮：先 read_rework_notes，按报告逐条修画面。",
-                shotHtml, reworkBudget);
-        } catch (RuntimeException e) {
-            log.debug("镜头 {} 视觉返工未完成，保留首轮画面: {}", shot.id(), e.toString());
-        }
-    }
 
     /** 从审稿回复里提取返工笔记；解析不出结构化 findings 就当没问题。 */
 
@@ -713,7 +633,7 @@ public class NewsProductionPipeline {
         }
         DirectorPipeline.compose(composition, profile, renderScript, dataset, shots, patch, agentShots);
         String component = relative(work, composition);
-        JsonNode check = checkComposition(run, work, component);
+        JsonNode check = renderStage().checkComposition(run, work, component);
         Path raw = attempt.resolve(RAW_FILE);
         long began = System.nanoTime();
         renderStage().render(run, work, false, component, relative(work, raw));
@@ -1350,15 +1270,6 @@ public class NewsProductionPipeline {
         }
     }
 
-    private JsonNode checkComposition(ProductionRunVo run, Path work, String composition) {
-        ProductionProcessVo result = processes.run(run, new ProductionProcessBo("node",
-            List.of(renderStage().cliEntry(), "check", composition, "--json"), work, CHECK_TIMEOUT));
-        if (result.exitCode() != 0) {
-            throw new HeronBusinessException(409, "news_check_failed",
-                "版式闸失败：" + safeHead(result.stdout() + " " + result.stderr()));
-        }
-        return JSON.readTree(result.stdout().substring(result.stdout().indexOf('{')));
-    }
 
 
 
@@ -1498,10 +1409,6 @@ public class NewsProductionPipeline {
      */
 
     /** 弹药库根目录：镜头配方/风格配方/官方组件的参照资产，与 Profile 根平级（data/creative-knowledge）。目录缺失时返回 null，镜头 Agent 照常创作。 */
-    private Path creativeKnowledgeRoot() {
-        Path root = properties.getNewsProfile();
-        return root == null ? null : root.toAbsolutePath().normalize().resolveSibling("creative-knowledge");
-    }
 
     /** 冻结快照 kind → 编辑线（BgmCatalog 按线过滤用），与 NewsProductionDomain.kindOfLine 同一口径。 */
     private static String lineOf(JsonNode input) {
