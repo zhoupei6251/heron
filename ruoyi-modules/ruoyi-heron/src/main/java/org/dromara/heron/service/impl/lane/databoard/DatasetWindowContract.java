@@ -1,5 +1,6 @@
 package org.dromara.heron.service.impl.lane.databoard;
 
+import org.dromara.heron.service.impl.shared.support.HeronNewsProperties;
 import tools.jackson.databind.JsonNode;
 
 import java.util.ArrayList;

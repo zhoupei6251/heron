@@ -1,6 +1,6 @@
 package org.dromara.heron.service.impl;
 
-import org.dromara.heron.config.HeronNewsProperties;
+import org.dromara.heron.service.impl.shared.support.HeronNewsProperties;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.PublishReceipt;
 import org.dromara.heron.domain.PublishRequest;

@@ -1,5 +1,6 @@
 package org.dromara.heron.config;
 
+import org.dromara.heron.service.impl.shared.support.HeronNewsProperties;
 import org.dromara.heron.service.INewsSourceService;
 import org.dromara.heron.service.impl.shared.source.ApacheNewsTransport;
 import org.dromara.heron.service.impl.shared.research.DataOpportunityRunner;

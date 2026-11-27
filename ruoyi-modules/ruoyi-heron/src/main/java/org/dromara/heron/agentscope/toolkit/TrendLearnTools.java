@@ -7,7 +7,7 @@ import io.agentscope.core.message.ToolResultBlock;
 import io.agentscope.core.tool.Tool;
 import io.agentscope.core.tool.ToolParam;
 import org.dromara.heron.agentscope.research.ResearchBudget;
-import org.dromara.heron.config.HeronProductionProperties;
+import org.dromara.heron.service.impl.shared.support.HeronProductionProperties;
 import org.dromara.heron.domain.HeronBusinessException;
 import reactor.core.publisher.Mono;
 import tools.jackson.databind.JsonNode;

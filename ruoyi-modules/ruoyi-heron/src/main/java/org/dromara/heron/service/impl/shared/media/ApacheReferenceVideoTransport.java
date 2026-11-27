@@ -11,7 +11,7 @@ import org.apache.hc.client5.http.classic.methods.HttpGet;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpResponse;
 import org.apache.hc.core5.http.Header;
 import org.apache.hc.core5.util.Timeout;
-import org.dromara.heron.config.HeronNewsProperties;
+import org.dromara.heron.service.impl.shared.support.HeronNewsProperties;
 
 import java.io.FilterInputStream;
 import java.io.IOException;

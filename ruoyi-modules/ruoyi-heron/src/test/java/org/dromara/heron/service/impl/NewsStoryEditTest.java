@@ -1,6 +1,6 @@
 package org.dromara.heron.service.impl;
 
-import org.dromara.heron.config.HeronNewsProperties;
+import org.dromara.heron.service.impl.shared.support.HeronNewsProperties;
 import org.dromara.heron.domain.EditorialSelection;
 import org.dromara.heron.domain.EditorialStory;
 import org.dromara.heron.domain.HeronBusinessException;

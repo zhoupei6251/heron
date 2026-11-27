@@ -13,11 +13,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.zip.GZIPOutputStream;
 
-import org.dromara.heron.config.HeronNewsProperties;
+import org.dromara.heron.service.impl.shared.support.HeronNewsProperties;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.HeronNewsSource;
 import org.dromara.heron.service.impl.shared.source.NewsFeedItem;
-import org.dromara.heron.service.impl.shared.research.NewsSourceFetcher;
+import org.dromara.heron.service.impl.shared.source.NewsSourceFetcher;
 import org.dromara.heron.service.impl.shared.source.NewsTransport;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;

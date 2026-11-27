@@ -4,11 +4,11 @@ import cn.hutool.crypto.digest.DigestUtil;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.enums.ProductionBizType;
 import org.dromara.heron.domain.vo.ProductionRunVo;
-import org.dromara.heron.service.impl.lane.news.NewsArticleBody;
+import org.dromara.heron.service.impl.shared.support.NewsArticleBody;
 import org.dromara.heron.service.impl.lane.news.NewsModelScriptAuthor;
 import org.dromara.heron.service.impl.shared.support.OpenAiModelClient;
-import org.dromara.heron.service.impl.lane.news.NewsScriptContract;
-import org.dromara.heron.service.impl.shared.research.NewsSourceFetcher;
+import org.dromara.heron.service.impl.shared.support.NewsScriptContract;
+import org.dromara.heron.service.impl.shared.source.NewsSourceFetcher;
 import org.dromara.heron.service.ModelClientTest.ConfigStub;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -136,7 +136,7 @@ class NewsScriptContractTest {
     private static NewsModelScriptAuthor author(ScriptClient client) {
         return new NewsModelScriptAuthor(client, new org.dromara.heron.service.impl.shared.production.FrozenArticleService(
             org.mockito.Mockito.mock(org.dromara.heron.mapper.HeronProductionArtifactMapper.class),
-            new StubFetcher()), new org.dromara.heron.config.HeronProductionProperties());
+            new StubFetcher()), new org.dromara.heron.service.impl.shared.support.HeronProductionProperties());
     }
 
     private ProductionRunVo run() {        String input = JSON.writeValueAsString(Map.of("workId", 7L, "candidateId", 8L, "versionNo", 1, "revision", 1L,

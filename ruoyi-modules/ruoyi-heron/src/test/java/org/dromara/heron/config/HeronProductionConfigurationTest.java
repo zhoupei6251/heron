@@ -1,5 +1,7 @@
 package org.dromara.heron.config;
 
+import org.dromara.heron.service.impl.shared.support.HeronProductionProperties;
+import org.dromara.heron.service.impl.shared.support.HeronNewsProperties;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.enums.ProductionBizType;
 import org.dromara.heron.domain.vo.ProductionRunVo;

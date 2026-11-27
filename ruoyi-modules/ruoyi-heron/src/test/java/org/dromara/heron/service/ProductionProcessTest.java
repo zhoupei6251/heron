@@ -1,13 +1,13 @@
 package org.dromara.heron.service;
 
-import org.dromara.heron.config.HeronProductionProperties;
+import org.dromara.heron.service.impl.shared.support.HeronProductionProperties;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.enums.ProductionBizType;
 import org.dromara.heron.domain.bo.ProductionProcessBo;
 import org.dromara.heron.domain.vo.ProductionProcessVo;
 import org.dromara.heron.domain.vo.ProductionRunVo;
-import org.dromara.heron.service.impl.shared.production.ProductionArtifactService;
-import org.dromara.heron.service.impl.shared.production.ProductionProcessService;
+import org.dromara.heron.service.impl.shared.support.ProductionArtifactService;
+import org.dromara.heron.service.impl.shared.support.ProductionProcessService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;

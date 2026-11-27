@@ -8,7 +8,7 @@ import org.dromara.common.log.annotation.Log;
 import org.dromara.common.log.enums.BusinessType;
 import org.dromara.common.satoken.utils.LoginHelper;
 import org.dromara.common.web.core.BaseController;
-import org.dromara.heron.config.HeronNewsProperties;
+import org.dromara.heron.service.impl.shared.support.HeronNewsProperties;
 import org.dromara.heron.domain.bo.StrategyOverrideBo;
 import org.dromara.heron.service.impl.shared.production.NewsAutoService;
 import org.dromara.heron.service.impl.shared.research.StrategyReferenceService;

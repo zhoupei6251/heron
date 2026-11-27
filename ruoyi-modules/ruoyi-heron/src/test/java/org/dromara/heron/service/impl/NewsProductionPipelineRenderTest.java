@@ -1,8 +1,8 @@
 package org.dromara.heron.service.impl;
 
 import cn.hutool.crypto.digest.DigestUtil;
-import org.dromara.heron.config.HeronNewsProperties;
-import org.dromara.heron.config.HeronProductionProperties;
+import org.dromara.heron.service.impl.shared.support.HeronNewsProperties;
+import org.dromara.heron.service.impl.shared.support.HeronProductionProperties;
 import org.dromara.heron.enums.ProductionBizType;
 import org.dromara.heron.domain.vo.ProductionArtifactVo;
 import org.dromara.heron.domain.vo.ProductionResultVo;
@@ -10,10 +10,10 @@ import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.service.NewsScriptAuthor;
 import org.dromara.heron.service.impl.shared.production.FrozenContextService;
 import org.dromara.heron.service.impl.shared.production.NewsProductionPipeline;
-import org.dromara.heron.service.impl.shared.production.ProductionArtifactService;
-import org.dromara.heron.service.impl.shared.production.ProductionProcessService;
+import org.dromara.heron.service.impl.shared.support.ProductionArtifactService;
+import org.dromara.heron.service.impl.shared.support.ProductionProcessService;
 import org.dromara.heron.service.impl.shared.research.EditorialReviewer;
-import org.dromara.heron.service.impl.shared.research.NewsSourceFetcher;
+import org.dromara.heron.service.impl.shared.source.NewsSourceFetcher;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;

@@ -20,7 +20,7 @@ import java.net.UnknownHostException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import org.dromara.heron.service.impl.shared.research.NewsSourceFetcher;
+import org.dromara.heron.service.impl.shared.source.NewsSourceFetcher;
 
 /**
  * 出网传输：一次调用只连接策略刚验证过的那个地址。

@@ -5,7 +5,7 @@ import org.dromara.heron.domain.HeronDataSource;
 import org.dromara.heron.mapper.HeronDataSourceMapper;
 import org.dromara.heron.service.impl.lane.databoard.DatasetAdapter;
 import org.dromara.heron.service.impl.lane.databoard.DatasetFetchService;
-import org.dromara.heron.service.impl.shared.source.SinaFuturesDatasetAdapter;
+import org.dromara.heron.service.impl.lane.databoard.SinaFuturesDatasetAdapter;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;

@@ -1,6 +1,6 @@
 package org.dromara.heron.service.impl.shared.production;
 
-import org.dromara.heron.config.HeronProductionProperties;
+import org.dromara.heron.service.impl.shared.support.HeronProductionProperties;
 import org.dromara.heron.domain.HeronProductionTask;
 import org.dromara.heron.enums.ProductionBizType;
 import org.dromara.heron.enums.ProductionStatus;

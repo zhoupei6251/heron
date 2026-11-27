@@ -1,5 +1,7 @@
 package org.dromara.heron.config;
 
+import org.dromara.heron.service.impl.shared.support.HeronProductionProperties;
+import org.dromara.heron.service.impl.shared.support.HeronNewsProperties;
 import org.dromara.common.core.factory.YmlPropertySourceFactory;
 import org.dromara.heron.agentscope.agent.DirectorRepairAgent;
 import org.dromara.heron.agentscope.agent.ShotDirectorAgent;
@@ -12,16 +14,16 @@ import org.dromara.heron.service.impl.lane.databoard.DatasetRouter;
 import org.dromara.heron.service.impl.lane.databoard.DatasetScriptAuthor;
 import org.dromara.heron.service.impl.lane.knowledge.KnowledgeScriptAuthor;
 import org.dromara.heron.service.impl.shared.support.ModelPriceConfig;
-import org.dromara.heron.service.impl.shared.research.NewsSourceFetcher;
+import org.dromara.heron.service.impl.shared.source.NewsSourceFetcher;
 import org.dromara.heron.service.impl.shared.research.EditorialReviewer;
 import org.dromara.heron.service.impl.shared.production.FrozenContextService;
 import org.dromara.heron.service.impl.shared.production.NewsProductionPipeline;
 import org.dromara.heron.service.impl.shared.production.ProductionArtifactCleanupRunner;
-import org.dromara.heron.service.impl.shared.production.ProductionArtifactService;
-import org.dromara.heron.service.impl.shared.production.ProductionProcessService;
+import org.dromara.heron.service.impl.shared.support.ProductionArtifactService;
+import org.dromara.heron.service.impl.shared.support.ProductionProcessService;
 import org.dromara.heron.service.impl.shared.production.ProductionRecoveryService;
 import org.dromara.heron.service.impl.shared.production.ProductionRunner;
-import org.dromara.heron.service.impl.shared.production.ProductionUsageService;
+import org.dromara.heron.service.impl.shared.support.ProductionUsageService;
 import org.dromara.heron.service.impl.shared.quality.QualityReviewer;
 import org.dromara.system.api.ConfigService;
 import org.springframework.beans.factory.annotation.Qualifier;

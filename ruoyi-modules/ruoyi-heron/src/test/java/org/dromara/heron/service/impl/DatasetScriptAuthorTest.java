@@ -8,7 +8,7 @@ import org.dromara.heron.service.impl.lane.databoard.DatasetScriptAuthor;
 import org.dromara.heron.service.impl.lane.databoard.DatasetScriptContract;
 import org.dromara.heron.service.impl.lane.databoard.DatasetTitleAuthor;
 import org.dromara.heron.service.impl.shared.production.NewsProductionPipeline;
-import org.dromara.heron.service.impl.shared.source.SinaFuturesDatasetAdapter;
+import org.dromara.heron.service.impl.lane.databoard.SinaFuturesDatasetAdapter;
 import org.dromara.heron.service.impl.shared.support.OpenAiModelClient;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

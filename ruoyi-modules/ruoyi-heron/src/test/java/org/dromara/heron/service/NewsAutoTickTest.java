@@ -1,6 +1,6 @@
 package org.dromara.heron.service;
 
-import org.dromara.heron.config.HeronNewsProperties;
+import org.dromara.heron.service.impl.shared.support.HeronNewsProperties;
 import org.dromara.heron.mapper.*;
 import org.dromara.heron.service.impl.shared.production.NewsAutoService;
 import org.dromara.heron.service.impl.shared.research.NewsCandidateScreener;import org.dromara.heron.support.NewsMysqlTestSupport;

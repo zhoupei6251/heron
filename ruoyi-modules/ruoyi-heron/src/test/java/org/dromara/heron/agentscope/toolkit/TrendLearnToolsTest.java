@@ -4,7 +4,7 @@ import io.agentscope.core.message.DataBlock;
 import io.agentscope.core.message.ToolResultBlock;
 import org.dromara.heron.agentscope.research.ResearchBudget;
 import org.dromara.heron.agentscope.research.ResearchVerification;
-import org.dromara.heron.config.HeronProductionProperties;
+import org.dromara.heron.service.impl.shared.support.HeronProductionProperties;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;

@@ -1,10 +1,10 @@
 package org.dromara.heron.support;
 
 import org.dromara.common.core.utils.SpringUtils;
-import org.dromara.heron.config.HeronNewsProperties;
+import org.dromara.heron.service.impl.shared.support.HeronNewsProperties;
 import org.dromara.heron.service.impl.shared.research.NewsCandidateCollector;
 import org.dromara.heron.service.impl.shared.production.NewsProductionDomain;
-import org.dromara.heron.service.impl.shared.research.NewsSourceFetcher;
+import org.dromara.heron.service.impl.shared.source.NewsSourceFetcher;
 import org.dromara.heron.service.impl.shared.research.NewsSourceServiceImpl;
 import org.dromara.heron.service.impl.shared.production.NewsWorkServiceImpl;
 import org.dromara.heron.service.impl.shared.publish.SandboxPublishAdapter;

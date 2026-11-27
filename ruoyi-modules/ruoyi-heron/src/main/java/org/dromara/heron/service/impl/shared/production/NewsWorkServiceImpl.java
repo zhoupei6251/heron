@@ -1,5 +1,6 @@
 package org.dromara.heron.service.impl.shared.production;
 
+import org.dromara.heron.service.impl.shared.support.ProductionArtifactService;
 import cn.hutool.core.util.IdUtil;
 import cn.hutool.crypto.digest.DigestUtil;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
@@ -10,7 +11,7 @@ import org.dromara.common.core.utils.MapstructUtils;
 import org.dromara.common.json.utils.JsonUtils;
 import org.dromara.common.mybatis.core.page.PageQuery;
 import org.dromara.common.mybatis.core.query.QueryBuilder;
-import org.dromara.heron.config.HeronNewsProperties;
+import org.dromara.heron.service.impl.shared.support.HeronNewsProperties;
 import org.dromara.heron.domain.*;
 import org.dromara.heron.domain.bo.*;
 import org.dromara.heron.domain.vo.*;

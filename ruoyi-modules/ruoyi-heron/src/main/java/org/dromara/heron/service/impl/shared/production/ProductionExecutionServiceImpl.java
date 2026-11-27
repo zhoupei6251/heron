@@ -1,5 +1,6 @@
 package org.dromara.heron.service.impl.shared.production;
 
+import org.dromara.heron.service.impl.shared.support.ProductionArtifactService;
 import cn.hutool.core.util.IdUtil;
 import org.dromara.common.mybatis.core.query.QueryBuilder;
 import org.dromara.heron.domain.HeronBusinessException;

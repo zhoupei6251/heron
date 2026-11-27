@@ -5,7 +5,7 @@ import cn.hutool.crypto.digest.DigestUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.dromara.common.mybatis.core.query.QueryBuilder;
-import org.dromara.heron.config.HeronProductionProperties;
+import org.dromara.heron.service.impl.shared.support.HeronProductionProperties;
 import org.dromara.heron.domain.HeronNewsCandidate;
 import org.dromara.heron.mapper.HeronNewsCandidateMapper;
 import org.dromara.heron.service.impl.shared.research.NewsDedup;

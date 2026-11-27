@@ -22,7 +22,7 @@ import org.dromara.heron.service.NewsScriptAuthor;
 import org.dromara.heron.service.impl.lane.databoard.DatasetScriptAuthor;
 import org.dromara.heron.service.impl.lane.databoard.DatasetScriptContract;
 import org.dromara.heron.service.impl.lane.knowledge.KnowledgeScriptAuthor;
-import org.dromara.heron.service.impl.lane.news.NewsScriptContract;
+import org.dromara.heron.service.impl.shared.support.NewsScriptContract;
 import org.dromara.heron.service.impl.lane.trend.TrendContract;
 import org.dromara.heron.service.impl.shared.production.NewsProductionDomain;
 import org.springframework.beans.factory.annotation.Qualifier;

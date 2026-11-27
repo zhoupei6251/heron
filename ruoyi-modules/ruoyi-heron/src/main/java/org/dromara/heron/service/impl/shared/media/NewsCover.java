@@ -19,7 +19,7 @@ import java.util.Map;
 import java.util.TreeMap;
 import org.dromara.heron.service.impl.shared.production.NewsNarrationTiming;
 import org.dromara.heron.service.impl.shared.production.NewsProductionPipeline;
-import org.dromara.heron.service.impl.shared.production.ProductionProcessService;
+import org.dromara.heron.service.impl.shared.support.ProductionProcessService;
 
 /** 从首屏运动代表帧生成原比例封面与平台方图。 */
 public final class NewsCover {

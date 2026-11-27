@@ -1,17 +1,17 @@
 package org.dromara.heron.service;
 
 import org.dromara.common.core.constant.SystemConstants;
-import org.dromara.heron.config.HeronProductionProperties;
+import org.dromara.heron.service.impl.shared.support.HeronProductionProperties;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.enums.ProductionBizType;
 import org.dromara.heron.domain.bo.ProductionSubmitBo;
 import org.dromara.heron.domain.vo.ProductionArtifactVo;
 import org.dromara.heron.domain.vo.ProductionResultVo;
-import org.dromara.heron.service.impl.shared.production.ProductionArtifactService;
-import org.dromara.heron.service.impl.shared.production.ProductionProcessService;
+import org.dromara.heron.service.impl.shared.support.ProductionArtifactService;
+import org.dromara.heron.service.impl.shared.support.ProductionProcessService;
 import org.dromara.heron.service.impl.shared.production.ProductionRecoveryService;
 import org.dromara.heron.service.impl.shared.production.ProductionRunner;
-import org.dromara.heron.service.impl.shared.production.ProductionUsageService;
+import org.dromara.heron.service.impl.shared.support.ProductionUsageService;
 import org.dromara.heron.support.HeronMysqlTestSupport;
 import org.dromara.heron.support.TestProductionPipeline;
 import org.junit.jupiter.api.AfterEach;

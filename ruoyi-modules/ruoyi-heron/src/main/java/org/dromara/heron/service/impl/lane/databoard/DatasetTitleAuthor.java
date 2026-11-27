@@ -4,7 +4,7 @@ import lombok.RequiredArgsConstructor;
 import org.dromara.heron.domain.EditorialStory;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.vo.ProductionRunVo;
-import org.dromara.heron.service.impl.shared.production.StoryScriptAlignment;
+import org.dromara.heron.service.impl.shared.support.StoryScriptAlignment;
 import org.dromara.heron.service.impl.shared.support.ModelJson;
 import org.dromara.heron.service.impl.shared.support.OpenAiModelClient;
 import org.springframework.stereotype.Service;

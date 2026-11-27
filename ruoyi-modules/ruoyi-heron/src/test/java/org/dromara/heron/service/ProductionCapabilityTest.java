@@ -1,6 +1,6 @@
 package org.dromara.heron.service;
 
-import org.dromara.heron.config.HeronProductionProperties;
+import org.dromara.heron.service.impl.shared.support.HeronProductionProperties;
 import org.dromara.heron.domain.vo.ProductionCapabilitiesVo;
 import org.dromara.heron.service.impl.shared.production.ProductionCapabilityService;
 import org.junit.jupiter.api.BeforeEach;

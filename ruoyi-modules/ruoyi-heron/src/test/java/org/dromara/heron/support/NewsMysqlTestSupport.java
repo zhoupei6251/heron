@@ -2,7 +2,7 @@ package org.dromara.heron.support;
 
 import cn.hutool.crypto.digest.DigestUtil;
 import org.dromara.common.json.utils.JsonUtils;
-import org.dromara.heron.config.HeronProductionProperties;
+import org.dromara.heron.service.impl.shared.support.HeronProductionProperties;
 import org.dromara.heron.enums.ProductionBizType;
 import org.dromara.heron.domain.bo.*;
 import org.dromara.heron.domain.vo.*;

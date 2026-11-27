@@ -1,7 +1,7 @@
 package org.dromara.heron.service.impl;
 
 import org.dromara.common.core.utils.SpringUtils;
-import org.dromara.heron.config.HeronProductionProperties;
+import org.dromara.heron.service.impl.shared.support.HeronProductionProperties;
 import org.dromara.heron.domain.EditorialSelection;
 import org.dromara.heron.domain.HeronNewsWork;
 import org.dromara.heron.enums.ProductionBizType;

@@ -7,7 +7,7 @@ import org.dromara.heron.enums.ProductionBizType;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.service.impl.shared.support.OpenAiModelClient;
-import org.dromara.heron.service.impl.shared.production.ProductionUsageService;
+import org.dromara.heron.service.impl.shared.support.ProductionUsageService;
 import org.dromara.system.api.ConfigService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;

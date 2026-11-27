@@ -1,6 +1,6 @@
 package org.dromara.heron.service.impl.shared.source;
 
-import org.dromara.heron.config.HeronNewsProperties;
+import org.dromara.heron.service.impl.shared.support.HeronNewsProperties;
 import org.dromara.heron.domain.HeronBusinessException;
 
 import java.net.IDN;

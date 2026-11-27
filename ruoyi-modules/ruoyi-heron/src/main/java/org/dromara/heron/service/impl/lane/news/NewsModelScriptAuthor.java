@@ -1,13 +1,15 @@
 package org.dromara.heron.service.impl.lane.news;
 
+import org.dromara.heron.service.impl.shared.support.NewsScriptContract;
+import org.dromara.heron.service.impl.shared.support.NewsArticleBody;
 import lombok.RequiredArgsConstructor;
-import org.dromara.heron.config.HeronProductionProperties;
+import org.dromara.heron.service.impl.shared.support.HeronProductionProperties;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.service.NewsScriptAuthor;
 import org.dromara.heron.service.impl.shared.production.FrozenArticleService;
 import org.dromara.heron.service.impl.shared.production.NewsProductionPipeline;
-import org.dromara.heron.service.impl.shared.production.StoryboardContract;
+import org.dromara.heron.service.impl.shared.support.StoryboardContract;
 import org.dromara.heron.service.impl.shared.support.ModelJson;
 import org.dromara.heron.service.impl.shared.support.OpenAiModelClient;
 import org.springframework.stereotype.Service;

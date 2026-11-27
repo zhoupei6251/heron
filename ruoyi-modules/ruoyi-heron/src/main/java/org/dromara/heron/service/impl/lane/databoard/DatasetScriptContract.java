@@ -1,7 +1,7 @@
 package org.dromara.heron.service.impl.lane.databoard;
 
-import org.dromara.heron.service.impl.shared.production.StoryPlanContract;
-import org.dromara.heron.service.impl.shared.quality.QualityCriteria;
+import org.dromara.heron.service.impl.shared.support.StoryboardContract;
+import org.dromara.heron.service.impl.shared.support.ScriptTiming;
 import tools.jackson.databind.JsonNode;
 
 import java.util.ArrayList;
@@ -37,10 +37,10 @@ public final class DatasetScriptContract {
     private static final int MIN_TOTAL_SECONDS = 30;
     private static final int MAX_TOTAL_SECONDS = 75;
     /**
-     * 单段时长上限。数字与 {@link QualityCriteria#LONG_SCENE_MS} 同源：
+     * 单段时长上限。数字与 {@link ScriptTiming#LONG_SCENE_MS} 同源：
      * 总量合格不等于节奏合格，一段 60 秒的片子观众等不到第二个信息点。
      */
-    private static final double MAX_SCENE_SECONDS = QualityCriteria.LONG_SCENE_MS / 1000.0;
+    private static final double MAX_SCENE_SECONDS = ScriptTiming.LONG_SCENE_MS / 1000.0;
     private static final Pattern PERIOD_CHANGE = Pattern.compile("\\{\\{facts\\.change(?:_pct)?}}");
     private static final Pattern DAILY_CHANGE = Pattern.compile(
         "(?:较|比)(?:前一日|上一日|昨日|昨天|上一交易日|前一交易日)|单日(?:上涨|下跌|涨幅|跌幅|变化|涨跌)");

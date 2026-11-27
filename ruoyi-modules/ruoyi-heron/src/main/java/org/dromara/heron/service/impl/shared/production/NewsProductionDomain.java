@@ -1,10 +1,12 @@
 package org.dromara.heron.service.impl.shared.production;
 
+import org.dromara.heron.service.impl.shared.support.VisualMode;
+import org.dromara.heron.service.impl.shared.support.ProductionArtifactService;
 import cn.hutool.core.util.IdUtil;
 import cn.hutool.crypto.digest.DigestUtil;
 import lombok.RequiredArgsConstructor;
 import org.dromara.common.json.utils.JsonUtils;
-import org.dromara.heron.config.HeronProductionProperties;
+import org.dromara.heron.service.impl.shared.support.HeronProductionProperties;
 import org.dromara.heron.domain.*;
 import org.dromara.heron.domain.bo.ProductionSubmitBo;
 import org.dromara.heron.domain.vo.*;
@@ -13,7 +15,7 @@ import org.dromara.heron.mapper.*;
 import org.dromara.heron.service.IProductionDomain;
 import org.dromara.heron.service.IProductionObjectScope;
 import org.dromara.heron.service.impl.lane.databoard.DatasetScriptContract;
-import org.dromara.heron.service.impl.lane.news.NewsScriptContract;
+import org.dromara.heron.service.impl.shared.support.NewsScriptContract;
 import org.dromara.heron.service.impl.shared.publish.PublishInventoryService;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;

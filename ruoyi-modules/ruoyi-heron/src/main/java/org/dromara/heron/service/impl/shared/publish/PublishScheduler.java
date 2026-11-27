@@ -2,7 +2,7 @@ package org.dromara.heron.service.impl.shared.publish;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.dromara.heron.config.HeronNewsProperties;
+import org.dromara.heron.service.impl.shared.support.HeronNewsProperties;
 import org.dromara.heron.domain.HeronPublishInventory;
 import org.dromara.heron.domain.vo.PublishReservationVo;
 import org.dromara.heron.service.impl.shared.production.NewsWorkServiceImpl;

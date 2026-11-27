@@ -1,10 +1,10 @@
 package org.dromara.heron.service.impl;
 
-import org.dromara.heron.config.HeronProductionProperties;
+import org.dromara.heron.service.impl.shared.support.HeronProductionProperties;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.enums.ProductionBizType;
 import org.dromara.heron.domain.vo.ProductionRunVo;
-import org.dromara.heron.service.impl.lane.news.NewsArticleBody;
+import org.dromara.heron.service.impl.shared.support.NewsArticleBody;
 import org.dromara.heron.service.impl.lane.news.NewsModelScriptAuthor;
 import org.dromara.heron.service.impl.shared.production.FrozenArticleService;
 import org.dromara.heron.service.impl.shared.support.OpenAiModelClient;
