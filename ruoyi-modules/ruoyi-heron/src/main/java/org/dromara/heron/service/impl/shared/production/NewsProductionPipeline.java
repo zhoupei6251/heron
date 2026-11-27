@@ -220,6 +220,10 @@ public class NewsProductionPipeline {
         return new NewsRenderStage(processes, properties, artifacts);
     }
 
+    private NewsQualityStage qualityStage() {
+        return new NewsQualityStage(qualityReviewer);
+    }
+
     private NewsAssetStage assetStage() {
         return new NewsAssetStage(mediaAssets, assetHttp, fetcher);
     }
@@ -450,7 +454,7 @@ public class NewsProductionPipeline {
         gates.sort((left, right) -> left.gate().compareTo(right.gate()));
 
         String checks = gateJson(gates);
-        String qualityReport = qualityReport(run, script, dataset, checks, subtitles, sheet, profile);
+        String qualityReport = qualityStage().qualityReport(run, script, dataset, checks, subtitles, sheet, profile);
         ObjectNode visualRework = null;
         if (profile != null && qualityReport != null) {
             ObjectNode originalReport = (ObjectNode) JSON.readTree(qualityReport);
@@ -719,7 +723,7 @@ public class NewsProductionPipeline {
             "aigc_metadata", "visual", "video_signal", "cover", "aigc_visible").contains(gate.gate())).toList());
         checked.add(renderGate(raw, renderMs, audioSeconds));
         checked.add(decodeGate(decode(run, raw), audioSeconds, profile.width(), profile.height()));
-        remuxRepair(run, work, raw, originalFinal, finalFile, burn);
+        renderStage().remuxRepair(run, work, raw, originalFinal, finalFile, burn);
         decodeGate(decode(run, finalFile), audioSeconds, profile.width(), profile.height());
         if (burn != null) {
             checked.add(SubtitleBurn.verify(processes, run, work, relative(work, raw), relative(work, finalFile), burn));
@@ -734,40 +738,14 @@ public class NewsProductionPipeline {
         if (cover != null) checked.add(cover.gate());
         checked.sort(java.util.Comparator.comparing(ProductionGate::gate));
         String checks = gateJson(checked);
-        String report = qualityReport(run, script, dataset, checks, subtitles, sheet, profile);
+        String report = qualityStage().qualityReport(run, script, dataset, checks, subtitles, sheet, profile);
         return new ReworkedVideo(finalFile, sheet, composition, checks, report == null ? JsonNodeFactory.instance.objectNode()
             : JSON.readTree(report), cover);
     }
 
-    private void remuxRepair(ProductionRunVo run, Path work, Path raw, Path original, Path target, SubtitleBurn.Prepared burn) {
-        List<String> args = new ArrayList<>(List.of("-y", "-loglevel", "error", "-i", relative(work, raw), "-i",
-            relative(work, original), "-map", "0:v:0", "-map", "1:a:0", "-c:a", "copy"));
-        if (burn == null) {
-            args.addAll(List.of("-c:v", "copy"));
-        } else {
-            args.addAll(List.of("-vf", SubtitleBurn.videoFilter(burn), "-c:v", "libx264", "-preset", "medium", "-crf", "16",
-                "-pix_fmt", "yuv420p"));
-        }
-        args.addAll(List.of("-movflags", "+use_metadata_tags", "-metadata", AIGC_TAG + "=" + AIGC_STATEMENT, relative(work, target)));
-        var result = processes.run(run, new ProductionProcessBo("ffmpeg", args, work, PACKAGE_TIMEOUT));
-        if (result.exitCode() != 0 || size(target) <= 0) {
-            throw new HeronBusinessException(503, "visual_rework_mux_failed", "返工画面与原音轨无法合成");
-        }
-    }
 
 
     /** 审稿不阻断草稿交付；已启用视觉审稿时，未通过的版本不走自动确认。 */
-    private String qualityReport(ProductionRunVo run, JsonNode script, JsonNode dataset, String checks,
-                                 String subtitles, Path sheet, ProfileRegistry.Profile profile) {
-        try {
-            QualityCriteria.Context ctx = new QualityCriteria.Context(run.versionId(), "final", script, dataset,
-                JSON.readTree(checks), subtitles == null ? null : JSON.readTree(subtitles), focusMap(script, dataset));
-            return qualityReviewer.review(run, ctx, sheet, SHEET_TILES, profile == null ? "legacy" : profile.id());
-        } catch (RuntimeException e) {
-            log.warn("质量审稿未完成，成片照常交付（versionId={}）：{}", run.versionId(), e.getMessage());
-            return null;
-        }
-    }
 
     /**
      * 每段的画面焦点。

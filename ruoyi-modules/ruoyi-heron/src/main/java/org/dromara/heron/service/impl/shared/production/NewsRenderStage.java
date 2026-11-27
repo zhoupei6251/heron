@@ -1,5 +1,6 @@
 package org.dromara.heron.service.impl.shared.production;
 
+import org.dromara.heron.service.impl.shared.media.SubtitleBurn;
 import org.dromara.heron.config.properties.HeronProductionProperties;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.bo.ProductionProcessBo;
@@ -182,6 +183,22 @@ void writeSilentAudio(ProductionRunVo run, Path work, Path voice, double seconds
                 "-c:a", "libmp3lame", "-q:a", "9", relative(work, voice)), work, PACKAGE_TIMEOUT));
         if (result.exitCode() != 0 || size(voice) <= 0) {
             throw new HeronBusinessException(503, "news_voice_failed", "无旁白模式的静音音轨生成失败");
+        }
+    }
+
+    void remuxRepair(ProductionRunVo run, Path work, Path raw, Path original, Path target, SubtitleBurn.Prepared burn) {
+        List<String> args = new ArrayList<>(List.of("-y", "-loglevel", "error", "-i", relative(work, raw), "-i",
+            relative(work, original), "-map", "0:v:0", "-map", "1:a:0", "-c:a", "copy"));
+        if (burn == null) {
+            args.addAll(List.of("-c:v", "copy"));
+        } else {
+            args.addAll(List.of("-vf", SubtitleBurn.videoFilter(burn), "-c:v", "libx264", "-preset", "medium", "-crf", "16",
+                "-pix_fmt", "yuv420p"));
+        }
+        args.addAll(List.of("-movflags", "+use_metadata_tags", "-metadata", AIGC_TAG + "=" + AIGC_STATEMENT, relative(work, target)));
+        var result = processes.run(run, new ProductionProcessBo("ffmpeg", args, work, PACKAGE_TIMEOUT));
+        if (result.exitCode() != 0 || size(target) <= 0) {
+            throw new HeronBusinessException(503, "visual_rework_mux_failed", "返工画面与原音轨无法合成");
         }
     }
 }
