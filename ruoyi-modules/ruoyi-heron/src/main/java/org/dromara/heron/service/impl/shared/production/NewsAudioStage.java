@@ -17,6 +17,7 @@ import static org.dromara.heron.service.impl.shared.production.DeliveryFiles.*;
 import tools.jackson.databind.JsonNode;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -257,4 +258,36 @@ public final class NewsAudioStage {
             return -1;
         }
     }
+
+    private static void write(Path file, String content) {
+        try {
+            Files.writeString(file, content, StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+    }
+
+
+    void speak(ProductionRunVo run, Path work, JsonNode script, String voiceKey) {
+        if (voiceKey.isBlank()) {
+            throw new HeronBusinessException(503, "news_assets_unconfigured", "没有锁定配音音色");
+        }
+        write(work.resolve("narration.txt"), String.join("\n", NewsNarrationTiming.spoken(script)));
+        List<String> args = new ArrayList<>(List.of("-m", "edge_tts", "-f", "narration.txt", "-v", voiceKey,
+            "--no-progress",
+            "--write-media", COMPOSITION_DIR + "/" + VOICE_FILE,
+            "--write-subtitles", COMPOSITION_DIR + "/" + SUBTITLES_FILE));
+        String rate = properties.getVoiceRate();
+        if (rate != null && !rate.isBlank()) {
+            args.add(2, "--rate=" + rate);
+        }
+        ProductionProcessVo result = processes.run(run, new ProductionProcessBo("python", args, work, VOICE_TIMEOUT));
+        if (result.exitCode() != 0) {
+            throw new HeronBusinessException(503, "news_audio_failed", "配音失败：" + safeTail(result.stderr()));
+        }
+    }
+
+
+
+
 }
