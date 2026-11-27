@@ -4,7 +4,7 @@ import cn.dev33.satoken.annotation.SaCheckPermission;
 import cn.hutool.core.util.IdUtil;
 import org.dromara.common.core.constant.SystemConstants;
 import org.dromara.common.mybatis.core.page.PageQuery;
-import org.dromara.heron.service.impl.shared.support.HeronProductionProperties;
+import org.dromara.heron.config.properties.HeronProductionProperties;
 import org.dromara.heron.controller.HeronExceptionHandler;
 import org.dromara.heron.controller.ProductionController;
 import org.dromara.heron.enums.ProductionBizType;

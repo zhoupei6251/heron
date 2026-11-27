@@ -8,7 +8,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.dromara.common.core.domain.PageResult;
 import org.dromara.common.core.utils.MapstructUtils;
 import org.dromara.common.mybatis.core.query.QueryBuilder;
-import org.dromara.heron.service.impl.shared.support.HeronNewsProperties;
+import org.dromara.heron.config.properties.HeronNewsProperties;
 import org.dromara.heron.domain.HeronAccessException;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.HeronNewsSource;

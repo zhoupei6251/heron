@@ -1,6 +1,6 @@
 package org.dromara.heron.service.impl;
 
-import org.dromara.heron.service.impl.shared.support.HeronNewsProperties;
+import org.dromara.heron.config.properties.HeronNewsProperties;
 import org.dromara.heron.domain.EditorialSelection;
 import org.dromara.heron.domain.EditorialStory;
 import org.dromara.heron.domain.HeronBusinessException;
@@ -11,7 +11,7 @@ import org.dromara.heron.domain.bo.ProductionSubmitBo;
 import org.dromara.heron.mapper.HeronNewsWorkMapper;
 import org.dromara.heron.mapper.HeronVideoVersionMapper;
 import org.dromara.heron.service.IProductionService;
-import org.dromara.heron.service.impl.lane.databoard.DatasetFetchService;
+import org.dromara.heron.service.impl.dataset.DatasetFetchService;
 import org.dromara.heron.service.impl.shared.production.NewsAutoService;
 import org.dromara.heron.service.impl.shared.production.NewsProductionDomain;
 import org.dromara.heron.service.impl.shared.production.NewsWorkServiceImpl;

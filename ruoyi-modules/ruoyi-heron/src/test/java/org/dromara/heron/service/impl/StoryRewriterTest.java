@@ -5,7 +5,7 @@ import org.dromara.heron.domain.HeronNewsWork;
 import org.dromara.heron.domain.HeronVideoVersion;
 import org.dromara.heron.mapper.HeronNewsWorkMapper;
 import org.dromara.heron.mapper.HeronVideoVersionMapper;
-import org.dromara.heron.service.impl.lane.databoard.DatasetFetchService;
+import org.dromara.heron.service.impl.dataset.DatasetFetchService;
 import org.dromara.heron.service.impl.shared.production.StoryRewriter;
 import org.dromara.heron.service.impl.shared.support.OpenAiModelClient;
 import org.junit.jupiter.api.DisplayName;

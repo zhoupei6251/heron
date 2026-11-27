@@ -9,7 +9,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.dromara.heron.service.impl.lane.databoard.Column;
+import org.dromara.heron.service.impl.dataset.Column;
 
 /**
  * 表现归因的纯计算层：分桶 + 中位数 + 样本等级 + 稳定性。

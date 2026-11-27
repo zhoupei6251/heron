@@ -1,7 +1,7 @@
 package org.dromara.heron.config;
 
-import org.dromara.heron.service.impl.shared.support.HeronProductionProperties;
-import org.dromara.heron.service.impl.shared.support.HeronNewsProperties;
+import org.dromara.heron.config.properties.HeronProductionProperties;
+import org.dromara.heron.config.properties.HeronNewsProperties;
 import org.dromara.common.core.factory.YmlPropertySourceFactory;
 import org.dromara.heron.agentscope.agent.DirectorRepairAgent;
 import org.dromara.heron.agentscope.agent.ShotDirectorAgent;
@@ -9,10 +9,10 @@ import org.dromara.heron.service.IProductionExecutionService;
 import org.dromara.heron.service.IMediaAssetService;
 import org.dromara.heron.service.IProductionPipeline;
 import org.dromara.heron.service.NewsScriptAuthor;
-import org.dromara.heron.service.impl.lane.databoard.DatasetFetchService;
-import org.dromara.heron.service.impl.lane.databoard.DatasetRouter;
-import org.dromara.heron.service.impl.lane.databoard.DatasetScriptAuthor;
-import org.dromara.heron.service.impl.lane.knowledge.KnowledgeScriptAuthor;
+import org.dromara.heron.service.impl.dataset.DatasetFetchService;
+import org.dromara.heron.service.impl.dataset.DatasetRouter;
+import org.dromara.heron.service.impl.dataset.DatasetScriptAuthor;
+import org.dromara.heron.service.impl.knowledge.KnowledgeScriptAuthor;
 import org.dromara.heron.service.impl.shared.support.ModelPriceConfig;
 import org.dromara.heron.service.impl.shared.source.NewsSourceFetcher;
 import org.dromara.heron.service.impl.shared.research.EditorialReviewer;

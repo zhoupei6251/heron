@@ -1,7 +1,7 @@
 package org.dromara.heron.service.impl;
 
 import com.sun.net.httpserver.HttpServer;
-import org.dromara.heron.service.impl.shared.support.HeronNewsProperties;
+import org.dromara.heron.config.properties.HeronNewsProperties;
 import org.dromara.heron.service.impl.shared.media.ApacheReferenceVideoTransport;
 import org.dromara.heron.service.impl.shared.media.ReferenceVideoTransport;
 import org.junit.jupiter.api.DisplayName;

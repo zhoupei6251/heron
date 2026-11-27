@@ -1,6 +1,6 @@
 package org.dromara.heron.service.impl.shared.production;
 
-import org.dromara.heron.service.impl.shared.support.HeronProductionProperties;
+import org.dromara.heron.config.properties.HeronProductionProperties;
 import org.dromara.heron.enums.ProductionBizType;
 import org.dromara.heron.domain.vo.ProductionCapabilitiesVo;
 import org.springframework.context.ApplicationContext;

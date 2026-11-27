@@ -1,6 +1,6 @@
 package org.dromara.heron.service;
 
-import org.dromara.heron.service.impl.shared.support.HeronNewsProperties;
+import org.dromara.heron.config.properties.HeronNewsProperties;
 import org.dromara.heron.mapper.*;
 import org.dromara.heron.service.impl.shared.production.NewsAutoService;
 import org.dromara.heron.service.impl.shared.research.NewsCandidateScreener;import org.dromara.heron.support.NewsMysqlTestSupport;
@@ -73,9 +73,9 @@ class NewsAutoTickTest extends NewsMysqlTestSupport {
             org.mockito.Mockito.mock(org.dromara.heron.service.impl.shared.research.EditorialDecisionService.class),
             org.mockito.Mockito.mock(org.dromara.heron.service.impl.shared.production.NewsProductionDomain.class),
             org.mockito.Mockito.mock(org.dromara.heron.service.impl.shared.research.EditorialLineEditor.class),
-            org.mockito.Mockito.mock(org.dromara.heron.service.impl.lane.databoard.DatasetRouter.class),
+            org.mockito.Mockito.mock(org.dromara.heron.service.impl.dataset.DatasetRouter.class),
             org.mockito.Mockito.mock(org.dromara.heron.service.impl.shared.research.StrategyReferenceService.class),
-            org.mockito.Mockito.mock(org.dromara.heron.service.impl.lane.knowledge.KnowledgeCandidateCollector.class),
+            org.mockito.Mockito.mock(org.dromara.heron.service.impl.knowledge.KnowledgeCandidateCollector.class),
             org.mockito.Mockito.mock(org.dromara.heron.service.impl.shared.production.StoryRewriter.class),
             clock);
     }

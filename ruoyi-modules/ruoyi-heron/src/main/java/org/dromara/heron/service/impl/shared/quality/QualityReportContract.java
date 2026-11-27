@@ -1,8 +1,8 @@
 package org.dromara.heron.service.impl.shared.quality;
 
 import org.dromara.heron.domain.HeronBusinessException;
-import org.dromara.heron.service.impl.lane.databoard.DatasetFacts;
-import org.dromara.heron.service.impl.lane.databoard.DatasetVisualFocus;
+import org.dromara.heron.service.impl.dataset.DatasetFacts;
+import org.dromara.heron.service.impl.dataset.DatasetVisualFocus;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.JsonNodeFactory;

@@ -1,14 +1,14 @@
 package org.dromara.heron.service.impl.shared.production;
 
-import org.dromara.heron.service.impl.shared.support.HeronProductionProperties;
+import org.dromara.heron.config.properties.HeronProductionProperties;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.enums.ProductionBizType;
 import org.dromara.heron.domain.vo.ProductionResultVo;
 import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.service.NewsScriptAuthor;
-import org.dromara.heron.service.impl.lane.databoard.DatasetScriptAuthor;
-import org.dromara.heron.service.impl.lane.knowledge.KnowledgeScriptAuthor;
-import org.dromara.heron.service.impl.lane.trend.TrendAnalysis;
+import org.dromara.heron.service.impl.dataset.DatasetScriptAuthor;
+import org.dromara.heron.service.impl.knowledge.KnowledgeScriptAuthor;
+import org.dromara.heron.service.impl.trend.TrendAnalysis;
 import tools.jackson.databind.json.JsonMapper;
 
 /**

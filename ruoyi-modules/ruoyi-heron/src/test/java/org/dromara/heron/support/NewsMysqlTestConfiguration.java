@@ -1,7 +1,7 @@
 package org.dromara.heron.support;
 
 import org.dromara.common.core.utils.SpringUtils;
-import org.dromara.heron.service.impl.shared.support.HeronNewsProperties;
+import org.dromara.heron.config.properties.HeronNewsProperties;
 import org.dromara.heron.service.impl.shared.research.NewsCandidateCollector;
 import org.dromara.heron.service.impl.shared.production.NewsProductionDomain;
 import org.dromara.heron.service.impl.shared.source.NewsSourceFetcher;

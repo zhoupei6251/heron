@@ -1,8 +1,8 @@
 package org.dromara.heron.service.impl;
 
 import org.dromara.heron.agentscope.toolkit.TrendLearnTools;
-import org.dromara.heron.service.impl.shared.support.HeronNewsProperties;
-import org.dromara.heron.service.impl.shared.support.HeronProductionProperties;
+import org.dromara.heron.config.properties.HeronNewsProperties;
+import org.dromara.heron.config.properties.HeronProductionProperties;
 import org.dromara.heron.mapper.HeronAgentToolCallMapper;
 import org.dromara.heron.mapper.HeronTrendVideoMapper;
 import org.dromara.heron.mapper.TrendLearnOssMapper;

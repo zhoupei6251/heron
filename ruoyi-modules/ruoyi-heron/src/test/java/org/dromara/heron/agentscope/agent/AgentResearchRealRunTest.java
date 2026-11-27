@@ -8,7 +8,7 @@ import io.agentscope.harness.agent.HarnessAgent;
 import org.dromara.heron.agentscope.toolkit.HeronResearchTools;
 import org.dromara.heron.domain.HeronDataOpportunity;
 import org.dromara.heron.mapper.HeronDataOpportunityMapper;
-import org.dromara.heron.service.impl.lane.databoard.DatasetFetchService;
+import org.dromara.heron.service.impl.dataset.DatasetFetchService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;

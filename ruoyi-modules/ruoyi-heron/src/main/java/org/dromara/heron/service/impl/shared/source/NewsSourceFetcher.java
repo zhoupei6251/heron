@@ -3,7 +3,7 @@ package org.dromara.heron.service.impl.shared.source;
 import org.dromara.heron.service.impl.shared.source.NewsSourceFetcher;
 import cn.hutool.crypto.digest.DigestUtil;
 import lombok.RequiredArgsConstructor;
-import org.dromara.heron.service.impl.shared.support.HeronNewsProperties;
+import org.dromara.heron.config.properties.HeronNewsProperties;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.HeronNewsSource;
 import org.dromara.heron.service.contract.NewsArticleBody;

@@ -1,5 +1,6 @@
 package org.dromara.heron.service.impl.shared.support;
 
+import org.dromara.heron.config.properties.HeronProductionProperties;
 import lombok.extern.slf4j.Slf4j;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.bo.ProductionProcessBo;

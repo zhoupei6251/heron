@@ -13,7 +13,7 @@ import org.dromara.heron.mapper.HeronDataOpportunityMapper;
 import org.dromara.heron.mapper.HeronDataSourceMapper;
 import org.dromara.heron.mapper.HeronResearchSnapshotMapper;
 import org.dromara.heron.mapper.HeronVideoVersionMapper;
-import org.dromara.heron.service.impl.lane.databoard.DatasetFetchService;
+import org.dromara.heron.service.impl.dataset.DatasetFetchService;
 import org.dromara.heron.service.impl.shared.support.OpenAiModelClient;
 import org.dromara.system.api.ConfigService;
 import org.junit.jupiter.api.DisplayName;

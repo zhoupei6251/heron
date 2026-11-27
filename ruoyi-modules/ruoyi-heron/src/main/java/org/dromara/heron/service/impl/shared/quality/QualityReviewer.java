@@ -2,7 +2,7 @@ package org.dromara.heron.service.impl.shared.quality;
 
 import lombok.RequiredArgsConstructor;
 import org.dromara.heron.domain.vo.ProductionRunVo;
-import org.dromara.heron.service.impl.lane.databoard.DatasetFacts;
+import org.dromara.heron.service.impl.dataset.DatasetFacts;
 import org.dromara.heron.service.impl.shared.support.ModelJson;
 import org.dromara.heron.service.impl.shared.support.OpenAiModelClient;
 import org.springframework.stereotype.Service;

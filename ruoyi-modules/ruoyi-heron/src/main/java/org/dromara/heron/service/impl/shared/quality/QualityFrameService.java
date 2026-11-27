@@ -2,7 +2,7 @@ package org.dromara.heron.service.impl.shared.quality;
 
 import lombok.RequiredArgsConstructor;
 import org.dromara.common.json.utils.JsonUtils;
-import org.dromara.heron.service.impl.shared.support.HeronProductionProperties;
+import org.dromara.heron.config.properties.HeronProductionProperties;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.HeronVideoVersion;
 import org.dromara.heron.domain.vo.ProductionArtifactVo;

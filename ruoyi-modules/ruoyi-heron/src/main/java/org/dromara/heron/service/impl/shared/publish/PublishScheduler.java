@@ -2,10 +2,10 @@ package org.dromara.heron.service.impl.shared.publish;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.dromara.heron.service.impl.shared.support.HeronNewsProperties;
+import org.dromara.heron.config.properties.HeronNewsProperties;
 import org.dromara.heron.domain.HeronPublishInventory;
 import org.dromara.heron.domain.vo.PublishReservationVo;
-import org.dromara.heron.service.impl.shared.production.NewsWorkServiceImpl;
+import org.dromara.heron.service.INewsWorkService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -25,7 +25,7 @@ public class PublishScheduler {
 
     private final PublishInventoryService inventory;
     private final PublishCuratorService curator;
-    private final NewsWorkServiceImpl newsWork;
+    private final INewsWorkService newsWork;
     private final PublishInventorySync inventorySync;
     private final HeronNewsProperties news;
 

@@ -1,13 +1,13 @@
 package org.dromara.heron.service.impl;
 
 import org.dromara.common.core.utils.SpringUtils;
-import org.dromara.heron.service.impl.shared.support.HeronProductionProperties;
+import org.dromara.heron.config.properties.HeronProductionProperties;
 import org.dromara.heron.domain.EditorialSelection;
 import org.dromara.heron.domain.HeronNewsWork;
 import org.dromara.heron.enums.ProductionBizType;
 import org.dromara.heron.domain.bo.ProductionSubmitBo;
 import org.dromara.heron.mapper.HeronNewsMetricMapper;
-import org.dromara.heron.service.impl.lane.databoard.DatasetSignal;
+import org.dromara.heron.service.impl.dataset.DatasetSignal;
 import org.dromara.heron.service.impl.shared.production.NewsProductionDomain;
 import org.dromara.heron.service.impl.shared.research.DataOpportunityService;
 import org.dromara.heron.service.impl.shared.research.EditorialDecisionService;

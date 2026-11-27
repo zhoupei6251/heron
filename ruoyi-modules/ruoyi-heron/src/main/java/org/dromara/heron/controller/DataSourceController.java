@@ -6,7 +6,7 @@ import org.dromara.common.core.domain.R;
 import org.dromara.common.mybatis.core.page.PageQuery;
 import org.dromara.common.web.core.BaseController;
 import org.dromara.heron.domain.vo.HeronDataSourceVo;
-import org.dromara.heron.service.impl.lane.databoard.DataSourceCatalogService;
+import org.dromara.heron.service.impl.dataset.DataSourceCatalogService;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;

@@ -1,7 +1,7 @@
 package org.dromara.heron.service.impl.shared.production;
 
 import cn.hutool.crypto.digest.DigestUtil;
-import org.dromara.heron.service.impl.shared.support.HeronProductionProperties;
+import org.dromara.heron.config.properties.HeronProductionProperties;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.enums.ProductionBizType;
 import tools.jackson.databind.JsonNode;

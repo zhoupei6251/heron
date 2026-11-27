@@ -72,7 +72,7 @@ class TreatmentDirectorTest {
     @Test
     @DisplayName("规划镜头数必须与实测旁白段数一致；缺席时回退确定性规则")
     void storyboardAlignsWithTimelineOrFallsBack() {
-        var properties = new org.dromara.heron.service.impl.shared.support.HeronProductionProperties();
+        var properties = new org.dromara.heron.config.properties.HeronProductionProperties();
         properties.setNewsProfile(Path.of("../..").toAbsolutePath().normalize().resolve("data/profiles"));
         var profile = new ProfileRegistry(properties).load(
             ProductionBizType.data_board, "data-board", ProfileRegistry.DEFAULT_VOICE);

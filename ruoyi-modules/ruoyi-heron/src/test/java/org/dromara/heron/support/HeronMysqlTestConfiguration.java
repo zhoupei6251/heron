@@ -12,7 +12,7 @@ import org.apache.ibatis.session.SqlSessionFactory;
 import org.dromara.heron.mapper.HeronProductionLaneMapper;
 import org.dromara.heron.mapper.HeronProductionTaskMapper;
 import org.dromara.heron.mapper.HeronTaskStepMapper;
-import org.dromara.heron.service.impl.shared.support.HeronProductionProperties;
+import org.dromara.heron.config.properties.HeronProductionProperties;
 import org.dromara.heron.mapper.HeronUsageRecordMapper;
 import org.dromara.heron.service.IProductionExecutionService;
 import org.dromara.heron.service.IProductionService;

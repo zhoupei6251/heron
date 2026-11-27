@@ -1,11 +1,12 @@
 package org.dromara.heron.service.impl.shared.media;
 
+import org.dromara.heron.service.impl.shared.media.ReferenceVideoDownloader;
 import lombok.RequiredArgsConstructor;
 import org.dromara.common.json.utils.JsonUtils;
 import org.dromara.common.oss.client.OssClient;
 import org.dromara.common.oss.factory.OssFactory;
 import org.dromara.common.oss.model.Options;
-import org.dromara.heron.service.impl.shared.support.HeronProductionProperties;
+import org.dromara.heron.config.properties.HeronProductionProperties;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.HeronReferenceAsset;
 import org.dromara.system.api.OssService;

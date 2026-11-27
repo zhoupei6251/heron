@@ -36,7 +36,7 @@ class BeatAnalysisTest {
     }
 
     private ProductionProcessService processes() {
-        var properties = new org.dromara.heron.service.impl.shared.support.HeronProductionProperties();
+        var properties = new org.dromara.heron.config.properties.HeronProductionProperties();
         properties.setDataRoot(dataRoot);
         // Windows 开发机没有 Linux 监护脚本：与部署侧开关同口径，测试走直通路径
         properties.setGuardEnabled(false);
@@ -47,7 +47,7 @@ class BeatAnalysisTest {
     @DisplayName("合成 120BPM 节拍被正确检出，允许滤波群延迟偏移 ≤80ms")
     void detectsSyntheticBeats() throws Exception {
         var run = run();
-        var properties = new org.dromara.heron.service.impl.shared.support.HeronProductionProperties();
+        var properties = new org.dromara.heron.config.properties.HeronProductionProperties();
         properties.setDataRoot(dataRoot);
         var work = new ProductionArtifactService(properties, null).prepareWorkDirectory(run);
         produceBeats(work.resolve("beat.wav"), 0.5, 8);
@@ -65,7 +65,7 @@ class BeatAnalysisTest {
     @DisplayName("无节拍的平坦噪声被拒绝，不静默返回空节拍")
     void rejectsFlatNoise() throws Exception {
         var run = run();
-        var properties = new org.dromara.heron.service.impl.shared.support.HeronProductionProperties();
+        var properties = new org.dromara.heron.config.properties.HeronProductionProperties();
         properties.setDataRoot(dataRoot);
         var work = new ProductionArtifactService(properties, null).prepareWorkDirectory(run);
         var process = new ProcessBuilder("ffmpeg", "-v", "error", "-f", "lavfi",

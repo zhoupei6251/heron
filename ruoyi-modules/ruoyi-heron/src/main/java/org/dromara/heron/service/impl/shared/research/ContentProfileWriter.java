@@ -1,6 +1,6 @@
 package org.dromara.heron.service.impl.shared.research;
 
-import org.dromara.heron.service.impl.lane.databoard.DatasetTitleAuthor;
+import org.dromara.heron.service.impl.dataset.DatasetTitleAuthor;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.JsonNodeFactory;

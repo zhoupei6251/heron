@@ -7,7 +7,7 @@ import org.dromara.heron.agentscope.agent.ResearchAgentFactory;
 import org.dromara.heron.agentscope.research.ResearchBudget;
 import org.dromara.heron.agentscope.research.ToolCallLedger;
 import org.dromara.heron.agentscope.toolkit.TrendLearnTools;
-import org.dromara.heron.service.impl.shared.support.HeronProductionProperties;
+import org.dromara.heron.config.properties.HeronProductionProperties;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.HeronTrendVideo;
 import org.dromara.heron.domain.TrendTechniqueCard;

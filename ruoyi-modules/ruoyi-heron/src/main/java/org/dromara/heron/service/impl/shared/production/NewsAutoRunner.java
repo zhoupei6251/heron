@@ -2,7 +2,7 @@ package org.dromara.heron.service.impl.shared.production;
 
 import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
-import org.dromara.heron.service.impl.shared.support.HeronNewsProperties;
+import org.dromara.heron.config.properties.HeronNewsProperties;
 import org.dromara.heron.service.impl.shared.publish.PublishScheduler;
 import org.springframework.scheduling.support.CronExpression;
 

@@ -7,7 +7,7 @@ import io.github.linpeilie.mapstruct.MapstructAutoConfiguration;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.dromara.common.core.utils.SpringUtils;
 import org.dromara.common.mybatis.core.mapper.LambdaCrudChainWrapper;
-import org.dromara.heron.service.impl.shared.support.HeronNewsProperties;
+import org.dromara.heron.config.properties.HeronNewsProperties;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.HeronNewsCandidate;
 import org.dromara.heron.domain.HeronNewsPublishAttempt;
