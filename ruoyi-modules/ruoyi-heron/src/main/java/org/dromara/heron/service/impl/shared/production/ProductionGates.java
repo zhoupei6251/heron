@@ -10,17 +10,25 @@ import org.dromara.heron.service.impl.dataset.DatasetScriptContract;
 import org.dromara.heron.service.impl.dataset.DatasetStoryContract;
 import org.dromara.heron.service.impl.dataset.DatasetWindowContract;
 import org.dromara.heron.service.impl.dataset.DatasetPlaceholders;
+import org.dromara.heron.service.impl.shared.media.ImageChecks;
 import org.dromara.heron.service.impl.shared.media.SoundCue;
+import cn.hutool.crypto.digest.DigestUtil;
 import org.dromara.heron.service.impl.trend.TrendAnalysis;
 import org.dromara.heron.service.impl.trend.TrendContract;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import static org.dromara.heron.service.impl.shared.production.DeliveryFiles.*;
+import static org.dromara.heron.service.impl.shared.production.NewsAudioStage.round2;
+import static org.dromara.heron.service.impl.shared.production.NewsAudioStage.size;
+import static org.dromara.heron.service.impl.shared.production.NewsCompositionStage.rate;
 
 import java.nio.charset.StandardCharsets;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -219,5 +227,149 @@ public final class ProductionGates {
         String reason = attributionOk ? gate.path("reason").asString("") : "CC_BY/CC_BY_SA 素材缺少署名，拒绝发布";
         return new ProductionGate("assets", gate.path("inputLocator").asString(""), reason,
             JSON.convertValue(gate.path("measured"), Map.class), gate.path("passed").asBoolean(false) && attributionOk);
+    }
+
+    static ProductionGate renderGate(Path raw, long renderMs, double videoSeconds) {
+        long bytes = size(raw);
+        if (bytes <= 0) {
+            throw new HeronBusinessException(503, "news_render_failed", "渲染退出 0 但没有成片文件");
+        }
+        Map<String, Object> measured = new TreeMap<>();
+        measured.put("bytes", bytes);
+        measured.put("exitCode", 0);
+        // 渲染成本：一条片渲多久、每秒画面花多少毫秒。没有这组数就定不了渲染预算。
+        measured.put("renderMs", renderMs);
+        measured.put("videoSeconds", round2(videoSeconds));
+        measured.put("msPerVideoSecond", videoSeconds > 0 ? Math.round(renderMs / videoSeconds) : 0);
+        return new ProductionGate("render", RAW_FILE, "hyperframes render 退出 0 且产物非空", measured);
+    }
+
+    static ProductionGate decodeGate(JsonNode probe, double audioSeconds, int expectedWidth, int expectedHeight) {
+        return decodeGate(probe, audioSeconds, RAW_FILE, expectedWidth, expectedHeight);
+    }
+
+    static ProductionGate visualGate(JsonNode check, Path sheet) {
+        int errors = checkErrors(check);
+        int warnings = 0;
+        // check --json 的每一段是 {ok, errorCount, warningCount, findings:[…]}，计数只认它自己的计数器。
+        for (String section : List.of("lint", "runtime", "layout", "contrast", "craft", "audio")) {
+            warnings += check.path(section).path("warningCount").asInt(0);
+        }
+        int blank = ImageChecks.blankCells(sheet);
+        if (!check.path("ok").asBoolean(false) || errors > 0 || blank > 0) {
+            throw new HeronBusinessException(409, "news_visual_failed", "版式闸未过：errors=" + errors + " blankFrames=" + blank);
+        }
+        Map<String, Object> measured = new TreeMap<>();
+        measured.put("blankFrames", blank);
+        measured.put("checkErrors", errors);
+        measured.put("checkWarnings", warnings);
+        // inputLocator 与 reason 都禁含路径分隔符（NewsProductionDomain.validateChecks），只能用 # 定位。
+        return new ProductionGate("visual", "composition#index.html", "check 无 error 且联络表逐格非空白", measured);
+    }
+
+    static ProductionGate aigcVisibleGate(JsonNode check, Path composition) {
+        if (!Files.isRegularFile(composition.resolve("index.motion.json"))) {
+            throw new HeronBusinessException(409, "news_aigc_assertion_missing", "模板缺少 AIGC 角标的 motion 断言");
+        }
+        JsonNode motion = check.path("motion");
+        if (!motion.path("ok").asBoolean(false) || motion.path("errorCount").asInt(0) > 0) {
+            throw new HeronBusinessException(409, "news_aigc_visible_failed", "AIGC 角标的 motion 断言未过");
+        }
+        return new ProductionGate("aigc_visible", "#aigc-badge", "角标 appearsBy 与 staysInFrame 断言随 check 一起通过",
+            Map.of("badgeAssertion", true, "motionSamples", motion.path("samples").asInt(0)));
+    }
+
+    static ProductionGate assetsGate(Path composition, JsonNode locked, Path templateDir) {
+        String manifestSha = sha256(composition.resolve("assets-manifest.json"));
+        String fontSha = sha256(composition.resolve("fonts").resolve(FONT_NAME));
+        String templateKey = templateDir.getFileName().toString();
+        boolean manifestMatched = manifestSha.equals(locked.path("assetManifestSha256").asString(""));
+        boolean fontMatched = fontSha.equals(locked.path("fontSha256").asString(""));
+        boolean templateMatched = templateKey.equals(locked.path("templateKey").asString(""));
+        if (!manifestMatched || !fontMatched || !templateMatched) {
+            throw new HeronBusinessException(503, "news_assets_drifted", "模板、字体或素材清单与模板目录的 LOCK.json 声明不一致");
+        }
+        Map<String, Object> measured = new TreeMap<>();
+        measured.put("fontMatched", fontMatched);
+        measured.put("manifestMatched", manifestMatched);
+        measured.put("templateMatched", templateMatched);
+        return new ProductionGate("assets", "LOCK.json", "模板目录实算哈希逐项等于 LOCK.json 声明", measured);
+    }
+
+    public static String gateJson(List<ProductionGate> gates) {
+        List<Map<String, Object>> list = new ArrayList<>();
+        for (ProductionGate gate : gates) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("gate", gate.gate());
+            item.put("inputLocator", gate.inputLocator());
+            item.put("passed", gate.passed());
+            item.put("reason", gate.reason());
+            item.put("measured", gate.measured());
+            if (gate.status() != null) {
+                item.put("status", gate.status());
+                item.put("code", gate.code());
+            }
+            list.add(item);
+        }
+        return JSON.writeValueAsString(list);
+    }
+
+    static ProductionGate decodeGate(JsonNode probe, double audioSeconds, String locator,
+                                   int expectedWidth, int expectedHeight) {
+        int video = 0;
+        int audio = 0;
+        int width = 0;
+        int height = 0;
+        double fps = 0;
+        for (JsonNode stream : probe.path("streams")) {
+            String kind = stream.path("codec_type").asString("");
+            if ("video".equals(kind)) {
+                video++;
+                width = stream.path("width").asInt(0);
+                height = stream.path("height").asInt(0);
+                fps = rate(stream.path("r_frame_rate").asString(""));
+            } else if ("audio".equals(kind)) {
+                audio++;
+            }
+        }
+        double duration = probe.path("format").path("duration").asDouble(0);
+        List<String> problems = new ArrayList<>();
+        if (video != 1 || audio != 1) {
+            problems.add("流数不是 1 视频 1 音频");
+        }
+        if (width != expectedWidth || height != expectedHeight) {
+            problems.add("画面尺寸不是 " + expectedWidth + "x" + expectedHeight);
+        }
+        if (fps <= 0 || fps > 60) {
+            problems.add("帧率异常");
+        }
+        if (Math.abs(duration - audioSeconds) > 2) {
+            problems.add("成片与实测音频时长差超过 2 秒");
+        }
+        if (!problems.isEmpty()) {
+            throw new HeronBusinessException(409, "news_decode_failed", String.join("；", problems));
+        }
+        Map<String, Object> measured = new TreeMap<>();
+        measured.put("audioStreams", audio);
+        measured.put("durationMs", (long) Math.round(duration * 1000));
+        measured.put("fps", fps);
+        measured.put("videoStreams", video);
+        return new ProductionGate("decode", locator + ":streams", "容器、尺寸、流数与时长实测通过", measured);
+    }
+
+    static String sha256(Path file) {
+        try (var input = Files.newInputStream(file)) {
+            return DigestUtil.sha256Hex(input);
+        } catch (IOException e) {
+            return "";
+        }
+    }
+
+    static int checkErrors(JsonNode check) {
+        int errors = 0;
+        for (String section : List.of("lint", "runtime", "layout", "contrast", "craft", "audio")) {
+            errors += check.path(section).path("errorCount").asInt(0);
+        }
+        return errors;
     }
 }
