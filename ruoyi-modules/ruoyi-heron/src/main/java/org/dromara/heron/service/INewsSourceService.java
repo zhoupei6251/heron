@@ -10,10 +10,19 @@ import java.util.List;
 
 /** 新闻来源维护与采集。 */
 public interface INewsSourceService {
+    /** 分页查询来源。 */
     PageResult<NewsSourceVo> list(NewsSourceQuery query);
+
+    /** 来源详情。 */
     NewsSourceVo query(long sourceId);
+
+    /** 新增来源。 */
     void add(NewsSourceBo bo);
+
+    /** 修改来源。 */
     void edit(NewsSourceBo bo);
+
+    /** 删除来源。 */
     void remove(long sourceId);
     /** 立即采集一个来源；失败原因先如实入库，再把异常原样抛给调用方。 */
     void fetch(long sourceId);

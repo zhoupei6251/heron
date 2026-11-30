@@ -243,8 +243,11 @@ public class NewsProductionDomain implements IProductionDomain, IProductionObjec
         String preferred = selection != null ? selection.templateId()
             : override != null ? Objects.toString(override.selectionNode().get("templateId"), null) : work.getTemplateKey();
         String profileId = ProfileRegistry.select(command.bizType(), preferred);
-        snapshot.put("assets", new ProfileRegistry(properties).load(command.bizType(), profileId,
-            ProfileRegistry.voice(work.getVoiceKey())).lock());
+        var profile = new ProfileRegistry(properties).load(command.bizType(), profileId, ProfileRegistry.voice(work.getVoiceKey()));
+        snapshot.put("assets", profile.lock());
+        if (properties.isCreativeEngineEnabled() && !profile.landscape() && "2d".equals(profile.mode())) {
+            snapshot.put("creativeMode", CreativeDirector.MODE);
+        }
         if (override != null) {
             // 人工编辑策划结论：沿用上一版冻结的节点，只换 story 一个键。
             // 逐字沿用是有意的——重建节点要还原取数口径，还原错一个字段就是按另一条口径取数。
@@ -315,6 +318,9 @@ public class NewsProductionDomain implements IProductionDomain, IProductionObjec
         if (!violations.isEmpty()) throw conflict("script_contract", "稿件退回写稿：" + String.join("；", violations));
         String checks = JsonUtils.toJsonString(content.path("checks"));
         validateChecks(checks, requiredGates(version));
+        if (creativeVersion(version) && !content.path("subtitlesBurned").asBoolean(false)) {
+            throw conflict("creative_subtitles_missing", "无旁白创意视频必须烧录分镜字幕");
+        }
         // 审稿记录必须随结果一起落库；缺失即视为没审过，自动发布会被门禁挡住
         JsonNode reviewRecord = content.path("editorialReview");
         if (!reviewRecord.isObject()) throw conflict("result_invalid", "缺少 AI 审稿记录");
@@ -327,6 +333,7 @@ public class NewsProductionDomain implements IProductionDomain, IProductionObjec
         String contentProfile = profileRecord.isObject() ? JsonUtils.toJsonString(profileRecord) : null;
         if (contentProfile != null) boundedJson(contentProfile);
         validateManifest(version, task, result.artifacts(), true);
+        JsonNode creative = creativeVersion(version) ? creativeDelivery(result.artifacts()) : null;
         ProductionArtifactVo cover = result.artifacts().stream().filter(file -> "cover".equals(file.kind()))
             .findFirst().orElse(null);
         String coverUrl = content.path("coverUrl").asString(null);
@@ -367,9 +374,13 @@ public class NewsProductionDomain implements IProductionDomain, IProductionObjec
         if (dataBoardLine) {
             recordDatasetUsage(task, content.path("dataset"));
         }
-        HeronNewsWork admitted = workMapper.selectById(task.getBizId());
-        inventory.admit(version, task.getBizId(), admitted == null ? null : admitted.getCandidateId(),
-            ProductionBizType.valueOf(task.getBizType()), editorialReview, qualityReport);
+        // 已完成可试听，并不代表配乐、音效、编辑审片等已具备准入条件。
+        if (creative == null || creative.path("mediaPublishEligible").asBoolean(false)
+            && org.dromara.heron.service.impl.shared.support.PublishGateChecks.visualAccepted(qualityRecord)) {
+            version.setDurationMs(content.path("durationMs").asLong());
+            inventory.admit(version, task.getBizId(), work.getCandidateId(), ProductionBizType.valueOf(task.getBizType()),
+                editorialReview, qualityReport);
+        }
     }
 
     /** 完成才记账：失败或重跑不占用 7 天去重窗口。 */
@@ -424,8 +435,22 @@ public class NewsProductionDomain implements IProductionDomain, IProductionObjec
         return knowledgeExplainer(JsonUtils.getJsonMapper().readTree(version.getInputSnapshot()));
     }
 
-    /** 某版本必须全部通过且必须出现的闸口清单：文章、数据看板、趋势、知识四套口径。 */
+    static boolean creativeVersion(HeronVideoVersion version) {
+        return version.getInputSnapshot() != null && CreativeDirector.MODE.equals(JsonUtils.getJsonMapper()
+            .readTree(version.getInputSnapshot()).path("creativeMode").asString(""));
+    }
+
+    /** 创作模式附加独立 QA 闸，不去掉原线的事实与授权闸。 */
     public Set<String> requiredGates(HeronVideoVersion version) {
+        Set<String> required = laneGates(version);
+        if (creativeVersion(version)) {
+            required = new HashSet<>(required);
+            required.addAll(Set.of("creative_qa", "creative_beat", "subtitles_burn"));
+        }
+        return required;
+    }
+
+    private Set<String> laneGates(HeronVideoVersion version) {
         if (trend(version)) {
             return TREND_GATES;
         }
@@ -478,6 +503,10 @@ public class NewsProductionDomain implements IProductionDomain, IProductionObjec
         boolean trend = trend(version);
         boolean knowledge = knowledgeExplainer(version);
         Set<String> expected = trend ? TREND_KINDS : knowledge ? KNOWLEDGE_KINDS : dataBoard ? DATA_KINDS : KINDS;
+        if (creativeVersion(version)) {
+            expected = new HashSet<>(expected);
+            expected.addAll(Set.of("creative", "opening_preview"));
+        }
         boolean hasCover = files != null && files.stream().anyMatch(file -> file != null && "cover".equals(file.kind()));
         boolean hasCoverThumb = files != null && files.stream().anyMatch(file -> file != null && "cover_thumb".equals(file.kind()));
         if (files == null || (files.size() != expected.size() && files.size() != expected.size() + 2)
@@ -498,8 +527,8 @@ public class NewsProductionDomain implements IProductionDomain, IProductionObjec
                 || file.sha256() == null || !file.sha256().matches("[0-9a-f]{64}") || file.bytes() <= 0
                 || file.bytes() > properties.getNewsMaxBytes()) throw conflict("manifest_invalid", "产物描述不完整或重复");
             boolean captionJson = "subtitles".equals(file.kind()) && "application/json".equals(file.mediaType());
-            String extension = switch (file.kind()) { case "mp4" -> "mp4"; case "contact_sheet", "cover", "cover_thumb" -> "png"; case "subtitles" -> captionJson ? "json" : "srt"; default -> "json"; };
-            String mediaType = switch (file.kind()) { case "mp4" -> "video/mp4"; case "contact_sheet", "cover", "cover_thumb" -> "image/png"; case "subtitles" -> captionJson ? "application/json" : "application/x-subrip"; default -> "application/json"; };
+            String extension = switch (file.kind()) { case "mp4", "opening_preview" -> "mp4"; case "contact_sheet", "cover", "cover_thumb" -> "png"; case "subtitles" -> captionJson ? "json" : "srt"; default -> "json"; };
+            String mediaType = switch (file.kind()) { case "mp4", "opening_preview" -> "video/mp4"; case "contact_sheet", "cover", "cover_thumb" -> "image/png"; case "subtitles" -> captionJson ? "application/json" : "application/x-subrip"; default -> "application/json"; };
             if (!Objects.equals(file.storageKey(), prefix + file.artifactId() + "." + extension)
                 || !Objects.equals(file.mediaType(), mediaType)) throw conflict("artifact_association", "产物不属于本版本或媒体类型错误");
             if (verifyFiles) {
@@ -509,6 +538,45 @@ public class NewsProductionDomain implements IProductionDomain, IProductionObjec
         }
         if (!kinds.containsAll(expected)) {
             throw conflict("manifest_invalid", "基础产物缺失，封面不能顶替成片、联络表、脚本、字幕、检查或资产清单");
+        }
+    }
+
+    /** 只信任当前交付清单中与本成片字节绑定的创意审片件。 */
+    JsonNode creativeDelivery(List<ProductionArtifactVo> files) {
+        var creative = files.stream().filter(file -> "creative".equals(file.kind())).findFirst()
+            .orElseThrow(() -> conflict("creative_delivery_missing", "创意交付记录缺失"));
+        var video = files.stream().filter(file -> "mp4".equals(file.kind())).findFirst().orElseThrow();
+        safePath(creative);
+        try (var stream = artifacts.openVerified(creative)) {
+            byte[] bytes = stream.readNBytes(4 * 1024 * 1024 + 1);
+            if (bytes.length > 4 * 1024 * 1024 || bytes.length != creative.bytes()
+                || !DigestUtil.sha256Hex(bytes).equals(creative.sha256())) {
+                throw conflict("creative_delivery_invalid", "创意交付记录指纹不匹配或超过大小限制");
+            }
+            JsonNode report = JsonUtils.getJsonMapper().readTree(bytes);
+            var qa = report.path("finalReview");
+            var plan = report.path("plan");
+            var body = qa.path("body");
+            if (report.path("schemaVersion").asInt(0) != 1 || !"CREATION_COMPLETE".equals(report.path("status").asText())
+                || !report.path("mediaPublishEligible").isBoolean() || !report.path("scenes").isArray() || !report.path("reviews").isArray()
+                || !plan.path("direction").path("creative").path("body").isObject() || !plan.path("visual").path("body").isObject()
+                || !plan.path("music").path("body").isObject() || !plan.path("storyboard").path("body").path("shots").isArray()
+                || !"PASS".equals(body.path("verdict").asText()) || !body.path("findings").isArray() || !body.path("findings").isEmpty()
+                || !body.path("score").isNumber() || body.path("score").asDouble() < 80 || body.path("score").asDouble() > 100
+                || !DigestUtil.sha256Hex(video.sha256()).equals(qa.path("inputHash").asText())) {
+                throw conflict("creative_delivery_invalid", "成片未通过对应的创意质量闸");
+            }
+            if (report.path("mediaPublishEligible").asBoolean()) {
+                JsonNode music = plan.path("music").path("body");
+                String license = music.path("license").asString("");
+                if (!"preview+publish".equals(music.path("useScope").asString("")) || license.isBlank()
+                    || "unverified".equalsIgnoreCase(license) || music.path("source").asString("").isBlank()) {
+                    throw conflict("creative_media_not_cleared", "发布标记与冻结音乐授权记录不一致");
+                }
+            }
+            return report;
+        } catch (IOException | tools.jackson.core.JacksonException e) {
+            throw conflict("creative_delivery_invalid", "创意交付记录不可读");
         }
     }
 
@@ -626,6 +694,7 @@ public class NewsProductionDomain implements IProductionDomain, IProductionObjec
     public static String requirePreviewKind(String kind) {
         return switch (Objects.toString(kind, "")) {
             case "mp4" -> ".mp4";
+            case "opening_preview" -> "-opening.mp4";
             case "contact_sheet" -> "-contact.png";
             case "cover" -> "-cover.png";
             case "cover_thumb" -> "-cover-thumb.png";

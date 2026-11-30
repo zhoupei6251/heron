@@ -963,7 +963,9 @@ public class NewsProductionPipeline {
 
     ProductionResultVo deliver(ProductionRunVo run, LaneInput lane, ReviewOutcome review, JsonNode script,
                                DataInput evidence, JsonNode trendDoc, String citations) {
-        return orchestrator().deliver(run, lane, review, script, evidence, trendDoc, citations);
+        var pack = citations != null && CreativeDirector.MODE.equals(lane.snapshot().path("creativeMode").asString(""))
+            ? knowledgePack(lane.snapshot()) : null;
+        return orchestrator().deliver(run, lane, review, script, evidence, trendDoc, citations, pack);
     }
 
     private NewsDeliveryOrchestrator orchestrator() {

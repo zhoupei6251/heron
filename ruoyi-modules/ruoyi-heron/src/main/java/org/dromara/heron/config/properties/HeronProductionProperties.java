@@ -19,6 +19,9 @@ public class HeronProductionProperties {
 
     private boolean workerEnabled;
 
+    /** 灰度开关：只影响新冻结的竖屏 2D 任务，历史任务重放不读取此值。 */
+    private boolean creativeEngineEnabled;
+
     /** 文章新闻路径开关；关闭后只允许数据看板模板，文章模板与文章分支一律拒绝。 */
     private boolean articleEnabled = true;
 

@@ -90,6 +90,7 @@ public class OpenAiModelClient {
             .timeout(TIMEOUT)
             .header("Content-Type", "application/json")
             .header("Authorization", "Bearer " + apiKey)
+            .header("User-Agent", USER_AGENT)
             .POST(HttpRequest.BodyPublishers.ofString(payload, StandardCharsets.UTF_8))
             .build();
         String content;
@@ -145,6 +146,7 @@ public class OpenAiModelClient {
             .timeout(TIMEOUT)
             .header("Content-Type", "application/json")
             .header("Authorization", "Bearer " + apiKey)
+            .header("User-Agent", USER_AGENT)
             .POST(HttpRequest.BodyPublishers.ofString(payload(model, systemPrompt, userPrompt), StandardCharsets.UTF_8))
             .build();
         try {
@@ -167,12 +169,18 @@ public class OpenAiModelClient {
         }
     }
 
-    private static String payload(String model, String systemPrompt, Object userContent) {
-        return JSON.writeValueAsString(Map.of(
-            "model", model,
-            "messages", List.of(
-                Map.of("role", "system", "content", systemPrompt),
-                Map.of("role", "user", "content", userContent))));
+    private String payload(String model, String systemPrompt, Object userContent) {
+        Map<String, Object> body = new java.util.LinkedHashMap<>();
+        body.put("model", model);
+        body.put("messages", List.of(
+            Map.of("role", "system", "content", systemPrompt),
+            Map.of("role", "user", "content", userContent)));
+        // 结构化 JSON 不需要长推理；可配 off/low 让规划在预算内返回，默认不改变既有行为。
+        String effort = setting("heron.model.reasoning-effort");
+        if (effort != null && !effort.isBlank()) {
+            body.put("reasoning_effort", effort);
+        }
+        return JSON.writeValueAsString(body);
     }
 
     /** 部署侧要记录"这条结果由哪个模型档位产出"，只给逻辑名，不外泄密钥。 */
@@ -188,6 +196,9 @@ public class OpenAiModelClient {
         }
         return value == null || value.isBlank() ? null : value.trim();
     }
+
+    private static final String USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+        + "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
     /** 失败先记账再抛：账本状态由 ProductionRunner 的 unknown 兜底接管。 */
     private HeronBusinessException failed(ProductionRunVo run, String callId, long began,

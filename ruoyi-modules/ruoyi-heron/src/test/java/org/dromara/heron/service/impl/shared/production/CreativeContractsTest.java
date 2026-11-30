@@ -1,0 +1,66 @@
+package org.dromara.heron.service.impl.shared.production;
+
+import org.dromara.heron.domain.HeronBusinessException;
+import org.junit.jupiter.api.Test;
+import tools.jackson.databind.json.JsonMapper;
+
+import java.util.List;
+
+import static org.dromara.heron.domain.CreativeContracts.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+class CreativeContractsTest {
+
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+    private static final KnowledgeBrief KNOWLEDGE = new KnowledgeBrief("复利", "何为复利？", "收益重新投入",
+        List.of(new Fact("f1", "收益重新投入本金", List.of("e1"))),
+        List.of(new Evidence("e1", "https://example.org/compound", "每期收益重新投入本金")), List.of());
+    private static final CreativeBrief BRIEF = new CreativeBrief("本金会长大吗？", "只看每期利率", "收益也会生利息",
+        "先展示翻倍，再解释机制", "滚雪球", "拉远揭示", 60_000, List.of(new StoryBeat("b1", "解释累积", "惊讶")), null);
+    private static final VisualBible VISUAL = new VisualBible("冬日纪实", List.of("雪球"), "暖白和墨蓝", "本地黑体",
+        "雪粉", "侧逆光", "拉远", "加速滚动", "底部保留字幕安全区", "同一雪坡");
+    private static final MusicMap MUSIC = new MusicMap("test-track", "local:test-track", "CC0-1.0", "preview+publish", 120, 60_000,
+        List.of(new MusicSection("intro", 0, 10_000), new MusicSection("build", 10_000, 60_000)),
+        List.of(new BeatAnchor("a1", 500, .8), new BeatAnchor("a2", 10_500, .9)), List.of(new EnergyPoint(0, .4)));
+
+    @Test
+    void validatesTimelineIndependentOfEvidenceAndStoryBeatCounts() {
+        var shots = List.of(shot("s1", 0, 9000, "f1", "a1"), shot("s2", 9000, 22_000, "f1", "a2"),
+            shot("s3", 22_000, 60_000, "f1", null));
+        var storyboard = new Storyboard(VideoSpec.VERTICAL_NO_VOICE, shots);
+        validate(KNOWLEDGE, BRIEF, VISUAL, MUSIC, storyboard);
+        assertEquals(3, storyboard.shots().size());
+        assertEquals(30, storyboard.videoSpec().fps());
+    }
+
+    @Test
+    void refusesTimelineGapsAndReferencesOutsideFrozenInputs() {
+        invalid(List.of(shot("s1", 0, 10_000, "f1", "a1"), shot("s2", 10_001, 60_000, "f1", "a2")));
+        invalid(List.of(shot("s1", 0, 10_000, "invented", "a1"), shot("s2", 10_000, 60_000, "f1", "a2")));
+        invalid(List.of(shot("s1", 0, 10_000, "f1", "a2"), shot("s2", 10_000, 60_000, "f1", "a2")));
+    }
+
+    @Test
+    void artifactIdentityIncludesFrozenParentsAndSurvivesJsonRoundTrip() {
+        var first = freeze("KnowledgeBrief", KNOWLEDGE, "input-v1", List.of());
+        var revised = freeze("KnowledgeBrief", KNOWLEDGE, "input-v2", List.of());
+        var brief = freeze("CreativeBrief", BRIEF, "prompt-v1", List.of(first.id()));
+        assertEquals(first, freeze("KnowledgeBrief", KNOWLEDGE, "input-v1", List.of()));
+        assertEquals(first.outputHash(), revised.outputHash());
+        assertNotEquals(first.id(), revised.id());
+        assertNotEquals(brief.id(), freeze("CreativeBrief", BRIEF, "prompt-v1", List.of(revised.id())).id());
+        var type = JSON.getTypeFactory().constructParametricType(Artifact.class, KnowledgeBrief.class);
+        assertEquals(first, JSON.readValue(JSON.writeValueAsString(first), type));
+    }
+
+    private static void invalid(List<ShotPlan> shots) {
+        assertThrows(HeronBusinessException.class,
+            () -> validate(KNOWLEDGE, BRIEF, VISUAL, MUSIC, new Storyboard(VideoSpec.VERTICAL_NO_VOICE, shots)));
+    }
+
+    private static ShotPlan shot(String id, int start, int end, String fact, String beat) {
+        int actionAt = beat == null ? start : beat.equals("a1") ? 500 : 10_500;
+        return new ShotPlan(id, start, end, "理解累积", List.of(fact), List.of("b1"), "收益也会生利息",
+            "雪球在坡中间", List.of(new VisualAction(actionAt, "雪球变大", beat)), "拉远", "match cut", List.of(), List.of(), List.of());
+    }
+}

@@ -1,6 +1,7 @@
 package org.dromara.heron.service.impl.shared.production;
 
 import org.dromara.heron.service.impl.shared.support.ProductionProcessService;
+import org.dromara.heron.domain.CreativeContracts.Storyboard;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.service.contract.NewsNarrationTiming;
@@ -48,12 +49,36 @@ public final class NewsAudioStage {
             narration.add(new SoundCue.Window("cue-" + (index + 1), cue.path("startMs").asLong(-1),
                 cue.path("endMs").asLong(-1)));
         }
+        SoundCue.Plan plan = SoundCue.plan(scenes, narration, script, soundDirectory());
+        return SoundCueMixer.render(processes, run, work, plan, narration, timeline.getLast().endMs());
+    }
+
+    private Path soundDirectory() {
         Path root = properties.getNewsTemplate();
-        Path sfx = root == null ? Path.of("data/audio/sfx") : root.toAbsolutePath().normalize().getParent()
+        return root == null ? Path.of("data/audio/sfx").toAbsolutePath() : root.toAbsolutePath().normalize().getParent()
             .resolve("audio").resolve("sfx");
-        SoundCue.Plan plan = SoundCue.plan(scenes, narration, script, sfx);
-        return SoundCueMixer.render(processes, run, work, plan, narration,
-            timeline.getLast().endMs());
+    }
+
+    List<String> creativeSoundAssets() {
+        return java.util.Arrays.stream(SoundCue.Type.values()).filter(type -> Files.isRegularFile(soundDirectory().resolve(type.assetName())))
+            .map(SoundCue.Type::assetName).toList();
+    }
+
+    /** 直接混入导演指定的毫秒时刻，不从稿件或旁白重新推导。 */
+    SoundCueMixer.Result renderCreativeSound(ProductionRunVo run, Path work, Storyboard board) {
+        List<SoundCue.Cue> cues = new ArrayList<>();
+        for (var shot : board.shots()) {
+            for (var cue : shot.soundCues()) {
+                var type = java.util.Arrays.stream(SoundCue.Type.values()).filter(item -> item.assetName().equals(cue.assetRef()))
+                    .findFirst().orElseThrow(() -> new HeronBusinessException(409, "creative_sound_invalid", "未知音效：" + cue.assetRef()));
+                cues.add(new SoundCue.Cue("sfx" + cues.size(), type, shot.shotId(), cue.timeMs(), soundDirectory().resolve(type.assetName())));
+            }
+        }
+        var result = SoundCueMixer.render(processes, run, work, new SoundCue.Plan(cues, List.of()), List.of(), board.shots().getLast().endMs());
+        if (result.checks().stream().anyMatch(check -> !"PASS".equals(check.status()))) {
+            throw new HeronBusinessException(409, "creative_sound_invalid", "创意时间轴指定的音效未全部渲染");
+        }
+        return result;
     }
 
     /**
@@ -102,30 +127,32 @@ public final class NewsAudioStage {
         return String.format(java.util.Locale.ROOT, "%.3f", seconds);
     }
 
-    private record MixAttempt(boolean ok, double voiceGain, AudioLoudness.Measurement measured, int attempts) { }
+    private record MixAttempt(boolean ok, double voiceGain, double bgmGain, AudioLoudness.Measurement measured, int attempts) { }
 
     record AudioMix(Path finalFile, ProductionGate gate) { }
 
     AudioMix mixAndTag(ProductionRunVo run, Path work, NewsNarrationTiming.Span closing, Path sfxBed,
-                               JsonNode script, JsonNode input, SubtitleBurn.Prepared subtitles,
-                               BgmCatalog.Pick pick) {
-        // 测旁白：量的是渲染后成片里的那条音轨，不是工作目录里的配音文件
-        AudioLoudness.Measurement voice = AudioLoudness.measureFile(processes, run, work, RAW_FILE);
-        double voiceGain = AudioLoudness.voiceGain(voice);
+                       SubtitleBurn.Prepared subtitles, BgmCatalog.Pick pick, boolean musicMain) {
+        // 无旁白时静音轨只用于时长对齐，不能拿 -Inf LUFS 归一化它。
+        AudioLoudness.Measurement voice = musicMain ? null : AudioLoudness.measureFile(processes, run, work, RAW_FILE);
+        double voiceGain = voice == null ? 0 : AudioLoudness.voiceGain(voice);
         Path bgm = pick.file();
+        if (musicMain && bgm == null) {
+            throw new HeronBusinessException(409, "creative_music_missing", "无旁白模式必须保留分镜采用的配乐");
+        }
         String envelope = bgmEnvelope(closing);
         AudioLoudness.Measurement bgmMeasured = null;
         double bgmGain = 0;
         if (bgm != null) {
             // 配乐连包络一起测：正文与片尾音量不同，只测原始曲目会算错增益
             bgmMeasured = AudioLoudness.measureBgm(processes, run, work, bgm, envelope);
-            bgmGain = AudioLoudness.bgmGain(bgmMeasured);
+            bgmGain = musicMain ? AudioLoudness.voiceGain(bgmMeasured) : AudioLoudness.bgmGain(bgmMeasured);
         }
-        MixAttempt attempt = mixAndMeasure(run, work, bgm, envelope, voiceGain, bgmGain, sfxBed, subtitles, MIX_ATTEMPTS);
+        MixAttempt attempt = mixAndMeasure(run, work, RAW_FILE, FINAL_FILE, bgm, envelope, voiceGain, bgmGain, sfxBed, subtitles, musicMain);
         boolean bgmDropped = false;
-        if (!attempt.ok() && bgm != null) {
-            // 配乐导致超标：去掉配乐重来一次，不为音乐卡住出片
-            attempt = mixAndMeasure(run, work, null, envelope, voiceGain, 0, sfxBed, subtitles, MIX_ATTEMPTS);
+        if (!musicMain && !attempt.ok() && bgm != null) {
+            // 传统口播稿可回退无配乐；创意模式的配乐不是可丢弃的装饰。
+            attempt = mixAndMeasure(run, work, RAW_FILE, FINAL_FILE, null, envelope, voiceGain, 0, sfxBed, subtitles, false);
             bgmDropped = true;
         }
         if (!attempt.ok()) {
@@ -136,28 +163,38 @@ public final class NewsAudioStage {
                     + fmt(AudioLoudness.MAX_TRUE_PEAK) + " dBTP");
         }
         return new AudioMix(work.resolve(FINAL_FILE),
-            audioMixGate(voice, attempt, bgm, bgmMeasured, bgmGain, bgmDropped, sfxBed != null, pick));
+            audioMixGate(voice, attempt, bgm, bgmMeasured, bgmDropped, sfxBed != null, pick));
     }
 
-    private MixAttempt mixAndMeasure(ProductionRunVo run, Path work, Path bgm, String envelope,
-                                      double voiceGain, double bgmGain, Path sfxBed,
-                                      SubtitleBurn.Prepared subtitles, int maxAttempts) {
-        double gain = voiceGain;
-        AudioLoudness.Measurement measured = null;
-        for (int attempt = 1; attempt <= maxAttempts; attempt++) {
-            mixTo(run, work, bgm, envelope, gain, bgmGain, sfxBed, subtitles);
-            measured = AudioLoudness.measureFile(processes, run, work, FINAL_FILE);
-            if (measured.deliveryOk()) {
-                return new MixAttempt(true, gain, measured, attempt);
-            }
-            double residual = AudioLoudness.TARGET_LUFS - measured.integratedLufs();
-            if (Math.abs(residual) < 0.2) {
-                // 差得不多但仍在范围外：再混一次也不会变，去留由失败分支处理
-                break;
-            }
-            gain += residual;
+    /** 开头用同一首已冻结配乐、同一音效床和字幕烧录规则，不让试片与最终表达脱节。 */
+    Path mixOpening(ProductionRunVo run, Path work, int durationMs, Path bgm, Path sfxBed,
+                    SubtitleBurn.Prepared subtitles) {
+        String output = "opening.mp4";
+        String envelope = bgmEnvelope(new NewsNarrationTiming.Span("closing-slot", Math.max(0, durationMs - 1200), durationMs, false));
+        double gain = AudioLoudness.voiceGain(AudioLoudness.measureBgm(processes, run, work, bgm, envelope));
+        var attempt = mixAndMeasure(run, work, "opening-raw.mp4", output, bgm, envelope, 0, gain, sfxBed, subtitles, true);
+        if (!attempt.ok()) {
+            throw new HeronBusinessException(409, "creative_opening_audio", "开头试听版响度或真峰值未达标");
         }
-        return new MixAttempt(false, gain, measured, maxAttempts);
+        return work.resolve(output);
+    }
+
+    private MixAttempt mixAndMeasure(ProductionRunVo run, Path work, String input, String output, Path bgm, String envelope,
+                                      double voiceGain, double bgmGain, Path sfxBed,
+                                      SubtitleBurn.Prepared subtitles, boolean musicMain) {
+        for (int attempt = 1; ; attempt++) {
+            mixTo(run, work, input, output, bgm, envelope, voiceGain, bgmGain, sfxBed, subtitles);
+            var measured = AudioLoudness.measureFile(processes, run, work, output);
+            double residual = AudioLoudness.TARGET_LUFS - measured.integratedLufs();
+            if (measured.deliveryOk() || attempt == MIX_ATTEMPTS || !Double.isFinite(residual) || Math.abs(residual) < 0.2) {
+                return new MixAttempt(measured.deliveryOk(), voiceGain, bgmGain, measured, attempt);
+            }
+            if (musicMain) {
+                bgmGain += residual;
+            } else {
+                voiceGain += residual;
+            }
+        }
     }
 
     public void mixTo(ProductionRunVo run, Path work, Path bgm, String envelope,
@@ -167,8 +204,13 @@ public final class NewsAudioStage {
 
     public void mixTo(ProductionRunVo run, Path work, Path bgm, String envelope,
                double voiceGain, double bgmGain, Path sfxBed, SubtitleBurn.Prepared subtitles) {
+        mixTo(run, work, RAW_FILE, FINAL_FILE, bgm, envelope, voiceGain, bgmGain, sfxBed, subtitles);
+    }
+
+    private void mixTo(ProductionRunVo run, Path work, String input, String output, Path bgm, String envelope,
+                       double voiceGain, double bgmGain, Path sfxBed, SubtitleBurn.Prepared subtitles) {
         List<String> command = new ArrayList<>();
-        command.addAll(List.of("-y", "-loglevel", "error", "-i", RAW_FILE));
+        command.addAll(List.of("-y", "-loglevel", "error", "-i", input));
         int sfxInput = 1;
         if (bgm != null) {
             command.addAll(List.of("-stream_loop", "-1", "-i", bgm.toAbsolutePath().toString()));
@@ -193,10 +235,10 @@ public final class NewsAudioStage {
         }
         command.addAll(List.of("-c:a", "aac", "-b:a", "160k"));
         command.addAll(List.of("-movflags", "+use_metadata_tags",
-            "-metadata", AIGC_TAG + "=" + AIGC_STATEMENT, FINAL_FILE));
+            "-metadata", AIGC_TAG + "=" + AIGC_STATEMENT, output));
         ProductionProcessVo result = processes.run(run, new ProductionProcessBo("ffmpeg", command,
             work, PACKAGE_TIMEOUT));
-        if (result.exitCode() != 0 || size(work.resolve(FINAL_FILE)) <= 0) {
+        if (result.exitCode() != 0 || size(work.resolve(output)) <= 0) {
             // 混音失败不静默降级成无 BGM：退回去等于掩盖一次真实的编码失败
             if (subtitles != null) {
                 throw new HeronBusinessException(503, "news_subtitles_burn_failed",
@@ -207,11 +249,14 @@ public final class NewsAudioStage {
     }
 
     private static ProductionGate audioMixGate(AudioLoudness.Measurement voice, MixAttempt attempt, Path bgm,
-                                     AudioLoudness.Measurement bgmMeasured, double bgmGain,
-                                     boolean bgmDropped, boolean withSfx, BgmCatalog.Pick pick) {
+                                     AudioLoudness.Measurement bgmMeasured, boolean bgmDropped, boolean withSfx,
+                                     BgmCatalog.Pick pick) {
         Map<String, Object> measured = new TreeMap<>();
-        measured.put("voiceLufs", round2(voice.integratedLufs()));
-        measured.put("voiceTruePeakDb", round2(voice.truePeakDb()));
+        measured.put("voiceEnabled", voice != null);
+        if (voice != null) {
+            measured.put("voiceLufs", round2(voice.integratedLufs()));
+            measured.put("voiceTruePeakDb", round2(voice.truePeakDb()));
+        }
         measured.put("voiceGainDb", round2(attempt.voiceGain()));
         measured.put("finalLufs", round2(attempt.measured().integratedLufs()));
         measured.put("finalTruePeakDb", round2(attempt.measured().truePeakDb()));
@@ -221,20 +266,24 @@ public final class NewsAudioStage {
         measured.put("bgmDropped", bgmDropped);
         measured.put("sfxMixed", withSfx);
         measured.put("mixAttempts", attempt.attempts());
-        // 选曲留痕：一首配乐凭什么被选中，事后要能逐条复核
         if (pick != null) {
-            measured.put("bgmKey", pick.track() == null ? null : pick.track().key());
-            measured.put("bgmReason", pick.reason());
-            measured.putAll(pick.measured());
+            pick.measured().forEach((key, value) -> {
+                if (value instanceof Number || value instanceof Boolean) {
+                    measured.put(key, value);
+                }
+            });
         }
         if (bgm != null && !bgmDropped && bgmMeasured != null) {
             measured.put("bgmLufs", round2(bgmMeasured.integratedLufs()));
-            measured.put("bgmGainDb", round2(bgmGain));
-            measured.put("bgmOffsetLufs", AudioLoudness.BGM_OFFSET_LUFS);
+            measured.put("bgmGainDb", round2(attempt.bgmGain()));
+            measured.put("bgmOffsetLufs", voice == null ? 0 : AudioLoudness.BGM_OFFSET_LUFS);
         }
         String reason = bgmDropped
             ? "配乐导致响度超标，去掉配乐重混后达标；配乐是加分项，不为它卡住出片"
-            : "旁白与配乐按响度口径对齐，成片整体响度与真峰值均在交付范围内";
+            : "成片整体响度与真峰值均在交付范围内";
+        if (pick != null) {
+            reason += "；选曲：" + flat((pick.track() == null ? "" : pick.track().key() + "。") + pick.reason());
+        }
         return new ProductionGate("audio_mix", FINAL_FILE + ":loudness", reason, measured);
     }
 
@@ -267,6 +316,24 @@ public final class NewsAudioStage {
         }
     }
 
+
+    /** 创意线的旁白例外：只合成音轨，不覆盖分镜字幕（字幕以分镜时间轴为准）。 */
+    void speakLines(ProductionRunVo run, Path work, List<String> lines, String voiceKey) {
+        if (voiceKey == null || voiceKey.isBlank()) {
+            throw new HeronBusinessException(503, "news_assets_unconfigured", "没有锁定配音音色");
+        }
+        write(work.resolve("narration.txt"), String.join("\n", lines));
+        List<String> args = new ArrayList<>(List.of("-m", "edge_tts", "-f", "narration.txt", "-v", voiceKey,
+            "--no-progress", "--write-media", COMPOSITION_DIR + "/" + VOICE_FILE));
+        String rate = properties.getVoiceRate();
+        if (rate != null && !rate.isBlank()) {
+            args.add(2, "--rate=" + rate);
+        }
+        ProductionProcessVo result = processes.run(run, new ProductionProcessBo("python", args, work, VOICE_TIMEOUT));
+        if (result.exitCode() != 0) {
+            throw new HeronBusinessException(503, "news_audio_failed", "配音失败：" + safeTail(result.stderr()));
+        }
+    }
 
     void speak(ProductionRunVo run, Path work, JsonNode script, String voiceKey) {
         if (voiceKey.isBlank()) {

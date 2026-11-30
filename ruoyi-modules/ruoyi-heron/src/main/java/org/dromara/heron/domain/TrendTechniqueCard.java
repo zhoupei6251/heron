@@ -8,7 +8,21 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** 从一条爆款拆解中归纳出的技法卡。 */
+/**
+ * 从一条爆款拆解中归纳出的技法卡。
+ *
+ * <p>由 {@link #parse(String)} 从模型输出解析并校验，字段上限见各解析分支。
+ *
+ * @param hookType         钩子类型
+ * @param firstShotSeconds 首镜时长（秒），必须非负
+ * @param avgShotSeconds   平均镜头时长（秒），必须大于 0
+ * @param cutRhythm        剪辑节奏描述
+ * @param textStyle        文字风格描述
+ * @param motionTypes      运动类型列表
+ * @param infoDensity      信息密度描述
+ * @param reusablePoints   可复用要点
+ * @param heronTemplateFit 与 Heron 模板的适配说明
+ */
 public record TrendTechniqueCard(
     String hookType,
     double firstShotSeconds,
@@ -22,6 +36,13 @@ public record TrendTechniqueCard(
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
+    /**
+     * 从模型输出中解析技法卡：截取首个左花括号到最后一个右花括号之间的 JSON 对象并逐字段校验。
+     *
+     * @param text 模型原始输出，允许前后带说明文字
+     * @return 解析并校验通过的技法卡
+     * @throws IllegalArgumentException 输出为空、不是 JSON 对象、字段缺失/越界，或时长非法
+     */
     public static TrendTechniqueCard parse(String text) {
         if (text == null || text.isBlank()) {
             throw new IllegalArgumentException("技法卡输出为空");
@@ -54,6 +75,7 @@ public record TrendTechniqueCard(
             text(root, "heronTemplateFit", 1000));
     }
 
+    /** 转成有序 Map，键顺序与契约一致。 */
     public Map<String, Object> toMap() {
         Map<String, Object> values = new LinkedHashMap<>();
         values.put("hookType", hookType);
@@ -68,6 +90,7 @@ public record TrendTechniqueCard(
         return values;
     }
 
+    /** 落库/落文件的规范化 JSON，与 {@link #toMap()} 同口径。 */
     public String json() {
         return JSON.writeValueAsString(toMap());
     }

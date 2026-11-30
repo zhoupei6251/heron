@@ -17,7 +17,9 @@ import org.dromara.common.mybatis.core.domain.BaseEntity;
 @TableName("heron_jev_shadow")
 public class HeronJevShadow extends BaseEntity {
 
+    /** 对照完成并拿到外部判断。 */
     public static final String STATUS_OK = "ok";
+    /** 失败、超时或预算耗尽：不能当成「同意」。 */
     public static final String STATUS_UNDETERMINED = "undetermined";
 
     @TableId private Long id;
@@ -26,6 +28,7 @@ public class HeronJevShadow extends BaseEntity {
     private String localLine;
     private String jevLine;
     private Double jevConfidence;
+    /** 外部判断是否与本线一致；status 非 ok 时为 null，不能当成功记。 */
     private Boolean agree;
     private String status;
     private String model;

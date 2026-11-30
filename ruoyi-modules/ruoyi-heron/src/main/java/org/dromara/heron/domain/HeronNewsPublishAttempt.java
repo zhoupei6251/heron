@@ -17,11 +17,14 @@ public class HeronNewsPublishAttempt {
     private String videoSha;
     private String source;
     private String account;
+    /** started / unknown / submitted / published / not_published；活动状态由生成列唯一键保证。 */
     private String status;
     private LocalDateTime startedAt;
     private LocalDateTime updatedAt;
     private Long actorId;
+    /** 失败码；unknown 时记录为什么无法确认发布结果。 */
     private String failureCode;
+    /** 人工核对后的结论人（published / not_published）。 */
     private Long resolvedBy;
     private LocalDateTime resolvedAt;
     private String resolutionReason;

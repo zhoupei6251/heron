@@ -309,6 +309,8 @@ class MetricInsightAnalyzerTest {
         private String voiceKey = null;
         private String hookType = null;
         private String openingShape = null;
+        private String musicKey = null;
+        private Integer shotCount = null;
 
         Builder plays(Long value) { this.plays = value; return this; }
         Builder date(String iso) { this.date = LocalDateTime.parse(iso + "T10:00:00"); return this; }
@@ -327,11 +329,13 @@ class MetricInsightAnalyzerTest {
         Builder voiceKey(String value) { this.voiceKey = value; return this; }
         Builder hookType(String value) { this.hookType = value; return this; }
         Builder openingShape(String value) { this.openingShape = value; return this; }
+        Builder musicKey(String value) { this.musicKey = value; return this; }
+        Builder shotCount(Integer value) { this.shotCount = value; return this; }
 
         Sample build() {
             return new Sample(1L, plays, completionRate, likes, date, date, durationMs,
                 templateId, line, angle, kind, chart, dataSourceKey, sourceKind, candidateId, signalType,
-                styleKey, voiceKey, hookType, openingShape);
+                styleKey, voiceKey, hookType, openingShape, musicKey, shotCount);
         }
     }
 }

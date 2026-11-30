@@ -35,12 +35,22 @@ public final class PoolDigest {
         return of(hot, articles, datasets, sources, recent, List.of());
     }
 
+    /**
+     * 含数据机会、不含知识包条目的摘要。
+     *
+     * @return 64 位小写十六进制 sha256
+     */
     public static String of(List<HeronNewsCandidate> hot, List<HeronNewsCandidate> articles,
                             List<HeronDataSource> datasets, List<HeronNewsSource> sources,
                             List<HeronNewsWork> recent, List<HeronDataOpportunity> opportunities) {
         return of(hot, articles, datasets, sources, recent, opportunities, List.of());
     }
 
+    /**
+     * 全量摘要：候选、数据源、最近作品、机会与知识条目一起算；列表按稳定键排序后参与计算。
+     *
+     * @return 64 位小写十六进制 sha256
+     */
     public static String of(List<HeronNewsCandidate> hot, List<HeronNewsCandidate> articles,
                             List<HeronDataSource> datasets, List<HeronNewsSource> sources,
                             List<HeronNewsWork> recent, List<HeronDataOpportunity> opportunities,

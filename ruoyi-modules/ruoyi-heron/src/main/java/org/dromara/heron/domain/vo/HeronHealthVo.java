@@ -11,8 +11,11 @@ public class HeronHealthVo implements Serializable {
     /** 统计生成时刻，前端据此判断数据是否陈旧。 */
     private LocalDateTime generatedAt;
 
+    /** 新闻来源总数。 */
     private int sourceTotal;
+    /** 启用中的来源数。 */
     private int sourceEnabled;
+    /** 最近一次采集失败的来源数（errorReason 非空）。 */
     private int sourceFailing;
 
     /** 最近一次成功采集的来源与时间；没有成功过则为空。 */
@@ -23,10 +26,14 @@ public class HeronHealthVo implements Serializable {
     private String lastErrorSource;
     private String lastErrorReason;
 
+    /** 当日新增候选数，按 firstSeenAt 统计。 */
     private long todayCandidates;
+    /** 当日创建的新闻视频产线任务数。 */
     private long todayTasks;
+    /** 当日失败的任务数。 */
     private long todayFailed;
 
+    /** 当月有外部调用记录的任务数。 */
     private long monthTasks;
     private long monthInputTokens;
     private long monthOutputTokens;

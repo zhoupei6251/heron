@@ -96,6 +96,17 @@ class NewsMetricAttributionMappingTest {
     }
 
     @Test
+    void attributesVibeToFrozenCreativeModeWithoutCountingAConfiguredTtsVoice() {
+        var snapshot = frozenInput(dataBoardSelection());
+        snapshot.put("creativeMode", "vibe-knowledge/1");
+        snapshot.put("assets", Map.of("profileId", "data-board", "voiceKey", "not-used"));
+        var sample = read(JSON.writeValueAsString(snapshot));
+        assertEquals("vibe-knowledge/1", MetricInsightAnalyzer.bucketFor("style", sample));
+        assertEquals("NO_VOICE", MetricInsightAnalyzer.bucketFor("voice", sample));
+        assertEquals("data_board", sample.kind());
+    }
+
+    @Test
     @DisplayName("信号只认 editorial 节点：挪到 selection 底下就读不到了")
     void signalMustSitUnderEditorialNode() {
         Map<String, Object> snapshot = frozenInput(dataBoardSelection());

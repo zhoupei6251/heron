@@ -25,6 +25,7 @@ public record FrozenContext(long contextId, long workId, long versionId, long ta
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
+    /** 由持久化行还原冻结上下文；空值按 schema 约定归一（contextNo 缺省为 0）。 */
     public static FrozenContext of(HeronProductionContext row) {
         return new FrozenContext(row.getId(), row.getWorkId(), row.getVersionId(), row.getTaskId(),
             row.getContextNo() == null ? 0 : row.getContextNo(), row.getParentContextId(),

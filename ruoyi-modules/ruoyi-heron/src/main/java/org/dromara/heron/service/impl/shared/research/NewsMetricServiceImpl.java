@@ -6,6 +6,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.dromara.common.mybatis.core.query.QueryBuilder;
 import org.dromara.heron.config.properties.HeronProductionProperties;
+import org.dromara.heron.domain.CreativeContracts;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.HeronNewsMetric;
 import org.dromara.heron.domain.HeronVideoVersion;
@@ -164,6 +165,7 @@ public class NewsMetricServiceImpl implements INewsMetricService {
         JsonNode snapshot = readTree(row.inputSnapshot(), row.versionId());
         JsonNode script = readTree(row.script(), row.versionId());
         JsonNode profile = readTree(row.contentProfile(), row.versionId());
+        boolean vibe = CreativeContracts.VIBE_MODE.equals(text(snapshot, "creativeMode"));
         return new MetricInsightAnalyzer.Sample(
             row.versionId(),
             row.plays(),
@@ -181,10 +183,12 @@ public class NewsMetricServiceImpl implements INewsMetricService {
             row.sourceKind(),
             row.candidateId(),
             signalType(snapshot),
-            Objects.toString(text(snapshot, "assets", "profileId"), text(snapshot, "selection", "templateId")),
-            text(snapshot, "assets", "voiceKey"),
+            vibe ? CreativeContracts.VIBE_MODE : Objects.toString(text(snapshot, "assets", "profileId"), text(snapshot, "selection", "templateId")),
+            vibe ? "NO_VOICE" : text(snapshot, "assets", "voiceKey"),
             text(profile, "hookType"),
-            text(profile, "opening", "shape"));
+            text(profile, "opening", "shape"),
+            text(profile, "musicKey"),
+            number(profile, "shotCount"));
     }
 
     /**
@@ -231,6 +235,11 @@ public class NewsMetricServiceImpl implements INewsMetricService {
         }
         if (current == null || current.isNull() || !current.isTextual()) return null;
         return current.asString();
+    }
+
+    private static Integer number(JsonNode node, String field) {
+        JsonNode value = node != null && node.isObject() ? node.get(field) : null;
+        return value != null && value.isIntegralNumber() ? value.asInt() : null;
     }
 
     /** 快照解析不了只丢归因，不丢这条播放数据；解析不了本身要留痕。 */

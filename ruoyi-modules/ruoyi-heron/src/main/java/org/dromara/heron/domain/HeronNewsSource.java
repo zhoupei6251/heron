@@ -24,9 +24,13 @@ public class HeronNewsSource extends BaseEntity {
     private LocalDateTime lastAttemptAt;
     private LocalDateTime lastSuccessAt;
     private LocalDateTime nextFetchAt;
+    /** 采集租约令牌：领取采集时生成，写回必须对上它，防止过期采集覆盖新结果。 */
     private String fetchToken;
+    /** 采集租约到期时间；过期后其他实例可以重新领取。 */
     private LocalDateTime fetchLeaseUntil;
+    /** 连续失败次数；成功采集后清零，用于失败退避。 */
     private Integer failureCount;
+    /** 最近一次失败的错误码与原因，成功后清空。 */
     private String errorCode;
     private String errorReason;
 }

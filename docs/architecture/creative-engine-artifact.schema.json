@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Heron Creative Engine V1 — versioned artifact",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "schemaVersion", "type", "inputHash", "outputHash", "parentArtifactIds", "body"],
+  "properties": {
+    "id": {"$ref": "#/$defs/hash"},
+    "schemaVersion": {"const": 1},
+    "inputHash": {"$ref": "#/$defs/hash"},
+    "outputHash": {"$ref": "#/$defs/hash"},
+    "parentArtifactIds": {"type": "array", "items": {"$ref": "#/$defs/hash"}},
+    "type": {"enum": ["KnowledgeBrief", "CreativeBrief", "VisualBible", "MusicMap", "Storyboard", "SceneManifest", "QualityReport"]},
+    "body": {"type": "object"}
+  },
+  "allOf": [
+    {"if": {"properties": {"type": {"const": "KnowledgeBrief"}}}, "then": {"properties": {"body": {"$ref": "#/$defs/knowledge"}}}},
+    {"if": {"properties": {"type": {"const": "CreativeBrief"}}}, "then": {"properties": {"body": {"$ref": "#/$defs/creative"}}}},
+    {"if": {"properties": {"type": {"const": "VisualBible"}}}, "then": {"properties": {"body": {"$ref": "#/$defs/visual"}}}},
+    {"if": {"properties": {"type": {"const": "MusicMap"}}}, "then": {"properties": {"body": {"$ref": "#/$defs/music"}}}},
+    {"if": {"properties": {"type": {"const": "Storyboard"}}}, "then": {"properties": {"body": {"$ref": "#/$defs/storyboard"}}}},
+    {"if": {"properties": {"type": {"const": "SceneManifest"}}}, "then": {"properties": {"body": {"$ref": "#/$defs/scene"}}}},
+    {"if": {"properties": {"type": {"const": "QualityReport"}}}, "then": {"properties": {"body": {"$ref": "#/$defs/quality"}}}}
+  ],
+  "$defs": {
+    "hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "ms": {"type": "integer", "minimum": 0, "maximum": 90000},
+    "duration": {"type": "integer", "minimum": 60000, "maximum": 90000},
+    "strings": {"type": "array", "items": {"type": "string", "minLength": 1}},
+    "knowledge": {
+      "required": ["topic", "coreQuestion", "coreThesis", "facts", "evidence", "uncertaintyNotes"],
+      "properties": {
+        "facts": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["id", "statement", "evidenceIds"], "properties": {"evidenceIds": {"$ref": "#/$defs/strings", "minItems": 1}}}},
+        "evidence": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["id", "source", "excerpt"]}},
+        "uncertaintyNotes": {"$ref": "#/$defs/strings"}
+      }
+    },
+    "creative": {
+      "required": ["hook", "revelation", "narrativeStrategy", "visualMetaphor", "endingIdea", "durationMs", "storyBeats"],
+      "properties": {
+        "durationMs": {"$ref": "#/$defs/duration"},
+        "storyBeats": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["id", "purpose", "audienceEmotion"]}}
+      }
+    },
+    "visual": {
+      "required": ["artDirection", "visualMotifs", "palette", "typography", "materials", "lighting", "camera", "motion", "layout", "continuityRules"],
+      "properties": {"visualMotifs": {"$ref": "#/$defs/strings", "minItems": 1}}
+    },
+    "music": {
+      "required": ["musicAssetId", "source", "license", "useScope", "bpm", "durationMs", "sections", "beatAnchors", "energyCurve"],
+      "properties": {
+        "durationMs": {"$ref": "#/$defs/duration"},
+        "bpm": {"type": "number", "exclusiveMinimum": 0},
+        "sections": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["label", "startMs", "endMs"]}},
+        "beatAnchors": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["id", "timeMs", "strength"]}},
+        "energyCurve": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["timeMs", "energy"]}}
+      }
+    },
+    "storyboard": {
+      "required": ["videoSpec", "shots"],
+      "properties": {
+        "videoSpec": {"type": "object", "required": ["width", "height", "fps", "audioMode"], "properties": {"width": {"const": 1080}, "height": {"const": 1920}, "fps": {"const": 30}, "audioMode": {"enum": ["NO_VOICE", "VOICE"]}}},
+        "shots": {"type": "array", "minItems": 1, "maxItems": 30, "items": {"$ref": "#/$defs/shot"}}
+      }
+    },
+    "shot": {
+      "type": "object",
+      "required": ["shotId", "startMs", "endMs", "narrativePurpose", "evidenceRefs", "storyBeatRefs", "caption", "composition", "actions", "cameraMove", "transitionOut", "soundCues", "recipeRefs", "assetRefs"],
+      "properties": {
+        "startMs": {"$ref": "#/$defs/ms"}, "endMs": {"$ref": "#/$defs/ms"},
+        "caption": {"type": "string", "minLength": 1, "maxLength": 80},
+        "evidenceRefs": {"$ref": "#/$defs/strings", "minItems": 1}, "storyBeatRefs": {"$ref": "#/$defs/strings", "minItems": 1},
+        "actions": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["timeMs", "description"]}},
+        "soundCues": {"type": "array", "maxItems": 2, "items": {"type": "object", "required": ["timeMs", "assetRef"]}},
+        "recipeRefs": {"$ref": "#/$defs/strings"}, "assetRefs": {"$ref": "#/$defs/strings"}
+      }
+    },
+    "scene": {
+      "required": ["shotId", "implementationType", "sourcePath", "compositionId", "componentIds", "assetIds", "codeHash", "durationMs", "attempt", "renderStatus"],
+      "properties": {"codeHash": {"$ref": "#/$defs/hash"}, "durationMs": {"$ref": "#/$defs/ms"}, "attempt": {"type": "integer", "minimum": 1, "maximum": 4}}
+    },
+    "quality": {
+      "required": ["targetId", "qualityType", "verdict", "findings", "repairTargets"],
+      "properties": {
+        "verdict": {"enum": ["PASS", "REPAIR", "REJECT"]}, "score": {"type": ["number", "null"], "minimum": 0, "maximum": 100},
+        "findings": {"type": "array", "items": {"type": "object", "required": ["code", "severity", "description", "evidence"]}},
+        "repairTargets": {"$ref": "#/$defs/strings"}
+      }
+    }
+  }
+}

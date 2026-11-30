@@ -21,6 +21,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -35,7 +36,8 @@ import java.util.concurrent.atomic.AtomicLong;
 public class ShotDirectorAgent {
 
     private static final String STAGE = "shot-director";
-    private static final Duration TIMEOUT = Duration.ofSeconds(120);
+    // 单镜是一次完整 HTML 生成，推理 token 加工具调用参数很容易超过两分钟；给足五分钟再判超时。
+    private static final Duration TIMEOUT = Duration.ofSeconds(300);
 
     private final ObjectProvider<Model> models;
     private final ProductionUsageService usage;
@@ -77,6 +79,8 @@ public class ShotDirectorAgent {
         long start = System.nanoTime();
         AtomicLong input = new AtomicLong();
         AtomicLong output = new AtomicLong();
+        // 有的模型把 HTML 当正文回复而不调用工具；这类回复仍过同一份校验后落盘，不算口头交付。
+        java.util.concurrent.atomic.AtomicReference<String> lastText = new java.util.concurrent.atomic.AtomicReference<>("");
         io.agentscope.core.tool.Toolkit toolkit = new io.agentscope.core.tool.Toolkit();
         toolkit.registerTool(tools);
         String session = "shot-" + run.taskId() + "-" + run.attemptNo() + "-" + tools.shotId();
@@ -99,12 +103,41 @@ public class ShotDirectorAgent {
                                 budget.addUsage(measured.getInputTokens(), measured.getOutputTokens());
                             }
                         }
+                        var message = reasoning.getReasoningMessage();
+                        List<String> calls = message.getContent() == null ? List.of() : message.getContent().stream()
+                            .filter(block -> block instanceof io.agentscope.core.message.ToolUseBlock)
+                            .map(block -> ((io.agentscope.core.message.ToolUseBlock) block).getName()).toList();
+                        log.info("镜头导演思考：累计 token 入/出={}/{}，工具调用={}", input.get(), output.get(), calls);
+                        if (message.getContent() != null) {
+                            message.getContent().stream()
+                                .filter(block -> block instanceof io.agentscope.core.message.TextBlock)
+                                .map(block -> ((io.agentscope.core.message.TextBlock) block).getText())
+                                .filter(text -> text != null && !text.isBlank())
+                                .reduce((first, second) -> second)
+                                .ifPresent(lastText::set);
+                        }
+                    }
+                    if (event instanceof io.agentscope.core.hook.PostActingEvent acting) {
+                        // 工具结果只记名字与成败，不把正文写进日志。
+                        log.info("镜头导演工具执行：{} -> {}", acting.getToolUse() == null ? "?" : acting.getToolUse().getName(),
+                            acting.getToolResult() == null ? "?" : acting.getToolResult().getState());
                     }
                     return Mono.just(event);
                 }
             })
             .build()) {
             agent.call(goal).block(TIMEOUT);
+            if (!Files.isRegularFile(shotHtml)) {
+                String html = htmlFromText(lastText.get());
+                if (html != null) {
+                    try {
+                        tools.writeShotHtml(html);
+                        log.info("镜头导演以正文回复交付 HTML，已通过同一校验落盘 shot={}", tools.shotId());
+                    } catch (RuntimeException e) {
+                        log.warn("镜头导演正文里的 HTML 未过校验 shot={}：{}", tools.shotId(), e.getMessage());
+                    }
+                }
+            }
             boolean written = Files.isRegularFile(shotHtml) && Files.size(shotHtml) > 0;
             if (!written) {
                 log.warn("镜头导演未写回镜头文件，保留确定性画面 shot={} taskId={} attempt={}",
@@ -116,6 +149,18 @@ public class ShotDirectorAgent {
                 output.get() > 0 ? output.get() : null, elapsed(start));
             return true;
         } catch (RuntimeException e) {
+            // 超时或后续轮次失败时，前一轮已经写下的合法文件仍算交付：不能因为模型多说了几句话就丢掉成品。
+            try {
+                if (Files.isRegularFile(shotHtml) && Files.size(shotHtml) > 0) {
+                    log.warn("镜头导演后续轮次失败，但已写回镜头文件，按交付处理 shot={} taskId={}：{}",
+                        tools.shotId(), run.taskId(), e.toString());
+                    usage.complete(run, callId, null, input.get() > 0 ? input.get() : null,
+                        output.get() > 0 ? output.get() : null, elapsed(start));
+                    return true;
+                }
+            } catch (IOException ignored) {
+                // 文件不可读就按未交付处理
+            }
             log.warn("镜头导演执行失败，保留确定性画面 shot={} taskId={} attempt={}",
                 tools.shotId(), run.taskId(), run.attemptNo(), e);
             usage.fail(run, callId, "shot_director_failed", elapsed(start));
@@ -126,6 +171,23 @@ public class ShotDirectorAgent {
             usage.fail(run, callId, "shot_write_unreadable", elapsed(start));
             return false;
         }
+    }
+
+    /** 从回复正文里取一份完整 HTML 文档；没有文档标签就返回 null，不猜。 */
+    static String htmlFromText(String text) {
+        if (text == null || text.isBlank()) {
+            return null;
+        }
+        String lower = text.toLowerCase(java.util.Locale.ROOT);
+        int start = lower.indexOf("<!doctype html");
+        if (start < 0) {
+            start = lower.indexOf("<html");
+        }
+        int end = lower.lastIndexOf("</html>");
+        if (start < 0 || end <= start) {
+            return null;
+        }
+        return text.substring(start, end + "</html>".length());
     }
 
     private static long elapsed(long start) {

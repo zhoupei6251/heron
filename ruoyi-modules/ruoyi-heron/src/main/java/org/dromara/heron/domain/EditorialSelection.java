@@ -109,6 +109,7 @@ public record EditorialSelection(
             sourceEvidenceIds, opportunityId, opportunity, story, reason);
     }
 
+    /** 数据看板线：画面由数据集驱动，稿件与闸集走 data_board 契约。 */
     public boolean dataBoard() {
         return DATA_BOARD.equals(line);
     }

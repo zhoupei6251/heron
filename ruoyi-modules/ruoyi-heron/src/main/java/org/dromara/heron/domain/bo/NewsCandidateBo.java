@@ -11,6 +11,8 @@ import java.io.Serializable;
 @Data
 @AutoMapper(target = HeronNewsCandidate.class, reverseConvertGenerate = false)
 public class NewsCandidateBo implements Serializable {
+    /** 候选标题，入库前 strip 并做规范化去重（规范化后最长 200）。 */
     @NotBlank @Size(max = 200) private String title;
+    /** 候选摘要，入库前统一换行并 strip。 */
     @NotBlank @Size(max = 16000) private String summary;
 }

@@ -43,7 +43,7 @@ public class HeronTrendHotword implements Serializable {
     /** 相关视频数；置顶条为空，个别词为 0。 */
     private Long videoCount;
 
-    /** 连续采到的次数：连着重采到几次比单次快照更能说明它在持续升温。 */
+    /** 累计采到次数：重复采集持续 +1，不因断档清零；比单次快照更能说明持续升温。 */
     private Long hitCount;
 
     private LocalDateTime firstSeenAt;

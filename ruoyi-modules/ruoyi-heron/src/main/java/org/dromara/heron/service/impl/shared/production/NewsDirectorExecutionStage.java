@@ -160,6 +160,22 @@ public final class NewsDirectorExecutionStage {
         }
     }
 
+    CreativeScenes creativeScenes(NewsAudioStage audio) {
+        return new CreativeScenes(shotDirector, qualityReviewer, renderStage, audio, creativeKnowledgeRoot());
+    }
+
+    List<String> recipeIds() {
+        var index = JSON.valueToTree(new ShotRenderTools(null, null, Map.of(), "", "", "", null,
+            creativeKnowledgeRoot()).listReferenceCards());
+        List<String> ids = new java.util.ArrayList<>();
+        for (JsonNode group : index.path("cards")) {
+            for (JsonNode card : group) {
+                ids.add(card.path("id").asString());
+            }
+        }
+        return List.copyOf(ids);
+    }
+
     private Path creativeKnowledgeRoot() {
         Path root = properties.getNewsProfile();
         return root == null ? null : root.toAbsolutePath().normalize().resolveSibling("creative-knowledge");

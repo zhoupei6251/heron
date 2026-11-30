@@ -16,9 +16,11 @@ import java.util.Map;
 public class NewsStoryVo implements Serializable {
     private Long workId;
     private Long versionId;
+    /** 版本序号。 */
     private Integer versionNo;
     /** 生产线：只有数据看板线与趋势洞察线带策划结论。 */
     private String line;
+    /** 本次片子用的取数源 key。 */
     private String dataSourceKey;
     /** 这次片子用的取数点数；编辑校验按同一条口径取数。 */
     private Integer points;

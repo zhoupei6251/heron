@@ -39,6 +39,7 @@ public record EditorialStory(
     /** story 契约版本；与冻结快照的 schemaVersion 无关，各自演进。 */
     public static final String SCHEMA_VERSION = "story/1";
 
+    /** 列表字段做不可变拷贝；其余字段缺失留给契约闸报缺，不在这里猜。 */
     public EditorialStory {
         claims = claims == null ? List.of() : List.copyOf(claims);
         assumptions = assumptions == null ? List.of() : List.copyOf(assumptions);

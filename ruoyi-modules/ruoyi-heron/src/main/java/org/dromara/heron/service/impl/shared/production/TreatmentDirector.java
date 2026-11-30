@@ -3,6 +3,7 @@ package org.dromara.heron.service.impl.shared.production;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.dromara.heron.domain.HeronBusinessException;
+import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.enums.ProductionBizType;
 import org.dromara.heron.service.impl.shared.support.ModelJson;
 import org.dromara.heron.service.impl.shared.support.OpenAiModelClient;
@@ -87,10 +88,14 @@ public class TreatmentDirector {
      * <p>一次而不是三次：叙事和视觉本来就要互相咬合，拆三次调用会让视觉
      * 拿不到叙事刚定下的观点。模型一次给全，Java 分段校验。
      */
-    public Treatment plan(String scriptJson, String datasetJson, ProfileRegistry.Profile profile,
+    public Treatment plan(ProductionRunVo run, String scriptJson, String datasetJson, ProfileRegistry.Profile profile,
                           ProductionBizType line, String storyAngle) {
-        String reply = model.chatWithoutUsage(prompt(scriptJson, datasetJson, profile, line, storyAngle), null);
-        return parse(reply, profile);
+        String reply = model.chat(run, "treatment", prompt(scriptJson, datasetJson, profile, line, storyAngle), "按契约输出 JSON。");
+        return parse(reply);
+    }
+
+    CreativeDirector creativeDirector() {
+        return new CreativeDirector(model);
     }
 
     private static String prompt(String scriptJson, String datasetJson, ProfileRegistry.Profile profile,
@@ -124,10 +129,6 @@ public class TreatmentDirector {
             只输出一个 JSON 对象：{"narrative":{"thesis":"","arc":"","hook":"","storyTemplate":""},"visual":{"motif":"","lensNotes":[],"motionDiscipline":"","vibe":false,"noNarration":false},"shots":[…]}
             """);
         return text.toString();
-    }
-
-    private Treatment parse(String reply, ProfileRegistry.Profile profile) {
-        return parse(reply);
     }
 
     public Treatment parseForTest(String reply) {

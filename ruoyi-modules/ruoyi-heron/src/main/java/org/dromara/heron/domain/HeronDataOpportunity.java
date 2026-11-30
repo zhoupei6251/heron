@@ -35,9 +35,12 @@ public class HeronDataOpportunity extends BaseEntity {
     /** 判断时看到的原始数据快照（内含上游 data_sha256）；源变化后靠它复核，不留就没法验。 */
     private String snapshotJson;
     private String headline;
+    /** new 待处理 / used 已做成片子 / rejected 被拒绝。 */
     private String status;
     private String rejectReason;
+    /** 被哪条版本消费；used 时非空，防止同一天重复产出。 */
     private Long usedVersionId;
+    /** 去重键：源 + 实体 + 窗口 + 信号类型 + 日期。 */
     private String dedupKey;
     private LocalDateTime observedAt;
 }

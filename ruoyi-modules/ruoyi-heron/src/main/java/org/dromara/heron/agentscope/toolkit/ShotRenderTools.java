@@ -1,6 +1,7 @@
 package org.dromara.heron.agentscope.toolkit;
 
 import io.agentscope.core.tool.Tool;
+import lombok.extern.slf4j.Slf4j;
 import io.agentscope.core.tool.ToolParam;
 import org.dromara.heron.agentscope.research.ResearchBudget;
 import org.dromara.heron.domain.HeronBusinessException;
@@ -22,13 +23,14 @@ import java.util.regex.Pattern;
  * <p>渲染与检查不在这里：Agent 写完代码由 Java 执行渲染和闸门，
  * 报告通过 next-round 的 goal 回灌，Agent 看不到服务器其它任何文件。
  */
+@Slf4j
 public class ShotRenderTools {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final int MAX_TEXT_CHARS = 40_000;
     private static final int MAX_HTML_CHARS = 60_000;
     private static final Pattern BANNED = Pattern.compile(
-        "(?i)(fetch\\(|XMLHttpRequest|import\\s|require\\(|data-composition-src|document\\.write)");
+        "(?i)(fetch\\(|XMLHttpRequest|require\\(|data-composition-src|document\\.write|@import(?!\\s+(?:url\\()?['\"]?tokens\\.css))");
     /** 参考卡 frontmatter 字段行：`key: value`，frontmatter 由 `---` 围栏包裹。 */
     private static final Pattern CARD_FIELD = Pattern.compile("(?m)^([\\w\\u4e00-\\u9fa5]+):\\s*(.+)$");
     private static final int MAX_CARD_CHARS = 16_000;
@@ -43,6 +45,8 @@ public class ShotRenderTools {
     private final ResearchBudget budget;
     private final String shotId;
     private final Path referenceRoot;
+    /** 每镜只允许精读一张参考卡：多读会把上下文推到预算边缘，也拖慢交付。 */
+    private final java.util.concurrent.atomic.AtomicBoolean cardRead = new java.util.concurrent.atomic.AtomicBoolean();
 
     /** @return 当前镜头 id，用于会话标识与输出文件名 */
     public String shotId() {
@@ -117,8 +121,15 @@ public class ShotRenderTools {
         if (html == null || html.length() < 200 || html.length() > MAX_HTML_CHARS
             || !html.contains("data-composition-id") || BANNED.matcher(html).find()
             || !html.contains("vendor/gsap.min.js") || !html.contains("tokens.css")) {
-            throw new HeronBusinessException(400, "shot_html_invalid",
-                "HTML 缺少 data-composition-id 或本地 tokens.css/gsap 引用、长度越界或含被禁语法（网络/子组合）");
+            // 拒绝原因回灌给 Agent：只说「不合法」它下一轮会盲改，说清缺哪一项才能一次修对。
+            String reason = html == null ? "HTML 为空"
+                : html.length() < 200 || html.length() > MAX_HTML_CHARS ? "HTML 长度越界"
+                : !html.contains("data-composition-id") ? "缺少 data-composition-id"
+                : !html.contains("tokens.css") ? "缺少 tokens.css 引用"
+                : !html.contains("vendor/gsap.min.js") ? "缺少 vendor/gsap.min.js 引用"
+                : "含被禁语法（网络请求、require、子组合或外部 @import）";
+            log.warn("镜头 HTML 被拒 shot={}：{}", shotId, reason);
+            throw new HeronBusinessException(400, "shot_html_invalid", "镜头 HTML 被拒：" + reason);
         }
         try {
             Path file = shotDir.resolve(shotId + ".html");
@@ -200,6 +211,9 @@ public class ShotRenderTools {
         @ToolParam(name = "cardId", description = "list_reference_cards 返回的 id（如 camera/crash-zoom-punch）", required = true) String cardId) {
         acquire();
         Path file = resolveCard(cardId);
+        if (!cardRead.compareAndSet(false, true)) {
+            return "本镜已精读一张参考卡；请直接 write_shot_html 交付完整 HTML，不要再读卡。";
+        }
         try {
             String text = Files.readString(file, StandardCharsets.UTF_8);
             return text.length() <= MAX_CARD_CHARS ? text : text.substring(0, MAX_CARD_CHARS) + "\n…[已截断]";

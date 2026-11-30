@@ -14,5 +14,10 @@ public interface IPublishAdapter {
     /** 创建发布尝试前检查出口配置；不可用时抛出带配置原因的异常。 */
     default void validate() { }
 
+    /**
+     * 执行一次发布。
+     *
+     * <p>失败必须抛异常并带原因，不返回半份回执；外部结果无法确认时由调用方按 unknown 收口。
+     */
     PublishReceipt publish(PublishRequest request);
 }

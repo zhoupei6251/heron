@@ -21,6 +21,7 @@ public record EditorialCandidatePool(String poolId, String poolHash,
                                      List<HeronNewsWork> recent, List<HeronDataOpportunity> opportunities,
                                      List<HeronNewsCandidate> knowledge) {
 
+    /** 建池即校验 poolId 与 64 位 poolHash；null 列表统一收敛为空列表。 */
     public EditorialCandidatePool {
         if (poolId == null || poolId.isBlank()) {
             throw new IllegalStateException("候选池缺少 poolId");
@@ -37,6 +38,7 @@ public record EditorialCandidatePool(String poolId, String poolHash,
         knowledge = knowledge == null ? List.of() : List.copyOf(knowledge);
     }
 
+    /** 空池：四条候选线全空，自动模式据此判「今天没素材」。 */
     public static EditorialCandidatePool empty() {
         return build(List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of());
     }

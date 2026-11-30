@@ -18,18 +18,30 @@ import org.dromara.common.mybatis.core.domain.BaseEntity;
 @TableName("heron_publish_inventory")
 public class HeronPublishInventory extends BaseEntity {
 
+    /** 待评估。 */
     public static final String CURATION_PENDING = "pending";
+    /** 评估合格，可进入发布调度。 */
     public static final String CURATION_ELIGIBLE = "eligible";
+    /** 人工暂缓：内容保留，不进入调度。 */
     public static final String CURATION_HOLD = "hold";
+    /** 淘汰：只改状态，产物与历史不删除。 */
     public static final String CURATION_REJECTED = "rejected";
+    /** 合格但过期未发布，由定时器自动转换。 */
     public static final String CURATION_EXPIRED = "expired";
 
+    /** 等待调度。 */
     public static final String PUBLISH_WAITING = "waiting";
+    /** 已被某次发布预占。 */
     public static final String PUBLISH_RESERVED = "reserved";
+    /** 发布执行中。 */
     public static final String PUBLISH_PUBLISHING = "publishing";
+    /** 发布结果未知，等人工核对；不能当失败直接重发。 */
     public static final String PUBLISH_UNKNOWN = "unknown";
+    /** 已确认发布。 */
     public static final String PUBLISH_PUBLISHED = "published";
+    /** 已撤回。 */
     public static final String PUBLISH_WITHDRAWN = "withdrawn";
+    /** 同作品的其余条目已被更新发布替代。 */
     public static final String PUBLISH_SUPERSEDED = "superseded";
 
     @TableId private Long id;

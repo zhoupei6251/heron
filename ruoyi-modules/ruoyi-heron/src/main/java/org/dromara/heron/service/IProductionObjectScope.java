@@ -6,5 +6,10 @@ package org.dromara.heron.service;
  */
 public interface IProductionObjectScope {
 
+    /**
+     * 业务对象的归属人；用于提交事务在预留前做对象范围校验。
+     *
+     * @throws org.dromara.heron.domain.HeronBusinessException 对象不存在时由实现决定失败语义
+     */
     long ownerOf(long bizId);
 }

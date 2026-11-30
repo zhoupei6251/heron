@@ -1,0 +1,85 @@
+package org.dromara.heron.service.impl.shared.production;
+
+import org.dromara.heron.domain.HeronBusinessException;
+import org.dromara.heron.domain.vo.ProductionRunVo;
+import org.dromara.heron.enums.ProductionBizType;
+import org.dromara.heron.service.impl.shared.support.OpenAiModelClient;
+import org.junit.jupiter.api.Test;
+import tools.jackson.databind.json.JsonMapper;
+
+import java.util.List;
+
+import static org.dromara.heron.domain.CreativeContracts.*;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+class CreativeDirectorTest {
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+    private static final ProductionRunVo RUN = new ProductionRunVo(1, ProductionBizType.news_explainer, 2, 3, 1, "test", "{}");
+    private static final KnowledgeBrief KNOWLEDGE = new KnowledgeBrief("指数增长", "何谓倍增？", "数量每轮翻倍",
+        List.of(new Fact("f1", "数量每轮翻倍", List.of("e1"))), List.of(new Evidence("e1", "https://example.org", "数量每轮翻倍")), List.of());
+    private static final MusicMap MUSIC = new MusicMap("test", "local:test", "CC0-1.0", "preview+publish", 120, 60_000,
+        List.of(new MusicSection("build", 0, 60_000)), List.of(new BeatAnchor("a1", 500, .9)), List.of(new EnergyPoint(0, .5)));
+
+    @Test
+    void freezesMusicalAndVisualParentsBeforePlanningIndependentCaptions() {
+        var model = model();
+        var director = new CreativeDirector(model);
+        var brief = director.brief(RUN, KNOWLEDGE);
+        var plan = director.plan(RUN, brief, MUSIC, List.of());
+        assertEquals(VideoSpec.VERTICAL_NO_VOICE, plan.storyboard().body().videoSpec());
+        assertEquals(List.of("从一到二", "翻倍继续"), plan.storyboard().body().shots().stream().map(ShotPlan::caption).toList());
+        assertEquals(List.of(brief.creative().id(), plan.visual().id(), plan.music().id()), plan.storyboard().parentArtifactIds());
+        verify(model, never()).chatWithoutUsage(any(), any());
+        verify(model).chat(eq(RUN), eq("creative-storyboard"), anyString(), contains("a1"));
+    }
+
+    @Test
+    void voiceIsAnExceptionThatRequiresAReason() {
+        var model = model();
+        when(model.chat(eq(RUN), eq("creative-narrative"), anyString(), anyString())).thenReturn("""
+            {"hook":"一场选择实验","revelation":"损失比收益更重","narrativeStrategy":"先做选择再看结果",
+             "visualMetaphor":"天平","endingIdea":"天平倾斜","durationMs":60000,
+             "storyBeats":[{"id":"b1","purpose":"看见偏差","audienceEmotion":"惊讶"}],
+             "narrationReason":"概念需要口头推演反例，否则观众看不出偏差"}
+            """);
+        var plan = new CreativeDirector(model).plan(RUN, new CreativeDirector(model).brief(RUN, KNOWLEDGE), MUSIC,
+            "music", List.of(), List.of());
+        assertEquals("VOICE", plan.storyboard().body().videoSpec().audioMode());
+        assertEquals("概念需要口头推演反例，否则观众看不出偏差",
+            plan.storyboard().body().videoSpec().narrationReason());
+    }
+
+    @Test
+    void rejectsUnverifiedEvidenceBeforeCallingDirector() {
+        var model = model();
+        var bad = new KnowledgeBrief("指数增长", "何谓倍增？", "数量每轮翻倍",
+            List.of(new Fact("f1", "无来源", List.of("missing"))), KNOWLEDGE.evidence(), List.of());
+        assertThrows(HeronBusinessException.class, () -> new CreativeDirector(model).brief(RUN, bad));
+        verifyNoInteractions(model);
+    }
+
+    private static OpenAiModelClient model() {
+        var model = mock(OpenAiModelClient.class);
+        when(model.modelName()).thenReturn("fixture-model");
+        when(model.chat(eq(RUN), eq("creative-narrative"), anyString(), anyString())).thenReturn("""
+            {"hook":"一块物件变成两块","revelation":"同一个规则重复产生指数增长","narrativeStrategy":"先猜再揭示",
+             "visualMetaphor":"木块累积","endingIdea":"拉远显示整墙","durationMs":60000,
+             "storyBeats":[{"id":"b1","purpose":"看见翻倍","audienceEmotion":"惊讶"}]}
+            """);
+        when(model.chat(eq(RUN), eq("creative-visual"), anyString(), anyString())).thenReturn("""
+            {"artDirection":"木工台微距","visualMotifs":["木块"],"palette":"墨蓝和橘黄","typography":"本地黑体",
+             "materials":"木纹","lighting":"侧光","camera":"俯拍","motion":"逐轮增量","layout":"保留底部字幕带",
+             "continuityRules":"始终是同一台面"}
+            """);
+        List<ShotPlan> shots = List.of(shot("s1", 0, 16_000, "从一到二"), shot("s2", 16_000, 60_000, "翻倍继续"));
+        when(model.chat(eq(RUN), eq("creative-storyboard"), anyString(), anyString())).thenReturn(JSON.writeValueAsString(shots));
+        return model;
+    }
+
+    private static ShotPlan shot(String id, int start, int end, String caption) {
+        return new ShotPlan(id, start, end, "理解倍增", List.of("f1"), List.of("b1"), caption, "木块居中",
+            List.of(new VisualAction(start, "木块变多", null)), "拉远", "cut", List.of(), List.of(), List.of());
+    }
+}

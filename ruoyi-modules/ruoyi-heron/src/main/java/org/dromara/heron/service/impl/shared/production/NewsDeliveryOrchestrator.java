@@ -16,6 +16,7 @@ import org.dromara.heron.service.ProductionStageReporter;
 import org.dromara.heron.service.contract.NewsNarrationTiming;
 import org.dromara.heron.service.contract.ProductionGate;
 import org.dromara.heron.service.impl.dataset.DatasetPlaceholders;
+import org.dromara.heron.service.impl.knowledge.KnowledgePack;
 import org.dromara.heron.service.impl.shared.media.BgmCatalog;
 import org.dromara.heron.service.impl.shared.media.NewsCover;
 import org.dromara.heron.service.impl.shared.media.SoundCueMixer;
@@ -121,6 +122,18 @@ public final class NewsDeliveryOrchestrator {
             run.inputJson());
     }
 
+    private static BgmCatalog.Pick lockCreativeMusic(Path work, BgmCatalog.Pick pick) {
+        if (pick.file() == null || pick.track() == null) {
+            throw new HeronBusinessException(409, "creative_music_missing", "选题没有可量测的曲库配乐");
+        }
+        try {
+            Path locked = Files.copy(pick.file(), work.resolve("creative-bgm.mp3"));
+            return new BgmCatalog.Pick(pick.track(), locked, pick.reason(), pick.measured());
+        } catch (IOException e) {
+            throw new HeronBusinessException(503, "creative_music_unreadable", "创意配乐无法冻结：" + pick.track().key(), e);
+        }
+    }
+
     private void timeComposition(Path composition, List<NewsNarrationTiming.Span> timeline, double totalSeconds) {
         write(composition.resolve("index.html"),
             applyTimeline(read(composition.resolve("index.html")), timeline, totalSeconds));
@@ -200,10 +213,15 @@ public final class NewsDeliveryOrchestrator {
     }
 
     ProductionResultVo deliver(ProductionRunVo run, NewsProductionPipeline.LaneInput lane, NewsProductionPipeline.ReviewOutcome review, JsonNode script,
-                               NewsProductionPipeline.DataInput evidence, JsonNode trendDoc, String citations) {
+                               NewsProductionPipeline.DataInput evidence, JsonNode trendDoc, String citations, KnowledgePack pack) {
         JsonNode input = lane.snapshot();
+        boolean vibe = CreativeDirector.MODE.equals(input.path("creativeMode").asString(""));
         JsonNode locked = input.path("assets");
         var profile = lane.profile();
+        if (vibe && (profile == null || profile.landscape() || !"2d".equals(profile.mode())
+            || treatmentDirector == null || !treatmentDirector.enabled() || beatAnalysis == null)) {
+            throw new HeronBusinessException(503, "creative_engine_unavailable", "创意模式要求冻结的 9:16 Profile、导演模型与音乐分析");
+        }
         var gates = lane.gates();
         JsonNode dataset = evidence == null ? null : evidence.dataset();
         var fetched = evidence == null ? null : evidence.fetched();
@@ -215,7 +233,7 @@ public final class NewsDeliveryOrchestrator {
         JsonNode renderScript = datasetLine ? DatasetPlaceholders.resolve(script, dataset, trendDoc) : script;
         // 解说线的图片场景由 V5 selector 选定许可素材，下载到工作目录后交给模板。
         List<MediaAssetSelectionVo> mediaSelections = new ArrayList<>();
-        Map<String, String> images = datasetLine ? Map.of()
+        Map<String, String> images = datasetLine || vibe ? Map.of()
             : assetStage.materializeImages(composition, renderScript, input, mediaSelections);
         gates.addAll(mediaSelections.stream().map(ProductionGates::mediaAssetGate).toList());
         if (profile == null) {
@@ -232,11 +250,28 @@ public final class NewsDeliveryOrchestrator {
                 Map.of("profileVersion", profile.version(), "profileMatched", true)));
         }
 
-        // 整片创意规划提前到 voice 之前：noNarration 决定要不要 TTS，不能先合成再决定不用。
+        BgmCatalog.Pick bgmPick = pickBgm(renderScript, input, run);
+        CreativeDirector.Plan creativePlan = null;
+        if (vibe) {
+            stages.beginStage(run, "creative-plan", 13);
+            var director = treatmentDirector.creativeDirector();
+            var direction = director.brief(run, CreativeTimeline.knowledge(renderScript, input, dataset, pack));
+            bgmPick = lockCreativeMusic(work, bgmPick);
+            var track = bgmPick.track();
+            var music = beatAnalysis.analyzeMusic(run, work, bgmPick.file(), track.key(),
+                track.source().isBlank() ? "catalog:" + track.key() : track.source(),
+                track.license().isBlank() ? "unverified" : track.license(),
+                track.publishCleared() ? "preview+publish" : "preview-only", direction.creative().body().durationMs());
+            creativePlan = director.plan(run, direction, music, sha256(bgmPick.file()), directorExecutionStage.recipeIds(),
+                audioStage.creativeSoundAssets());
+            write(work.resolve("creative-plan.json"), JSON.writeValueAsString(creativePlan));
+        }
+
+        // 已冻结的旧任务仍沿旧导演和旁白轴执行。
         TreatmentDirector.Treatment treatment = null;
-        if (profile != null && treatmentDirector.enabled()) {
+        if (!vibe && profile != null && treatmentDirector != null && treatmentDirector.enabled()) {
             try {
-                treatment = treatmentDirector.plan(JSON.writeValueAsString(renderScript),
+                treatment = treatmentDirector.plan(run, JSON.writeValueAsString(renderScript),
                     dataset == null ? null : JSON.writeValueAsString(dataset), profile,
                     ProductionBizType.fromKind(input.path("kind").asString("")),
                     input.path("editorial").path("storyAngle").asString(""));
@@ -254,8 +289,32 @@ public final class NewsDeliveryOrchestrator {
         double audioSeconds;
         String vtt;
         List<NewsNarrationTiming.Span> timeline;
-        if (noNarration) {
-            // 无旁白模式：跳过 TTS，时间轴按脚本声明时长估算，字幕从脚本场景文本生成
+        if (creativePlan != null) {
+            stages.beginStage(run, "creative-timeline", 25);
+            audioSeconds = creativePlan.music().body().durationMs() / 1000.0;
+            var storyboard = creativePlan.storyboard().body();
+            vtt = CreativeTimeline.vtt(storyboard);
+            timeline = CreativeTimeline.spans(storyboard);
+            boolean voiceRequired = creativePlan.direction().creative().body().voiceRequired();
+            if (voiceRequired) {
+                // 旁白是导演申请且写明理由的例外：走同一 TTS，按分镜字幕合成，不用稿件重新切段。
+                stages.beginStage(run, "voice", 25);
+                audioStage.speakLines(run, work, storyboard.shots().stream().map(CreativeContracts.ShotPlan::caption).toList(),
+                    input.path("assets").path("voiceKey").asString(""));
+                audioSeconds = renderStage.probeDuration(run, voice);
+                gates.add(voiceGate(voice, audioSeconds));
+            } else {
+                renderStage.writeSilentAudio(run, work, voice, audioSeconds);
+            }
+            write(composition.resolve(SUBTITLES_FILE), vtt);
+            gates.add(new ProductionGate("audio", "creative-plan.json#music", voiceRequired
+                    ? "导演申请旁白并写明理由；TTS 实测音轨与配乐共同覆盖创意时间轴"
+                    : "无旁白；量测同一首配乐覆盖创意时间轴",
+                Map.of("audioMs", (long) storyboard.shots().getLast().endMs(), "voiceEnabled", voiceRequired)));
+            gates.add(new ProductionGate("subtitles", SUBTITLES_FILE, "分镜字幕按已校验的连续镜头时间轴生成",
+                Map.of("cues", storyboard.shots().size(), "coveredMs", storyboard.shots().getLast().endMs())));
+        } else if (noNarration) {
+            // 旧版无旁白模式：时间轴按脚本声明时长估算，字幕从脚本场景文本生成
             stages.beginStage(run, "voice", 25);
             audioSeconds = estimateScriptSeconds(renderScript);
             vtt = scriptToVtt(renderScript, audioSeconds);
@@ -276,16 +335,14 @@ public final class NewsDeliveryOrchestrator {
             gates.add(subtitleGate(composition.resolve(SUBTITLES_FILE), audioSeconds, timeline));
         }
         String subtitles = subtitleJson(vtt);
-        SubtitleBurn.Prepared burnedSubtitles = newsProperties.getSubtitles().isBurn()
+        SubtitleBurn.Prepared burnedSubtitles = vibe || newsProperties.getSubtitles().isBurn()
             ? SubtitleBurn.prepare(work, profile == null ? renderStage.profileDir(input) : composition, vtt) : null;
 
         stages.beginStage(run, "render", 45);
         JsonNode subtitleNodes = JSON.readTree(subtitles);
-        SoundCueMixer.Result sound = audioStage.renderSoundCues(run, work, timeline, subtitleNodes, renderScript);
+        SoundCueMixer.Result sound = vibe ? audioStage.renderCreativeSound(run, work, creativePlan.storyboard().body())
+            : audioStage.renderSoundCues(run, work, timeline, subtitleNodes, renderScript);
         gates.addAll(sound.checks().stream().map(ProductionGates::soundCueGate).toList());
-        // BGM 在节拍分析之前选定：节拍要踩的是正式配乐，不是音效床（sfx-bed 是事件音不是音乐）。
-        // 选中的 BGM 同时喂给节拍分析与后续混音，保证「分析的就是最终混进去的那首」。
-        BgmCatalog.Pick bgmPick = pickBgm(renderScript, input, run);
         // Vibe 节拍分析：BGM 有清晰节拍时给镜头任务卡带 beatTimes，视觉冲击落节拍
         BeatAnalysis.Beats beats = null;
         if (treatment != null && treatment.vibe() && bgmPick.file() != null) {
@@ -299,8 +356,17 @@ public final class NewsDeliveryOrchestrator {
         }
         // 镜头数错配不能整片失败：Treatment 与实测旁白段数对不上时降级确定性分镜，
         // 规划是自由度不是可用性依赖（错配只说明这一版规划不可用，不说明这条片子不可交付）
+        CreativeScenes creativeScenes = vibe ? directorExecutionStage.creativeScenes(audioStage) : null;
+        CreativeScenes.Result produced = null;
+        if (vibe) {
+            try {
+                produced = creativeScenes.produce(run, work, composition, creativePlan, dataset, bgmPick.file(), sound.bed(), burnedSubtitles);
+            } catch (IOException e) {
+                throw new HeronBusinessException(503, "creative_scene_io", "创意镜头产物不可读写", e);
+            }
+        }
         List<DirectorPipeline.Shot> shots = List.of();
-        if (profile != null) {
+        if (!vibe && profile != null) {
             try {
                 shots = DirectorPipeline.storyboard(renderScript, dataset, images, timeline, profile, treatment);
             } catch (HeronBusinessException e) {
@@ -315,9 +381,9 @@ public final class NewsDeliveryOrchestrator {
         List<DirectorVisualRework.Sample> samples = shots.isEmpty() ? List.of() : DirectorVisualRework.samples(shots, SHEET_TILES);
         if (profile == null) {
             timeComposition(composition, timeline, audioSeconds);
-        } else {
+        } else if (!vibe) {
             DirectorPipeline.compose(composition, profile, renderScript, dataset, shots);
-            if (shotDirector.enabled()) {
+            if (shotDirector != null && shotDirector.enabled()) {
                 directorExecutionStage.composeAgentShots(run, composition, profile, renderScript, dataset, shots, treatment, beats);
             }
         }
@@ -330,8 +396,7 @@ public final class NewsDeliveryOrchestrator {
         gates.add(decodeGate(renderStage.decode(run, work.resolve(RAW_FILE)), audioSeconds, canvas[0], canvas[1]));
 
         stages.beginStage(run, "finalize", 85);
-        var audio = audioStage.mixAndTag(run, work, timeline.get(timeline.size() - 1), sound.bed(), renderScript,
-            input, burnedSubtitles, bgmPick);
+        var audio = audioStage.mixAndTag(run, work, timeline.getLast(), sound.bed(), burnedSubtitles, bgmPick, vibe);
         gates.add(audio.gate());
         Path finalFile = audio.finalFile();
         if (burnedSubtitles != null) {
@@ -347,12 +412,47 @@ public final class NewsDeliveryOrchestrator {
             gates.add(cover.gate());
         }
         gates.add(aigcVisibleGate(check, composition));
+        CreativeContracts.Artifact<CreativeContracts.QualityReport> creativeReview = null;
+        List<CreativeContracts.Artifact<CreativeContracts.QualityReport>> creativeRepairs = List.of();
+        if (vibe) {
+            var report = creativeScenes.finalReview(run, creativePlan, sheet);
+            List<CreativeContracts.Artifact<CreativeContracts.QualityReport>> repairs = List.of();
+            for (int round = 1; round <= CreativeScenes.GROUP_ROUNDS && report.verdict() != CreativeContracts.Verdict.PASS; round++) {
+                // 整片不合格：按镜头组定位返工后整片重渲复检，只重拍被指出的镜头。
+                stages.beginStage(run, "creative-repair", 82);
+                repairs = new java.util.ArrayList<>(repairs);
+                repairs.addAll(creativeScenes.repairGroups(run, work, composition, creativePlan, dataset,
+                    produced.scenes(), produced.sources(), report, finalFile));
+                renderStage.render(run, work, false, COMPOSITION_DIR, RAW_FILE);
+                var again = audioStage.mixAndTag(run, work, timeline.getLast(), sound.bed(), burnedSubtitles, bgmPick, true);
+                finalFile = again.finalFile();
+                gates.add(again.gate());
+                if (burnedSubtitles != null) {
+                    gates.add(SubtitleBurn.verify(processes, run, work, RAW_FILE, FINAL_FILE, burnedSubtitles));
+                }
+                gates.add(renderStage.aigcMetadataGate(run, finalFile));
+                sheet = renderStage.contactSheet(run, work, finalFile, work.resolve(SHEET_FILE), samples);
+                gates.add(renderStage.videoSignalGate(run, work, finalFile));
+                report = creativeScenes.finalReview(run, creativePlan, sheet);
+            }
+            if (report.verdict() != CreativeContracts.Verdict.PASS) {
+                throw new HeronBusinessException(409, "failed_quality", "整片与镜头组返工后仍未通过："
+                    + report.findings().stream().map(CreativeContracts.QualityFinding::description).toList());
+            }
+            creativeReview = CreativeContracts.freeze("QualityReport", report, sha256(finalFile),
+                produced.scenes().stream().map(CreativeContracts.Artifact::id).toList());
+            creativeRepairs = repairs;
+            gates.add(CreativeBeatCheck.gate(processes, run, work, FINAL_FILE,
+                creativePlan.storyboard().body().shots().stream().map(shot -> (long) shot.startMs()).toList()));
+            gates.add(new ProductionGate("creative_qa", "creative.json#finalReview", "逐镜、开头及整片联系表审片通过",
+                Map.of("shots", produced.scenes().size(), "score", report.score(), "repairRounds", repairs.size())));
+        }
         gates.sort((left, right) -> left.gate().compareTo(right.gate()));
 
         String checks = gateJson(gates);
         String qualityReport = qualityStage.qualityReport(run, script, dataset, checks, subtitles, sheet, profile);
         ObjectNode visualRework = null;
-        if (profile != null && qualityReport != null) {
+        if (!vibe && profile != null && qualityReport != null) {
             ObjectNode originalReport = (ObjectNode) JSON.readTree(qualityReport);
             JsonNode before = originalReport.path("screenshot");
             if ("needs_review".equals(before.path("verdict").asString(""))) {
@@ -420,6 +520,20 @@ public final class NewsDeliveryOrchestrator {
             artifacts.finalizeFile(run, "asset_manifest",
                 write(work.resolve("asset-manifest.json"), manifest),
                 "application/json")));
+        if (vibe) {
+            var creative = JSON.createObjectNode();
+            creative.put("schemaVersion", 1);
+            creative.put("status", "CREATION_COMPLETE");
+            creative.put("mediaPublishEligible", bgmPick.track().publishCleared() && sound.bed() == null);
+            creative.set("plan", JSON.valueToTree(creativePlan));
+            creative.set("scenes", JSON.valueToTree(produced.scenes()));
+            creative.set("reviews", JSON.valueToTree(produced.reviews()));
+            creative.set("repairReviews", JSON.valueToTree(creativeRepairs));
+            creative.set("finalReview", JSON.valueToTree(creativeReview));
+            creative.set("sources", JSON.valueToTree(produced.sources()));
+            files.add(artifacts.finalizeFile(run, "creative", write(work.resolve("creative.json"), creative.toString()), "application/json"));
+            files.add(artifacts.finalizeFile(run, "opening_preview", produced.opening(), "video/mp4"));
+        }
         if (cover != null) {
             ProductionArtifactVo coverArtifact = artifacts.finalizeFile(run, "cover", cover.cover(), "image/png");
             files.add(coverArtifact);
@@ -466,6 +580,11 @@ public final class NewsDeliveryOrchestrator {
             result.put("qualityReport", JSON.readTree(qualityReport));
         }
         String contentProfile = ContentProfileWriter.writeJson(review.hookType, script);
+        if (vibe && creativePlan != null) {
+            // 配乐与镜头数是创意模式独有的归因维度；没有它们只能归到「未记录」，学习闭环就断在这里。
+            contentProfile = ContentProfileWriter.withCreative(contentProfile,
+                bgmPick.track() == null ? null : bgmPick.track().key(), creativePlan.storyboard().body().shots().size());
+        }
         if (contentProfile != null) {
             result.put("contentProfile", JSON.readTree(contentProfile));
         }

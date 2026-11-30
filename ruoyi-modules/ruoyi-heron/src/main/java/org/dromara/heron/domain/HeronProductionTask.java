@@ -30,12 +30,16 @@ public class HeronProductionTask extends BaseEntity {
 
     private Long actorId;
 
+    /** 幂等键：同一请求键重复提交返回同一任务。 */
     private String requestKey;
 
+    /** 请求参数摘要；同一请求键对应不同内容时拒绝提交。 */
     private String requestHash;
 
+    /** 冻结输入摘要。 */
     private String inputHash;
 
+    /** 冻结输入 JSON 原文；完成任务时与版本的 inputSnapshot 比对。 */
     private String inputSnapshot;
 
     private String status;
@@ -46,8 +50,10 @@ public class HeronProductionTask extends BaseEntity {
 
     private Integer attemptNo;
 
+    /** 本次执行令牌：领取时生成，心跳与所有写回都必须对上它。 */
     private String runToken;
 
+    /** 租约到期时间；过期未心跳可被恢复流程接管。 */
     private LocalDateTime leaseUntil;
 
     private LocalDateTime heartbeatAt;

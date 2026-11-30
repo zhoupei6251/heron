@@ -18,16 +18,21 @@ public class MediaAsset extends BaseEntity {
     @Serial
     private static final long serialVersionUID = 1L;
 
+    /** 当前只登记图片素材；视频素材走 {@link HeronReferenceAsset}。 */
     public static final String KIND_IMAGE = "IMAGE";
+    /** del_flag 逻辑删除值。 */
     public static final String DELETED = "1";
+    /** del_flag 存活值。 */
     public static final String ACTIVE = "0";
 
     @TableId private Long id;
     private String name;
     private String assetKind;
     private String sourceUri;
+    /** 许可代码；能否使用由 {@link MediaAssetLicensePolicy} 判定。 */
     private String licenseCode;
     private String licenseEvidenceUri;
+    /** 署名文本；CC_BY / CC_BY_SA 等需要署名的许可必须带。 */
     private String attribution;
     private String tags;
     private Integer width;

@@ -49,7 +49,16 @@ public final class BgmCatalog {
      * @param rhythms  适用的叙事节奏；空表示不限
      */
     public record Track(String key, String file, int weight, Set<String> lines,
-                 Set<String> emotions, Set<String> rhythms) {
+                 Set<String> emotions, Set<String> rhythms, String source, String license, String useScope) {
+
+        public Track(String key, String file, int weight, Set<String> lines, Set<String> emotions, Set<String> rhythms) {
+            this(key, file, weight, lines, emotions, rhythms, "", "", "");
+        }
+
+        /** Only catalog entries with explicit provenance and publish rights may leave preview. */
+        public boolean publishCleared() {
+            return !source.isBlank() && !license.isBlank() && !"unverified".equalsIgnoreCase(license) && "preview+publish".equals(useScope);
+        }
 
         boolean accepts(String line) {
             return lines.isEmpty() || lines.contains(line);
@@ -109,7 +118,8 @@ public final class BgmCatalog {
             }
             int weight = item.path("weight").asInt(10);
             out.add(new Track(key, file, Math.max(1, Math.min(MAX_WEIGHT, weight)),
-                strings(item.path("lines")), strings(item.path("emotions")), strings(item.path("rhythms"))));
+                strings(item.path("lines")), strings(item.path("emotions")), strings(item.path("rhythms")),
+                item.path("source").asString(""), item.path("license").asString(""), item.path("useScope").asString("")));
         }
         return out;
     }

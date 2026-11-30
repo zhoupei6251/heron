@@ -21,11 +21,13 @@ public record EditorialChoice(EditorialSelection selection, String originalLine,
                               boolean fallbackApplied, String fallbackReason,
                               List<String> storyRejects) {
 
+    /** 不带策划拒绝记录的老入口：storyRejects 记为空列表。 */
     public EditorialChoice(EditorialSelection selection, String originalLine,
                            boolean fallbackApplied, String fallbackReason) {
         this(selection, originalLine, fallbackApplied, fallbackReason, List.of());
     }
 
+    /** 校验必有最终选择与原始线，并保证回退标记与原因一致。 */
     public EditorialChoice {
         if (selection == null) {
             throw new IllegalStateException("线内编辑没有给出最终选择");

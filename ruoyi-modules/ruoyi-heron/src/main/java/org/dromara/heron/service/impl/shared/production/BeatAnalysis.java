@@ -2,6 +2,10 @@ package org.dromara.heron.service.impl.shared.production;
 
 import org.dromara.heron.service.impl.shared.support.ProductionProcessService;
 import lombok.RequiredArgsConstructor;
+import org.dromara.heron.domain.CreativeContracts.BeatAnchor;
+import org.dromara.heron.domain.CreativeContracts.EnergyPoint;
+import org.dromara.heron.domain.CreativeContracts.MusicMap;
+import org.dromara.heron.domain.CreativeContracts.MusicSection;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.springframework.stereotype.Service;
@@ -47,6 +51,22 @@ public class BeatAnalysis {
      * 会让视觉同步悄悄失效，那比失败更难排查。
      */
     public Beats analyze(ProductionRunVo run, Path work, Path bgm) {
+        var audio = envelope(run, work, bgm);
+        var peaks = peaks(audio.rms(), audio.step(), audio.rms().length);
+        return new Beats(round3(interval(peaks, audio.step())), peaks.stream()
+            .map(i -> round3(i * audio.step())).toList(), bgm.getFileName().toString());
+    }
+
+    /** 使用实际音频窗口计算拍点和 1 秒能量采样，不循环短曲伪造乐句。 */
+    MusicMap analyzeMusic(ProductionRunVo run, Path work, Path bgm, String assetId, String source,
+                          String license, String useScope, int durationMs) {
+        var audio = envelope(run, work, bgm);
+        return musicMap(audio.rms(), audio.step(), assetId, source, license, useScope, durationMs);
+    }
+
+    private record Envelope(double[] rms, double step) { }
+
+    private Envelope envelope(ProductionRunVo run, Path work, Path bgm) {
         Path wav = work.resolve("beat-analysis.wav");
         var result = processes.run(run, new org.dromara.heron.domain.bo.ProductionProcessBo(
             "ffmpeg", List.of("-v", "error", "-i", bgm.toAbsolutePath().toString(),
@@ -64,56 +84,109 @@ public class BeatAnalysis {
             byte[] raw = audio.readAllBytes();
             int rate = (int) format.getSampleRate();
             int count = raw.length / 2;
-            List<Double> rms = new ArrayList<>(count / WINDOW + 1);
-            for (int i = 0; i + WINDOW <= count; i += WINDOW) {
+            double[] rms = new double[count / WINDOW];
+            for (int i = 0; i < rms.length; i++) {
                 double energy = 0;
                 for (int j = 0; j < WINDOW; j++) {
-                    int sample = (short) ((raw[(i + j) * 2] & 0xff) | (raw[(i + j) * 2 + 1] << 8));
+                    int offset = (i * WINDOW + j) * 2;
+                    int sample = (short) ((raw[offset] & 0xff) | (raw[offset + 1] << 8));
                     energy += sample * sample;
                 }
-                rms.add(Math.sqrt(energy / WINDOW));
+                rms[i] = Math.sqrt(energy / WINDOW);
             }
-            double[] envelope = rms.stream().mapToDouble(Double::doubleValue).toArray();
-            double step = WINDOW / (double) rate;
-            int neighbor = Math.max(1, (int) Math.round(NEIGHBOR_SEC / step));
-            List<Double> beats = new ArrayList<>();
-            double last = -MIN_GAP;
-            for (int i = 0; i < envelope.length; i++) {
-                double t = i * step;
-                if (t - last < MIN_GAP) {
-                    continue;
-                }
-                // 局部邻域中位数：峰值必须显著高于邻域，连续噪声局部也均匀，检不出峰
-                double local = neighborMedian(envelope, i, neighbor);
-                if (envelope[i] > local * PEAK_RATIO && envelope[i] > 100) {
-                    beats.add(round3(t));
-                    last = t;
-                }
-            }
-            if (beats.size() < 4) {
-                throw new HeronBusinessException(509, "beat_analysis_failed", "节拍数过少，BGM 可能不适合节拍驱动视觉");
-            }
-            double span = beats.get(beats.size() - 1) - beats.get(0);
-            double tempo = span > 0 ? span / (beats.size() - 1) : 0;
-            return new Beats(round3(tempo), List.copyOf(beats), bgm.getFileName().toString());
+            return new Envelope(rms, WINDOW / (double) rate);
         } catch (UnsupportedAudioFileException | IOException e) {
             throw new HeronBusinessException(503, "beat_analysis_failed", "节拍分析音频不可读", e);
         }
     }
 
-    /** 邻域中位数：取 [i-neighbor, i+neighbor] 去掉自身后的中位，作为「背景」参考。 */
-    private static double neighborMedian(double[] envelope, int index, int neighbor) {
-        List<Double> locals = new ArrayList<>();
-        for (int j = Math.max(0, index - neighbor); j <= Math.min(envelope.length - 1, index + neighbor); j++) {
-            if (j != index) {
-                locals.add(envelope[j]);
+    static MusicMap musicMap(double[] envelope, double step, String assetId, String source, String license,
+                             String useScope, int durationMs) {
+        int limit = (int) Math.ceil(durationMs / (step * 1000));
+        if (limit < 1 || limit > envelope.length + 1) {
+            throw new HeronBusinessException(409, "creative_music_short", "实测音乐无法覆盖成片 " + durationMs + "ms");
+        }
+        limit = Math.min(limit, envelope.length);
+        List<Integer> peaks = peaks(envelope, step, limit);
+        double maxPeak = peaks.stream().mapToDouble(i -> envelope[i]).max().orElseThrow();
+        List<BeatAnchor> anchors = new ArrayList<>();
+        for (int peak : peaks) {
+            int timeMs = (int) Math.round(peak * step * 1000);
+            if (timeMs < durationMs) {
+                anchors.add(new BeatAnchor("a" + (anchors.size() + 1), timeMs, round3(envelope[peak] / maxPeak)));
             }
         }
-        if (locals.isEmpty()) {
-            return 0;
+        List<EnergyPoint> points = new ArrayList<>();
+        double max = 0;
+        for (int start = 0; start < durationMs; start += 1000) {
+            int from = (int) (start / (step * 1000));
+            int to = Math.min(limit, (int) ((start + 1000) / (step * 1000)));
+            double sum = 0;
+            for (int i = from; i < to; i++) {
+                sum += envelope[i] * envelope[i];
+            }
+            double energy = Math.sqrt(sum / Math.max(1, to - from));
+            max = Math.max(max, energy);
+            points.add(new EnergyPoint(start, energy));
         }
-        locals.sort(Double::compare);
-        return locals.get(locals.size() / 2);
+        for (int i = 0; i < points.size(); i++) {
+            var point = points.get(i);
+            points.set(i, new EnergyPoint(point.timeMs(), round3(point.energy() / max)));
+        }
+        List<MusicSection> sections = new ArrayList<>();
+        int start = 0;
+        String label = section(points, 0);
+        for (int i = 4; i < points.size(); i += 4) {
+            String next = section(points, i);
+            if (!label.equals(next)) {
+                int boundary = points.get(i).timeMs();
+                sections.add(new MusicSection(label, start, boundary));
+                label = next;
+                start = boundary;
+            }
+        }
+        sections.add(new MusicSection(label, start, durationMs));
+        return new MusicMap(assetId, source, license, useScope, round3(60 / interval(peaks, step)), durationMs,
+            sections, anchors, points);
+    }
+
+    // shortcut: 可复核的能量段，不声称识别了小节或乐曲结构；有标注音轨后再校准或接入乐句分析。
+    private static String section(List<EnergyPoint> points, int start) {
+        double energy = points.subList(start, Math.min(start + 4, points.size())).stream()
+            .mapToDouble(EnergyPoint::energy).average().orElseThrow();
+        return energy >= .76 ? "peak" : energy >= .38 ? "build" : "quiet";
+    }
+
+    private static double interval(List<Integer> peaks, double step) {
+        return (peaks.getLast() - peaks.getFirst()) * step / (peaks.size() - 1);
+    }
+
+    private static List<Integer> peaks(double[] envelope, double step, int limit) {
+        int neighbor = Math.max(1, (int) Math.round(NEIGHBOR_SEC / step));
+        double[] locals = new double[neighbor * 2];
+        List<Integer> beats = new ArrayList<>();
+        double last = -MIN_GAP;
+        for (int i = 0; i < limit; i++) {
+            double t = i * step;
+            if (t - last < MIN_GAP || envelope[i] <= 100) {
+                continue;
+            }
+            int count = 0;
+            for (int j = Math.max(0, i - neighbor); j <= Math.min(limit - 1, i + neighbor); j++) {
+                if (j != i) {
+                    locals[count++] = envelope[j];
+                }
+            }
+            java.util.Arrays.sort(locals, 0, count);
+            if (count > 0 && envelope[i] > locals[count / 2] * PEAK_RATIO) {
+                beats.add(i);
+                last = t;
+            }
+        }
+        if (beats.size() < 4) {
+            throw new HeronBusinessException(509, "beat_analysis_failed", "节拍数过少，BGM 可能不适合节拍驱动视觉");
+        }
+        return beats;
     }
 
     private static double round3(double value) {

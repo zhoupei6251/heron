@@ -502,7 +502,22 @@ public class NewsWorkServiceImpl implements INewsWorkService {
 
     @Override
     public NewsVideoVersionVo version(long workId, long versionId) {
-        return withPublishAttempt(versionView(requireVersion(requireWork(workId, "query"), versionId)));
+        var version = requireVersion(requireWork(workId, "query"), versionId);
+        var view = withPublishAttempt(versionView(version));
+        if (NewsProductionDomain.creativeVersion(version) && view.getArtifacts().stream()
+            .anyMatch(file -> "creative".equals(file.kind()) && file.available())) {
+            JsonNode delivery = domain.creativeDelivery(parseManifest(version));
+            var summary = JSON.createObjectNode();
+            for (String key : List.of("schemaVersion", "status", "mediaPublishEligible", "plan", "scenes", "reviews", "finalReview")) {
+                summary.set(key, delivery.path(key));
+            }
+            // 工作台看事实标识，不把原始摘录和 HTML 通过普通版本详情返回。
+            var direction = (tools.jackson.databind.node.ObjectNode) summary.path("plan").path("direction").deepCopy();
+            direction.remove("knowledge");
+            ((tools.jackson.databind.node.ObjectNode) summary.path("plan")).set("direction", direction);
+            view.setCreative(summary);
+        }
+        return view;
     }
 
     /**
@@ -722,7 +737,15 @@ public class NewsWorkServiceImpl implements INewsWorkService {
             if (Objects.equals(active.getVersionId(), versionId)) return new PreparedPublish(reviewed, null, active.getId());
             throw conflict("publish_unknown", "该选题的另一版本已有发布尝试，请先核对结果");
         }
-        Path file = artifacts.localPath(byKind(readyFiles(version), "mp4"));
+        List<ProductionArtifactVo> publishFiles = readyFiles(version);
+        if (NewsProductionDomain.creativeVersion(version)) {
+            var creative = domain.creativeDelivery(publishFiles);
+            if (!creative.path("mediaPublishEligible").asBoolean(false)) {
+                throw conflict("creative_media_not_cleared", "创意视频仅供试听：配乐或音效缺少可发布的授权记录");
+            }
+            checkVisualPass(version.getQualityReport());
+        }
+        Path file = artifacts.localPath(byKind(publishFiles, "mp4"));
         publishAdapter.validate();
         String account = publishAdapter.account();
         if (DouyinCliPublishAdapter.SOURCE.equals(publishAdapter.source()) && (account == null || account.isBlank())) {
@@ -734,7 +757,7 @@ public class NewsWorkServiceImpl implements INewsWorkService {
         text(publishTitle, 200, "成片标题");
         PublishRequest request = new PublishRequest(version.getTaskId(), versionId,
             publishTitle, version.getReviewVideoSha(), now(),
-            file, account, attributionDescription(readyFiles(version)));
+            file, account, attributionDescription(publishFiles));
         return new PreparedPublish(reviewed, request, attempt.getId());
     }
 

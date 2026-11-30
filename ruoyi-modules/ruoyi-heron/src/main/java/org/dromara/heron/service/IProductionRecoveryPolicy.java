@@ -7,5 +7,6 @@ import org.dromara.heron.domain.vo.ProductionRunVo;
  */
 public interface IProductionRecoveryPolicy {
 
+    /** 能否从检查点继续；返回 false 时恢复流程只终结任务，不重排。 */
     boolean canResume(ProductionRunVo run);
 }

@@ -10,7 +10,10 @@ import java.util.Map;
 @Data
 @EqualsAndHashCode(callSuper = true)
 public class NewsWorkQuery extends PageQuery {
+    /** 作品标题，模糊匹配。 */
     private String title;
+    /** 按来源候选过滤，可空。 */
     private Long candidateId;
+    /** 日期范围键：beginUpdateTime / endUpdateTime，按更新时间过滤。 */
     private Map<String, Object> params = new HashMap<>();
 }

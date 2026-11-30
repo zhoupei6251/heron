@@ -14,16 +14,26 @@ import java.time.LocalDateTime;
 @TableName("heron_reference_asset")
 public class HeronReferenceAsset extends BaseEntity {
 
+    /** 授权状态：已发现，待校验。 */
     public static final String STATUS_DISCOVERED = "DISCOVERED";
+    /** 授权状态：校验中（持租约）。 */
     public static final String STATUS_CHECKING = "CHECKING";
+    /** 授权状态：受限，不得下载或入片。 */
     public static final String STATUS_RESTRICTED = "RESTRICTED";
+    /** 授权状态：待人工授权。 */
     public static final String STATUS_PENDING_AUTH = "PENDING_AUTH";
+    /** 授权状态：下载中（持租约）。 */
     public static final String STATUS_ACQUIRING = "ACQUIRING";
+    /** 授权状态：已下载入库。 */
     public static final String STATUS_ACQUIRED = "ACQUIRED";
+    /** 授权状态：失败，可重试。 */
     public static final String STATUS_FAILED = "FAILED";
 
+    /** 许可状态：未知，默认不放行。 */
     public static final String LICENSE_UNKNOWN = "UNKNOWN";
+    /** 许可状态：明确允许使用。 */
     public static final String LICENSE_ALLOWED = "ALLOWED";
+    /** 许可状态：受限，禁止下载或入片。 */
     public static final String LICENSE_RESTRICTED = "RESTRICTED";
 
     @TableId private Long id;

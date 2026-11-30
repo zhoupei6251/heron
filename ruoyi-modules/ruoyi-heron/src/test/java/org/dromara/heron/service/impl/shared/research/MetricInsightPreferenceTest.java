@@ -32,7 +32,7 @@ class MetricInsightPreferenceTest {
     private static MetricInsightAnalyzer.Sample sample(long id, String templateId, long plays,
                                                       LocalDateTime publishAt) {
         return new MetricInsightAnalyzer.Sample(id, plays, 0.32d, plays / 10, publishAt, publishAt, 60_000,
-            templateId, "explainer", "angle", "article", "bar", null, null, null, null, null, null, null, null);
+            templateId, "explainer", "angle", "article", "bar", null, null, null, null, null, null, null, null, null, null);
     }
 
     /** 一个可信分组：30 条样本、跨越两周，够到 L4。 */

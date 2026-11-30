@@ -23,7 +23,7 @@ public final class MetricInsightAnalyzer {
     /** 可用维度白名单。每个维度都必须能从冻结输入或版本行里直接读出来。 */
     public static final List<String> DIMENSIONS = List.of(
         "template", "line", "angle", "source", "column", "kind", "chart", "duration", "weekday", "signal",
-        "style", "voice", "publishHour", "hook", "opening");
+        "style", "voice", "publishHour", "hook", "opening", "music", "shots");
 
     /** 取不到的属性值统一归到这里，页面能看出覆盖率缺口。 */
     public static final String UNKNOWN = "未记录";
@@ -75,7 +75,11 @@ public final class MetricInsightAnalyzer {
         /** 标题钩子类型；来自生产期落下的 content_profile。 */
         String hookType,
         /** 开头结构；来自生产期落下的 content_profile。 */
-        String openingShape
+        String openingShape,
+        /** 创意配乐键；来自创作期落下的 content_profile，非创意版为空。 */
+        String musicKey,
+        /** 创意镜头数；来自创作期落下的 content_profile，非创意版为 null。 */
+        Integer shotCount
     ) {
         /** 归属日期：发布过就按发布时间算周，没发布就按采样时间算。 */
         public LocalDateTime date() {
@@ -102,8 +106,17 @@ public final class MetricInsightAnalyzer {
             case "publishHour" -> publishHourBucket(sample);
             case "hook" -> blankToUnknown(sample.hookType());
             case "opening" -> blankToUnknown(sample.openingShape());
+            case "music" -> blankToUnknown(sample.musicKey());
+            case "shots" -> shotBucket(sample.shotCount());
             default -> throw new IllegalArgumentException("未知维度：" + dimension);
         };
+    }
+
+    /** 镜头数分箱：节奏密度是创意模式独有的归因维度。 */
+    static String shotBucket(Integer shots) {
+        if (shots == null || shots <= 0) return UNKNOWN;
+        if (shots <= 8) return "≤8 镜";
+        return shots <= 14 ? "9–14 镜" : "15+ 镜";
     }
 
     /**

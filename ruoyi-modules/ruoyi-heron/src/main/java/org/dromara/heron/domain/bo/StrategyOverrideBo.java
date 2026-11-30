@@ -22,7 +22,7 @@ public class StrategyOverrideBo implements Serializable {
     @NotNull
     private LocalDate slotDate;
 
-    /** 锁定的槽位标识。 */
+    /** 锁定的槽位标识，直接用配置里的 cron 表达式；改 cron 等于换槽位。 */
     @NotBlank
     private String slotTime;
 
@@ -30,7 +30,7 @@ public class StrategyOverrideBo implements Serializable {
     @NotBlank
     private String action;
 
-    /** 作用域，形如 column:market。 */
+    /** 作用域：维度或 维度:分组，如 column:market；匹配时维度不区分大小写。 */
     @NotBlank
     private String scope;
 
@@ -42,6 +42,6 @@ public class StrategyOverrideBo implements Serializable {
     @Size(max = 500)
     private String reason;
 
-    /** 锁的到期时间；lock 必填。 */
+    /** 锁的到期时间；lock 必填，其它动作可空；过期的锁不再生效。 */
     private LocalDateTime scopeUntil;
 }

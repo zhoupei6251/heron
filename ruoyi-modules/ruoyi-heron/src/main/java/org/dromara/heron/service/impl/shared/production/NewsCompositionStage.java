@@ -283,7 +283,7 @@ public final class NewsCompositionStage {
         return vtt.toString();
     }
 
-    private static String vttTime(double seconds) {
+    static String vttTime(double seconds) {
         long total = Math.round(seconds * 1000);
         return String.format(Locale.ROOT, "%02d:%02d:%02d.%03d",
             total / 3_600_000, total / 60_000 % 60, total / 1000 % 60, total % 1000);

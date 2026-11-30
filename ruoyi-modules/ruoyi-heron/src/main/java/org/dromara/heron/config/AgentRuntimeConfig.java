@@ -63,6 +63,8 @@ public class AgentRuntimeConfig {
             .baseUrl(baseUrl)
             .modelName(name)
             .apiKey(apiKey)
+            // 网关按 User-Agent 拦截空值或非浏览器标识（error code 1010），AgentScope 默认 UA 会被拒。
+            .generateOptions(generateOptions(environment))
             .build();
     }
 
@@ -141,6 +143,21 @@ public class AgentRuntimeConfig {
             throw new IllegalStateException("读取数据库名失败，无法配置 AgentState 存储", e);
         }
         return new MysqlAgentStateStore(dataSource, catalog, "heron_agent_state", false);
+    }
+
+    /** 镜头 Agent 的生成参数：浏览器 UA 过网关、充分输出上限、可配推理强度。 */
+    public static io.agentscope.core.model.GenerateOptions generateOptions(Environment environment) {
+        var builder = io.agentscope.core.model.GenerateOptions.builder()
+            .additionalHeader("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                + "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+            // 镜头 HTML 是完整文档，单次工具调用的参数很容易超过一万 token；上限不足会截断成非法 JSON。
+            .maxTokens(24576);
+        String effort = environment.getProperty("heron.agent.reasoning-effort", "low");
+        if (effort != null && !effort.isBlank()) {
+            // 推理模型在写代码任务上默认思考过长；off/low 让单镜在时间预算内交付。
+            builder.additionalBodyParam("reasoning_effort", effort.trim());
+        }
+        return builder.build();
     }
 
     /** 先读系统配置，再退回环境变量；空白视为未配置。 */

@@ -10,11 +10,13 @@ import java.time.LocalDateTime;
  */
 public record PublishRequest(long taskId, long versionId, String title, String videoSha256, LocalDateTime requestedAt,
                              Path videoFile, String account, String description) {
+    /** 省略描述时按空描述发布。 */
     public PublishRequest(long taskId, long versionId, String title, String videoSha256, LocalDateTime requestedAt,
                           Path videoFile, String account) {
         this(taskId, versionId, title, videoSha256, requestedAt, videoFile, account, "");
     }
 
+    /** 省略账号与描述：沙箱出口使用自己的固定账号。 */
     public PublishRequest(long taskId, long versionId, String title, String videoSha256, LocalDateTime requestedAt,
                           Path videoFile) {
         this(taskId, versionId, title, videoSha256, requestedAt, videoFile, null, "");

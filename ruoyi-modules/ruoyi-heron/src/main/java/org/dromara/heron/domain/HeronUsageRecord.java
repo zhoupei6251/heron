@@ -22,16 +22,20 @@ public class HeronUsageRecord extends BaseEntity {
 
     private Integer attemptNo;
 
+    /** 调用幂等键；任务 + 尝试内唯一，重复登记视为重放。 */
     private String callId;
 
+    /** 调用发生的生产阶段。 */
     private String stage;
 
     private String provider;
 
     private String model;
 
+    /** 供应商侧调用 id，用于对账；供应商不回传时为空。 */
     private String providerCallId;
 
+    /** started / succeeded / failed / unknown；未知用量字段保持 null。 */
     private String status;
 
     private Long inputTokens;

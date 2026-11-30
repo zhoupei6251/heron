@@ -22,12 +22,19 @@ public class ResearchSnapshotVo implements Serializable {
     private static final long serialVersionUID = 1L;
 
     private Long id;
+    /** 所属研究 id。 */
     private Long researchId;
+    /** 研究所属执行序号。 */
     private Integer attemptNo;
+    /** 快照来自哪个数据源。 */
     private String sourceKey;
+    /** 快照数据的 SHA-256；证据链靠它指回具体数据版本。 */
     private String dataSha256;
+    /** 取数时间，原样保留上游 ISO-8601 文本。 */
     private String retrievedAt;
+    /** 数据契约版本，如 dataset/1。 */
     private String contract;
+    /** 快照行数；落库时按 rows 数组长度计算。 */
     private Integer points;
     private LocalDateTime createTime;
 }

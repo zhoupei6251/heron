@@ -24,6 +24,11 @@ public interface IContentDecisionService {
     /** 分页查询。 */
     PageResult<ContentDecisionVo> queryPageList(ContentDecisionQueryBo bo, PageQuery pageQuery);
 
+    /**
+     * 按 id 查询决策。
+     *
+     * @throws org.dromara.heron.domain.HeronBusinessException 决策不存在（404）
+     */
     ContentDecisionVo queryById(long decisionId);
 
     /** 按 id 取实体，找不到返回 null（核验要用它判断决策类型）。 */

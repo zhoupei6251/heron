@@ -95,4 +95,17 @@ public final class ContentProfileWriter {
         ObjectNode profile = write(hookType, script);
         return profile == null ? null : JSON.writeValueAsString(profile);
     }
+
+    /** 创意模式补充：配乐与镜头数只在这里才知道，归因按它们分桶才能回答「哪种节奏更有效」。 */
+    public static String withCreative(String profileJson, String musicKey, int shots) {
+        ObjectNode profile = profileJson == null || profileJson.isBlank() ? JsonNodeFactory.instance.objectNode()
+            : (ObjectNode) JSON.readTree(profileJson);
+        profile.put("schemaVersion", SCHEMA_VERSION);
+        if (musicKey != null && !musicKey.isBlank()) {
+            profile.put("musicKey", musicKey);
+        }
+        profile.put("shotCount", shots);
+        profile.putIfAbsent("writtenAt", JsonNodeFactory.instance.textNode(LocalDateTime.now(ZoneOffset.UTC).toString()));
+        return JSON.writeValueAsString(profile);
+    }
 }

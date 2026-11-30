@@ -44,6 +44,8 @@ nbdist/
 *.log.gz
 # 本地 run 脚本的落盘输出（logs-dev.err/.out 等），文件名不带 .log 后缀
 logs-dev.*
+# 运行期控制台日志目录，不是仓库内容
+logs/
 *.xml.versionsBackup
 *.swp
 

@@ -10,7 +10,10 @@ import java.util.Map;
 @Data
 @EqualsAndHashCode(callSuper = true)
 public class NewsCandidateQuery extends PageQuery {
+    /** 标题，模糊匹配。 */
     private String title;
+    /** 是否已认领：true 只看已认领，false 只看未认领，null 不限。 */
     private Boolean claimed;
+    /** 日期范围键：beginLastSeenAt / endLastSeenAt，按最近出现时间过滤。 */
     private Map<String, Object> params = new HashMap<>();
 }

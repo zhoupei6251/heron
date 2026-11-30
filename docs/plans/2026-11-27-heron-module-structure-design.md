@@ -1,7 +1,7 @@
 # heron `service/impl` 目录结构设计
 
 **日期**：2026-11-27
-**状态**：设计已确认，等待执行指令
+**状态**：已执行（2026-11-27）
 **范围**：仅 `ruoyi-modules/ruoyi-heron/src/main/java/org/dromara/heron/service/impl`
 
 ---
@@ -66,6 +66,8 @@ org.dromara.heron.service.impl/
 `DatasetPlaceholders`、`DatasetRouter`、`DatasetScriptAuthor`、`DatasetScriptContract`、
 `DatasetSignal`、`DatasetSnapshot`、`DatasetStoryAngle`、`DatasetStoryContract`、
 `DatasetStoryPlanner`、`DatasetTitleAuthor`、`DatasetVisualFocus`、`DatasetWindowContract`
+
+> 执行时微调：`DatasetHttp` 归 `shared/source`，与使用它的数据源适配器放在一起；本表原始版本曾把它列在 databoard。
 
 ### lane/trend（2）
 
@@ -174,3 +176,12 @@ org.dromara.heron.service.impl/
 | 日期 | 动作 | 提交 |
 | --- | --- | --- |
 | 2026-11-27 | 设计确认，等待执行指令 | — |
+| 2026-11-27 | 161 个类按表迁移到 `lane/*` 与 `shared/*`，同步更新 import 与包声明；12 个包补 `package-info.java`，`lane/music` 以包说明保持可见 | 待提交 |
+| 2026-11-27 | 23 个原包私有顶层类型与测试直接使用的成员提升可见性（跨包访问的必要最小改动） | 待提交 |
+| 2026-11-27 | `mvn -pl ruoyi-modules/ruoyi-heron test`：1006 例通过，0 失败，5 跳过（render/mysql 分组默认排除） | 待提交 |
+
+### 执行中的偏差
+
+1. `DatasetHttp` 从 `lane/databoard` 调整到 `shared/source`：它是数据源适配器共用的 HTTP 传输，和适配器同包更内聚。
+2. 测试文件仍留在 `org.dromara.heron.service.impl` 原包，未跟随实现类迁移；测试直接访问的包私有成员改为 `public`，测试中的匿名子类覆写方法补 `public` / `protected`。
+3. 迁移期间 `agentscope` 包有并行改动（research 子包、config 收纳），本设计未触碰，编译与测试在其基础上通过。

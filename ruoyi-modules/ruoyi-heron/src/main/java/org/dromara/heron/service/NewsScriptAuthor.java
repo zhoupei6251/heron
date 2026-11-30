@@ -9,6 +9,7 @@ import java.util.List;
  */
 public interface NewsScriptAuthor {
 
+    /** 产出稿件 JSON；返回内容必须通过契约校验才会进入渲染。 */
     String author(ProductionRunVo run);
 
     /** 审稿判 BLOCKER/MAJOR 后的一次定向修复；只改被点出的问题。 */
