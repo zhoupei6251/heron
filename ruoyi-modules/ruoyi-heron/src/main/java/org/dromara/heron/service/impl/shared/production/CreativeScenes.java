@@ -158,9 +158,42 @@ final class CreativeScenes {
             .map(World::palette).findFirst().orElse(plan.visual().body().palette());
         var colors = HEX.matcher(palette == null ? "" : palette).results().limit(3)
             .map(java.util.regex.MatchResult::group).toList();
-        return colors.size() == 3
-            ? tokens + "\n:root{--bg:" + colors.get(0) + ";--fg:" + colors.get(1) + ";--accent:" + colors.get(2) + ";}\n"
-            : tokens;
+        return colors.size() == 3 ? tokens + "\n" + worldOverrides(colors) + "\n" : tokens;
+    }
+
+    /**
+     * 世界只给三色；其余语义色必须跟着底色重算。
+     *
+     * <p>Profile 的 {@code --muted} 是按暖纸浅底调的灰，直接用在上深色世界上，
+     * 标签对比度会掉到 2.78:1 被 {@code contrast_aa_failure} 打回。这里按前景/底色混出
+     * 次级文字与描边色，换世界就不必再逐个改令牌。
+     */
+    private static String worldOverrides(List<String> colors) {
+        String bg = colors.get(0);
+        String fg = colors.get(1);
+        String accent = colors.get(2);
+        String rgb = rgb(fg);
+        return ":root{--bg:" + bg + ";--fg:" + fg + ";--accent:" + accent
+            + ";--muted:" + mix(fg, bg, .62) + ";--muted-2:" + mix(fg, bg, .75) + ";--body:" + mix(fg, bg, .88)
+            + ";--legend:" + fg
+            + ";--rule-faint:rgba(" + rgb + ",.12);--rule-soft:rgba(" + rgb + ",.22)"
+            + ";--rule-strong:rgba(" + rgb + ",.78);--panel:rgba(" + rgb + ",.045)}";
+    }
+
+    /** 把 {@code #RRGGBB} 拆成 r,g,b 供 rgba() 使用。 */
+    private static String rgb(String hex) {
+        int value = Integer.parseInt(hex.substring(1), 16);
+        return (value >> 16 & 0xff) + "," + (value >> 8 & 0xff) + "," + (value & 0xff);
+    }
+
+    /** 按比例在两色之间插值，{@code t} 为靠近 {@code first} 的权重。 */
+    private static String mix(String first, String second, double t) {
+        int a = Integer.parseInt(first.substring(1), 16);
+        int b = Integer.parseInt(second.substring(1), 16);
+        int r = (int) Math.round((a >> 16 & 0xff) * t + (b >> 16 & 0xff) * (1 - t));
+        int g = (int) Math.round((a >> 8 & 0xff) * t + (b >> 8 & 0xff) * (1 - t));
+        int bl = (int) Math.round((a & 0xff) * t + (b & 0xff) * (1 - t));
+        return String.format("#%02x%02x%02x", r, g, bl);
     }
 
     private Artifact<SceneManifest> produceShot(ProductionRunVo run, Path work, Path dir, ShotPlan shot,

@@ -80,6 +80,16 @@ class CreativeContractsTest {
     }
 
     @Test
+    void refusesWorldWhoseForegroundCannotBeReadOnItsBackground() {
+        // 真跑里出现过深空底配深蓝前景（#05070A / #3A4A5A），渲染期必挂 contrast_aa_failure。
+        var bad = new VisualBible("冬日纪实", List.of("雪球"), "暖白和墨蓝", "本地黑体", "雪粉", "侧逆光", "拉远",
+            "加速滚动", "底部保留字幕安全区", "同一雪坡",
+            List.of(new World("w1", "深空", "#05070a / #3a4a5a / #ff8c42", "无环境光", "哑光", "冷")), List.of());
+        var error = assertThrows(HeronBusinessException.class, () -> validateVisual(bad));
+        assertTrue(error.getMessage().contains("对比度不足"), error.getMessage());
+    }
+
+    @Test
     void trimsCaptionToTheReadableBudget() {
         assertEquals("一二三四五六七八", readableCaption("一二三四五六七八九十", 2_000));
         assertEquals("前半句，", readableCaption("前半句，后半句很长", 2_000));

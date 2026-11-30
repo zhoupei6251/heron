@@ -35,7 +35,8 @@ final class CreativeDirector {
         让知识关系决定画面运动；说明统一视觉母题、在镜头间如何演化、以及手机字幕安全区。
         再定 2–5 个色彩世界：每个世界是一组「色板 + 光源 + 材质 + 情绪」，观众靠它在段落间换场；
         同一个世界必须能连续覆盖至少两个镜头，一镜一换色不叫世界。世界之间要真的有明暗与光源差异，
-        不要只是同一个底色调深浅。
+        不要只是同一个底色调深浅。每个世界的前景与底色对比度必须 ≥4.5:1、强调色 ≥3:1，
+        深底配深色前景会被直接打回。
         最后从候选参考卡（recipeCards）里选 3–5 张：至少一张画派（style-recipes）、一张动效语法
         （animation-grammar）、一到两张光效或运镜（effects/camera）；id 逐字复制候选列表，不要自造。
         只输出 JSON 对象：artDirection, visualMotifs（字符串数组）, palette（背景、前景、强调三个 #RRGGBB），
@@ -99,9 +100,28 @@ final class CreativeDirector {
         // 候选卡带摘要一起给导演：192 张卡只给 id，等于让它猜哪张和题材有关。
         String visualInput = JSON.writeValueAsString(Map.of("knowledge", knowledge.body(), "creative", creative.body(),
             "recipeCards", recipes));
-        VisualBible visual = keepKnownCards(
-            parse("creative-visual", model.chat(run, "creative-visual", VISUAL, visualInput), VisualBible.class), recipes);
-        var visualArtifact = freeze("VisualBible", visual, modelInput(VISUAL, visualInput), List.of(creative.id()));
+        // 世界色板由模型自由给，深底配深色前景这类组合在渲染期才发现，要烧掉六个镜头的返工预算；
+        // 计划阶段就按对比度判掉，带错误重试一次即可改回来。
+        VisualBible visual = null;
+        String visualQuery = visualInput;
+        for (int attempt = 1; attempt <= 2; attempt++) {
+            try {
+                visual = keepKnownCards(parse("creative-visual",
+                    model.chat(run, "creative-visual", VISUAL, visualQuery), VisualBible.class), recipes);
+                validateVisual(visual);
+                break;
+            } catch (HeronBusinessException e) {
+                if (attempt == 2) {
+                    throw e;
+                }
+                log.warn("视觉圣经未过校验，带错误重试一次：{}", e.getMessage());
+                visualQuery = visualInput + "\n上一次视觉设定未过校验，必须修正：" + e.getMessage();
+            }
+        }
+        if (visual == null) {
+            throw new HeronBusinessException(409, "creative_contract_invalid", "creative-visual：两次尝试都没有产出视觉圣经");
+        }
+        var visualArtifact = freeze("VisualBible", visual, modelInput(VISUAL, visualQuery), List.of(creative.id()));
         var musicArtifact = freeze("MusicMap", music, musicFingerprint, List.of(creative.id()));
         // 分镜只能引用本片选定的那几张卡，引用面从 192 张收敛成 3–5 张。
         String storyboardInput = JSON.writeValueAsString(Map.of("knowledge", knowledge.body(), "creative", creative.body(),

@@ -20,6 +20,7 @@ public final class CreativeContracts {
     private static final double CAPTION_CHARS_PER_SECOND = 6;
     /** 分镜切点与音乐拍点的容差；超过它就不算卡在拍上。 */
     private static final int CUT_TOLERANCE_MS = 120;
+    private static final java.util.regex.Pattern HEX = java.util.regex.Pattern.compile("#[0-9a-fA-F]{6}\\b");
     private static final JsonMapper JSON = JsonMapper.builder()
         .enable(MapperFeature.SORT_PROPERTIES_ALPHABETICALLY)
         .enable(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS).build();
@@ -186,13 +187,8 @@ public final class CreativeContracts {
         require(text(visual.artDirection()) && !visual.visualMotifs().isEmpty() && visual.visualMotifs().stream().allMatch(CreativeContracts::text)
             && text(visual.palette()) && text(visual.typography()) && text(visual.motion()) && text(visual.layout())
             && text(visual.continuityRules()), "VisualBible: 缺少母题、风格、运动或安全区");
-        // 色彩世界：镜头只能引用已声明的世界；一个世界只覆盖一镜等于每镜换皮。
+        validateVisual(visual);
         var worlds = index(visual.worlds(), World::id, "VisualBible.worlds");
-        for (World world : visual.worlds()) {
-            require(text(world.name()) && text(world.lighting()) && text(world.material()) && text(world.mood())
-                && hexColors(world.palette()) == 3,
-                "VisualBible.worlds." + world.id() + ": 世界缺少名称、光、材质、情绪，或色板不是三个 #RRGGBB");
-        }
         int duration = brief.durationMs();
         require(duration >= 60_000 && duration <= 90_000 && duration == music.durationMs(), "MusicMap: 音乐与成片时长不一致或不在 60–90 秒");
         require(text(music.musicAssetId()) && text(music.source()) && text(music.license()) && text(music.useScope())
@@ -319,14 +315,54 @@ public final class CreativeContracts {
         }
     }
 
+    /**
+     * 只看视觉圣经自身的体检：世界字段齐全，且前景/强调色与底色的对比度够用。
+     *
+     * <p>世界由导演自由配色，模型很容易给出「深底 + 深蓝前景」这种组合（实测出现过 #05070A 配 #3A4A5A）。
+     * 这样的世界一定过不了渲染期的 contrast_aa_failure，要到六个镜头的返工预算烧完才暴露；
+     * 在计划阶段按 WCAG 判掉，一次重试就能改回来。
+     *
+     * @param visual 视觉圣经
+     */
+    public static void validateVisual(VisualBible visual) {
+        var worlds = index(visual.worlds(), World::id, "VisualBible.worlds");
+        for (World world : visual.worlds()) {
+            require(text(world.name()) && text(world.lighting()) && text(world.material()) && text(world.mood())
+                && hexColors(world.palette()) == 3,
+                "VisualBible.worlds." + world.id() + ": 世界缺少名称、光、材质、情绪，或色板不是三个 #RRGGBB");
+            var colors = HEX.matcher(world.palette()).results().limit(3)
+                .map(result -> Integer.parseInt(result.group().substring(1), 16)).toList();
+            require(contrast(colors.get(0), colors.get(1)) >= 4.5,
+                "VisualBible.worlds." + world.id() + ": 前景与底色对比度不足 4.5:1，画面上的字会读不清");
+            require(contrast(colors.get(0), colors.get(2)) >= 3.0,
+                "VisualBible.worlds." + world.id() + ": 强调色与底色对比度不足 3:1，强调会糊进背景");
+        }
+    }
+
+    /** WCAG 相对亮度。 */
+    private static double luminance(int rgb) {
+        double[] channel = new double[3];
+        for (int i = 0; i < 3; i++) {
+            double value = ((rgb >> (16 - i * 8)) & 0xff) / 255.0;
+            channel[i] = value <= 0.03928 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4);
+        }
+        return 0.2126 * channel[0] + 0.7152 * channel[1] + 0.0722 * channel[2];
+    }
+
+    /** WCAG 对比度，1:1 到 21:1。 */
+    private static double contrast(int first, int second) {
+        double a = luminance(first);
+        double b = luminance(second);
+        return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    }
+
     private static boolean text(String value) { return value != null && !value.isBlank(); }
     private static boolean fraction(double value) { return value >= 0 && value <= 1; }
     private static boolean token(String value) { return value != null && value.matches("[A-Za-z0-9][A-Za-z0-9_.-]{0,79}"); }
 
     /** 色板里能数出几个 {@code #RRGGBB}；三个才算给了背景、前景、强调。 */
     private static int hexColors(String palette) {
-        return palette == null ? 0
-            : (int) java.util.regex.Pattern.compile("#[0-9a-fA-F]{6}\\b").matcher(palette).results().count();
+        return palette == null ? 0 : (int) HEX.matcher(palette).results().count();
     }
 
     /**
