@@ -80,6 +80,12 @@ public class HeronNewsProperties {
     /** sau 登录时用的抖音账号名，一个名字对应一份 cookie。 */
     private String publishAccount = "heron";
 
+    /** 抖音自主声明的选项原文（发布页「自主声明」里的文字，如 AI 生成内容相关选项）；留空不声明。 */
+    private String publishDeclaration = "";
+
+    /** 抖音话题，逗号分隔、不带 #（CLI 会自己加）；当前所有作品共用，留空不贴话题。 */
+    private String publishTags = "";
+
     /** 浏览器自动化发布耗时几十秒，超时判失败并提示去后台确认。 */
     private int publishTimeoutSeconds = 180;
 

@@ -405,6 +405,10 @@ heron:
     publish-adapter: douyin-cli
     publish-command: ${HERON_PUBLISH_COMMAND:./data/tools/social-auto-upload/.venv/Scripts/sau.exe}
     publish-account: heron
+    # 抖音自主声明选项原文（以发布页为准，如 AI 生成内容相关选项）；留空不声明
+    publish-declaration: ""
+    # 抖音话题，逗号分隔、不带 #；留空不贴话题
+    publish-tags: ""
     publish-timeout-seconds: 240
 
 --- # Sa-Token：本地开发的兜底签名密钥
