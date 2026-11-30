@@ -253,6 +253,35 @@ final class CreativeDirector {
         return node.asString();
     }
 
+    /** 契约里本该是一段文字、但模型常写成数组的字段名。 */
+    private static final java.util.Set<String> TEXT_FIELDS = java.util.Set.of("palette", "continuityRules", "motion",
+        "camera", "layout", "lighting", "materials", "typography", "artDirection", "narrativeStrategy", "visualMetaphor",
+        "endingIdea", "misconception", "revelation", "hook", "name", "material", "mood");
+
+    /** 递归把文字字段的数组/对象写法合并成一段文字；世界嵌套在数组里也必须扫到。 */
+    private static void flattenTextFields(JsonNode node) {
+        if (node == null) {
+            return;
+        }
+        if (node.isArray()) {
+            node.forEach(CreativeDirector::flattenTextFields);
+            return;
+        }
+        if (!node.isObject()) {
+            return;
+        }
+        var object = (tools.jackson.databind.node.ObjectNode) node;
+        for (String field : TEXT_FIELDS) {
+            JsonNode value = object.path(field);
+            if (value.isArray() || value.isObject()) {
+                object.put(field, flatten(value));
+            }
+        }
+        List<JsonNode> children = new ArrayList<>();
+        object.forEach(children::add);
+        children.forEach(CreativeDirector::flattenTextFields);
+    }
+
     private String modelInput(String prompt, String input) {
         return JSON.writeValueAsString(List.of(model.modelName(), prompt, input));
     }
@@ -262,17 +291,8 @@ final class CreativeDirector {
             JsonNode tree = JSON.readTree(ModelJson.unwrap(response));
             // 模型常把本该是一段文字的字段写成字符串数组（色板、连续性规则等）；
             // 契约只认一段文字，这里把等价写法统一合并，不让格式差异毁掉整条片。
-            if (tree != null && tree.isObject()) {
-                var object = (tools.jackson.databind.node.ObjectNode) tree;
-                for (String field : List.of("palette", "continuityRules", "motion", "camera", "layout", "lighting",
-                    "materials", "typography", "artDirection", "narrativeStrategy", "visualMetaphor", "endingIdea",
-                    "misconception", "revelation", "hook")) {
-                    JsonNode value = object.path(field);
-                    if (value.isArray() || value.isObject()) {
-                        object.put(field, flatten(value));
-                    }
-                }
-            }
+            // 递归是必须的：色彩世界的 palette 在嵌套数组里，只扫顶层会漏掉。
+            flattenTextFields(tree);
             // 分镜有时被包成 {"shots":[...]}；契约要求裸数组，取内层再校验。
             if (tree != null && tree.isObject() && tree.path("shots").isArray() && type == ShotPlan[].class) {
                 tree = tree.path("shots");

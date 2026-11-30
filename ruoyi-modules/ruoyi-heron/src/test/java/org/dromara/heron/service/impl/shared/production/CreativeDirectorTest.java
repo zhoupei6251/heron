@@ -37,6 +37,22 @@ class CreativeDirectorTest {
     }
 
     @Test
+    void flattensWorldPaletteWrittenAsArray() {
+        var model = model();
+        // 模型常把色板写成数组；世界嵌在数组里，只扫顶层字段会漏掉它。
+        when(model.chat(eq(RUN), eq("creative-visual"), anyString(), anyString())).thenReturn("""
+            {"artDirection":"木工台微距","visualMotifs":["木块"],"palette":["#12161f","#f4efe6","#e07a3f"],
+             "typography":"本地黑体","materials":"木纹","lighting":"侧光","camera":"俯拍","motion":"逐轮增量",
+             "layout":"保留底部字幕带","continuityRules":"始终是同一台面",
+             "worlds":[{"id":"w1","name":"木工台","palette":["#12161f","#f4efe6","#e07a3f"],
+               "lighting":"左上侧光","material":"木纹","mood":"安静"}],
+             "recipeRefs":[]}
+            """);
+        var plan = new CreativeDirector(model).plan(RUN, new CreativeDirector(model).brief(RUN, KNOWLEDGE), MUSIC, List.of());
+        assertEquals("#12161f、#f4efe6、#e07a3f", plan.visual().body().worlds().getFirst().palette());
+    }
+
+    @Test
     void dropsReferenceCardsThatAreNotInTheVaultIndex() {
         var model = model();
         // 视觉圣经混进一张库里没有的卡：留着它，镜头 Agent 会去读一个不存在的文件。
