@@ -164,16 +164,9 @@ public final class NewsDirectorExecutionStage {
         return new CreativeScenes(shotDirector, qualityReviewer, renderStage, audio, creativeKnowledgeRoot());
     }
 
-    List<String> recipeIds() {
-        var index = JSON.valueToTree(new ShotRenderTools(null, null, Map.of(), "", "", "", null,
-            creativeKnowledgeRoot()).listReferenceCards());
-        List<String> ids = new java.util.ArrayList<>();
-        for (JsonNode group : index.path("cards")) {
-            for (JsonNode card : group) {
-                ids.add(card.path("id").asString());
-            }
-        }
-        return List.copyOf(ids);
+    /** 导演选卡的候选清单：id + 一句话摘要，让「本片该用哪几张」这步真的发生。 */
+    List<org.dromara.heron.domain.CreativeContracts.RecipeCard> recipeCards() {
+        return ShotRenderTools.candidates(creativeKnowledgeRoot());
     }
 
     private Path creativeKnowledgeRoot() {

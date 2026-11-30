@@ -262,7 +262,7 @@ public final class NewsDeliveryOrchestrator {
                 track.source().isBlank() ? "catalog:" + track.key() : track.source(),
                 track.license().isBlank() ? "unverified" : track.license(),
                 track.publishCleared() ? "preview+publish" : "preview-only", direction.creative().body().durationMs());
-            creativePlan = director.plan(run, direction, music, sha256(bgmPick.file()), directorExecutionStage.recipeIds(),
+            creativePlan = director.plan(run, direction, music, sha256(bgmPick.file()), directorExecutionStage.recipeCards(),
                 audioStage.creativeSoundAssets());
             write(work.resolve("creative-plan.json"), JSON.writeValueAsString(creativePlan));
         }

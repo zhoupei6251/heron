@@ -15,9 +15,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.dromara.heron.domain.CreativeContracts.*;
@@ -27,7 +29,7 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 /**
- * 四题材真实生产：真音乐量测、真分镜、真镜头 Agent、真渲染与混音。
+ * 多题材真实生产（数学/心理/历史/经济/AI）：真音乐量测、真分镜、真镜头 Agent、真渲染与混音。
  *
  * <p>只在显式提供真实模型凭据时运行（{@code HERON_REAL_MODEL_KEY}）；缺凭据按既有约定跳过，
  * 不静默改用固定稿冒充自主创作。视觉审片由固定的合格裁决替身，避免四题材验收被一次审片波动拖停，
@@ -62,7 +64,11 @@ class CreativeFourGenresRealTest {
             throw new IllegalStateException("模型不在允许清单内：" + model + "（只允许 typesafe/jev 与 deepseek/deepseek-v4.1-flash）");
         }
         String base = System.getenv().getOrDefault("HERON_REAL_MODEL_BASE", "https://api.commandcode.ai/provider/v1");
-        String vision = System.getenv().getOrDefault("HERON_REAL_VISION", "");
+        // 验收默认开真审片：没有模型看画面时审美问题一律 PASS，等于画面没人把关。HERON_REAL_VISION=off 可退回替身。
+        String vision = System.getenv().getOrDefault("HERON_REAL_VISION", model);
+        if ("off".equalsIgnoreCase(vision)) {
+            vision = "";
+        }
         var modelConfig = new java.util.HashMap<String, Object>(java.util.Map.of(
             "heron.model.base-url", base, "heron.model.name", model, "heron.model.api-key", key));
         if (!vision.isBlank()) {
@@ -103,31 +109,44 @@ class CreativeFourGenresRealTest {
             reviewer = new org.dromara.heron.service.impl.shared.quality.QualityReviewer(client);
         }
         var scenes = new CreativeScenes(agent, reviewer, render, audio,
-            repo.resolve("data/creative-knowledge"));
+            repo.resolve("data/creative-knowledge"), true);
         var director = new CreativeDirector(client);
         var beats = new BeatAnalysis(processes);
 
         String filter = System.getenv().getOrDefault("HERON_GENRE_FILTER", "");
+        boolean fresh = "1".equals(System.getenv("HERON_ACCEPTANCE_FRESH"));
+        Path bgmDir = repo.resolve("data/audio/bgm");
         for (var genre : GENRES.stream().filter(item -> filter.isBlank() || filter.contains(item.name())).toList()) {
-            // 同一条生产上下文贯穿一个题材：runToken 变了就换了工作目录，各阶段必须共用同一个。
-            var run = run(genre.topic());
+            // 同一条生产上下文贯穿一个题材：固定 runToken 才能跨轮复用已通过的镜头；FRESH=1 时换新目录。
+            var run = run(genre, fresh);
             Path work = artifacts.prepareWorkDirectory(run);
-            var bgm = BgmCatalog.pick(BgmCatalog.load(repo.resolve("data/audio/bgm")), repo.resolve("data/audio/bgm"),
-                "KNOWLEDGE_EXPLAINER", "好奇", "递进", genre.topic());
-            assertNotNull(bgm.file(), genre.topic() + " 没有可用配乐");
-            var knowledge = new KnowledgeBrief(genre.topic(), genre.question(), genre.thesis(),
-                List.of(new Fact("f1", genre.fact(), List.of("e1"))),
-                List.of(new Evidence("e1", "fixture:heron-acceptance", genre.fact())), List.of());
-            var direction = director.brief(run, knowledge);
-            var music = beats.analyzeMusic(run, work, bgm.file(), bgm.track().key(),
-                "fixture:heron-acceptance", "acceptance-only", "preview-only", direction.creative().body().durationMs());
-            var plan = director.plan(run, direction, music, DigestUtil.sha256Hex(Files.readAllBytes(bgm.file())),
-                List.of(), List.of());
+            CreativeDirector.Plan plan = fresh ? null : loadPlan(work);
+            BgmCatalog.Pick bgm;
+            if (plan == null) {
+                bgm = BgmCatalog.pick(BgmCatalog.load(bgmDir), bgmDir, "KNOWLEDGE_EXPLAINER", "好奇", "递进", genre.topic());
+                assertNotNull(bgm.file(), genre.topic() + " 没有可用配乐");
+                var knowledge = new KnowledgeBrief(genre.topic(), genre.question(), genre.thesis(),
+                    List.of(new Fact("f1", genre.fact(), List.of("e1"))),
+                    List.of(new Evidence("e1", "fixture:heron-acceptance", genre.fact())), List.of());
+                var direction = director.brief(run, knowledge);
+                var music = beats.analyzeMusic(run, work, bgm.file(), bgm.track().key(),
+                    "fixture:heron-acceptance", "acceptance-only", "preview-only", direction.creative().body().durationMs());
+                plan = director.plan(run, direction, music, DigestUtil.sha256Hex(Files.readAllBytes(bgm.file())),
+                    org.dromara.heron.agentscope.toolkit.ShotRenderTools.candidates(repo.resolve("data/creative-knowledge")),
+                    List.of());
+                savePlan(work, plan);
+            } else {
+                bgm = resumePick(bgmDir, plan.music().body().musicAssetId());
+                System.out.println("PLAN_RESUME[" + genre.name() + "]=" + plan.storyboard().body().shots().size() + " shots");
+            }
             var profile = new ProfileRegistry(properties).load(ProductionBizType.knowledge_explainer, "knowledge",
                 ProfileRegistry.voice("default"));
             var composition = DirectorPipeline.prepare(work, profile);
             var subtitles = org.dromara.heron.service.impl.shared.media.SubtitleBurn.prepare(work, composition,
                 CreativeTimeline.vtt(plan.storyboard().body()));
+            // 正式流水线在 produce 前会写旁白或静音音轨；验收测试也要先放这条，否则组合根引用 narration.mp3 会缺文件。
+            render.writeSilentAudio(run, work, composition.resolve("narration.mp3"),
+                plan.music().body().durationMs() / 1000.0);
             var produced = scenes.produce(run, work, composition, plan, null, bgm.file(), null, subtitles);
             render.render(run, work, false, "composition", "raw.mp4");
             var mixed = audio.mixAndTag(run, work, CreativeTimeline.spans(plan.storyboard().body()).getLast(),
@@ -143,7 +162,7 @@ class CreativeFourGenresRealTest {
             assertTrue(signal.black().isEmpty(), genre.name() + " 存在黑场");
             assertTrue(produced.scenes().size() >= 2, genre.name() + " 镜头数过少");
             System.out.println("REAL_VIDEO[" + genre.name() + "]=" + report + " shots=" + produced.scenes().size()
-                + " bpm=" + music.bpm());
+                + " bpm=" + plan.music().body().bpm());
         }
     }
 
@@ -163,9 +182,58 @@ class CreativeFourGenresRealTest {
         };
     }
 
-    private static ProductionRunVo run(String topic) {
-        return new ProductionRunVo(8000L, ProductionBizType.knowledge_explainer, 20L, 6L, 1,
-            UUID.randomUUID().toString(), "{\"topic\":\"" + topic + "\"}");
+    private static ProductionRunVo run(Genre genre, boolean fresh) {
+        // runToken 必须是 UUID；按题材名生成稳定 UUID，才能跨轮复用同一工作目录。
+        String token = fresh ? UUID.randomUUID().toString()
+            : UUID.nameUUIDFromBytes(("heron-acceptance-" + genre.name()).getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
+        return new ProductionRunVo(8000L, ProductionBizType.knowledge_explainer, 20L, 6L, 1, token,
+            "{\"topic\":\"" + genre.topic() + "\"}");
+    }
+
+    /** 分镜/视觉/音乐/知识四件计划落盘；重跑时先读它，避免再调一遍导演模型。 */
+    private static CreativeDirector.Plan loadPlan(Path work) {
+        Path dir = work.resolve("acceptance-plan");
+        if (!Files.isDirectory(dir)) {
+            return null;
+        }
+        try {
+            var knowledge = readArtifact(dir.resolve("knowledge.json"), KnowledgeBrief.class);
+            var creative = readArtifact(dir.resolve("creative.json"), CreativeBrief.class);
+            var visual = readArtifact(dir.resolve("visual.json"), VisualBible.class);
+            var music = readArtifact(dir.resolve("music.json"), MusicMap.class);
+            var storyboard = readArtifact(dir.resolve("storyboard.json"), Storyboard.class);
+            validate(knowledge.body(), creative.body(), visual.body(), music.body(), storyboard.body());
+            return new CreativeDirector.Plan(new CreativeDirector.Direction(knowledge, creative), visual, music, storyboard);
+        } catch (IOException | RuntimeException e) {
+            System.out.println("PLAN_RESUME_MISS[" + work.getFileName() + "]=" + e.getMessage());
+            return null;
+        }
+    }
+
+    private static void savePlan(Path work, CreativeDirector.Plan plan) throws IOException {
+        Path dir = work.resolve("acceptance-plan");
+        Files.createDirectories(dir);
+        writeArtifact(dir.resolve("knowledge.json"), plan.direction().knowledge());
+        writeArtifact(dir.resolve("creative.json"), plan.direction().creative());
+        writeArtifact(dir.resolve("visual.json"), plan.visual());
+        writeArtifact(dir.resolve("music.json"), plan.music());
+        writeArtifact(dir.resolve("storyboard.json"), plan.storyboard());
+    }
+
+    /** 续跑时按已冻结的 musicAssetId 找回同一首配乐，不重新摇号。 */
+    private static BgmCatalog.Pick resumePick(Path bgmDir, String key) {
+        var track = BgmCatalog.load(bgmDir).stream().filter(item -> item.key().equals(key)).findFirst()
+            .orElseThrow(() -> new IllegalStateException("续跑找不到已冻结配乐：" + key));
+        return new BgmCatalog.Pick(track, bgmDir.resolve(track.file()), "续跑沿用已冻结配乐", Map.of());
+    }
+
+    private static <T> Artifact<T> readArtifact(Path file, Class<T> type) throws IOException {
+        var parametric = JSON.getTypeFactory().constructParametricType(Artifact.class, type);
+        return JSON.readValue(Files.readString(file), parametric);
+    }
+
+    private static void writeArtifact(Path file, Artifact<?> artifact) throws IOException {
+        Files.writeString(file, JSON.writeValueAsString(artifact));
     }
 
     private record Genre(String name, String topic, String question, String thesis, String fact) { }
@@ -178,5 +246,9 @@ class CreativeFourGenresRealTest {
         new Genre("history", "文字如何改变文明", "为什么文字出现后，人类才真正开始积累知识？",
             "文字让知识能跨越人的寿命传递。", "文字把知识从口耳相传变成可保存、可复核的记录，使其跨代累积。"),
         new Genre("economics", "货币的流动", "钱躺在账户里，为什么经济会变冷？",
-            "货币的价值来自流动，而不是静止。", "同一笔钱被反复用于交换，会放大整体交易规模。"));
+            "货币的价值来自流动，而不是静止。", "同一笔钱被反复用于交换，会放大整体交易规模。"),
+        // AI 题材补「黑箱机制 + 概率 + 分层抽象」，与数学的尺度、心理的实验不是同一种知识形状。
+        new Genre("ai", "AI 为什么会一本正经地胡说？", "为什么大模型能写论文，却会编造不存在的引用？",
+            "它在预测下一个词，不是在查事实。",
+            "大语言模型按上下文概率逐个生成 token，没有内置的事实核查步骤；训练数据不足或提示超出范围时，它会生成看似合理但错误的内容。"));
 }

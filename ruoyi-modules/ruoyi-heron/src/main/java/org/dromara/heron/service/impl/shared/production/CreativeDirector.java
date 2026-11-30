@@ -32,19 +32,36 @@ final class CreativeDirector {
         """;
     private static final String VISUAL = """
         你是知识短片视觉导演。以简短叙事方案选择全片视觉语言，而非沿用题材模板或固定黑金。
-        让知识关系决定画面运动；说明统一视觉母题、在镜头间如何演化、以及手机字幕安全区。只输出 JSON 对象：
-        artDirection, visualMotifs（字符串数组）, palette（按背景、前景、强调色顺序给三个 #RRGGBB 色值），typography,
-        materials, lighting, camera, motion, layout, continuityRules。
+        让知识关系决定画面运动；说明统一视觉母题、在镜头间如何演化、以及手机字幕安全区。
+        再定 2–5 个色彩世界：每个世界是一组「色板 + 光源 + 材质 + 情绪」，观众靠它在段落间换场；
+        同一个世界必须能连续覆盖至少两个镜头，一镜一换色不叫世界。世界之间要真的有明暗与光源差异，
+        不要只是同一个底色调深浅。
+        最后从候选参考卡（recipeCards）里选 3–5 张：至少一张画派（style-recipes）、一张动效语法
+        （animation-grammar）、一到两张光效或运镜（effects/camera）；id 逐字复制候选列表，不要自造。
+        只输出 JSON 对象：artDirection, visualMotifs（字符串数组）, palette（背景、前景、强调三个 #RRGGBB），
+        typography, materials, lighting, camera, motion, layout, continuityRules,
+        worlds（数组，每项 id, name, palette（三个 #RRGGBB）, lighting, material, mood）,
+        recipeRefs（3–5 个候选卡 id）。
         """;
     private static final String STORYBOARD = """
         你是时间轴分镜导演。给定冻结知识、叙事、视觉、音乐和参考资料标识，编排 1080×1920/30FPS 的无旁白短片。
         镜头数由表达和音乐决定，不对应事实条数或叙事拍数。时间均为从成片 0 开始的整数毫秒；相邻镜头无缝，末尾等于 durationMs。
-        60–90 秒片一般 8–14 镜、每镜 2–8 秒，不超过 30 镜。actions 与 soundCues 的 timeMs 一律写全片绝对毫秒，
+        60–90 秒片一般 8–14 镜、每镜 2–8 秒，不超过 30 镜。字幕按 6 字/秒加 0.6 秒入场分配镜头时长
+        （20 字约需 3.9 秒）；每个镜头起点（第一个除外）对齐 beatAnchors 的 timeMs，容差 ±120ms，
+        至少过半切点落在拍点上；这两条是硬校验，不满足会整片退回。actions 与 soundCues 的 timeMs 一律写全片绝对毫秒，
         且必须落在本镜头 [startMs, endMs) 内；引用拍点时复制拍点的 id。字幕每镜一条可独立理解的短句，
-        不得增添知识底稿未支持的事实、数字或因果。只输出 JSON 数组：各镜头含 shotId（s1 等独立标识）、startMs、endMs、
+        不得增添知识底稿未支持的事实、数字或因果。每镜必须指定 world（所属色彩世界 id，取自 visual.worlds），
+        同一世界的镜头要连成段，至少连续两镜同属一个世界。只输出 JSON 数组：各镜头含 shotId（s1 等独立标识）、startMs、endMs、
         narrativePurpose、evidenceRefs（Fact.id）、storyBeatRefs（StoryBeat.id）、caption、composition、actions（每项
         timeMs/description/beatAnchorRef，可无 beatAnchorRef）、cameraMove、transitionOut、soundCues（每项
-        timeMs/assetRef）、recipeRefs、assetRefs。只引用输入明确提供的素材和技法标识，不使用的数组给 []。
+        timeMs/assetRef）、recipeRefs、assetRefs、world。每个镜头以上字段必须给全，缺一个整片退回。
+        字段名必须逐字一致，示例：
+        [{"shotId":"s1","startMs":0,"endMs":4200,"narrativePurpose":"先让观众猜结果",
+        "evidenceRefs":["f1"],"storyBeatRefs":["b1"],"caption":"一张纸对折一次，厚度翻倍",
+        "composition":"纸张居中，右侧留出对比标尺","actions":[{"timeMs":500,"description":"纸张对折",
+        "beatAnchorRef":"a1"}],"cameraMove":"缓慢推近","transitionOut":"match cut",
+        "soundCues":[{"timeMs":3200,"assetRef":"whoosh"}],"recipeRefs":[],"assetRefs":[],"world":"w1"}]
+        只引用输入明确提供的素材和技法标识，不使用的数组给 []。
         """;
 
     private final OpenAiModelClient model;
@@ -70,28 +87,74 @@ final class CreativeDirector {
     }
 
     /** 分镜只消费冻结的世界设定和实测音乐，不改变它们。 */
-    Plan plan(ProductionRunVo run, Direction direction, MusicMap music, List<String> recipes) {
+    Plan plan(ProductionRunVo run, Direction direction, MusicMap music, List<RecipeCard> recipes) {
         return plan(run, direction, music, music.musicAssetId(), recipes, List.of());
     }
 
     /** 音乐输入指纹必须来自物化后同一首曲目；可用资产列表由 Java 提供。 */
     Plan plan(ProductionRunVo run, Direction direction, MusicMap music, String musicFingerprint,
-              List<String> recipes, List<String> assets) {
+              List<RecipeCard> recipes, List<String> assets) {
         var knowledge = direction.knowledge();
         var creative = direction.creative();
-        String visualInput = JSON.writeValueAsString(Map.of("knowledge", knowledge.body(), "creative", creative.body()));
-        VisualBible visual = parse("creative-visual", model.chat(run, "creative-visual", VISUAL, visualInput), VisualBible.class);
+        // 候选卡带摘要一起给导演：192 张卡只给 id，等于让它猜哪张和题材有关。
+        String visualInput = JSON.writeValueAsString(Map.of("knowledge", knowledge.body(), "creative", creative.body(),
+            "recipeCards", recipes));
+        VisualBible visual = keepKnownCards(
+            parse("creative-visual", model.chat(run, "creative-visual", VISUAL, visualInput), VisualBible.class), recipes);
         var visualArtifact = freeze("VisualBible", visual, modelInput(VISUAL, visualInput), List.of(creative.id()));
         var musicArtifact = freeze("MusicMap", music, musicFingerprint, List.of(creative.id()));
+        // 分镜只能引用本片选定的那几张卡，引用面从 192 张收敛成 3–5 张。
         String storyboardInput = JSON.writeValueAsString(Map.of("knowledge", knowledge.body(), "creative", creative.body(),
-            "visual", visual, "music", music, "recipeRefs", recipes, "assetRefs", assets));
-        ShotPlan[] shots = parse("creative-storyboard", model.chat(run, "creative-storyboard", STORYBOARD, storyboardInput), ShotPlan[].class);
+            "visual", visual, "music", music, "recipeRefs", visual.recipeRefs(), "assetRefs", assets));
         // 旁白只由导演在叙事方案里写明理由时开启；默认仍是 NO_VOICE。
         VideoSpec spec = creative.body().voiceRequired()
             ? new VideoSpec(1080, 1920, 30, "VOICE", creative.body().narrationReason())
             : VideoSpec.VERTICAL_NO_VOICE;
-        // 技法与素材只是可选提示：模型点到未冻结的 id 就丢弃并留日志，不因此报废整条片；
-        // 事实与叙事拍引用仍然严格（validate 内校验），那是内容真值。
+        // 字幕阅读时间和切点卡拍是硬校验；模型第一次算错时把具体原因回灌重排一次，不整片直接报废。
+        String input = storyboardInput;
+        for (int attempt = 1; attempt <= 2; attempt++) {
+            try {
+                String response = model.chat(run, "creative-storyboard", STORYBOARD, input);
+                // 分镜是整条片的第一道结构闸；保留原文才能在字段漂移时定位是模型写法还是契约问题。
+                log.info("分镜模型输出：{}", response.length() > 4000 ? response.substring(0, 4000) + "…" : response);
+                ShotPlan[] shots = parse("creative-storyboard", response, ShotPlan[].class);
+                Storyboard storyboard = new Storyboard(spec, sanitize(shots, recipes, assets, music));
+                validate(knowledge.body(), creative.body(), visual, music, storyboard);
+                return new Plan(direction, visualArtifact, musicArtifact, freeze("Storyboard", storyboard,
+                    modelInput(STORYBOARD, input), List.of(creative.id(), visualArtifact.id(), musicArtifact.id())));
+            } catch (HeronBusinessException e) {
+                if (attempt == 2) {
+                    throw e;
+                }
+                log.warn("分镜未过契约校验，带错误重试一次：{}", e.getMessage());
+                input = storyboardInput + "\n上一次分镜未过校验，必须修正：" + e.getMessage();
+            }
+        }
+        throw new HeronBusinessException(409, "creative_contract_invalid", "分镜重试未完成");
+    }
+
+    /** 候选清单之外的卡 id 一律丢弃：留着它，镜头 Agent 会去读一个不存在的文件。 */
+    private static VisualBible keepKnownCards(VisualBible visual, List<RecipeCard> recipes) {
+        if (recipes.isEmpty() || visual.recipeRefs().isEmpty()) {
+            return visual;
+        }
+        var known = recipes.stream().map(RecipeCard::id).collect(java.util.stream.Collectors.toSet());
+        var kept = visual.recipeRefs().stream().filter(known::contains).toList();
+        if (kept.size() == visual.recipeRefs().size()) {
+            return visual;
+        }
+        log.warn("视觉圣经丢弃 {} 个不存在的参考卡：{}", visual.recipeRefs().size() - kept.size(), visual.recipeRefs());
+        return new VisualBible(visual.artDirection(), visual.visualMotifs(), visual.palette(), visual.typography(),
+            visual.materials(), visual.lighting(), visual.camera(), visual.motion(), visual.layout(),
+            visual.continuityRules(), visual.worlds(), kept);
+    }
+
+    /**
+     * 技法与素材只是可选提示：模型点到未冻结的 id 就丢弃并留日志，不因此报废整条片；
+     * 事实与叙事拍引用仍然严格（validate 内校验），那是内容真值。
+     */
+    private static List<ShotPlan> sanitize(ShotPlan[] shots, List<RecipeCard> cards, List<String> assets, MusicMap music) {
+        List<String> recipes = cards.stream().map(RecipeCard::id).toList();
         List<ShotPlan> sanitized = new ArrayList<>();
         for (ShotPlan shot : shots) {
             List<String> keptRecipes = shot.recipeRefs().stream().filter(recipes::contains).toList();
@@ -102,14 +165,16 @@ final class CreativeDirector {
             if (dropped > 0) {
                 log.warn("分镜 {} 丢弃 {} 个未冻结的技法/素材引用", shot.shotId(), dropped);
             }
+            // 一句字幕超长不该毁掉整条产线：按标点截到读得完，截完仍过短才交给硬校验。
+            String caption = readableCaption(shot.caption(), shot.endMs() - shot.startMs());
+            if (!java.util.Objects.equals(caption, shot.caption())) {
+                log.warn("分镜 {} 字幕超出阅读预算，已截短：{} → {}", shot.shotId(), shot.caption(), caption);
+            }
             sanitized.add(new ShotPlan(shot.shotId(), shot.startMs(), shot.endMs(), shot.narrativePurpose(), shot.evidenceRefs(),
-                shot.storyBeatRefs(), shot.caption(), shot.composition(), normalizeActions(shot, music),
-                shot.cameraMove(), shot.transitionOut(), normalizeCues(shot, keptCues), keptRecipes, keptAssets));
+                shot.storyBeatRefs(), caption, shot.composition(), normalizeActions(shot, music),
+                shot.cameraMove(), shot.transitionOut(), normalizeCues(shot, keptCues), keptRecipes, keptAssets, shot.world()));
         }
-        Storyboard storyboard = new Storyboard(spec, sanitized);
-        validate(knowledge.body(), creative.body(), visual, music, storyboard);
-        return new Plan(direction, visualArtifact, musicArtifact, freeze("Storyboard", storyboard,
-            modelInput(STORYBOARD, storyboardInput), List.of(creative.id(), visualArtifact.id(), musicArtifact.id())));
+        return sanitized;
     }
 
     /**

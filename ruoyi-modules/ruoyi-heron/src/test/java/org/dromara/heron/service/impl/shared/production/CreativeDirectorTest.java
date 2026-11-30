@@ -20,7 +20,8 @@ class CreativeDirectorTest {
     private static final KnowledgeBrief KNOWLEDGE = new KnowledgeBrief("指数增长", "何谓倍增？", "数量每轮翻倍",
         List.of(new Fact("f1", "数量每轮翻倍", List.of("e1"))), List.of(new Evidence("e1", "https://example.org", "数量每轮翻倍")), List.of());
     private static final MusicMap MUSIC = new MusicMap("test", "local:test", "CC0-1.0", "preview+publish", 120, 60_000,
-        List.of(new MusicSection("build", 0, 60_000)), List.of(new BeatAnchor("a1", 500, .9)), List.of(new EnergyPoint(0, .5)));
+        List.of(new MusicSection("build", 0, 60_000)),
+        List.of(new BeatAnchor("a1", 500, .9), new BeatAnchor("a2", 16_000, .8)), List.of(new EnergyPoint(0, .5)));
 
     @Test
     void freezesMusicalAndVisualParentsBeforePlanningIndependentCaptions() {
@@ -33,6 +34,23 @@ class CreativeDirectorTest {
         assertEquals(List.of(brief.creative().id(), plan.visual().id(), plan.music().id()), plan.storyboard().parentArtifactIds());
         verify(model, never()).chatWithoutUsage(any(), any());
         verify(model).chat(eq(RUN), eq("creative-storyboard"), anyString(), contains("a1"));
+    }
+
+    @Test
+    void dropsReferenceCardsThatAreNotInTheVaultIndex() {
+        var model = model();
+        // 视觉圣经混进一张库里没有的卡：留着它，镜头 Agent 会去读一个不存在的文件。
+        when(model.chat(eq(RUN), eq("creative-visual"), anyString(), anyString())).thenReturn("""
+            {"artDirection":"木工台微距","visualMotifs":["木块"],"palette":"墨蓝和橘黄","typography":"本地黑体",
+             "materials":"木纹","lighting":"侧光","camera":"俯拍","motion":"逐轮增量","layout":"保留底部字幕带",
+             "continuityRules":"始终是同一台面",
+             "worlds":[{"id":"w1","name":"木工台","palette":"#12161f / #f4efe6 / #e07a3f",
+               "lighting":"左上侧光","material":"木纹","mood":"安静"}],
+             "recipeRefs":["huashu-art-motion/animation-grammar/y1_kurzgesagt","不存在/卡"]}
+            """);
+        var cards = List.of(new RecipeCard("huashu-art-motion/animation-grammar/y1_kurzgesagt", "3b1b 风格"));
+        var plan = new CreativeDirector(model).plan(RUN, new CreativeDirector(model).brief(RUN, KNOWLEDGE), MUSIC, cards);
+        assertEquals(List.of("huashu-art-motion/animation-grammar/y1_kurzgesagt"), plan.visual().body().recipeRefs());
     }
 
     @Test
@@ -71,7 +89,10 @@ class CreativeDirectorTest {
         when(model.chat(eq(RUN), eq("creative-visual"), anyString(), anyString())).thenReturn("""
             {"artDirection":"木工台微距","visualMotifs":["木块"],"palette":"墨蓝和橘黄","typography":"本地黑体",
              "materials":"木纹","lighting":"侧光","camera":"俯拍","motion":"逐轮增量","layout":"保留底部字幕带",
-             "continuityRules":"始终是同一台面"}
+             "continuityRules":"始终是同一台面",
+             "worlds":[{"id":"w1","name":"木工台","palette":"#12161f / #f4efe6 / #e07a3f",
+               "lighting":"左上侧光","material":"木纹","mood":"安静"}],
+             "recipeRefs":["huashu-art-motion/animation-grammar/y1_kurzgesagt"]}
             """);
         List<ShotPlan> shots = List.of(shot("s1", 0, 16_000, "从一到二"), shot("s2", 16_000, 60_000, "翻倍继续"));
         when(model.chat(eq(RUN), eq("creative-storyboard"), anyString(), anyString())).thenReturn(JSON.writeValueAsString(shots));
@@ -80,6 +101,6 @@ class CreativeDirectorTest {
 
     private static ShotPlan shot(String id, int start, int end, String caption) {
         return new ShotPlan(id, start, end, "理解倍增", List.of("f1"), List.of("b1"), caption, "木块居中",
-            List.of(new VisualAction(start, "木块变多", null)), "拉远", "cut", List.of(), List.of(), List.of());
+            List.of(new VisualAction(start, "木块变多", null)), "拉远", "cut", List.of(), List.of(), List.of(), "w1");
     }
 }

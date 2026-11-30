@@ -18,10 +18,14 @@ class CreativeContractsTest {
     private static final CreativeBrief BRIEF = new CreativeBrief("本金会长大吗？", "只看每期利率", "收益也会生利息",
         "先展示翻倍，再解释机制", "滚雪球", "拉远揭示", 60_000, List.of(new StoryBeat("b1", "解释累积", "惊讶")), null);
     private static final VisualBible VISUAL = new VisualBible("冬日纪实", List.of("雪球"), "暖白和墨蓝", "本地黑体",
-        "雪粉", "侧逆光", "拉远", "加速滚动", "底部保留字幕安全区", "同一雪坡");
+        "雪粉", "侧逆光", "拉远", "加速滚动", "底部保留字幕安全区", "同一雪坡",
+        List.of(new World("w1", "雪坡清晨", "#0d1520 / #f2ede4 / #e0563f", "侧逆光", "雪粉", "安静"),
+            new World("w2", "雪夜街灯", "#101014 / #e8e2d6 / #f0b429", "顶光", "湿沥青", "冷")),
+        List.of("huashu-art-motion/animation-grammar/y1_kurzgesagt"));
     private static final MusicMap MUSIC = new MusicMap("test-track", "local:test-track", "CC0-1.0", "preview+publish", 120, 60_000,
         List.of(new MusicSection("intro", 0, 10_000), new MusicSection("build", 10_000, 60_000)),
-        List.of(new BeatAnchor("a1", 500, .8), new BeatAnchor("a2", 10_500, .9)), List.of(new EnergyPoint(0, .4)));
+        List.of(new BeatAnchor("a1", 500, .8), new BeatAnchor("a3", 9_000, .7),
+            new BeatAnchor("a2", 10_500, .9), new BeatAnchor("a4", 22_000, .6)), List.of(new EnergyPoint(0, .4)));
 
     @Test
     void validatesTimelineIndependentOfEvidenceAndStoryBeatCounts() {
@@ -38,6 +42,50 @@ class CreativeContractsTest {
         invalid(List.of(shot("s1", 0, 10_000, "f1", "a1"), shot("s2", 10_001, 60_000, "f1", "a2")));
         invalid(List.of(shot("s1", 0, 10_000, "invented", "a1"), shot("s2", 10_000, 60_000, "f1", "a2")));
         invalid(List.of(shot("s1", 0, 10_000, "f1", "a2"), shot("s2", 10_000, 60_000, "f1", "a2")));
+    }
+
+    @Test
+    void refusesCaptionThatCannotBeReadBeforeTheCut() {
+        invalid(List.of(shot("s1", 0, 2_000, "f1", "a1", "这是一个故意写得很长的字幕句子用来验证阅读时间"),
+            shot("s2", 2_000, 60_000, "f1", null)));
+    }
+
+    @Test
+    void refusesCutsThatMissBeatAnchors() {
+        invalid(List.of(shot("s1", 0, 9_500, "f1", "a1"), shot("s2", 9_500, 60_000, "f1", "a2")));
+    }
+
+    @Test
+    void refusesShotThatPicksAnUndeclaredWorld() {
+        var shots = List.of(inWorld("s1", 0, 9000, "w1"), inWorld("s2", 9000, 22000, "w9"),
+            inWorld("s3", 22000, 40000, "w9"), inWorld("s4", 40000, 60_000, "w1"));
+        assertThrows(HeronBusinessException.class,
+            () -> validate(KNOWLEDGE, BRIEF, VISUAL, MUSIC, new Storyboard(VideoSpec.VERTICAL_NO_VOICE, shots)));
+    }
+
+    @Test
+    void refusesWorldsThatChangeAtEveryShot() {
+        // 四镜四换等于每镜换皮，色彩没有段落感：世界必须成段。
+        var shots = List.of(inWorld("s1", 0, 9000, "w1"), inWorld("s2", 9000, 22000, "w2"),
+            inWorld("s3", 22000, 40000, "w1"), inWorld("s4", 40000, 60_000, "w2"));
+        assertThrows(HeronBusinessException.class,
+            () -> validate(KNOWLEDGE, BRIEF, VISUAL, MUSIC, new Storyboard(VideoSpec.VERTICAL_NO_VOICE, shots)));
+    }
+
+    @Test
+    void acceptsTwoWorldsCoveringConsecutiveShots() {
+        var shots = List.of(inWorld("s1", 0, 9000, "w1"), inWorld("s2", 9000, 22000, "w1"),
+            inWorld("s3", 22000, 40000, "w2"), inWorld("s4", 40000, 60_000, "w2"));
+        validate(KNOWLEDGE, BRIEF, VISUAL, MUSIC, new Storyboard(VideoSpec.VERTICAL_NO_VOICE, shots));
+    }
+
+    @Test
+    void trimsCaptionToTheReadableBudget() {
+        assertEquals("一二三四五六七八", readableCaption("一二三四五六七八九十", 2_000));
+        assertEquals("前半句，", readableCaption("前半句，后半句很长", 2_000));
+        assertEquals("短句", readableCaption("短句", 2_000));
+        // 预算不足四字说明镜头本身太短，不在这里掩盖，交回硬校验。
+        assertEquals("一二三四五六七八九十", readableCaption("一二三四五六七八九十", 1_000));
     }
 
     @Test
@@ -58,9 +106,20 @@ class CreativeContractsTest {
             () -> validate(KNOWLEDGE, BRIEF, VISUAL, MUSIC, new Storyboard(VideoSpec.VERTICAL_NO_VOICE, shots)));
     }
 
+    private static ShotPlan inWorld(String id, int start, int end, String world) {
+        return new ShotPlan(id, start, end, "理解累积", List.of("f1"), List.of("b1"), "收益也会生利息",
+            "雪球在坡中间", List.of(new VisualAction(start, "雪球变大", null)), "拉远", "match cut",
+            List.of(), List.of(), List.of(), world);
+    }
+
     private static ShotPlan shot(String id, int start, int end, String fact, String beat) {
+        return shot(id, start, end, fact, beat, "收益也会生利息");
+    }
+
+    private static ShotPlan shot(String id, int start, int end, String fact, String beat, String caption) {
         int actionAt = beat == null ? start : beat.equals("a1") ? 500 : 10_500;
-        return new ShotPlan(id, start, end, "理解累积", List.of(fact), List.of("b1"), "收益也会生利息",
-            "雪球在坡中间", List.of(new VisualAction(actionAt, "雪球变大", beat)), "拉远", "match cut", List.of(), List.of(), List.of());
+        return new ShotPlan(id, start, end, "理解累积", List.of(fact), List.of("b1"), caption,
+            "雪球在坡中间", List.of(new VisualAction(actionAt, "雪球变大", beat)), "拉远", "match cut",
+            List.of(), List.of(), List.of(), "w1");
     }
 }

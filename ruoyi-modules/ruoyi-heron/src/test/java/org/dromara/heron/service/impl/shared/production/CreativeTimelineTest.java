@@ -30,6 +30,6 @@ class CreativeTimelineTest {
 
     private static ShotPlan shot(String id, int start, int end) {
         return new ShotPlan(id, start, end, "原因", List.of(), List.of(), "字幕" + id,
-            "构图", List.of(), "推近", "剪切", List.of(), List.of(), List.of());
+            "构图", List.of(), "推近", "剪切", List.of(), List.of(), List.of(), "w1");
     }
 }

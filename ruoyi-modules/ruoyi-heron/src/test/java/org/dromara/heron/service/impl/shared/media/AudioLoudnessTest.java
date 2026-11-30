@@ -102,9 +102,9 @@ class AudioLoudnessTest {
     void limiterHoldsPeakWithoutAutoLevel() {
         String limiter = AudioLoudness.limiter();
 
-        assertTrue(limiter.contains("alimiter=limit=0.812831"), limiter);
+        assertTrue(limiter.contains("alimiter=limit=0.767361"), limiter);
         assertTrue(limiter.contains("level=disabled"), limiter);
         assertEquals(-1.5, AudioLoudness.MAX_TRUE_PEAK, 0.000001);
-        assertEquals(0.812831, AudioLoudness.LIMIT, 0.000001);
+        assertEquals(0.767361, AudioLoudness.LIMIT, 0.000001);
     }
 }

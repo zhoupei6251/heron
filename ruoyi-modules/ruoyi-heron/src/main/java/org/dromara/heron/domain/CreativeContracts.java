@@ -15,6 +15,11 @@ public final class CreativeContracts {
 
     public static final String VIBE_MODE = "vibe-knowledge/1";
     private static final int SCHEMA_VERSION = 1;
+    /** 字幕阅读口径：0.6 秒入场 + 每秒 6 字；导演提示词与镜头任务卡共用同一套数。 */
+    private static final int CAPTION_LEAD_MS = 600;
+    private static final double CAPTION_CHARS_PER_SECOND = 6;
+    /** 分镜切点与音乐拍点的容差；超过它就不算卡在拍上。 */
+    private static final int CUT_TOLERANCE_MS = 120;
     private static final JsonMapper JSON = JsonMapper.builder()
         .enable(MapperFeature.SORT_PROPERTIES_ALPHABETICALLY)
         .enable(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS).build();
@@ -57,11 +62,26 @@ public final class CreativeContracts {
 
     public record StoryBeat(String id, String purpose, String audienceEmotion) { }
 
+    /** 弹药库候选：id 用来引用，一句话摘要让导演选得动——只给 id 时模型等于在猜。 */
+    public record RecipeCard(String id, String summary) { }
+
+    /**
+     * 一个色彩世界：色板、光源、材质与情绪四件套。
+     *
+     * <p>全片共用一个色板时，十几个镜头看起来就是同一张底图在换贴纸；世界层让色彩成段，
+     * 观众才感觉得到换场。{@code palette} 按背景、前景、强调三个 {@code #RRGGBB} 给。
+     */
+    public record World(String id, String name, String palette, String lighting, String material, String mood) { }
+
     /** 片级视觉方向，不绑定题材或线级皮肤。 */
     public record VisualBible(String artDirection, List<String> visualMotifs, String palette, String typography,
                                  String materials, String lighting, String camera, String motion, String layout,
-                                 String continuityRules) {
-        public VisualBible { visualMotifs = List.copyOf(visualMotifs); }
+                                 String continuityRules, List<World> worlds, List<String> recipeRefs) {
+        public VisualBible {
+            visualMotifs = visualMotifs == null ? List.of() : List.copyOf(visualMotifs);
+            worlds = worlds == null ? List.of() : List.copyOf(worlds);
+            recipeRefs = recipeRefs == null ? List.of() : List.copyOf(recipeRefs);
+        }
     }
 
     /** 测量结果与音乐授权同件冻结；授权范围不可从曲名推断。 */
@@ -93,7 +113,7 @@ public final class CreativeContracts {
     public record ShotPlan(String shotId, int startMs, int endMs, String narrativePurpose, List<String> evidenceRefs,
                               List<String> storyBeatRefs, String caption, String composition, List<VisualAction> actions,
                               String cameraMove, String transitionOut, List<SoundCuePlan> soundCues,
-                              List<String> recipeRefs, List<String> assetRefs) {
+                              List<String> recipeRefs, List<String> assetRefs, String world) {
         public ShotPlan {
             evidenceRefs = List.copyOf(evidenceRefs);
             storyBeatRefs = List.copyOf(storyBeatRefs);
@@ -166,6 +186,13 @@ public final class CreativeContracts {
         require(text(visual.artDirection()) && !visual.visualMotifs().isEmpty() && visual.visualMotifs().stream().allMatch(CreativeContracts::text)
             && text(visual.palette()) && text(visual.typography()) && text(visual.motion()) && text(visual.layout())
             && text(visual.continuityRules()), "VisualBible: 缺少母题、风格、运动或安全区");
+        // 色彩世界：镜头只能引用已声明的世界；一个世界只覆盖一镜等于每镜换皮。
+        var worlds = index(visual.worlds(), World::id, "VisualBible.worlds");
+        for (World world : visual.worlds()) {
+            require(text(world.name()) && text(world.lighting()) && text(world.material()) && text(world.mood())
+                && hexColors(world.palette()) == 3,
+                "VisualBible.worlds." + world.id() + ": 世界缺少名称、光、材质、情绪，或色板不是三个 #RRGGBB");
+        }
         int duration = brief.durationMs();
         require(duration >= 60_000 && duration <= 90_000 && duration == music.durationMs(), "MusicMap: 音乐与成片时长不一致或不在 60–90 秒");
         require(text(music.musicAssetId()) && text(music.source()) && text(music.license()) && text(music.useScope())
@@ -200,10 +227,21 @@ public final class CreativeContracts {
         for (ShotPlan shot : storyboard.shots()) {
             String where = "Storyboard." + shot.shotId();
             require(shot.startMs() == end && shot.endMs() > end && shot.endMs() <= duration, where + ": 镜头时间轴断裂或越界");
-            require(text(shot.narrativePurpose()) && text(shot.caption()) && shot.caption().length() <= 80
-                && shot.caption().chars().noneMatch(Character::isISOControl) && !shot.caption().contains("-->")
-                && text(shot.composition()) && text(shot.cameraMove()) && text(shot.transitionOut()) && !shot.actions().isEmpty(), where + ": 镜头内容不完整或字幕非法");
+            // 逐字段报错：合并成一句「内容不完整」时，模型重试也不知道该补哪个字段。
+            require(text(shot.narrativePurpose()), where + ": 缺少叙事目的");
+            require(worlds.containsKey(shot.world()), where + ": 引用了未声明的色彩世界 " + shot.world());
+            require(text(shot.caption()), where + ": 缺少字幕");
+            require(shot.caption().length() <= 80 && shot.caption().chars().noneMatch(Character::isISOControl)
+                && !shot.caption().contains("-->"), where + ": 字幕超长或含非法字符");
+            require(text(shot.composition()), where + ": 缺少构图");
+            require(text(shot.cameraMove()), where + ": 缺少运镜");
+            require(text(shot.transitionOut()), where + ": 缺少转场");
+            require(!shot.actions().isEmpty(), where + ": 缺少动作");
             require(shot.endMs() - shot.startMs() >= 1000 && shot.soundCues().size() <= 2, where + ": 镜头过短或音效超限");
+            // 无旁白时字幕是唯一叙事通道：读不完的字幕等于没有信息。
+            int readMs = CAPTION_LEAD_MS + (int) Math.ceil(shot.caption().length() * 1000.0 / CAPTION_CHARS_PER_SECOND);
+            require(shot.endMs() - shot.startMs() >= readMs,
+                where + ": 字幕阅读时间不足（" + shot.caption().length() + " 字需 " + readMs + "ms）");
             // 单镜可以只是转场或视觉过渡，不必条条引用事实；但引用必须解析，全片至少要有一条事实落点。
             refsOptional(shot.evidenceRefs(), facts, where + ".evidenceRefs");
             refsOptional(shot.storyBeatRefs(), story, where + ".storyBeatRefs");
@@ -224,6 +262,33 @@ public final class CreativeContracts {
             end = shot.endMs();
         }
         require(end == duration, "Storyboard: 镜头未覆盖全片");
+        // 世界要成段：同一世界连续覆盖至少两镜，观众才读到「换场」而不是「换色」。
+        // 三镜以下构不成段落，只校验引用合法，不然短片和回归夹具都会被这条卡死。
+        if (storyboard.shots().size() >= 4) {
+            require(visual.worlds().size() >= 2 && visual.worlds().size() <= 5,
+                "VisualBible: 色彩世界要 2–5 个，当前 " + visual.worlds().size());
+            java.util.Map<String, Integer> longestRun = new java.util.HashMap<>();
+            String running = null;
+            int run = 0;
+            for (ShotPlan shot : storyboard.shots()) {
+                run = shot.world().equals(running) ? run + 1 : 1;
+                running = shot.world();
+                longestRun.merge(running, run, Math::max);
+            }
+            longestRun.forEach((id, length) -> require(length >= 2,
+                "VisualBible: 世界 " + id + " 只覆盖一个镜头，色彩没有段落感"));
+        }
+        // 音乐驱动不能只写在案上：至少一半切点要真的落在拍点容差内。
+        int cuts = storyboard.shots().size() - 1;
+        int aligned = 0;
+        for (int i = 1; i < storyboard.shots().size(); i++) {
+            int start = storyboard.shots().get(i).startMs();
+            if (music.beatAnchors().stream().anyMatch(anchor -> Math.abs(anchor.timeMs() - start) <= CUT_TOLERANCE_MS)) {
+                aligned++;
+            }
+        }
+        require(cuts <= 0 || aligned * 2 >= cuts,
+            "Storyboard: 过半镜头切点未落在音乐拍点（" + aligned + "/" + cuts + "）");
         require(cited, "Storyboard: 全片没有任何事实引用");
     }
 
@@ -257,6 +322,39 @@ public final class CreativeContracts {
     private static boolean text(String value) { return value != null && !value.isBlank(); }
     private static boolean fraction(double value) { return value >= 0 && value <= 1; }
     private static boolean token(String value) { return value != null && value.matches("[A-Za-z0-9][A-Za-z0-9_.-]{0,79}"); }
+
+    /** 色板里能数出几个 {@code #RRGGBB}；三个才算给了背景、前景、强调。 */
+    private static int hexColors(String palette) {
+        return palette == null ? 0
+            : (int) java.util.regex.Pattern.compile("#[0-9a-fA-F]{6}\\b").matcher(palette).results().count();
+    }
+
+    /**
+     * 把字幕截到镜头读得完的长度：优先在标点处断开，没有标点才硬截。
+     *
+     * <p>模型经常把长句塞进短镜头，重试一次仍犯同样的错，整片就此失败——一句字幕超长不该毁掉整条产线。
+     * 读速低于四字的镜头属于时间轴本身不合理，原样交回硬校验，不在这里掩盖。
+     *
+     * @param caption    原始字幕
+     * @param durationMs 镜头时长
+     * @return 截短后的字幕；预算不足或本来就够短时原样返回
+     */
+    public static String readableCaption(String caption, int durationMs) {
+        if (caption == null) {
+            return null;
+        }
+        int budget = (int) Math.floor((durationMs - CAPTION_LEAD_MS) * CAPTION_CHARS_PER_SECOND / 1000.0);
+        if (budget < 4 || caption.length() <= budget) {
+            return caption;
+        }
+        int cut = -1;
+        for (int i = 0; i < Math.min(budget + 1, caption.length()); i++) {
+            if ("，。、；：！？,;:!?".indexOf(caption.charAt(i)) >= 0) {
+                cut = i;
+            }
+        }
+        return caption.substring(0, cut >= 3 ? cut + 1 : budget).strip();
+    }
 
     private static void require(boolean ok, String message) {
         if (!ok) {

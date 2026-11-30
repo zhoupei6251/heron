@@ -9,14 +9,72 @@
 
 ## 画面硬规则
 
-- 单文档自包含：`<link rel="stylesheet" href="tokens.css">` 和 `<script src="vendor/gsap.min.js">` 用相对路径；不引外部资源、不写网络请求、不用子组合。
+- 单文档自包含：`<!DOCTYPE html><html><head>…</head><body>…</body></html>` 完整外壳，`<link rel="stylesheet" href="tokens.css">` 和 `<script src="vendor/gsap.min.js">` 用相对路径；只写根 div 的片段会被工具直接拒绝；不引外部资源、不写网络请求、不用子组合。
 - 根元素：`<div data-composition-id="shot" data-width="…" data-height="…" data-duration="…">`，宽高与 duration 都用任务卡 profile 里的画布值与实测秒数，不能自定。
 - 颜色、字号、间距一律用 tokens.css 的 CSS 变量（`var(--fg)`、`var(--accent)`、`var(--fs-title)` 等），禁止硬编码 hex 与 px 猜值。
 - 画面可读：正文 ≥ 32px、标签 ≥ 24px；观众第一眼能认出唯一主体。
+- 色彩世界：任务卡会给出本镜所属世界（名、底色/前景/强调三色、光、材质、情绪）。底色用世界的 `--bg`，主体按 `lighting` 打光、按 `material` 上质感；同一世界的镜头要看起来像同一部片，换世界才是一次换场。
+- 主体尺度：主体横或竖至少占到画面一半。不要一个小图标飘在大片空白里——那是幻灯片不是画面。底色之上要有层次（渐变、光晕、纹理、投影），不要留大面积死白或死黑。
+- 画面要有「场景感」：先能给它起个名字（深夜海面、暖金湖面、纸做的阶梯），再动笔；起不出名字说明还停在配图阶段。
 - 字幕安全带：画面下三分之一（竖屏 Y ≥ 1280px、横屏 Y ≥ 720px 区域）不放关键信息，字幕会烧在那里。
 - 用 GSAP 建一条 `paused: true` 时间线注册到 `window.__timelines["shot"]`；入场 0.3–0.6s、非线性缓动、有环境层微动；不写 `repeat: -1`、不写墙钟、不用 `Math.random`。
 - 旧导演任务右上角固定：`<div id="aigc-badge">内容由 AI 生成</div>`。创意任务明确「Java 统一叠角标」时，单镜不重复叠加。
 - ADR 三律（docs/reference/video-craft/data-motion.md）：不饼图、不多轴图、不六宫格；数字要有视觉重量（比例条、环、色块），不孤零零漂在空白里；一个镜头只讲一件事。
+
+## HyperFrames 检查必过（先套骨架，再谈创意）
+
+检查的硬错误主要是三类：CSS 与 GSAP 抢同一个 transform、内联脚本语法错误、文字被遮挡或文字块重叠。下面的写法一次过：
+
+- CSS 不写 `transform` 做定位或缩放（`translateX(-50%)`、`scale(...)` 都算）。居中用 `left:50%` 加负 `margin-left`、`inset:0` + `margin:auto` 或 flex。
+- 所有变换用 `tl.fromTo(el, {…}, {…})`；不要 CSS 写 transform 后再用 `tl.to` 动 `x/y/scale/rotate`。`fromTo` 会接管完整 transform，检查豁免。
+- 同一元素同一属性只动一次；要分段就合并成一段，或改另一个属性。时间上重叠又动同一属性会被判 `overlapping_gsap_tweens`。
+- 初始隐藏用 CSS `opacity:0` 或时间线外的 `gsap.set`；不要 `tl.set(..., {opacity:0}, 0)`，播放头停在 0 时它不渲染。
+- 不写 `repeat:-1`；不给 `.clip` 动 `visibility/autoAlpha`；不用 `z-index:-1` 放装饰层；装饰层 `pointer-events:none`，不要盖住文字。
+- 内联脚本用普通 `var`/`function` 与双引号，避免模板字符串和复杂表达式，先保证语法能解析。
+- 根节点宽高用 `100%`，`html,body{margin:0;width:100%;height:100%}`；不要在根上硬编码 1080px/1920px。
+- 文字各自占独立矩形区域，两个文字块不要重叠；装饰层 `z-index` 低于文字，不要用全屏噪点/渐变/卡面盖住文字。检查会以 `text_occluded`、`content_overlap` 硬错误打回。
+- 文字预算：每镜最多两个文字块（一个主结论 + 一个标注），正文 ≥32px、标签 ≥24px；刻度/图例文字最多 3 个，放不下就删字或改图形，不要缩到 14px，也不要溢出容器。
+- 文字层级：数字/结论/字幕各占一层，父容器 `position:relative;z-index:20`；背景卡、光晕、噪点、纹理层一律 `z-index:0..5`，且不得覆盖文字。数字不要放在半透明卡面下面；出现 `text_occluded` 先加 z-index，不要删字。
+- 文字容器留 ≥12px 内边距；只有不供阅读的装饰字可以加 `data-layout-allow-overlap` / `data-layout-allow-occlusion`，字幕、数字、结论不许用这个豁免。
+- 对比度：正文与背景至少 4.5:1，大字/标签至少 3:1；不要把文字放在中间灰或渐变上，必要时加实色底或提高明度。检查会以 `contrast_aa_failure` 硬错误打回。
+- 首帧就是缩略图：0 秒时标题或主图已经可见，不要用 `opacity:0` 把主标题/主体藏起来再淡入；入场只做轻微位移、缩放或高亮。
+- 字幕按 6 字/秒加 0.6 秒入场；2 秒镜头最多约 8 字，长句要拆镜或加时长，别让观众读不完。
+- 持续运动：入场后必须有一条覆盖到接近片尾的环境 tween（背景缓慢 scale/漂移、光斑呼吸、进度线推进），最后一个可见变化落在时长结束前 1 秒内；静止超过 2 秒会被 `freezedetect` 打回。
+
+骨架（duration 用任务卡实测秒数，环境 tween 时长设为 `duration - 0.4`）：
+
+```html
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="tokens.css">
+  <script src="vendor/gsap.min.js"></script>
+</head>
+<body>
+  <div id="root" data-composition-id="shot" data-width="1080" data-height="1920" data-duration="6.0">
+    <div id="ambient"></div>
+    <div id="stage"><h1 id="title">标题</h1><p id="sub">一句解释</p></div>
+  </div>
+  <style>
+    html,body{margin:0;width:100%;height:100%}
+    #root{position:relative;width:100%;height:100%;background:var(--bg);color:var(--fg);font-family:var(--font-body);overflow:hidden}
+    #ambient{position:absolute;inset:-8%;z-index:0;pointer-events:none;
+      background:radial-gradient(60% 40% at 30% 20%, rgba(255,255,255,.16), transparent 70%)}
+    #stage{position:relative;z-index:2;box-sizing:border-box;height:100%;display:flex;flex-direction:column;
+      justify-content:center;gap:24px;padding:140px 96px 360px}
+    #title{font-size:96px;line-height:1.08} #sub{font-size:36px;color:var(--muted)}
+  </style>
+  <script>
+    var tl = gsap.timeline({ paused: true });
+    tl.fromTo("#title", { y: 18, scale: 0.98 }, { y: 0, scale: 1, duration: 0.6, ease: "power2.out" }, 0);
+    tl.fromTo("#sub", { opacity: 0, y: 24 }, { opacity: 1, y: 0, duration: 0.5, ease: "power2.out" }, 0.25);
+    tl.to("#ambient", { scale: 1.08, opacity: 0.7, duration: 5.6, ease: "none" }, 0.2);
+    window.__timelines["shot"] = tl;
+  </script>
+</body>
+</html>
+```
 
 ## Vibe 创作四要（任务卡里标注 vibe 时必须遵守，未标注时按普通镜头处理）
 

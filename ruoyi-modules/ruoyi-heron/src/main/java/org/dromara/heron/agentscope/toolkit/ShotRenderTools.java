@@ -45,8 +45,9 @@ public class ShotRenderTools {
     private final ResearchBudget budget;
     private final String shotId;
     private final Path referenceRoot;
-    /** 每镜只允许精读一张参考卡：多读会把上下文推到预算边缘，也拖慢交付。 */
-    private final java.util.concurrent.atomic.AtomicBoolean cardRead = new java.util.concurrent.atomic.AtomicBoolean();
+    /** 每镜最多精读两张参考卡：一张定风格、一张定动作，再多会把上下文推到预算边缘。 */
+    private static final int CARD_READS = 2;
+    private final java.util.concurrent.atomic.AtomicInteger cardRead = new java.util.concurrent.atomic.AtomicInteger();
 
     /** @return 当前镜头 id，用于会话标识与输出文件名 */
     public String shotId() {
@@ -118,12 +119,15 @@ public class ShotRenderTools {
     public Map<String, Object> writeShotHtml(
         @ToolParam(name = "html", description = "完整 HTML 文档；所有数字必须来自 read_dataset", required = true) String html) {
         acquire();
+        String lower = html == null ? "" : html.toLowerCase(java.util.Locale.ROOT);
         if (html == null || html.length() < 200 || html.length() > MAX_HTML_CHARS
+            || !lower.contains("<html") || !lower.contains("<body")
             || !html.contains("data-composition-id") || BANNED.matcher(html).find()
             || !html.contains("vendor/gsap.min.js") || !html.contains("tokens.css")) {
             // 拒绝原因回灌给 Agent：只说「不合法」它下一轮会盲改，说清缺哪一项才能一次修对。
             String reason = html == null ? "HTML 为空"
                 : html.length() < 200 || html.length() > MAX_HTML_CHARS ? "HTML 长度越界"
+                : !lower.contains("<html") || !lower.contains("<body") ? "缺少完整 HTML 文档外壳（html/body）"
                 : !html.contains("data-composition-id") ? "缺少 data-composition-id"
                 : !html.contains("tokens.css") ? "缺少 tokens.css 引用"
                 : !html.contains("vendor/gsap.min.js") ? "缺少 vendor/gsap.min.js 引用"
@@ -211,8 +215,8 @@ public class ShotRenderTools {
         @ToolParam(name = "cardId", description = "list_reference_cards 返回的 id（如 camera/crash-zoom-punch）", required = true) String cardId) {
         acquire();
         Path file = resolveCard(cardId);
-        if (!cardRead.compareAndSet(false, true)) {
-            return "本镜已精读一张参考卡；请直接 write_shot_html 交付完整 HTML，不要再读卡。";
+        if (cardRead.incrementAndGet() > CARD_READS) {
+            return "本镜已精读两张参考卡；请直接 write_shot_html 交付完整 HTML，不要再读卡。";
         }
         try {
             String text = Files.readString(file, StandardCharsets.UTF_8);
@@ -220,6 +224,31 @@ public class ShotRenderTools {
         } catch (IOException e) {
             throw new HeronBusinessException(503, "reference_card_unreadable", "参考卡无法读取：" + cardId, e);
         }
+    }
+
+    /**
+     * 导演选卡用的候选清单：id 与一句话摘要。
+     *
+     * <p>只发 id 时导演没法判断哪张和题材有关，192 张卡等于没有；摘要来自卡片 frontmatter，
+     * 与 {@code list_reference_cards} 同一份真源，不额外维护清单。
+     *
+     * @param creativeKnowledgeRoot 弹药库根目录，可为 null
+     * @return 候选卡；弹药库未配置时返回空列表
+     */
+    public static List<org.dromara.heron.domain.CreativeContracts.RecipeCard> candidates(Path creativeKnowledgeRoot) {
+        if (creativeKnowledgeRoot == null) {
+            return List.of();
+        }
+        var index = JSON.valueToTree(new ShotRenderTools(null, null, Map.of(), "", "", "", null, creativeKnowledgeRoot)
+            .listReferenceCards());
+        List<org.dromara.heron.domain.CreativeContracts.RecipeCard> cards = new java.util.ArrayList<>();
+        for (JsonNode group : index.path("cards")) {
+            for (JsonNode card : group) {
+                cards.add(new org.dromara.heron.domain.CreativeContracts.RecipeCard(
+                    card.path("id").asString(), card.path("一句话").asString("")));
+            }
+        }
+        return List.copyOf(cards);
     }
 
     /** 卡片路径只允许库内一~三级目录，拒绝越界引用。 */

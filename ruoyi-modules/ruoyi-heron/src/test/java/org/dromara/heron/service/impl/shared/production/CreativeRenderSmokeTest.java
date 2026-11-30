@@ -97,6 +97,6 @@ class CreativeRenderSmokeTest {
     }
 
     private static ShotPlan shot(String id, int start, int end) {
-        return new ShotPlan(id, start, end, "测试", List.of(), List.of(), "字幕测试", "构图", List.of(), "固定", "切换", List.of(), List.of(), List.of());
+        return new ShotPlan(id, start, end, "测试", List.of(), List.of(), "字幕测试", "构图", List.of(), "固定", "切换", List.of(), List.of(), List.of(), "w1");
     }
 }

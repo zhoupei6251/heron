@@ -41,8 +41,12 @@ public final class AudioLoudness {
     /** 配乐相对成片低多少：12 dB，听感上是背景、不抢话。 */
     public static final double BGM_OFFSET_LUFS = -12.0;
 
-    /** 限幅器只限制采样峰值；为真峰值重建预留 0.3 dB，避免重采样或 AAC 后越界。 */
-    public static final double LIMIT = Math.pow(10, (MAX_TRUE_PEAK - 0.3) / 20.0);
+    /**
+     * 限幅器只限制采样峰值；为真峰值重建和 AAC 编码预留 0.8 dB。
+     *
+     * <p>0.3 dB 不够：实测 160k AAC 编码后真峰值会再抬 0.3 dB 左右，成片卡在 -1.47 dBTP 反复返工。
+     */
+    public static final double LIMIT = Math.pow(10, (MAX_TRUE_PEAK - 0.8) / 20.0);
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 

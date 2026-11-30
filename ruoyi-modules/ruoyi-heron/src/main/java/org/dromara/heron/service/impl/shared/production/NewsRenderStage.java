@@ -215,13 +215,56 @@ void writeSilentAudio(ProductionRunVo run, Path work, Path voice, double seconds
         return flat.length() > 1400 ? flat.substring(0, 1400) : flat;
     }
 
+    /**
+     * 把 check 的 JSON 压成 Agent 能直接照修的反馈：先列所有段的 error，再列少量 warning。
+     * 只看 lint 会漏掉 layout/motion 的错误，Agent 会以为「0 错误」而反复改错方向。
+     */
+    private static String checkFindings(String stdout, String stderr) {
+        try {
+            String text = stdout == null ? "" : stdout;
+            int start = text.indexOf('{');
+            if (start >= 0) {
+                JsonNode report = JSON.readTree(text.substring(start));
+                List<String> errors = new ArrayList<>();
+                List<String> warnings = new ArrayList<>();
+                // 段落不只 lint/layout/motion：contrast、runtime、craft 也会出硬错误，漏一段就会把「0 错误」回灌给 Agent。
+                for (var entry : report.properties()) {
+                    JsonNode findings = entry.getValue().path("findings");
+                    if (!findings.isArray()) {
+                        continue;
+                    }
+                    for (JsonNode finding : findings) {
+                        String item = "[" + entry.getKey() + "/" + finding.path("code").asString("") + "] "
+                            + finding.path("selector").asString("") + "：" + finding.path("message").asString("")
+                            + "；修法：" + finding.path("fixHint").asString("");
+                        ("error".equals(finding.path("severity").asString("")) ? errors : warnings).add(item);
+                    }
+                }
+                StringBuilder summary = new StringBuilder("错误 ").append(errors.size())
+                    .append(" 条、告警 ").append(warnings.size()).append(" 条。");
+                if (!errors.isEmpty()) {
+                    summary.append("错误：").append(String.join(" | ",
+                        errors.subList(0, Math.min(6, errors.size()))));
+                }
+                for (int i = 0; i < Math.min(3, warnings.size()); i++) {
+                    summary.append(" | 告警：").append(warnings.get(i));
+                }
+                String out = summary.toString();
+                return out.length() > 3000 ? out.substring(0, 3000) : out;
+            }
+        } catch (RuntimeException ignored) {
+            // JSON 不完整时退回原始输出；至少保留命令自己的失败原因
+        }
+        return safeHead(stderr + " " + stdout);
+    }
+
 
     JsonNode checkComposition(ProductionRunVo run, Path work, String composition) {
         ProductionProcessVo result = processes.run(run, new ProductionProcessBo("node",
             List.of(cliEntry(), "check", composition, "--json"), work, CHECK_TIMEOUT));
         if (result.exitCode() != 0) {
             throw new HeronBusinessException(409, "news_check_failed",
-                "版式闸失败：" + safeHead(result.stdout() + " " + result.stderr()));
+                "版式闸失败：" + checkFindings(result.stdout(), result.stderr()));
         }
         return JSON.readTree(result.stdout().substring(result.stdout().indexOf('{')));
     }

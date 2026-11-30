@@ -183,15 +183,15 @@ class SoundCueTest {
     @Test
     @DisplayName("追加音效到现有旁白/BGM 总线时保留原滤镜并再次限幅")
     void appendsCueBedToExistingBus() {
-        String bus = "[0:a]volume=1.000000,alimiter=limit=0.841395:level=disabled[vo];"
+        String bus = "[0:a]volume=1.000000,alimiter=limit=0.767361:level=disabled[vo];"
             + "[vo][1:a]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,"
-            + "alimiter=limit=0.841395:level=disabled[mix]";
+            + "alimiter=limit=0.767361:level=disabled[mix]";
 
         String mixed = SoundCueMixer.mixIntoBus(bus, "[2:a]");
 
         assertTrue(mixed.contains("[vo][1:a]amix"), mixed);
         assertTrue(mixed.contains("[base][2:a]amix=inputs=2"), mixed);
-        assertTrue(mixed.endsWith("alimiter=limit=0.812831:level=disabled[mix]"), mixed);
+        assertTrue(mixed.endsWith("alimiter=limit=0.767361:level=disabled[mix]"), mixed);
         assertThrows(HeronBusinessException.class, () -> SoundCueMixer.mixIntoBus("[0:a]anull[aout]", "[2:a]"));
     }
 

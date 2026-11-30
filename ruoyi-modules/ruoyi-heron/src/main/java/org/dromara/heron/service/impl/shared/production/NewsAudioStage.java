@@ -186,6 +186,17 @@ public final class NewsAudioStage {
             mixTo(run, work, input, output, bgm, envelope, voiceGain, bgmGain, sfxBed, subtitles);
             var measured = AudioLoudness.measureFile(processes, run, work, output);
             double residual = AudioLoudness.TARGET_LUFS - measured.integratedLufs();
+            // LUFS 已进容差但真峰值超顶时，也要为峰值单独让一点增益；只按 LUFS 判断会卡在 -0.06 dB 这种边界。
+            double peakExcess = measured.truePeakDb() - AudioLoudness.MAX_TRUE_PEAK;
+            if (!measured.deliveryOk() && peakExcess > 0 && attempt < MIX_ATTEMPTS) {
+                double trim = Math.min(0.5, peakExcess + 0.05);
+                if (musicMain) {
+                    bgmGain -= trim;
+                } else {
+                    voiceGain -= trim;
+                }
+                continue;
+            }
             if (measured.deliveryOk() || attempt == MIX_ATTEMPTS || !Double.isFinite(residual) || Math.abs(residual) < 0.2) {
                 return new MixAttempt(measured.deliveryOk(), voiceGain, bgmGain, measured, attempt);
             }
