@@ -13,6 +13,32 @@
       "description": "默认曲目，权重最高。低频推进+稳定节拍，适合解释型与数据型的连续叙事。"
     },
     {
+      "key": "thousand-years-later",
+      "file": "thousand-years-later-ambient.mp3",
+      "weight": 60,
+      "lines": ["KNOWLEDGE_EXPLAINER"],
+      "emotions": ["平静", "释然", "克制"],
+      "rhythms": ["舒缓", "平稳", "停顿"],
+      "lufs": -13.28,
+      "description": "Vibe 知识大赏赛道第二常用小曲的 135 秒氛围版：慢铺、遗憾与收束感，适合知识讲解的转折、留白和结尾。抖音平台常见曲目，运营确认可用于发布。",
+      "source": "bilibili:BV16UpK6VEYe",
+      "license": "douyin-community-use",
+      "useScope": "preview+publish"
+    },
+    {
+      "key": "lonely-fireworks-en",
+      "file": "lonely-fireworks-en.mp3",
+      "weight": 30,
+      "lines": ["KNOWLEDGE_EXPLAINER", "NEWS_EXPLAINER"],
+      "emotions": ["平静", "释然", "克制"],
+      "rhythms": ["舒缓", "平稳", "停顿"],
+      "lufs": -7.82,
+      "description": "en（王翊恩）翻唱《寂寞烟火》完整版（230 秒）；舒缓叙事，适合知识讲解与新闻解说的情绪段落。抖音平台常见曲目，运营确认可用于发布。",
+      "source": "bilibili:BV1uakZYxEiz",
+      "license": "douyin-community-use",
+      "useScope": "preview+publish"
+    },
+    {
       "key": "stereotype-news",
       "file": "stereotype-news.mp3",
       "weight": 60,
