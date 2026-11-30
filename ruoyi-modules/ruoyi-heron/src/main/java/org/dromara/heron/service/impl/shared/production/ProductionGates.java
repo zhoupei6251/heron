@@ -5,12 +5,14 @@ import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.vo.MediaAssetSelectionVo;
 import org.dromara.heron.domain.MediaAssetLicensePolicy;
 import org.dromara.heron.service.contract.NewsScriptContract;
+import org.dromara.heron.service.contract.NewsNarrationTiming;
 import org.dromara.heron.service.contract.ProductionGate;
 import org.dromara.heron.service.impl.dataset.DatasetScriptContract;
 import org.dromara.heron.service.impl.dataset.DatasetStoryContract;
 import org.dromara.heron.service.impl.dataset.DatasetWindowContract;
 import org.dromara.heron.service.impl.dataset.DatasetPlaceholders;
 import org.dromara.heron.service.impl.shared.media.ImageChecks;
+import org.dromara.heron.service.impl.shared.media.AudioLoudness;
 import org.dromara.heron.service.impl.shared.media.SoundCue;
 import cn.hutool.crypto.digest.DigestUtil;
 import org.dromara.heron.service.impl.trend.TrendAnalysis;
@@ -21,6 +23,7 @@ import static org.dromara.heron.service.impl.shared.production.DeliveryFiles.*;
 import static org.dromara.heron.service.impl.shared.production.NewsAudioStage.round2;
 import static org.dromara.heron.service.impl.shared.production.NewsAudioStage.size;
 import static org.dromara.heron.service.impl.shared.production.NewsCompositionStage.rate;
+import static org.dromara.heron.service.impl.shared.production.NewsCompositionStage.millis;
 
 import java.nio.charset.StandardCharsets;
 import java.io.IOException;
@@ -33,11 +36,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /** 生产闸的纯计算集合：不持有流水线状态，输入来自冻结快照与产物。 */
 public final class ProductionGates {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
+    private static final int MIN_AUDIO_SECONDS = 30;
+    private static final Pattern STAMP = Pattern.compile(
+        "(\\d+):(\\d+):(\\d+)[.,](\\d+) --> (\\d+):(\\d+):(\\d+)[.,](\\d+)");
 
     private ProductionGates() {
     }
@@ -371,5 +379,74 @@ public final class ProductionGates {
             errors += check.path(section).path("errorCount").asInt(0);
         }
         return errors;
+    }
+
+    private static String read(Path file) {
+        try {
+            return Files.readString(file, StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+    }
+
+
+    static ProductionGate voiceGate(Path voice, double audioSeconds) {
+        long bytes = size(voice);
+        if (bytes <= 0 || audioSeconds <= 0) {
+            throw new HeronBusinessException(503, "news_audio_failed", "配音没有产出可用音频，且不启用本地兜底");
+        }
+        // 声明时长不控制配音长度；低于 30 秒直接退回，靠补静音凑时长会让视频变空。
+        if (audioSeconds < MIN_AUDIO_SECONDS) {
+            throw new HeronBusinessException(409, "news_audio_short",
+                "配音只有 " + Math.round(audioSeconds) + " 秒，低于 " + MIN_AUDIO_SECONDS + " 秒下限");
+        }
+        Map<String, Object> measured = new TreeMap<>();
+        measured.put("audioMs", (long) Math.round(audioSeconds * 1000));
+        measured.put("voiceBytes", bytes);
+        return new ProductionGate("audio", VOICE_FILE, "edge-tts 退出 0、实测时长为正且不低于 30 秒", measured);
+    }
+
+    static ProductionGate subtitleGate(Path vtt, double audioSeconds, List<NewsNarrationTiming.Span> timeline) {
+        String text = read(vtt);
+        int cues = 0;
+        long covered = 0;
+        Matcher matcher = STAMP.matcher(text);
+        while (matcher.find()) {
+            cues++;
+            covered = Math.max(covered,
+                millis(matcher.group(5), matcher.group(6), matcher.group(7), matcher.group(8)));
+        }
+        return subtitleGate(cues, covered, audioSeconds, timeline);
+    }
+
+    static ProductionGate subtitleGate(JsonNode subtitles, double audioSeconds, List<NewsNarrationTiming.Span> timeline) {
+        int cues = subtitles.size();
+        long covered = 0;
+        for (JsonNode cue : subtitles) {
+            covered = Math.max(covered, cue.path("endMs").asLong(0));
+        }
+        return subtitleGate(cues, covered, audioSeconds, timeline);
+    }
+
+    static ProductionGate subtitleGate(int cues, long covered, double audioSeconds,
+                                     List<NewsNarrationTiming.Span> timeline) {
+        long audioMs = Math.round(audioSeconds * 1000);
+        // 末条 cue 早于音频收尾是 edge-tts 的常态（尾部静音），按覆盖比例判而不是卡绝对差。
+        if (cues == 0 || covered * 10 < audioMs * 9) {
+            throw new HeronBusinessException(409, "news_subtitles_failed",
+                "字幕 cue 缺失或覆盖不足：cues=" + cues + " coveredMs=" + covered + " audioMs=" + audioMs);
+        }
+        Map<String, Object> measured = new TreeMap<>();
+        measured.put("audioMs", audioMs);
+        measured.put("coveredMs", covered);
+        measured.put("cues", cues);
+        measured.put("alignedScenes", timeline.size() - 1);
+        measured.put("interpolatedBoundaries", timeline.stream().filter(NewsNarrationTiming.Span::cueInterpolated).count());
+        for (NewsNarrationTiming.Span span : timeline) {
+            String key = "closing-slot".equals(span.id()) ? "closing" : span.id().replace("-", "");
+            measured.put(key + "StartMs", span.startMs());
+            measured.put(key + "EndMs", span.endMs());
+        }
+        return new ProductionGate("subtitles", SUBTITLES_FILE, "字幕覆盖音频九成以上，口播文本与各分镜及结尾对应", measured);
     }
 }
