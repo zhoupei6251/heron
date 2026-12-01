@@ -45,9 +45,12 @@ public class ShotRenderTools {
     private final ResearchBudget budget;
     private final String shotId;
     private final Path referenceRoot;
-    /** 每镜最多精读两张参考卡：一张定风格、一张定动作，再多会把上下文推到预算边缘。 */
+    /** 每镜最多精读两张配方卡、两张货架卡：配方卡定风格与动作，货架卡定用法；再多会把迭代与工具预算耗在读卡上。 */
     private static final int CARD_READS = 2;
+    /** 货架卡目录前缀（reference-cards/heron-kit/）：单独计数，不与配方卡抢名额。 */
+    private static final String KIT_CARD_PREFIX = "heron-kit/";
     private final java.util.concurrent.atomic.AtomicInteger cardRead = new java.util.concurrent.atomic.AtomicInteger();
+    private final java.util.concurrent.atomic.AtomicInteger kitCardRead = new java.util.concurrent.atomic.AtomicInteger();
 
     /** @return 当前镜头 id，用于会话标识与输出文件名 */
     public String shotId() {
@@ -111,11 +114,12 @@ public class ShotRenderTools {
      * 写入当前镜头的 HTML；写前做静态校验，不通过直接拒绝。
      *
      * @param html 完整 HTML 文档；必须含 data-composition-id、tokens.css 与 vendor/gsap.min.js，
+     *             可选外链 vendor/heron-kit.js（货架，用法见 reference-cards/heron-kit）；
      *             长度 200 到 60000 字符，且不得出现网络请求、import、require、子组合等被禁语法
      * @return {@code written} 文件名与 {@code chars} 字符数
      * @throws HeronBusinessException 校验不通过时抛 400，写入失败时抛 503
      */
-    @Tool(name = "write_shot_html", description = "写入当前镜头的 HTML 代码（完整文档；只允许引用本地 tokens.css 与 vendor/gsap.min.js）")
+    @Tool(name = "write_shot_html", description = "写入当前镜头的 HTML 代码（完整文档；只允许引用本地 tokens.css、vendor/gsap.min.js 与可选的货架 vendor/heron-kit.js）")
     public Map<String, Object> writeShotHtml(
         @ToolParam(name = "html", description = "完整 HTML 文档；所有数字必须来自 read_dataset", required = true) String html) {
         acquire();
@@ -213,11 +217,16 @@ public class ShotRenderTools {
     @Tool(name = "read_reference_card", description = "精读一张参考卡全文（意图、动作阶段、参数表、已知坑）。cardId 必须来自 list_reference_cards", readOnly = true)
     public String readReferenceCard(
         @ToolParam(name = "cardId", description = "list_reference_cards 返回的 id（如 camera/crash-zoom-punch）", required = true) String cardId) {
-        acquire();
         Path file = resolveCard(cardId);
-        if (cardRead.incrementAndGet() > CARD_READS) {
-            return "本镜已精读两张参考卡；请直接 write_shot_html 交付完整 HTML，不要再读卡。";
+        boolean kitCard = cardId.startsWith(KIT_CARD_PREFIX);
+        // 名额检查在 acquire 之前：被拒的读取不占工具预算。否则读卡越多越早耗尽预算，真正的 write_shot_html 反被拒（第 9 轮 math 的死法）。
+        var reads = kitCard ? kitCardRead : cardRead;
+        if (reads.incrementAndGet() > CARD_READS) {
+            log.info("镜头读卡超额 shot={} card={} kit={}", shotId, cardId, kitCard);
+            return "本镜已精读两张" + (kitCard ? "货架卡" : "参考卡") + "；请直接 write_shot_html 交付完整 HTML，不要再读卡。";
         }
+        acquire();
+        log.info("镜头读卡 shot={} card={} kit={}", shotId, cardId, kitCard);
         try {
             String text = Files.readString(file, StandardCharsets.UTF_8);
             return text.length() <= MAX_CARD_CHARS ? text : text.substring(0, MAX_CARD_CHARS) + "\n…[已截断]";

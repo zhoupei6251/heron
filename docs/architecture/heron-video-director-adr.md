@@ -121,13 +121,14 @@ Heron 是全自动产线（1 条/天，无本地独显），不是人工交互�
 
 ## 七、知识送达、弹药库与演进闭环
 
-不引 AgentScope Skills（结论沿 V1 ADR §四，触发条件不变）。知识与弹药三种形态：
+不引 AgentScope Skills（结论沿 V1 ADR §四，触发条件不变）。知识与弹药四种形态：
 
 1. **`creative-knowledge/` 目录树**（Java 按阶段过滤注入 prompt）：
    - `directing/`（叙事/视觉/声音）、`styles/`、`techniques/`（数据可视化/动态文字/运镜/转场）、`quality/`（三类审查清单）。
    - 素材源：`data/reference-cards/`（Apache-2.0 `video-shotcraft` 125 卡 + MIT `huashu-art-motion` 57 风格卡 & 9 解说语法）+ `diagram-design`（MIT，信息图审美与「反 Mermaid/反 AI 渐变」禁忌清单）+ anything2explainer 视觉纪律（方法层已合法消化）。
 2. **`hyperframes-registry` 31 件**（hyperframes 官方，Apache-2.0）：优先采纳 `components/`（继承宿主竖屏画布）作为镜头组件弹药库。
 3. **`_gen/behaviors` 动效实现**（chart/race/compare/globe/focus/headline/mood 等）：已过闸的动效手法，镜头代码生成的参照与直接弹药。
+4. **`kit/heron-kit.js` 外链运行时**（2026-12-01 增补，仓库自有）：前三种都是「读卡再抄写」——经 Agent 转抄一遍，每次尝试都要把约 10 KB HTML 整份重写，同一批写法被反复重写。第四种不经过 Agent 转抄：由 Java 复制进每个候选镜头的 `vendor/`，镜头只写调用，不写实现。只收每条片都会用到的件（分层底、安全区主体、动作、计数、扫光），独有道具仍在单镜 HTML。契约与分阶段计划见 `docs/plans/2026-12-01-shared-drawing-kit-design.md`。
 
 **后续演进闭环（切片验证通过后接通）：**
 - **参考片逆向沉淀**：将现有 `TrendVideoDecomposer` / `TrendLearningAgent`（rea-video 思路）接入，从同领域高表现参考片拆解镜头节奏与转场，经人工审核入 `creative-knowledge/`。

@@ -41,8 +41,37 @@
 
 ## 不做
 
-- 共享绘制库 / 母题 DSL：声明式一次过率 1/15，不值得先建。方案 A–C 跑完仍漂再做。
+- **母题 DSL：不做。** 参考仓库里没有数据化母题 DSL 的先例；最接近的 weilanx `src/library/warm-desk/motifs.tsx` 只是组件模块，huashu 的 `clip_schema.json` 是片段语法 DSL。声明式场景一次过率 1/15，再叠一层 DSL 只会更早撞墙。
+- **共享绘制库：不预先建，按下面「收割规则」自下而上长。** 参考仓库的通行做法是「货架，不是清单」：vibe-knowledge-film 的 `vk-kit.js` 只收每条片都会用的件，独有道具留在每片 `film.js`；weilanx 的 `src/library` 只收跨期复用组件，且库不能 import `src/episodes/`。
 - 不改声明式编译器与 `creative-scene.js`。
+
+## 共享绘制库收割规则（2026-12-01 补充）
+
+**触发时机**：~~五题材至少一条完整成片通过验收之后~~。已作废：第 5、6 轮真跑 0/5 出片，用户决定先建共享绘制库，架构与分阶段计划见
+[2026-12-01-shared-drawing-kit-design.md](2026-12-01-shared-drawing-kit-design.md)。本节其余原则（货架不是清单、晚升规则、边界、许可）继续有效。
+
+**收什么**
+- 只收每条片都会出现的件：字幕、片名卡、章节标、光效/闪、转场、底纹。
+- 独有道具与母题画法留在单镜 HTML（对应 vibe-knowledge-film 的 `film.js`），不进共享库。
+- 同一画法在 ≥2 个镜头或 ≥2 条片重复，才晋升为共享件；首批只收 3–5 个。
+
+**边界**
+- 共享库不得依赖单镜/单题材代码（weilanx 规则）。
+- 母题仍是 `VisualBible` 的结构化元数据（id/name/drawing/states），画法由单镜 HTML 或共享图元实现；不新增母题 DSL。
+- 许可：anything2explainer 为 PolyForm NC、OpenMontage/Frametell 为 AGPL，只学方法，不收录文件。
+
+**参考依据**
+
+| 仓库 | 共享绘制库 | 母题/场景 DSL |
+| --- | --- | --- |
+| vibe-knowledge-film | `vk.js` + `vk-kit.js`，独有道具在 `film.js` | 无；worlds/visual-grammar 是文档 |
+| weilanx | `src/library/`；库不得 import 单期 | `motifs.tsx` 是组件，不是 DSL |
+| anything2explainer | `ui.tsx`/`fx.tsx`/`common`/`overlay` | 无；规则是文档与量化脚本 |
+| vibe-knowledge | `skills/vibe-knowledge/kit/know.js`（28 个导出，`create → update(t)`） | 无 |
+| huashu-art-motion | `scripts/engine/lib/`（仓库根没有 `engine/`）+ `scripts/engine/clips/` | `clip_schema.json` 是片段语法 DSL |
+| video-shotcraft | `template/src/aifl/` + `themes/` | 无；卡片是 md + demo |
+| openmotion | `library/components/registry` + skills | 无 |
+| vibe-knowledge-video | 无（模板 + 风格指南） | 无 |
 
 ## 测试
 

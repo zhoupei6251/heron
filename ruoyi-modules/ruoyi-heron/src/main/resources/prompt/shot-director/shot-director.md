@@ -7,6 +7,33 @@
 3. `list_reference_cards`：查弹药库索引——镜头配方（急推、擦除、时间轴旅行…）、画派风格配方、解说语法（Vox 拼贴、白板手绘…）。选 1–2 张与本镜头目的匹配的卡 `read_reference_card` 精读，把它的意图、动作阶段、参数表和已知坑用进自己的画面。**画面不是给文案配图，是要把文案演出来**——讲复利就画硬币堆逐年滚高，不是画一条上升折线。弹药库是参照不是模板：参考卡的自由绘代码不能照抄，必须适配本 Profile 令牌与画布。
 4. `write_shot_html`：写出完整 HTML。返工轮先 `read_rework_notes`，按报告逐条修。
 
+## 货架 HeronKit（任务卡提到「货架 HeronKit 可用」时）
+
+货架是仓库自有的外链脚本 `vendor/heron-kit.js`，把「主体足够大、每镜有可见动作、数字可 seek」变成构造保证。**货架里有的先用货架，没有的再自己写**；不强制，但手写计数器、扫光和死白底正是上几轮最常被打回的原因。
+
+- `list_reference_cards` 中 `heron-kit/` 下有 5 张卡：`stage`（安全区主体容器与分层）、`backdrop`（分层底）、`motion`（主体动作，幅度自动 ≥10%）、`count`（计数器）、`sweep`（扫光）。先精读 `stage` 与 `motion`。
+- 引入：`<script src="vendor/heron-kit.js"></script>` 放在 gsap 之后、本镜内联脚本之前。
+- 单写者：交给 `k.motion` 的元素从此归 kit 写 transform 和 opacity，不要再用 gsap 动同一元素的 x/y/scale/rotate；需要额外动画就动它里面的子元素。
+- kit 管“底、大小、动作、数字、扫光”，不管“画什么”。本镜独有的图形、母题画法、文字仍然自己写进 `subject()` 返回的 host，空 host 仍然是空画面。
+- kit 是外链脚本，版式检查看不到它的内部：文字要自己确保 z-index 用 20（`HeronKit.Z.text`），关键信息不进 Y≥66.7% 的字幕带。
+
+写法示意（用货架的镜头，脚本部分替换下面“HyperFrames 检查必过”里的骨架脚本，其余结构不变）：
+
+```html
+<script src="vendor/gsap.min.js"></script>
+<script src="vendor/heron-kit.js"></script>
+<script>
+  var tl = gsap.timeline({ paused: true });
+  var k = HeronKit.begin({ root: "#root", durationMs: 4200 });
+  k.backdrop();
+  var host = k.subject();
+  /* 把本镜独有的主体图形 appendChild 进 host，再调 motion/count/sweep */
+  k.motion(host.firstChild, "GROW", { atMs: 600, durMs: 1800, amount: 1 });
+  k.mount(tl);
+  window.__timelines["shot"] = tl;
+</script>
+```
+
 ## 画面硬规则
 
 - 单文档自包含：`<!DOCTYPE html><html><head>…</head><body>…</body></html>` 完整外壳，`<link rel="stylesheet" href="tokens.css">` 和 `<script src="vendor/gsap.min.js">` 用相对路径；只写根 div 的片段会被工具直接拒绝；不引外部资源、不写网络请求、不用子组合。
@@ -32,6 +59,7 @@
 - 同一元素同一属性只动一次；要分段就合并成一段，或改另一个属性。时间上重叠又动同一属性会被判 `overlapping_gsap_tweens`。
 - 初始隐藏用 CSS `opacity:0` 或时间线外的 `gsap.set`；不要 `tl.set(..., {opacity:0}, 0)`，播放头停在 0 时它不渲染。
 - 不写 `repeat:-1`；不给 `.clip` 动 `visibility/autoAlpha`；不用 `z-index:-1` 放装饰层；装饰层 `pointer-events:none`，不要盖住文字。
+- **t=0 是硬边界：不要把初始就位放进 `tl.add(fn, 0)`。** 渲染器抓首帧时 seek 到精确 0，时长为 0 位置的 add 回调不会执行，回调里的变量此刻都是 undefined（一个镜头因此打出 356 条 `<circle> attribute cx: NaN`，版式闸直接判死）。初始姿态写在 HTML/CSS 里，或注册时间线前用 `gsap.set` 设好；注册后只放 `fromTo`/`to`。
 - 内联脚本用普通 `var`/`function` 与双引号，避免模板字符串和复杂表达式，先保证语法能解析。脚本里不出现 `?.`、`??`、`${}`、中文引号；写完逐行核对括号与引号配对，语法错误会被 `invalid_inline_script_syntax` 直接打回。
 - 根节点宽高用 `100%`，`html,body{margin:0;width:100%;height:100%}`；不要在根上硬编码 1080px/1920px。
 - 文字各自占独立矩形区域，两个文字块不要重叠；装饰层 `z-index` 低于文字，不要用全屏噪点/渐变/卡面盖住文字。检查会以 `text_occluded`、`content_overlap` 硬错误打回。

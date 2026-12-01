@@ -76,6 +76,42 @@ class ShotRenderToolsReferenceCardTest {
     }
 
     @Test
+    @DisplayName("heron-kit 货架卡不占精读名额：两张配方卡读满后货架卡仍可读，第三张普通卡才被拒")
+    void kitCardsDoNotConsumeTheReadQuota() {
+        // 推测（未验证）：第 7、8 轮日志里每次尝试都恰好调用两次 read_reference_card，等于名额，而任务卡要求先读分镜点名的配方卡，
+        // 货架卡可能因此读不到（日志当时不记卡名，无法确认）；货架卡不计名额是低成本的排除项。
+        Path cards = work.resolve("creative-knowledge/reference-cards");
+        write(cards.resolve("camera/a.md"), "---\n一句话: a\n---\n甲");
+        write(cards.resolve("camera/b.md"), "---\n一句话: b\n---\n乙");
+        write(cards.resolve("camera/c.md"), "---\n一句话: c\n---\n丙");
+        write(cards.resolve("heron-kit/stage.md"), "---\n一句话: s\n---\n## 意图\n货架");
+        ShotRenderTools tools = tools();
+        tools.readReferenceCard("camera/a");
+        tools.readReferenceCard("camera/b");
+        assertTrue(tools.readReferenceCard("heron-kit/stage").contains("货架"));
+        assertTrue(tools.readReferenceCard("camera/c").contains("不要再读卡"));
+    }
+
+    @Test
+    @DisplayName("货架卡有独立 2 个名额，超额被拒，且被拒的读取不占工具预算")
+    void kitCardsHaveTheirOwnCapAndRefusalsAreFree() {
+        // 第 9 轮 math：货架卡不限量后模型把五张卡读了个遍，工具预算 8 次在写 HTML 之前耗尽，两发都没交付。
+        Path cards = work.resolve("creative-knowledge/reference-cards");
+        write(cards.resolve("camera/a.md"), "---\n一句话: a\n---\n甲");
+        write(cards.resolve("heron-kit/stage.md"), "---\n一句话: s\n---\n舞台");
+        write(cards.resolve("heron-kit/motion.md"), "---\n一句话: m\n---\n动作");
+        write(cards.resolve("heron-kit/backdrop.md"), "---\n一句话: b\n---\n底层");
+        var budget = new org.dromara.heron.agentscope.research.ResearchBudget(3, 0);
+        ShotRenderTools tools = new ShotRenderTools(work.resolve("shots"), null, Map.of("profileId", "test"),
+            ":root{}", "narrative", "scene-1", budget, work.resolve("creative-knowledge"));
+        assertTrue(tools.readReferenceCard("heron-kit/stage").contains("舞台"));
+        assertTrue(tools.readReferenceCard("heron-kit/motion").contains("动作"));
+        assertTrue(tools.readReferenceCard("heron-kit/backdrop").contains("不要再读卡"));
+        // 工具预算 3 次，已用 2 次：刚才被拒的那次不该占名额，配方卡仍能读。
+        assertTrue(tools.readReferenceCard("camera/a").contains("甲"));
+    }
+
+    @Test
     @DisplayName("弹药库缺失时索引返回零并提示，不阻断创作")
     void missingLibraryDegradesGracefully() {
         ShotRenderTools tools = tools();
@@ -96,10 +132,11 @@ class ShotRenderToolsReferenceCardTest {
             ":root{}", "narrative", "scene-1", null, repo.resolve("data/creative-knowledge"));
         Map<String, Object> index = tools.listReferenceCards();
         int count = (int) index.get("count");
-        assertEquals(190, count, "124 镜头配方 + 57 画派风格 + 9 解说语法");
+        assertEquals(199, count, "124 镜头配方 + 57 画派风格 + 9 解说语法 + 5 货架卡（heron-kit）+ 4 视觉上限配方卡（heron-recipes）");
         @SuppressWarnings("unchecked")
         Map<String, List<Map<String, String>>> groups = (Map<String, List<Map<String, String>>>) index.get("cards");
         assertTrue(groups.containsKey("video-shotcraft/camera"));
+        assertTrue(groups.containsKey("heron-kit"), "货架卡必须在 reference-cards/heron-kit 下才会被索引");
         String vox = tools.readReferenceCard("huashu-art-motion/animation-grammar/y2_vox");
         assertNotNull(vox);
         assertTrue(vox.contains("Vox"));

@@ -36,6 +36,9 @@ final class CreativeScenes {
     static final int OPENING_MS = 12_000;
     /** 开场审片 REPAIR 时的逐镜返工轮数上限；REJECT 或未点名镜头仍按旧规则中止。 */
     static final int OPENING_ROUNDS = 2;
+    /** 镜头货架 HeronKit：仓库自有的外链脚本，随 gsap 一起复制进每个候选镜头目录（设计见 docs/plans/2026-12-01-shared-drawing-kit-design.md）。 */
+    static final String KIT = "vendor/heron-kit.js";
+    private static final String KIT_SOURCE = "kit/heron-kit.js";
 
     /**
      * 开场返工目标：REPAIR 且点名了本段镜头时返回被点名的（按时间轴顺序），否则空列表（含 REJECT 与未点名）。
@@ -65,6 +68,8 @@ final class CreativeScenes {
     private final Path references;
     /** 逐镜续跑：已通过检查的镜头带 manifest 落盘，重跑时复用，只有失败镜头重新创作。 */
     private final boolean resume;
+    /** 货架脚本的 SHA-256，并进续跑缓存键：货架一改，旧镜头自动失效；没有货架时为空串，缓存键与旧版一致。 */
+    private final String kitHash;
     /** 同一任务的外部进程共享监护身份文件，模型生成可并行，媒体工具必须串行。 */
     private final java.util.concurrent.locks.ReentrantLock taskProcess = new java.util.concurrent.locks.ReentrantLock();
 
@@ -81,6 +86,17 @@ final class CreativeScenes {
         this.audio = audio;
         this.references = references;
         this.resume = resume;
+        Path kit = kit();
+        this.kitHash = kit == null ? "" : ProductionGates.sha256(kit);
+    }
+
+    /** 货架脚本源文件；弹药库未配置或脚本缺失时返回 null，镜头照常创作、不告诉 Agent 有货架。 */
+    private Path kit() {
+        if (references == null) {
+            return null;
+        }
+        Path kit = references.resolve(KIT_SOURCE);
+        return Files.isRegularFile(kit) ? kit : null;
     }
 
     record Result(List<Artifact<SceneManifest>> scenes, List<Artifact<QualityReport>> reviews, Map<String, String> sources,
@@ -98,10 +114,14 @@ final class CreativeScenes {
             java.nio.file.StandardCopyOption.REPLACE_EXISTING);
         Files.copy(composition.resolve(ProfileRegistry.GSAP), dir.resolve(ProfileRegistry.GSAP),
             java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        Path kit = kit();
+        if (kit != null) {
+            Files.copy(kit, dir.resolve(KIT), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        }
         String tokens = Files.readString(composition.resolve("tokens.css"));
         // HyperFrames 要求每个命名字体都有 @font-face；Profile 的 tokens.css 只声明变量，不声明字体文件。
         if (!tokens.contains("@font-face")) {
-            tokens += "\n@font-face{font-family:\"Noto Sans SC\";src:url(\"fonts/NotoSansSC-Regular.otf\") format(\"opentype\");font-weight:400;font-style:normal;}\n";
+            tokens += "\n@font-face{font-family:\"Noto Sans SC\";src:url(\"fonts/NotoSansSC-Regular.otf\") format(\"opentype\");font-weight:100 900;font-style:normal;}\n";
         }
         var colors = java.util.regex.Pattern.compile("#[0-9a-fA-F]{6}\\b").matcher(plan.visual().body().palette()).results()
             .limit(3).map(java.util.regex.MatchResult::group).toList();
@@ -130,7 +150,7 @@ final class CreativeScenes {
             : CreativeReview.filmSamples(previewShots, OPENING_MS, 6);
         Path sheet = render.contactSheet(run, work, opening, work.resolve("opening.png"), samples, 3,
             Math.max(1, Math.ceilDiv(samples.size(), 3)), 280);
-        var result = review(run, "opening", storyboard.id(), plan, previewShots, sheet, samples);
+        var result = review(run, "opening", storyboard.id(), plan, previewShots, sheet, samples, Map.of());
         reviews.add(freeze("QualityReport", result, ProductionGates.sha256(sheet), scenes.stream().map(Artifact::id).toList()));
         // 开场不再一票否决：REPAIR 且点名了镜头时只重拍被点名的，重混再审；REJECT 或没点名才中止。
         var production = new Result(scenes, reviews, sources, opening);
@@ -152,7 +172,7 @@ final class CreativeScenes {
                 : CreativeReview.filmSamples(targets, OPENING_MS, 6);
             sheet = render.contactSheet(run, work, opening, work.resolve("opening-" + round + ".png"), samples, 3,
                 Math.max(1, Math.ceilDiv(samples.size(), 3)), 280);
-            result = review(run, "opening", storyboard.id(), plan, targets, sheet, samples);
+            result = review(run, "opening", storyboard.id(), plan, targets, sheet, samples, Map.of());
             reviews.add(freeze("QualityReport", result, ProductionGates.sha256(sheet),
                 targets.stream().map(shot -> sources.get(shot.shotId())).toList()));
         }
@@ -300,6 +320,26 @@ final class CreativeScenes {
     private static String cardLine(ShotPlan shot) {
         return shot.recipeRefs().isEmpty() ? ""
             : "本镜推荐参考卡：" + String.join("、", shot.recipeRefs()) + "；最多精读两张，先读再写。";
+    }
+
+    /** 货架索引（模块名加一句话）：只报有没有、怎么用，不强制；货架脚本缺失时不提，免得 Agent 引用不存在的文件。 */
+    static String kitLine(boolean available) {
+        return available
+            ? "货架 HeronKit 可用（<script src=\"vendor/heron-kit.js\"></script>，放在 gsap 之后）："
+            + "stage/backdrop 给分层底与安全区主体容器，motion 给主体动作（幅度自动不低于 10%），"
+            + "count 给可 seek 的计数器，sweep 给扫光。货架里有的先用货架，没有的再自己写；"
+            + "用法与已知坑先 read_reference_card heron-kit/stage 和 heron-kit/motion。"
+            + "交给 k.motion 的元素不要再用 gsap 动 transform。"
+            : "";
+    }
+
+    /** 这份 HTML 是否真的用了货架：只用来量采用率，不是拒绝依据；读不到文件时按「没用」记，不影响镜头流程。 */
+    static boolean kitUsed(Path html) {
+        try {
+            return Files.readString(html).contains("HeronKit.");
+        } catch (IOException e) {
+            return false;
+        }
     }
 
     /**
@@ -472,7 +512,11 @@ final class CreativeScenes {
             + "首帧就要有标题或主图；字幕按 6 字/秒加 0.6 秒入场，读不完会被契约打回。"
             + "每镜最多两个文字块，标签 ≥24px；放不下就删字或改图形，不要堆 14px 小字。"
             + "整镜必须持续有可见变化，最后一个变化落在片尾前 1 秒内；静止超过 2 秒会被冻结检查打回。"
+            + "承载知识变化的主体横或竖至少占画面一半，小图钉构图会被审片判硬伤。"
+            + "至少一个动作让主体发生 ≥10% 的尺寸、位置或数量变化；节拍点闪烁、标签换字、纯装饰移动不算可见事件。"
+            + "文字块不得互相遮挡，也不得压住主体的关键部位。"
             + worldLine(plan, shot) + cardLine(shot)
+            + kitLine(kit() != null)
             + anchorLine(anchors, shot)
             + motifLine(plan.visual().body(), shot);
         long started = System.nanoTime();
@@ -530,10 +574,12 @@ final class CreativeScenes {
         var manifest = freeze("SceneManifest", new SceneManifest(shot.shotId(), implementation, "shots/" + shot.shotId() + ".html",
             "shot", components, shot.assetRefs(), ProductionGates.sha256(html), duration, attempt, "rendered"),
             sceneInput(tokens, brief, clip), List.of(plan.storyboard().id()));
-        var reviewed = review(run, "shot", shot.shotId(), plan, List.of(shot), frameSheet, samples);
+        var reviewed = review(run, "shot", shot.shotId(), plan, List.of(shot), frameSheet, samples,
+            Map.of(shot.shotId(), implementation));
         reviews.add(freeze("QualityReport", reviewed, ProductionGates.sha256(frameSheet), List.of(manifest.id())));
-        log.info("creative-shot version={} shot={} attempt={} implementation={} authorMs={} renderMs={} qaMs={} bytes={} verdict={}",
-            run.versionId(), shot.shotId(), attempt, implementation, (authored - started) / 1_000_000,
+        boolean kitUsed = kitUsed(html);
+        log.info("creative-shot version={} shot={} attempt={} implementation={} kit_used={} authorMs={} renderMs={} qaMs={} bytes={} verdict={}",
+            run.versionId(), shot.shotId(), attempt, implementation, kitUsed, (authored - started) / 1_000_000,
             (rendered - authored) / 1_000_000, (System.nanoTime() - rendered) / 1_000_000, clip.toFile().length(), reviewed.verdict());
         if (reviewed.verdict() == Verdict.PASS) {
             return manifest;
@@ -548,7 +594,8 @@ final class CreativeScenes {
 
     QualityReport finalReview(ProductionRunVo run, CreativeDirector.Plan plan, Path sheet,
                               List<DirectorVisualRework.Sample> samples) {
-        return review(run, "full-film", plan.storyboard().id(), plan, plan.storyboard().body().shots(), sheet, samples);
+        return review(run, "full-film", plan.storyboard().id(), plan, plan.storyboard().body().shots(), sheet, samples,
+            Map.of());
     }
 
     record RepairBatch(List<Artifact<QualityReport>> reviews, int replaced) { }
@@ -566,7 +613,7 @@ final class CreativeScenes {
             String groupId = "g" + (start / GROUP_SIZE + 1);
             Path sheet = render.contactSheet(run, work, finalFile, work.resolve("repair-" + round + "-" + groupId + ".png"),
                 samples, 3, group.size(), 240);
-            var reviewed = review(run, "shot-group", groupId, plan, group, sheet, samples);
+            var reviewed = review(run, "shot-group", groupId, plan, group, sheet, samples, Map.of());
             extra.add(freeze("QualityReport", reviewed, ProductionGates.sha256(sheet), List.of(plan.storyboard().id())));
             if (reviewed.verdict() == Verdict.REJECT) {
                 requirePass(reviewed);
@@ -617,7 +664,8 @@ final class CreativeScenes {
     }
 
     private QualityReport review(ProductionRunVo run, String scope, String target, CreativeDirector.Plan plan,
-                                 List<ShotPlan> shots, Path sheet, List<DirectorVisualRework.Sample> samples) {
+                                 List<ShotPlan> shots, Path sheet, List<DirectorVisualRework.Sample> samples,
+                                 Map<String, String> rendered) {
         var frames = samples.stream().map(sample -> new ReviewFrame(sample.shotId(), sample.atMs())).toList();
         var worldIds = shots.stream().map(ShotPlan::world).toList();
         var visual = plan.visual().body();
@@ -634,7 +682,7 @@ final class CreativeScenes {
             view.put("composition", shot.composition());
             view.put("world", shot.world());
             view.put("actions", shot.actions());
-            view.put("implementation", shot.scene() == null ? "HTML" : "SCENE_SPEC");
+            view.put("implementation", implementation(shot, rendered));
             return view;
         }).toList());
         input.put("samples", frames);
@@ -652,6 +700,11 @@ final class CreativeScenes {
             input.put("hook", plan.direction().creative().body().hook());
         }
         return reviewWithRetry(run, scope, target, shots, sheet, frames, JSON.writeValueAsString(input));
+    }
+
+    /** 审片要按实际渲染方式给标准：计划里带 scene 不代表这一版真是声明式（第 2–4 次尝试走 HTML）。 */
+    static String implementation(ShotPlan shot, Map<String, String> rendered) {
+        return rendered.getOrDefault(shot.shotId(), shot.scene() == null ? "HTML" : "SCENE_SPEC");
     }
 
     /** 结论解析失败重问评委的预算：三次都不合法才判审片结论无效。 */
@@ -740,8 +793,8 @@ final class CreativeScenes {
         }
     }
 
-    private static String sceneInput(String tokens, String brief, Path clip) {
-        return DigestUtil.sha256Hex(tokens + brief) + ":" + ProductionGates.sha256(clip);
+    private String sceneInput(String tokens, String brief, Path clip) {
+        return DigestUtil.sha256Hex(tokens + brief + kitHash) + ":" + ProductionGates.sha256(clip);
     }
 
     private static void prepareCandidate(Path assets, Path stage, String tokens) {
@@ -750,6 +803,9 @@ final class CreativeScenes {
             Files.createDirectories(stage.resolve("vendor"));
             Files.copy(assets.resolve(ProfileRegistry.FONT), stage.resolve(ProfileRegistry.FONT), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
             Files.copy(assets.resolve(ProfileRegistry.GSAP), stage.resolve(ProfileRegistry.GSAP), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            if (Files.isRegularFile(assets.resolve(KIT))) {
+                Files.copy(assets.resolve(KIT), stage.resolve(KIT), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
             Files.writeString(stage.resolve("tokens.css"), tokens);
             Files.deleteIfExists(stage.resolve("candidate.mp4"));
         } catch (IOException e) {

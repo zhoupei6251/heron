@@ -78,6 +78,16 @@ class CreativeAnchorTest {
     }
 
     @Test
+    void reviewUsesTheRenderedImplementationNotThePlannedOne() {
+        var planned = shot("s1", "w1", STYLE, SCENE);
+        assertEquals("HTML", CreativeScenes.implementation(planned, Map.of("s1", "HTML")));
+        assertEquals("SCENE_SPEC", CreativeScenes.implementation(planned, Map.of()));
+        var pureHtml = shot("s2", "w1", null, null);
+        assertEquals("HTML", CreativeScenes.implementation(pureHtml, Map.of()));
+        assertEquals("SCENE_SPEC", CreativeScenes.implementation(pureHtml, Map.of("s2", "SCENE_SPEC")));
+    }
+
+    @Test
     void openingReworkOnlyTargetsNamedShotsOnRepair() {
         var shots = List.of(shot("s1", "w1", null, null), shot("s2", "w1", null, null));
         var repair = new QualityReport("opening", "visual", Verdict.REPAIR, null,
