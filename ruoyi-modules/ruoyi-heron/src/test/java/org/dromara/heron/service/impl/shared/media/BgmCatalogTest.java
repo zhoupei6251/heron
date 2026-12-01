@@ -182,7 +182,7 @@ class BgmCatalogTest {
     }
 
     @Test
-    @DisplayName("真实曲库里默认曲目 we-never 权重最高，且在四条线上都可用")
+    @DisplayName("真实曲库里默认曲目 ruo-ru-chu-jian 权重最高，且在四条线上都可用")
     void realDefaultTrackHasTopWeight() {
         Path dir = repo().resolve(Path.of("data", "audio", "bgm"));
         assumeTrue(Files.isDirectory(dir), "仓库里应当有配乐目录：" + dir);
@@ -191,7 +191,7 @@ class BgmCatalogTest {
         BgmCatalog.Track top = tracks.stream()
             .max(Comparator.comparingInt(BgmCatalog.Track::weight)).orElseThrow();
 
-        assertEquals("we-never", top.key(), "默认曲目应当是 we-never；换默认要先确认，不能悄悄改");
+        assertEquals("ruo-ru-chu-jian", top.key(), "默认曲目应当是 ruo-ru-chu-jian；换默认要先确认，不能悄悄改");
         for (String line : List.of("DATA_BOARD", "TREND_INSIGHT", "KNOWLEDGE_EXPLAINER", "NEWS_EXPLAINER")) {
             assertTrue(top.accepts(line), "默认曲目没覆盖编辑线：" + line);
         }
