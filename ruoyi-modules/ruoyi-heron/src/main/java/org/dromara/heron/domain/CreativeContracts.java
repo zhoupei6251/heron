@@ -1,16 +1,19 @@
 package org.dromara.heron.domain;
 
 import cn.hutool.crypto.digest.DigestUtil;
+import lombok.extern.slf4j.Slf4j;
 import tools.jackson.databind.MapperFeature;
 import tools.jackson.databind.SerializationFeature;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 
 /** 创意产物的不可变边界；所有时刻均为成片坐标系内的整数毫秒。 */
+@Slf4j
 public final class CreativeContracts {
 
     public static final String VIBE_MODE = "vibe-knowledge/1";
@@ -61,7 +64,16 @@ public final class CreativeContracts {
         }
     }
 
-    public record StoryBeat(String id, String purpose, String audienceEmotion) { }
+    /**
+     * 一个叙事拍。{@code intensity} 是该拍的视觉强度（0 到 1，可空）：悬念、探索、展开、高潮、沉淀
+     * 本来就是拍而不是镜头，镜头已经通过 {@code storyBeatRefs} 引用拍，曲线挂在这里不必动 ShotPlan。
+     * 旧冻结产物没有该字段，读回为 null，表示不启用曲线规则。
+     */
+    public record StoryBeat(String id, String purpose, String audienceEmotion, Double intensity) {
+        public StoryBeat(String id, String purpose, String audienceEmotion) {
+            this(id, purpose, audienceEmotion, null);
+        }
+    }
 
     /** 弹药库候选：id 用来引用，一句话摘要让导演选得动——只给 id 时模型等于在猜。 */
     public record RecipeCard(String id, String summary) { }
@@ -241,6 +253,8 @@ public final class CreativeContracts {
         require(text(brief.hook()) && text(brief.revelation()) && text(brief.narrativeStrategy()) && text(brief.visualMetaphor())
             && text(brief.endingIdea()), "CreativeBrief: 缺少开场、揭示、叙事、母题或结尾");
         story.values().forEach(beat -> require(text(beat.purpose()) && text(beat.audienceEmotion()), "叙事拍为空：" + beat.id()));
+        // 曲线形状只告警不拒绝：一次节奏不理想毁掉整条产线不划算，先看真跑里的出现率再决定要不要升级。
+        arcWarnings(brief.storyBeats()).forEach(warning -> log.warn("{}", warning));
         require(text(visual.artDirection()) && !visual.visualMotifs().isEmpty() && visual.visualMotifs().stream().allMatch(CreativeContracts::text)
             && text(visual.palette()) && text(visual.typography()) && text(visual.motion()) && text(visual.layout())
             && text(visual.continuityRules()), "VisualBible: 缺少母题、风格、运动或安全区");
@@ -361,6 +375,60 @@ public final class CreativeContracts {
         require(cuts <= 0 || aligned * 2 >= cuts,
             "Storyboard: 过半镜头切点未落在音乐拍点（" + aligned + "/" + cuts + "）");
         require(cited, "Storyboard: 全片没有任何事实引用");
+    }
+
+    /**
+     * 情绪曲线体检：按拍序检查强度的形状，返回人读的警告，不抛错。
+     *
+     * <p>全部拍都没有 {@code intensity}（旧产物，或导演没给）返回空，等于不启用。每条警告写明哪条规则、
+     * 哪几拍、为什么，方便从日志直接定位。规则：拍数至少 3；最高点不在第一拍且落在拍序后 40%；
+     * 末拍不高于最高点一半（沉淀）；最大减最小至少 0.4（有起伏）。
+     *
+     * @param beats 叙事拍，顺序即叙事顺序
+     * @return 警告列表，曲线健康时为空
+     */
+    public static List<String> arcWarnings(List<StoryBeat> beats) {
+        long given = beats.stream().filter(beat -> beat.intensity() != null).count();
+        if (given == 0) {
+            return List.of();
+        }
+        if (given < beats.size()) {
+            return List.of("情绪曲线[缺强度]：拍 " + beats.stream().filter(beat -> beat.intensity() == null)
+                .map(StoryBeat::id).toList() + " 没有 intensity，曲线画不完整");
+        }
+        var outOfRange = beats.stream().filter(beat -> !Double.isFinite(beat.intensity())
+            || beat.intensity() < 0 || beat.intensity() > 1).map(StoryBeat::id).toList();
+        if (!outOfRange.isEmpty()) {
+            return List.of("情绪曲线[越界]：拍 " + outOfRange + " 的强度不在 0 到 1 之间");
+        }
+        int count = beats.size();
+        if (count < 3) {
+            return List.of("情绪曲线[拍数]：只有 " + count + " 拍，画不出起伏，至少要 3 拍");
+        }
+        int peak = 0;
+        double min = beats.getFirst().intensity();
+        for (int i = 1; i < count; i++) {
+            peak = beats.get(i).intensity() > beats.get(peak).intensity() ? i : peak;
+            min = Math.min(min, beats.get(i).intensity());
+        }
+        double max = beats.get(peak).intensity();
+        StoryBeat peakBeat = beats.get(peak);
+        StoryBeat lastBeat = beats.getLast();
+        List<String> warnings = new ArrayList<>();
+        if (peak == 0) {
+            warnings.add("情绪曲线[高潮位置]：最高点在第一拍 " + peakBeat.id() + "，开场就顶格，后面无处可去");
+        } else if ((double) peak / (count - 1) < 0.6) {
+            warnings.add("情绪曲线[高潮位置]：最高点在第 " + (peak + 1) + "/" + count + " 拍 " + peakBeat.id()
+                + "，落在全片前半，高潮应在拍序后 40%");
+        }
+        if (lastBeat.intensity() > max / 2) {
+            warnings.add("情绪曲线[收束]：末拍 " + lastBeat.id() + " 强度 " + lastBeat.intensity()
+                + " 高于最高点 " + max + " 的一半，没有沉淀就结束");
+        }
+        if (max - min < 0.4) {
+            warnings.add("情绪曲线[振幅]：最高 " + max + "、最低 " + min + "，起伏不足 0.4，整片强度一个样");
+        }
+        return List.copyOf(warnings);
     }
 
     private static boolean inShot(int time, ShotPlan shot) {
