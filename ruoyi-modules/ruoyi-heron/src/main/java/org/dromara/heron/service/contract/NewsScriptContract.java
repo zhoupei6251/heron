@@ -76,8 +76,11 @@ public final class NewsScriptContract {
         if (script.has("body_sha256") && !script.path("body_sha256").asString().matches("[0-9a-f]{64}")) {
             items.add("body_sha256 不是完整 SHA-256");
         }
-        if (script.has("source_url") && !script.path("source_url").asString().matches("https?://[^\\s]{1,2048}")) {
-            items.add("source_url 不是 http(s) 链接");
+        String source = script.path("source_url").asString("");
+        boolean manualReference = source.matches("manual:[0-9a-f]{64}")
+            && source.equals("manual:" + script.path("body_sha256").asString(""));
+        if (script.has("source_url") && !source.matches("https?://[^\\s]{1,2048}") && !manualReference) {
+            items.add("source_url 不是 http(s) 链接或手工证据指纹");
         }
         String declared = script.path("schema_version").asString("");
         if (!declared.isBlank() && !"1".equals(declared) && !"2".equals(declared)) {

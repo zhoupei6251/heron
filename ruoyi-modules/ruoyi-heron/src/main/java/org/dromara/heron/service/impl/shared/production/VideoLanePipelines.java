@@ -26,8 +26,22 @@ public record VideoLanePipelines(NewsProductionPipeline video, NewsScriptAuthor 
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
+    /** 同一内容处理供统一队列及排空期间的旧执行器复用。 */
+    ProductionResultVo execute(ProductionRunVo run, ProductionBizType source, NewsProductionPipeline.LaneInput input) {
+        return switch (source) {
+            case news_explainer -> newsExplainer(run, input);
+            case data_board -> dataBoard(run, input);
+            case trend_insight -> trendInsight(run, input);
+            case knowledge_explainer -> knowledgeExplainer(run, input);
+            default -> throw new HeronBusinessException(409, "news_line_conflict", "不支持的视频证据来源：" + source);
+        };
+    }
+
     ProductionResultVo newsExplainer(ProductionRunVo run) {
-        var input = video.begin(run, ProductionBizType.news_explainer);
+        return newsExplainer(run, video.begin(run, ProductionBizType.news_explainer));
+    }
+
+    private ProductionResultVo newsExplainer(ProductionRunVo run, NewsProductionPipeline.LaneInput input) {
         if (!properties.isArticleEnabled()) {
             throw new HeronBusinessException(409, "article_disabled", "文稿解说线未启用");
         }
@@ -38,7 +52,10 @@ public record VideoLanePipelines(NewsProductionPipeline video, NewsScriptAuthor 
     }
 
     ProductionResultVo dataBoard(ProductionRunVo run) {
-        var input = video.begin(run, ProductionBizType.data_board);
+        return dataBoard(run, video.begin(run, ProductionBizType.data_board));
+    }
+
+    private ProductionResultVo dataBoard(ProductionRunVo run, NewsProductionPipeline.LaneInput input) {
         var data = video.fetchData(run, input);
         var draft = datasetAuthor.author(run, data.fetched().json(), data.digest(), data.story());
         var review = video.reviewScript(run, draft.script(), data.dataset().path("facts").toString(), data.fetched(),
@@ -48,7 +65,10 @@ public record VideoLanePipelines(NewsProductionPipeline video, NewsScriptAuthor 
     }
 
     ProductionResultVo trendInsight(ProductionRunVo run) {
-        var input = video.begin(run, ProductionBizType.trend_insight);
+        return trendInsight(run, video.begin(run, ProductionBizType.trend_insight));
+    }
+
+    private ProductionResultVo trendInsight(ProductionRunVo run, NewsProductionPipeline.LaneInput input) {
         var data = video.fetchData(run, input);
         var trend = TrendAnalysis.analyze(data.dataset());
         var draft = datasetAuthor.authorTrend(run, data.fetched().json(), JSON.writeValueAsString(trend), data.digest());
@@ -60,7 +80,10 @@ public record VideoLanePipelines(NewsProductionPipeline video, NewsScriptAuthor 
     }
 
     ProductionResultVo knowledgeExplainer(ProductionRunVo run) {
-        var input = video.begin(run, ProductionBizType.knowledge_explainer);
+        return knowledgeExplainer(run, video.begin(run, ProductionBizType.knowledge_explainer));
+    }
+
+    private ProductionResultVo knowledgeExplainer(ProductionRunVo run, NewsProductionPipeline.LaneInput input) {
         var pack = video.knowledgePack(input.snapshot());
         var entries = pack.require(NewsProductionPipeline.selecteds(input.snapshot()));
         var review = video.reviewScript(run, knowledgeAuthor.author(run), pack.evidenceJson(entries),

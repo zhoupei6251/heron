@@ -81,6 +81,27 @@ class NewsWorkTransactionTest extends NewsMysqlTestSupport {
     }
 
     @Test
+    void vibeCutoverPreservesIdempotencyAndFreezesTheSource() {
+        var existing = work();
+        allowProduction();
+        var legacy = news.generate(existing.getId(), new NewsGenerateBo("before-cutover", 1L));
+        properties.setCreativeEngineEnabled(true);
+        try {
+            assertEquals(legacy.taskId(), news.generate(existing.getId(), new NewsGenerateBo("before-cutover", 1L)).taskId());
+            var newWork = news.claim(news.addManual(manual("统一队列验收", "来源证据")).getId());
+            var vibe = news.generate(newWork.getId(), new NewsGenerateBo("vibe", newWork.getRevision()));
+            assertEquals(ProductionBizType.vibe_video, vibe.bizType());
+            var run = execution.claim(ProductionBizType.vibe_video).orElseThrow();
+            var frozen = JsonUtils.getJsonMapper().readTree(run.inputJson());
+            assertEquals("article", frozen.path("kind").asString());
+            assertEquals("manual_topic", frozen.path("sourceType").asString());
+            assertEquals("vibe-knowledge/1", frozen.path("creativeMode").asString());
+        } finally {
+            properties.setCreativeEngineEnabled(false);
+        }
+    }
+
+    @Test
     void publishedCandidateCannotProduceAndCompleteRejectsIncompleteManifest() throws Exception {
         var work = work();
         allowProduction();

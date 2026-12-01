@@ -113,6 +113,12 @@ public class HeronProductionConfiguration {
     }
 
     @Bean
+    @ConditionalOnProperty(prefix = "heron.news", name = "pipeline-enabled", havingValue = "true")
+    public IProductionPipeline vibeVideoPipeline(NewsProductionPipeline delivery) {
+        return delivery.vibeVideo();
+    }
+
+    @Bean
     @ConditionalOnProperty(prefix = "heron.production", name = "worker-enabled", havingValue = "true")
     public ProductionRunner productionRunner(ApplicationContext pipelines,
                                              IProductionExecutionService execution,

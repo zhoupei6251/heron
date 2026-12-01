@@ -345,8 +345,17 @@ public class NewsWorkServiceImpl implements INewsWorkService {
     public ProductionReceiptVo generate(long workId, NewsGenerateBo bo) {
         requireWork(workId, "generate");
         if (bo == null || bo.expectedRevision() == null || bo.requestKey() == null || !bo.requestKey().matches("[a-zA-Z0-9._:-]{1,64}")) throw invalid("生成请求不合法");
-        return production.submit(new ProductionSubmitBo(laneOf(workMapper.selectById(workId)), workId,
-            bo.requestKey(), bo.expectedRevision()));
+        HeronVideoVersion version = currentVersionOf(workMapper.selectById(workId));
+        JsonNode snapshot = version == null ? JSON.createObjectNode() : JSON.readTree(version.getInputSnapshot());
+        var source = ProductionBizType.fromKind(snapshot.path("kind").asString(""));
+        EditorialOverride override = null;
+        if (source != ProductionBizType.news_explainer && snapshot.path("selection").isObject()) {
+            Map<String, Object> editorial = snapshot.path("editorial").isObject()
+                ? new LinkedHashMap<>(JSON.convertValue(snapshot.path("editorial"), Map.class)) : new LinkedHashMap<>();
+            editorial.remove("qualityRepair");
+            override = new EditorialOverride(JSON.convertValue(snapshot.path("selection"), Map.class), editorial);
+        }
+        return production.submit(new ProductionSubmitBo(source, workId, bo.requestKey(), bo.expectedRevision(), null, null, override));
     }
 
     /** 自动模式提交：跳过对象级权限校验，决策与选择随提交一起进快照。 */
@@ -471,22 +480,14 @@ public class NewsWorkServiceImpl implements INewsWorkService {
         newEditorial.put("storyEditedBy", actor);
         newEditorial.put("storyEditedAt", now().toString());
         return production.submit(new ProductionSubmitBo(
-            ProductionBizType.fromKind(NewsProductionDomain.kindOfLine(newSelection)), work.getId(),
+            ProductionBizType.fromKind(snapshot.path("kind").asString(NewsProductionDomain.kindOfLine(newSelection))), work.getId(),
             bo.requestKey(), bo.expectedRevision(), null, null,
             new EditorialOverride(newSelection, newEditorial)));
     }
 
     /** 当前版本的冻结快照版本；没有当前版本就是还没出片。 */
-    /** 手工路径没有 selection，线只能取已冻结的上一版；没有上一版就按解说线。 */
-    private ProductionBizType laneOf(HeronNewsWork work) {
-        if (work == null) return ProductionBizType.news_explainer;
-        HeronVideoVersion version = currentVersionOf(work);
-        if (version == null) return ProductionBizType.news_explainer;
-        return ProductionBizType.fromKind(JSON.readTree(version.getInputSnapshot()).path("kind").asString(""));
-    }
-
     private HeronVideoVersion currentVersionOf(HeronNewsWork work) {
-        Long versionId = work.getCurrentVersionId();
+        Long versionId = work == null ? null : work.getCurrentVersionId();
         return versionId == null ? null : versionMapper.selectById(versionId);
     }
 

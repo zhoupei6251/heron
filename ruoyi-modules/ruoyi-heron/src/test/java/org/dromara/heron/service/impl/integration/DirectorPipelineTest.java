@@ -79,7 +79,7 @@ class DirectorPipelineTest {
         var properties = new HeronProductionProperties();
         properties.setNewsProfile(root.resolve("data/profiles"));
         var registry = new ProfileRegistry(properties);
-        for (var line : ProductionBizType.videoLanes()) {
+        for (var line : ProductionBizType.videoLanes().stream().filter(type -> type != ProductionBizType.vibe_video).toList()) {
             var profile = registry.load(line, ProfileRegistry.select(line, null), ProfileRegistry.DEFAULT_VOICE);
             assertEquals(line.name(), profile.line());
             assertEquals(64, profile.fingerprint().length());

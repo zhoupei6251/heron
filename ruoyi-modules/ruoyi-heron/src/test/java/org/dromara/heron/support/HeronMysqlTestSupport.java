@@ -145,6 +145,7 @@ public abstract class HeronMysqlTestSupport {
                   ('data_board',UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)),
                   ('trend_insight',UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)),
                   ('knowledge_explainer',UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)),
+                  ('vibe_video',UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)),
                   ('music_video',UTC_TIMESTAMP(3),UTC_TIMESTAMP(3))
                 """);
         }

@@ -36,9 +36,12 @@ final class CreativeDirector {
         再定 2–5 个色彩世界：每个世界是一组「色板 + 光源 + 材质 + 情绪」，观众靠它在段落间换场；
         同一个世界必须能连续覆盖至少两个镜头，一镜一换色不叫世界。世界之间要真的有明暗与光源差异，
         不要只是同一个底色调深浅。每个世界的前景与底色对比度必须 ≥4.5:1、强调色 ≥3:1，
-        深底配深色前景会被直接打回。
+        深底配深色前景会被直接打回。palette 的第一个色就是这一段的实际画面底色，
+        必须与世界的名称、材质和情绪一致：写米白桌面就给浅底，写深夜海面才给深底。
         最后从候选参考卡（recipeCards）里选 3–5 张：至少一张画派（style-recipes）、一张动效语法
         （animation-grammar）、一到两张光效或运镜（effects/camera）；id 逐字复制候选列表，不要自造。
+        视觉隐喻要能被几何图形演出来：用比例、层叠、路径、粒子、光表达关系，
+        不要把“手捏纸对折”“人脸”“实物特写”这类写实画面当主视觉，画不出来只会变成静态配图。
         只输出 JSON 对象：artDirection, visualMotifs（字符串数组）, palette（背景、前景、强调三个 #RRGGBB），
         typography, materials, lighting, camera, motion, layout, continuityRules,
         worlds（数组，每项 id, name, palette（三个 #RRGGBB）, lighting, material, mood）,
@@ -56,13 +59,41 @@ final class CreativeDirector {
         narrativePurpose、evidenceRefs（Fact.id）、storyBeatRefs（StoryBeat.id）、caption、composition、actions（每项
         timeMs/description/beatAnchorRef，可无 beatAnchorRef）、cameraMove、transitionOut、soundCues（每项
         timeMs/assetRef）、recipeRefs、assetRefs、world。每个镜头以上字段必须给全，缺一个整片退回。
+        transitionOut 用 cut、wipe、dip 之一：cut 用于节拍冲击或构图匹配，wipe 用于相同方向的空间推进，
+        dip 用于情绪或世界的段落转换。至少一半分镜边界用 cut。最后一镜用 cut。
+        每镜安排一个可见的视觉事件，写明主体的初始状态、改变它的动作和结果；第一个动作必须在镜头前 40% 内开始，
+        拖到后半段会被契约打回。粒子或光线要承担可辨识的作用，
+        如显出流向、形状或转折。让相同母题在不同景别、尺度或位置中变化，别连续用同一画面换字。
         字段名必须逐字一致，示例：
         [{"shotId":"s1","startMs":0,"endMs":4200,"narrativePurpose":"先让观众猜结果",
         "evidenceRefs":["f1"],"storyBeatRefs":["b1"],"caption":"一张纸对折一次，厚度翻倍",
         "composition":"纸张居中，右侧留出对比标尺","actions":[{"timeMs":500,"description":"纸张对折",
-        "beatAnchorRef":"a1"}],"cameraMove":"缓慢推近","transitionOut":"match cut",
+        "beatAnchorRef":"a1"}],"cameraMove":"缓慢推近","transitionOut":"cut",
         "soundCues":[{"timeMs":3200,"assetRef":"whoosh"}],"recipeRefs":[],"assetRefs":[],"world":"w1"}]
         只引用输入明确提供的素材和技法标识，不使用的数组给 []。
+        """;
+
+    private static final String SCENE_PLAN = """
+        把指定的每个镜头写成可执行视觉事件，保留其时间窗、事实和所属世界。只返回 JSON 数组，每项含 shotId 和 scene。
+        scene.light: SIDE、TOP、BACK。scene.entities 一至八项，每项 {id,shape,x,y,width,height,tone,material}。
+        id 用小写字母开头，只用小写字母、数字和连字符，例如 growth-seed。x/y 为中心百分比整数 0–100，
+        width/height 为画面百分比整数 5–140。竖屏 y≈70–95 是字幕安全带，主体中心放在 y 20–62。
+        shape: SPHERE、PLANE、RING、BEAM、PARTICLES、FIGURE、ROUTE、SKYLINE。
+        tone: INK、ACCENT、GLOW、SURFACE。纸、桌面、卡面这类中性主体用 SURFACE 或 INK，
+        ACCENT 只做箭头、刻度、高亮等强调，整块涂强调色会被判世界不符。
+        material: MATTE、GLASS、METAL、PAPER。这是图形化表达，不追求写实解剖：
+        不要用两个椭圆充当“手指”，改用 FIGURE 剪影、箭头、路径、粒子表达动作与关系。
+        优先选几何可画的抽象主体（比例条、层叠平面、路径、粒子流、刻度环），
+        不要选写实的手、人脸、实物照片这类画不出来的主体；写实题材让视觉导演换隐喻。
+        用大主体和光照建立场景：至少一个实体的一边 ≥50，
+        否则整镜退回自由创作；小物件放大会失去比例感时，改成剖面、局部或放大镜视角。
+        例：ROUTE 配 PARTICLES 表现流动，FIGURE 与不同路线表现代价与选择，PLANE 折转或 SPHERE 复制表现增长。
+        scene.actions 一至十二项，每项 {motion,target,event,durationMs,amount}。event 为该镜头 actions 的零基下标。
+        动作从引用的 timeMs 开始，durationMs 至少 100，且 timeMs + durationMs 不超过镜头 endMs。
+        amount 1–100，target 是该场景实体 id 或 camera。motion: SHIFT_X、SHIFT_Y、PUSH、PULL、GROW、ROTATE、REVEAL、FADE、
+        FLIP、PULSE、SCAN、SCATTER、GATHER、REPLICATE、DRAW、FLOW、ORBIT、FOLD。camera 仅用 PUSH、PULL、SHIFT_X、SHIFT_Y、ROTATE。
+        FOLD 用在 PLANE，明确表现纸张折起及叠厚；FLOW 用在 PARTICLES，REPLICATE 用在 SPHERE、PLANE 或 FIGURE。
+        避免同一状态跨镜头重复，安排镜头后段仍可见的变化。
         """;
 
     private final OpenAiModelClient model;
@@ -106,8 +137,8 @@ final class CreativeDirector {
         String visualQuery = visualInput;
         for (int attempt = 1; attempt <= 2; attempt++) {
             try {
-                visual = keepKnownCards(parse("creative-visual",
-                    model.chat(run, "creative-visual", VISUAL, visualQuery), VisualBible.class), recipes);
+                visual = readableWorlds(keepKnownCards(parse("creative-visual",
+                    model.chat(run, "creative-visual", VISUAL, visualQuery), VisualBible.class), recipes));
                 validateVisual(visual);
                 break;
             } catch (HeronBusinessException e) {
@@ -132,25 +163,191 @@ final class CreativeDirector {
             : VideoSpec.VERTICAL_NO_VOICE;
         // 字幕阅读时间和切点卡拍是硬校验；模型第一次算错时把具体原因回灌重排一次，不整片直接报废。
         String input = storyboardInput;
-        for (int attempt = 1; attempt <= 2; attempt++) {
+        Storyboard storyboard = null;
+        // 整片结构闸只有三次机会：时间轴断裂是真的不可用，但一次写错不该让整个题材报废。
+        for (int attempt = 1; attempt <= 3; attempt++) {
             try {
                 String response = model.chat(run, "creative-storyboard", STORYBOARD, input);
                 // 分镜是整条片的第一道结构闸；保留原文才能在字段漂移时定位是模型写法还是契约问题。
                 log.info("分镜模型输出：{}", response.length() > 4000 ? response.substring(0, 4000) + "…" : response);
                 ShotPlan[] shots = parse("creative-storyboard", response, ShotPlan[].class);
-                Storyboard storyboard = new Storyboard(spec, sanitize(shots, recipes, assets, music));
+                storyboard = new Storyboard(spec, sanitize(shots, recipes, assets, music));
                 validate(knowledge.body(), creative.body(), visual, music, storyboard);
-                return new Plan(direction, visualArtifact, musicArtifact, freeze("Storyboard", storyboard,
-                    modelInput(STORYBOARD, input), List.of(creative.id(), visualArtifact.id(), musicArtifact.id())));
+                break;
+            } catch (HeronBusinessException e) {
+                if (attempt == 3) {
+                    throw e;
+                }
+                log.warn("分镜未过契约校验，带错误重试：{}", e.getMessage());
+                input = storyboardInput + "\n上一次分镜未过校验，必须修正：" + e.getMessage();
+            }
+        }
+        if (storyboard == null) {
+            throw new HeronBusinessException(409, "creative_contract_invalid", "分镜重试未完成");
+        }
+        String sceneInputs = "";
+        if (run.bizType() == org.dromara.heron.enums.ProductionBizType.vibe_video) {
+            var planned = scenes(run, visual, storyboard);
+            storyboard = planned.storyboard();
+            sceneInputs = planned.input();
+        }
+        return new Plan(direction, visualArtifact, musicArtifact, freeze("Storyboard", storyboard,
+            modelInput(STORYBOARD, input) + sceneInputs, List.of(creative.id(), visualArtifact.id(), musicArtifact.id())));
+    }
+
+    private record ScenePlan(Storyboard storyboard, String input) { }
+    record SceneDraft(String shotId, org.dromara.heron.domain.CreativeSceneSpec scene) { }
+
+    /**
+     * 以独立结构化调用生成镜头，避免长分镜在同一回复里省略场景字段。
+     *
+     * <p>所有可用镜头都先尝试声明式：手写 HTML 的失败率高，动不动就是“静态配图 + 字幕”。
+     * 声明不成立或审片不过时，该镜才退回镜头 Agent。
+     */
+    private ScenePlan scenes(ProductionRunVo run, VisualBible visual, Storyboard storyboard) {
+        var selected = storyboard.shots().stream()
+            .filter(shot -> shot.assetRefs().isEmpty() && shot.scene() == null).toList();
+        var compiled = new java.util.LinkedHashMap<String, ShotPlan>();
+        var inputs = new StringBuilder();
+        for (int from = 0; from < selected.size(); from += 5) {
+            var batch = selected.subList(from, Math.min(from + 5, selected.size()));
+            String original = JSON.writeValueAsString(Map.of("worlds", visual.worlds(), "shots", batch));
+            String query = original;
+            for (int attempt = 1; attempt <= 2; attempt++) {
+                try {
+                    var drafts = parseScenes(model.chat(run, "creative-scene-plan", SCENE_PLAN, query));
+                    compiled.putAll(bindScenes(batch, drafts));
+                    inputs.append(modelInput(SCENE_PLAN, query));
+                    break;
+                } catch (HeronBusinessException error) {
+                    if (attempt == 2) {
+                        // 本批放弃声明式场景，相关镜头由镜头 Agent 写 HTML；不阻断整片。
+                        log.warn("声明式场景规划失败，本批退回镜头 Agent version={}：{}", run.versionId(), error.getMessage());
+                    } else {
+                        log.warn("声明式场景带错误重试 version={}：{}", run.versionId(), error.getMessage());
+                        query = original + "\n修复上一轮错误：" + error.getMessage();
+                    }
+                }
+            }
+        }
+        log.info("声明式场景分镜 version={} drafted={} total={}", run.versionId(), compiled.size(), storyboard.shots().size());
+        return new ScenePlan(new Storyboard(storyboard.videoSpec(), storyboard.shots().stream()
+            .map(shot -> compiled.getOrDefault(shot.shotId(), shot)).toList()), inputs.toString());
+    }
+
+    /**
+     * 声明式场景是加速与稳定手段，不是交付前置条件：单镜声明不成立就退回镜头 Agent 写 HTML，
+     * 不能因为模型写错一个 id 让整片失败。
+     */
+    /**
+     * 按审片意见重画一个声明式镜头。
+     *
+     * <p>审片说“主体太小 / 画面静止 / 世界不符”时，改场景声明比让模型重写整份 HTML 稳得多：
+     * 声明只描述实体与动作，语法面小，改错的可能性也小。
+     */
+    ShotPlan revise(ProductionRunVo run, VisualBible visual, ShotPlan shot, String feedback) {
+        String input = JSON.writeValueAsString(Map.of("worlds", visual.worlds(), "shot", shot, "review", feedback));
+        String query = input;
+        for (int attempt = 1; attempt <= 2; attempt++) {
+            try {
+                var drafts = parseScenes(model.chat(run, "creative-scene-plan", SCENE_PLAN, query));
+                var revised = bindScenes(List.of(shot), drafts).get(shot.shotId());
+                if (revised != null) {
+                    return revised;
+                }
+                throw new HeronBusinessException(409, "creative_contract_invalid", "场景修订没有产出该镜头");
             } catch (HeronBusinessException e) {
                 if (attempt == 2) {
                     throw e;
                 }
-                log.warn("分镜未过契约校验，带错误重试一次：{}", e.getMessage());
-                input = storyboardInput + "\n上一次分镜未过校验，必须修正：" + e.getMessage();
+                query = input + "\n上一次修订未过校验，必须修正：" + e.getMessage();
             }
         }
-        throw new HeronBusinessException(409, "creative_contract_invalid", "分镜重试未完成");
+        throw new HeronBusinessException(409, "creative_contract_invalid", "场景修订重试未完成");
+    }
+
+    static Map<String, ShotPlan> bindScenes(List<ShotPlan> shots, SceneDraft[] drafts) {
+        var expected = shots.stream().collect(java.util.stream.Collectors.toMap(ShotPlan::shotId, shot -> shot));
+        var bound = new java.util.LinkedHashMap<String, ShotPlan>();
+        for (var draft : drafts) {
+            var original = draft == null ? null : expected.get(draft.shotId());
+            if (original == null || draft.scene() == null || bound.containsKey(draft.shotId())) {
+                log.warn("声明式场景含未知、重复或空镜头，已跳过：{}", draft == null ? "null" : draft.shotId());
+                continue;
+            }
+            try {
+                var scene = draft.scene().normalized().fitted(original);
+                scene.validate(original);
+                bound.put(draft.shotId(), withScene(original, scene));
+            } catch (HeronBusinessException e) {
+                log.warn("声明式场景不成立，该镜退回镜头 Agent shot={}：{}", draft.shotId(), e.getMessage());
+            }
+        }
+        return bound;
+    }
+
+    private static ShotPlan withScene(ShotPlan original, org.dromara.heron.domain.CreativeSceneSpec scene) {
+        return new ShotPlan(original.shotId(), original.startMs(), original.endMs(), original.narrativePurpose(),
+            original.evidenceRefs(), original.storyBeatRefs(), original.caption(), original.composition(), original.actions(),
+            original.cameraMove(), original.transitionOut(), original.soundCues(), original.recipeRefs(), original.assetRefs(),
+            original.world(), scene);
+    }
+
+    /**
+     * 强调色与底色对比不足时，把强调色往前景或反方向推到刚好达标。
+     *
+     * <p>这是“配色写法”问题不是创作意图：观众要的是能看见的强调，不是某个具体色号。
+     * 自动修正比整片退回重画便宜得多，也避免同一次生成反复撞同一个配色。
+     */
+    static VisualBible readableWorlds(VisualBible visual) {
+        var worlds = new java.util.ArrayList<World>();
+        for (World world : visual.worlds()) {
+            worlds.add(readable(world));
+        }
+        return new VisualBible(visual.artDirection(), visual.visualMotifs(), visual.palette(), visual.typography(),
+            visual.materials(), visual.lighting(), visual.camera(), visual.motion(), visual.layout(),
+            visual.continuityRules(), worlds, visual.recipeRefs());
+    }
+
+    private static World readable(World world) {
+        String palette = world.palette() == null ? "" : world.palette();
+        var colors = java.util.regex.Pattern.compile("#[0-9a-fA-F]{6}\\b").matcher(palette)
+            .results().limit(3).map(java.util.regex.MatchResult::group).toList();
+        if (colors.size() != 3 || contrast(colors.get(0), colors.get(2)) >= 3.0) {
+            return world;
+        }
+        String accent = colors.get(2);
+        String fixed = accent;
+        while (contrast(colors.get(0), fixed) < 3.0) {
+            String moved = push(fixed, colors.get(1));
+            if (moved == null) {
+                break;
+            }
+            fixed = moved;
+        }
+        if (fixed.equalsIgnoreCase(accent)) {
+            return world;
+        }
+        // 只替换强调色那一段，保留导演原本的写法（分隔符、顺序、大小写风格）。
+        int at = palette.lastIndexOf(accent);
+        String rewritten = palette.substring(0, at) + fixed + palette.substring(at + accent.length());
+        log.warn("世界 {} 强调色对比不足，已调整：{} → {}", world.id(), accent, fixed);
+        return new World(world.id(), world.name(), rewritten, world.lighting(), world.material(), world.mood());
+    }
+
+    /** 把颜色往目标色推两成；已经是目标色就返回 null，交给校验报错。 */
+    private static String push(String from, String toward) {
+        int a = Integer.parseInt(from.substring(1), 16);
+        int b = Integer.parseInt(toward.substring(1), 16);
+        int r = (int) Math.round(((a >> 16 & 0xff) * 0.8) + ((b >> 16 & 0xff) * 0.2));
+        int g = (int) Math.round(((a >> 8 & 0xff) * 0.8) + ((b >> 8 & 0xff) * 0.2));
+        int bl = (int) Math.round(((a & 0xff) * 0.8) + ((b & 0xff) * 0.2));
+        String next = String.format("#%02x%02x%02x", r, g, bl);
+        return next.equalsIgnoreCase(from) ? null : next;
+    }
+
+    private static double contrast(String first, String second) {
+        return org.dromara.heron.domain.CreativeContracts.contrastHex(first, second);
     }
 
     /** 候选清单之外的卡 id 一律丢弃：留着它，镜头 Agent 会去读一个不存在的文件。 */
@@ -190,9 +387,22 @@ final class CreativeDirector {
             if (!java.util.Objects.equals(caption, shot.caption())) {
                 log.warn("分镜 {} 字幕超出阅读预算，已截短：{} → {}", shot.shotId(), shot.caption(), caption);
             }
+            List<VisualAction> actions = normalizeActions(shot, music);
+            int duration = shot.endMs() - shot.startMs();
+            int latest = Math.max(600, duration * 2 / 5);
+            if (actions.isEmpty() || actions.getFirst().timeMs() - shot.startMs() > latest) {
+                // 首个动作太晚会把前半段变成静止配图。补一个不带知识主张的起势动作，
+                // 比让分镜整片报废或让模型反复重排更稳。
+                var early = new ArrayList<VisualAction>();
+                early.add(new VisualAction(shot.startMs() + Math.min(300, duration / 10), "开场就位：主体与光先入画", null));
+                early.addAll(actions);
+                actions = early;
+                log.warn("分镜 {} 首个动作过晚，已补开场就位动作", shot.shotId());
+            }
             sanitized.add(new ShotPlan(shot.shotId(), shot.startMs(), shot.endMs(), shot.narrativePurpose(), shot.evidenceRefs(),
-                shot.storyBeatRefs(), caption, shot.composition(), normalizeActions(shot, music),
-                shot.cameraMove(), shot.transitionOut(), normalizeCues(shot, keptCues), keptRecipes, keptAssets, shot.world()));
+                shot.storyBeatRefs(), caption, shot.composition(), actions,
+                shot.cameraMove(), shot.transitionOut(), normalizeCues(shot, keptCues), keptRecipes, keptAssets, shot.world(),
+                shot.scene()));
         }
         return sanitized;
     }
@@ -302,20 +512,101 @@ final class CreativeDirector {
         children.forEach(CreativeDirector::flattenTextFields);
     }
 
+    private static final java.util.Set<String> ENTITY_FIELDS =
+        java.util.Set.of("id", "shape", "x", "y", "width", "height", "tone", "material");
+    private static final java.util.Set<String> ACTION_FIELDS =
+        java.util.Set.of("motion", "target", "event", "durationMs", "amount");
+
+    /**
+     * 场景计划先按固定 schema 归一化再反序列化：模型常多写字段、把枚举写成小写、
+     * 数字写成字符串，严格映射会整批失败，等于这一批镜头全部退回自由创作。
+     */
+    static SceneDraft[] parseScenes(String response) {
+        try {
+            JsonNode tree = JSON.readTree(ModelJson.firstValue(ModelJson.unwrap(response)));
+            if (tree != null && tree.isObject()) {
+                for (String key : List.of("shots", "scenes", "items", "results")) {
+                    if (tree.path(key).isArray()) {
+                        tree = tree.path(key);
+                        break;
+                    }
+                }
+            }
+            if (tree == null || !tree.isArray()) {
+                throw new HeronBusinessException(409, "creative_contract_invalid", "creative-scene-plan：模型输出不是数组");
+            }
+            var drafts = JSON.createArrayNode();
+            for (JsonNode draft : tree) {
+                JsonNode scene = draft.path("scene");
+                var value = JSON.createObjectNode();
+                String light = scene.path("light").asString("").trim();
+                value.put("light", light.isEmpty() ? "SIDE" : light.toUpperCase(java.util.Locale.ROOT));
+                var entities = JSON.createArrayNode();
+                for (JsonNode entity : scene.path("entities")) {
+                    entities.add(fields(entity, ENTITY_FIELDS, "shape", "tone", "material"));
+                }
+                value.set("entities", entities);
+                var actions = JSON.createArrayNode();
+                for (JsonNode action : scene.path("actions")) {
+                    actions.add(fields(action, ACTION_FIELDS, "motion"));
+                }
+                value.set("actions", actions);
+                var item = JSON.createObjectNode();
+                item.put("shotId", draft.path("shotId").asString(""));
+                item.set("scene", value);
+                drafts.add(item);
+            }
+            return JSON.treeToValue(drafts, SceneDraft[].class);
+        } catch (HeronBusinessException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            throw new HeronBusinessException(409, "creative_contract_invalid", "creative-scene-plan：模型输出不符合结构化契约", e);
+        }
+    }
+
+    /** 只保留已知字段；枚举统一大写，空枚举直接省略交给校验跳过，而不是让整批解析失败。 */
+    private static JsonNode fields(JsonNode source, java.util.Set<String> known, String... enums) {
+        var node = JSON.createObjectNode();
+        for (String field : known) {
+            JsonNode value = source.path(field);
+            if (value.isMissingNode() || value.isNull()) {
+                continue;
+            }
+            if (List.of(enums).contains(field)) {
+                String text = value.asString("").trim();
+                if (!text.isEmpty()) {
+                    node.put(field, text.toUpperCase(java.util.Locale.ROOT));
+                }
+                continue;
+            }
+            if (value.isNumber()) {
+                node.put(field, value.asInt());
+            } else {
+                node.put(field, value.asString(""));
+            }
+        }
+        return node;
+    }
+
     private String modelInput(String prompt, String input) {
         return JSON.writeValueAsString(List.of(model.modelName(), prompt, input));
     }
 
     private static <T> T parse(String stage, String response, Class<T> type) {
         try {
-            JsonNode tree = JSON.readTree(ModelJson.unwrap(response));
+            JsonNode tree = JSON.readTree(ModelJson.firstValue(ModelJson.unwrap(response)));
             // 模型常把本该是一段文字的字段写成字符串数组（色板、连续性规则等）；
             // 契约只认一段文字，这里把等价写法统一合并，不让格式差异毁掉整条片。
             // 递归是必须的：色彩世界的 palette 在嵌套数组里，只扫顶层会漏掉。
             flattenTextFields(tree);
-            // 分镜有时被包成 {"shots":[...]}；契约要求裸数组，取内层再校验。
-            if (tree != null && tree.isObject() && tree.path("shots").isArray() && type == ShotPlan[].class) {
-                tree = tree.path("shots");
+            // 分镜与场景常被包成 {"shots":[...]} / {"scenes":[...]}；契约要求裸数组，取内层再校验。
+            if (tree != null && tree.isObject() && type.isArray()) {
+                for (String key : List.of("shots", "scenes", "items", "results")) {
+                    if (tree.path(key).isArray()) {
+                        tree = tree.path(key);
+                        break;
+                    }
+                }
             }
             T value = JSON.treeToValue(tree, type);
             if (value != null) {

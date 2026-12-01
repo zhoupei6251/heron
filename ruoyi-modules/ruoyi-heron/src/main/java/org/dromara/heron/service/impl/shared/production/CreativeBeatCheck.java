@@ -58,16 +58,17 @@ final class CreativeBeatCheck {
         int matched = 0;
         for (long plannedMs : planned) {
             double expected = plannedMs / 1000.0;
-            double nearest = measured.stream().mapToDouble(cut -> Math.abs(cut - expected)).min().orElse(Double.MAX_VALUE);
-            if (nearest <= TOLERANCE_SECONDS) {
+            var nearest = measured.stream().mapToDouble(cut -> Math.abs(cut - expected)).min();
+            if (nearest.isPresent() && nearest.getAsDouble() <= TOLERANCE_SECONDS) {
                 matched++;
-            } else {
-                drift.add(Math.round(nearest * 1000) / 1000.0);
+            } else if (nearest.isPresent()) {
+                drift.add(Math.round(nearest.getAsDouble() * 1000) / 1000.0);
             }
         }
         if (!planned.isEmpty() && matched * 2 < planned.size()) {
             throw new HeronBusinessException(409, "creative_beat_mismatch",
-                "成片剪辑点与分镜偏差过大：计划 " + planned.size() + " 处仅对上 " + matched + " 处，最大偏差 " + drift);
+                "成片硬切与分镜不符：计划 " + planned.size() + " 处，仅对上 " + matched + " 处，实测硬切 "
+                    + measured.size() + " 处，未对齐偏差（秒）" + drift);
         }
         Map<String, Object> measuredMap = new TreeMap<>();
         measuredMap.put("plannedCuts", planned.size());

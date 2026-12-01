@@ -27,6 +27,7 @@ import java.util.Map;
 import java.util.TreeMap;
 
 /** 音频渲染与混音滤镜：不持有流水线状态，只读配置与进程服务。 */
+@lombok.extern.slf4j.Slf4j
 public final class NewsAudioStage {
 
     private final ProductionProcessService processes;
@@ -149,6 +150,10 @@ public final class NewsAudioStage {
             bgmGain = musicMain ? AudioLoudness.voiceGain(bgmMeasured) : AudioLoudness.bgmGain(bgmMeasured);
         }
         MixAttempt attempt = mixAndMeasure(run, work, RAW_FILE, FINAL_FILE, bgm, envelope, voiceGain, bgmGain, sfxBed, subtitles, musicMain);
+        if (!attempt.ok()) {
+            // 手动增益在限幅器见顶后不再改变输出；一次 loudnorm 重编码按真值把音轨推到目标。
+            attempt = normalizeLoudness(run, work, FINAL_FILE, attempt);
+        }
         boolean bgmDropped = false;
         if (!musicMain && !attempt.ok() && bgm != null) {
             // 传统口播稿可回退无配乐；创意模式的配乐不是可丢弃的装饰。
@@ -174,6 +179,9 @@ public final class NewsAudioStage {
         double gain = AudioLoudness.voiceGain(AudioLoudness.measureBgm(processes, run, work, bgm, envelope));
         var attempt = mixAndMeasure(run, work, "opening-raw.mp4", output, bgm, envelope, 0, gain, sfxBed, subtitles, true);
         if (!attempt.ok()) {
+            attempt = normalizeLoudness(run, work, output, attempt);
+        }
+        if (!attempt.ok()) {
             throw new HeronBusinessException(409, "creative_opening_audio", "开头试听版响度或真峰值未达标");
         }
         return work.resolve(output);
@@ -188,12 +196,25 @@ public final class NewsAudioStage {
             double residual = AudioLoudness.TARGET_LUFS - measured.integratedLufs();
             // LUFS 已进容差但真峰值超顶时，也要为峰值单独让一点增益；只按 LUFS 判断会卡在 -0.06 dB 这种边界。
             double peakExcess = measured.truePeakDb() - AudioLoudness.MAX_TRUE_PEAK;
-            if (!measured.deliveryOk() && peakExcess > 0 && attempt < MIX_ATTEMPTS) {
-                double trim = Math.min(0.5, peakExcess + 0.05);
-                if (musicMain) {
-                    bgmGain -= trim;
+            // 响度偏低同时峰值见顶：限幅器把增益吃掉了。此时只降增益永远补不回响度，
+            // 要给限幅器更多余量（放宽阈值）再提增益，否则会一直卡在容差外。
+            boolean limiterBound = peakExcess > -0.15 && residual > 0.05;
+            if (!measured.deliveryOk() && attempt < MIX_ATTEMPTS && (peakExcess > 0 || limiterBound)) {
+                if (peakExcess > 0) {
+                    double trim = Math.min(0.5, peakExcess + 0.05);
+                    if (musicMain) {
+                        bgmGain -= trim;
+                    } else {
+                        voiceGain -= trim;
+                    }
                 } else {
-                    voiceGain -= trim;
+                    // 峰值贴顶但响度不足：增益反向上调，限幅器靠真实峰值重建吸收。
+                    double lift = Math.min(0.6, residual);
+                    if (musicMain) {
+                        bgmGain += lift;
+                    } else {
+                        voiceGain += lift;
+                    }
                 }
                 continue;
             }
@@ -206,6 +227,51 @@ public final class NewsAudioStage {
                 voiceGain += residual;
             }
         }
+    }
+
+    /**
+     * 兜底归一：只重编码音轨，视频流原样拷贝（字幕与画质不受影响）。
+     *
+     * <p>为什么需要它：混音链里的限幅器把峰值压在真峰值上限之下，增益调高只会让限幅器压得更狠，
+     * 输出电平饱和，手动增益永远补不回响度。loudnorm 按实测值重新归一，才能落到目标区间。
+     */
+    private MixAttempt normalizeLoudness(ProductionRunVo run, Path work, String output, MixAttempt fallback) {
+        Path source = work.resolve(output);
+        Path target = work.resolve(output.replace(".mp4", "-loudnorm.mp4"));
+        // loudnorm 的 TP 是编码前的：这个素材在 160k AAC 后真峰值抬了约 1.5 dB，
+        // 实测 -2.8 出去仍是 -1.46，留 1.7 dB 余量才稳定落在 -1.5 以下。
+        String filter = "loudnorm=I=" + fmt(AudioLoudness.TARGET_LUFS) + ":TP=" + fmt(AudioLoudness.MAX_TRUE_PEAK - 1.7)
+            + ":LRA=11";
+        var result = processes.run(run, new ProductionProcessBo("ffmpeg", List.of("-y", "-loglevel", "error",
+            "-i", output, "-map", "0:v:0", "-map", "0:a:0", "-c:v", "copy", "-af", filter,
+            "-c:a", "aac", "-b:a", "160k",
+            // AIGC 声明在容器标签里；重编码音轨时丢了它，发布闸会直接拒绝。
+            "-movflags", "+use_metadata_tags", "-metadata", AIGC_TAG + "=" + AIGC_STATEMENT,
+            target.getFileName().toString()), work,
+            java.time.Duration.ofSeconds(600)));
+        if (result.exitCode() != 0 || !java.nio.file.Files.isRegularFile(target)) {
+            log.warn("响度归一未完成，保留混音结果：{}", output);
+            return fallback;
+        }
+        AudioLoudness.Measurement measured;
+        try {
+            measured = AudioLoudness.measureFile(processes, run, work, target.getFileName().toString());
+        } catch (RuntimeException e) {
+            log.warn("响度归一的成品无法测量，保留混音结果：{}", e.toString());
+            return fallback;
+        }
+        if (!measured.deliveryOk()) {
+            log.warn("响度归一后仍未达标：{} LUFS / {} dBTP", fmt(measured.integratedLufs()), fmt(measured.truePeakDb()));
+            return fallback;
+        }
+        try {
+            java.nio.file.Files.move(target, source, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        } catch (java.io.IOException e) {
+            log.warn("响度归一成品无法替换正式音轨：{}", e.toString());
+            return fallback;
+        }
+        log.info("响度归一通过：{} LUFS / {} dBTP", fmt(measured.integratedLufs()), fmt(measured.truePeakDb()));
+        return new MixAttempt(true, fallback.voiceGain(), fallback.bgmGain(), measured, fallback.attempts() + 1);
     }
 
     public void mixTo(ProductionRunVo run, Path work, Path bgm, String envelope,

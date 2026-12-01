@@ -19,8 +19,8 @@ import static org.junit.jupiter.api.Assertions.fail;
 /**
  * 响度链路的真实渲染验证：拿仓库里真实的配乐，走一遍管线上的「测 → 调 → 验」。
  *
- * <p>用真素材而不是合成信号才有意义：仓库里最响的那首 BGM 自身 −10 LUFS、真峰值还会顶到
- * 0 dBFS 以上，固定增益遇上它必然出事。这条测试就是防止有人把增益改回固定值。
+ * <p>用真素材而不是合成信号才有意义：仓库里最响的那首 BGM 自身 −8.5 LUFS、真峰值还会顶到
+ * +1.1 dBTP，固定增益遇上它必然出事。这条测试就是防止有人把增益改回固定值。
  */
 @Tag("render")
 class AudioLoudnessRenderTest {
@@ -35,7 +35,7 @@ class AudioLoudnessRenderTest {
 
     @Test
     void convergesToDeliverySpecWithLoudestBgm() throws Exception {
-        Path bgm = repo().resolve(Path.of("data", "audio", "bgm", "stereotype-news.mp3"));
+        Path bgm = repo().resolve(Path.of("data", "audio", "bgm", "ruo-ru-chu-jian.mp3"));
         assertTrue(Files.isRegularFile(bgm), "仓库里应当有最响的那首配乐：" + bgm);
 
         Path voice = syntheticVoice("voice.wav");
@@ -69,7 +69,7 @@ class AudioLoudnessRenderTest {
 
     @Test
     void bgmSitsBelowVoiceAfterGain() throws Exception {
-        Path bgm = repo().resolve(Path.of("data", "audio", "bgm", "stereotype-news.mp3"));
+        Path bgm = repo().resolve(Path.of("data", "audio", "bgm", "ruo-ru-chu-jian.mp3"));
         assertTrue(Files.isRegularFile(bgm), bgm.toString());
 
         Path voice = syntheticVoice("voice.wav");
@@ -89,7 +89,7 @@ class AudioLoudnessRenderTest {
 
     @Test
     void legacyFixedGainIsNotSafeForQuietVoices() throws Exception {
-        Path bgm = repo().resolve(Path.of("data", "audio", "bgm", "stereotype-news.mp3"));
+        Path bgm = repo().resolve(Path.of("data", "audio", "bgm", "ruo-ru-chu-jian.mp3"));
         Path voice = syntheticVoice("quiet.wav");
 
         // 旧口径的片尾处理：增益固定 0.40，不看旁白实际多响

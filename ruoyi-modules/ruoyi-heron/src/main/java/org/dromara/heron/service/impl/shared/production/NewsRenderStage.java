@@ -63,13 +63,25 @@ void render(ProductionRunVo run, Path work, boolean legacy, String composition, 
 
 Path contactSheet(ProductionRunVo run, Path work, Path finalFile, Path sheet,
                               List<DirectorVisualRework.Sample> samples) {
+        return contactSheet(run, work, finalFile, sheet, samples, 3, 2, 360);
+    }
+
+    /** 按指定帧号渲染，格子顺序与输入时间码一一对应。 */
+    Path contactSheet(ProductionRunVo run, Path work, Path finalFile, Path sheet,
+                      List<DirectorVisualRework.Sample> samples, int columns, int rows, int width) {
+        try {
+            Files.deleteIfExists(sheet);
+        } catch (IOException e) {
+            throw new HeronBusinessException(503, "news_contact_sheet_failed", "无法重建联络表：" + sheet.getFileName(), e);
+        }
         String frames = samples.isEmpty()
             ? "fps=1/" + Math.max(1, (int) Math.floor(probeDuration(run, finalFile) / SHEET_TILES))
             : "select=" + samples.stream().map(sample -> "eq(n\\," + sample.frame() + ")")
                 .collect(java.util.stream.Collectors.joining("+"));
         ProductionProcessVo result = processes.run(run, new ProductionProcessBo("ffmpeg",
             List.of("-y", "-loglevel", "error", "-i", relative(work, finalFile), "-vf",
-                frames + ",scale=360:-2,tile=3x2", "-frames:v", "1", relative(work, sheet)), work, PACKAGE_TIMEOUT));
+                frames + ",scale=" + width + ":-2,tile=" + columns + "x" + rows, "-frames:v", "1", relative(work, sheet)),
+            work, PACKAGE_TIMEOUT));
         if (result.exitCode() != 0 || size(sheet) <= 0) {
             throw new HeronBusinessException(503, "news_contact_sheet_failed", "联络表生成失败");
         }

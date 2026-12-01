@@ -41,16 +41,25 @@ public final class NewsDirectorExecutionStage {
     private final ProductionArtifactService artifacts;
     private final HeronProductionProperties properties;
     private final NewsRenderStage renderStage;
+    private final CreativeDirector sceneDirector;
 
     public NewsDirectorExecutionStage(ShotDirectorAgent shotDirector, QualityReviewer qualityReviewer,
                                       ProductionProcessService processes, ProductionArtifactService artifacts,
                                       HeronProductionProperties properties, NewsRenderStage renderStage) {
+        this(shotDirector, qualityReviewer, processes, artifacts, properties, renderStage, null);
+    }
+
+    public NewsDirectorExecutionStage(ShotDirectorAgent shotDirector, QualityReviewer qualityReviewer,
+                                      ProductionProcessService processes, ProductionArtifactService artifacts,
+                                      HeronProductionProperties properties, NewsRenderStage renderStage,
+                                      CreativeDirector sceneDirector) {
         this.shotDirector = shotDirector;
         this.qualityReviewer = qualityReviewer;
         this.processes = processes;
         this.artifacts = artifacts;
         this.properties = properties;
         this.renderStage = renderStage;
+        this.sceneDirector = sceneDirector;
     }
 
     private Path work(ProductionRunVo run) {
@@ -161,7 +170,7 @@ public final class NewsDirectorExecutionStage {
     }
 
     CreativeScenes creativeScenes(NewsAudioStage audio) {
-        return new CreativeScenes(shotDirector, qualityReviewer, renderStage, audio, creativeKnowledgeRoot());
+        return new CreativeScenes(shotDirector, qualityReviewer, renderStage, audio, creativeKnowledgeRoot(), false, sceneDirector);
     }
 
     /** 导演选卡的候选清单：id + 一句话摘要，让「本片该用哪几张」这步真的发生。 */

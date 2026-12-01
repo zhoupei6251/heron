@@ -50,8 +50,35 @@ public class FrozenArticleService {
         if (frozen != null) {
             return frozen;
         }
-        NewsArticleBody fetched = fetcher.fetchArticle(articleUrl(input));
+        NewsArticleBody fetched = "manual_topic".equals(input.path("sourceType").asString(""))
+            ? manualBody(input) : fetcher.fetchArticle(articleUrl(input));
         return taskId <= 0 ? fetched : freeze(taskId, fetched);
+    }
+
+    /** 纯手工输入以冻结内容指纹标记出处。它没有远端正文可抓取。 */
+    static NewsArticleBody manualBody(JsonNode input) {
+        List<String> paragraphs = new ArrayList<>();
+        String firstTime = null;
+        for (JsonNode item : input.path("evidence").path("items")) {
+            String summary = item.path("summary").asString("");
+            if (!item.path("manual").asBoolean(false) || summary.isBlank()) {
+                throw new HeronBusinessException(409, "news_script_source", "冻结的手工证据不是有效摘要");
+            }
+            if (firstTime == null) {
+                firstTime = item.path("fetchedAt").asString("");
+            }
+            paragraphs.add("<p>" + org.springframework.web.util.HtmlUtils.htmlEscape(summary) + "</p>");
+        }
+        if (firstTime == null) {
+            throw new HeronBusinessException(409, "news_script_source", "没有冻结的手工证据");
+        }
+        String html = String.join("\n", paragraphs);
+        String sha = DigestUtil.sha256Hex(html);
+        try {
+            return new NewsArticleBody("manual:" + sha, LocalDateTime.parse(firstTime), html, sha);
+        } catch (java.time.format.DateTimeParseException e) {
+            throw new HeronBusinessException(409, "news_script_source", "冻结的手工证据时间非法", e);
+        }
     }
 
     /** 已冻结的正文；没有则返回 null。摘要对不上即拒绝，不拿被改过的正文写稿。 */

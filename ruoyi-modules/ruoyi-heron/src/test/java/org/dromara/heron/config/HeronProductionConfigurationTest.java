@@ -48,7 +48,8 @@ class HeronProductionConfigurationTest {
             "newsExplainerPipeline", config.newsExplainerPipeline(delivery),
             "dataBoardPipeline", config.dataBoardPipeline(delivery),
             "trendInsightPipeline", config.trendInsightPipeline(delivery),
-            "knowledgeExplainerPipeline", config.knowledgeExplainerPipeline(delivery));
+            "knowledgeExplainerPipeline", config.knowledgeExplainerPipeline(delivery),
+            "vibeVideoPipeline", config.vibeVideoPipeline(delivery));
         for (var line : ProductionBizType.videoLanes()) {
             var wrong = line == ProductionBizType.news_explainer ? ProductionBizType.data_board : ProductionBizType.news_explainer;
             var run = new ProductionRunVo(1, line, 2, 3, 1, "test", "{\"kind\":\"" + wrong.kind() + "\"}");

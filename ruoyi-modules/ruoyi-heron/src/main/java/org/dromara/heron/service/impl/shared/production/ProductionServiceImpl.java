@@ -60,6 +60,7 @@ public class ProductionServiceImpl implements IProductionService {
     private final ApplicationContext domains;
     private final HeronAccessService access;
     private final ProductionNotificationService notifications;
+    private final org.dromara.heron.config.properties.HeronProductionProperties properties;
 
     @Autowired
     public ProductionServiceImpl(HeronProductionTaskMapper taskMapper,
@@ -68,7 +69,8 @@ public class ProductionServiceImpl implements IProductionService {
                                  HeronUsageRecordMapper usageMapper,
                                  ApplicationContext domains,
                                  HeronAccessService access,
-                                 ProductionNotificationService notifications) {
+                                 ProductionNotificationService notifications,
+                                 org.dromara.heron.config.properties.HeronProductionProperties properties) {
         this.taskMapper = taskMapper;
         this.laneMapper = laneMapper;
         this.stepMapper = stepMapper;
@@ -76,6 +78,7 @@ public class ProductionServiceImpl implements IProductionService {
         this.domains = domains;
         this.access = access;
         this.notifications = notifications;
+        this.properties = properties;
     }
 
     @Override
@@ -83,14 +86,21 @@ public class ProductionServiceImpl implements IProductionService {
     public ProductionReceiptVo submit(ProductionSubmitBo command) {
         validate(command);
         long actorId = access.requireActor();
-        ProductionBizType type = command.bizType();
-        String requestHash = sha256(type.name() + "\n" + command.bizId() + "\n" + command.expectedRevision());
+        ProductionBizType type = command.bizType().admissionLane(properties.isCreativeEngineEnabled());
+        String requestHash = requestHash(type, command);
 
         lockLane(type);
         HeronProductionTask existing = taskMapper.selectByRequest(actorId, type, command.bizId(), command.requestKey());
+        if (existing == null && type != ProductionBizType.music_video) {
+            var previousLane = type == ProductionBizType.vibe_video ? command.bizType() : ProductionBizType.vibe_video;
+            existing = taskMapper.selectByRequest(actorId, previousLane, command.bizId(), command.requestKey());
+        }
         if (existing != null) {
-            access.requireObject(existing.getOwnerId(), type, HeronAccessService.generatePermission(type));
-            if (!existing.getRequestHash().equals(requestHash)) {
+            var storedLane = ProductionBizType.valueOf(existing.getBizType());
+            access.requireObject(existing.getOwnerId(), storedLane, HeronAccessService.generatePermission(storedLane));
+            if (!existing.getRequestHash().equals(requestHash(storedLane, command))
+                || storedLane == ProductionBizType.vibe_video && !command.bizType().kind()
+                    .equals(JSON.readTree(existing.getInputSnapshot()).path("kind").asString(""))) {
                 throw new org.dromara.heron.domain.HeronBusinessException(409, "production_request_conflict",
                     "同一请求键对应不同输入");
             }
@@ -126,6 +136,10 @@ public class ProductionServiceImpl implements IProductionService {
             throw new IllegalStateException("生产任务写入失败");
         }
         return receipt(task);
+    }
+
+    private static String requestHash(ProductionBizType type, ProductionSubmitBo command) {
+        return sha256(type.name() + "\n" + command.bizId() + "\n" + command.expectedRevision());
     }
 
     @Override
@@ -242,7 +256,7 @@ public class ProductionServiceImpl implements IProductionService {
     }
 
     private void validate(ProductionSubmitBo command) {
-        if (command == null || command.bizType() == null || command.bizId() <= 0
+        if (command == null || command.bizType() == null || command.bizType() == ProductionBizType.vibe_video || command.bizId() <= 0
             || command.requestKey() == null || command.requestKey().isBlank()
             || command.requestKey().length() > 64 || command.expectedRevision() < 0) {
             throw new org.dromara.heron.domain.HeronBusinessException(400, "production_invalid_input",

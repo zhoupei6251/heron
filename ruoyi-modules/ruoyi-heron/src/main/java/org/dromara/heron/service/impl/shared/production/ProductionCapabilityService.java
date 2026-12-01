@@ -35,7 +35,8 @@ public class ProductionCapabilityService {
     public ProductionCapabilitiesVo getCapabilities() {
         ProductionBizType first = ProductionBizType.videoLanes().stream()
             .filter(line -> context.containsBean(line.pipelineBean())).findFirst().orElse(ProductionBizType.news_explainer);
-        return new ProductionCapabilitiesVo(capability(first), capability(ProductionBizType.music_video));
+        return new ProductionCapabilitiesVo(capability(first.admissionLane(properties.isCreativeEngineEnabled())),
+            capability(ProductionBizType.music_video));
     }
 
     ProductionCapabilitiesVo.Capability capability(ProductionBizType line) {

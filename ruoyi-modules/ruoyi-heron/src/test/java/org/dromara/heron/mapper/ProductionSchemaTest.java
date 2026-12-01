@@ -79,7 +79,7 @@ class ProductionSchemaTest extends HeronMysqlTestSupport {
     }
 
     @Test
-    @DisplayName("五条固定业务线已初始化，biz_type 足够容纳最长线名")
+    @DisplayName("新旧生产队列均有容量锁行")
     void lanesSeeded() throws Exception {
         try (Connection connection = dataSource.getConnection();
              Statement statement = connection.createStatement();
@@ -90,7 +90,7 @@ class ProductionSchemaTest extends HeronMysqlTestSupport {
                 lanes.add(result.getString(1));
             }
             assertEquals(
-                List.of("data_board", "knowledge_explainer", "music_video", "news_explainer", "trend_insight"),
+                List.of("data_board", "knowledge_explainer", "music_video", "news_explainer", "trend_insight", "vibe_video"),
                 lanes);
         }
     }

@@ -55,7 +55,7 @@ class CreativeRenderSmokeTest {
             """);
         renderer.checkComposition(run, work, "composition/shots");
         renderer.render(run, work, false, "composition/shots", "composition/shots/s1.mp4");
-        source(run, work, process, "color=c=0x654529:s=1080x1920:r=30:d=1", "composition/shots/s2.mp4", List.of("-c:v", "libx264", "-pix_fmt", "yuv420p"));
+        source(run, work, process, "color=c=0xe9ab63:s=1080x1920:r=30:d=1", "composition/shots/s2.mp4", List.of("-c:v", "libx264", "-pix_fmt", "yuv420p"));
         Path music = work.resolve("test.mp3");
         source(run, work, process, "sine=frequency=340:duration=3", "test.mp3", List.of("-c:a", "libmp3lame"));
         var board = new Storyboard(VideoSpec.VERTICAL_NO_VOICE, List.of(shot("s1", 0, 1000), shot("s2", 1000, 2000)));
@@ -83,8 +83,28 @@ class CreativeRenderSmokeTest {
         // 卡点闸：两个镜头在 1 秒处硬切，实测切换点应落回分镜起点。
         var beat = CreativeBeatCheck.gate(process, run, work, "raw.mp4", List.of(0L, 1000L));
         assertTrue(beat.passed(), beat.reason());
-        assertEquals(1L, beat.measured().get("plannedCuts"));
-        assertEquals(1L, beat.measured().get("matchedCuts"));
+        assertEquals(1, beat.measured().get("plannedCuts"));
+        assertEquals(1, beat.measured().get("matchedCuts"));
+
+        var creativeShot = CreativeSceneCompilerTest.shot(new org.dromara.heron.domain.CreativeSceneSpec.Action(
+            org.dromara.heron.domain.CreativeSceneSpec.Motion.REPLICATE, "seed", 0, 2100, 90));
+        Files.writeString(shotDir.resolve("tokens.css"), Files.readString(composition.resolve("tokens.css"))
+            + "\n:root{--bg:#141c2c;--fg:#f4e6ca;--accent:#f2a35a}\n");
+        Files.writeString(shotDir.resolve("index.html"), CreativeSceneCompiler.compile(creativeShot).html());
+        renderer.checkComposition(run, work, "composition/shots");
+        renderer.render(run, work, false, "composition/shots", "composition/shots/s1.mp4");
+        var shots = List.of(shot("s1", 0, 3000, "wipe"), shot("s2", 3000, 4000));
+        renderer.writeSilentAudio(run, work, composition.resolve("narration.mp3"), 4);
+        Files.delete(composition.resolve("index.motion.json"));
+        Files.writeString(composition.resolve("index.html"), CreativeTimeline.html(shots, 4000));
+        renderer.checkComposition(run, work, "composition");
+        renderer.render(run, work, false, "composition", "scene-wipe.mp4");
+        assertEquals(4, renderer.probeDuration(run, work.resolve("scene-wipe.mp4")), .05);
+        var snapshot = process.run(run, new ProductionProcessBo("ffmpeg", List.of("-y", "-v", "error", "-ss", "3",
+            "-i", "scene-wipe.mp4", "-frames:v", "1", "wipe.png"), work, Duration.ofSeconds(30)));
+        assertEquals(0, snapshot.exitCode(), snapshot.stderr());
+        int pixel = javax.imageio.ImageIO.read(work.resolve("wipe.png").toFile()).getRGB(540, 960);
+        assertTrue((pixel >> 16 & 255) < 45, "切点中间应是遮罩，R=" + (pixel >> 16 & 255));
     }
 
     private static void source(ProductionRunVo run, Path work, ProductionProcessService processes, String filter, String output,
@@ -97,6 +117,11 @@ class CreativeRenderSmokeTest {
     }
 
     private static ShotPlan shot(String id, int start, int end) {
-        return new ShotPlan(id, start, end, "测试", List.of(), List.of(), "字幕测试", "构图", List.of(), "固定", "切换", List.of(), List.of(), List.of(), "w1");
+        return shot(id, start, end, "cut");
+    }
+
+    private static ShotPlan shot(String id, int start, int end, String transition) {
+        return new ShotPlan(id, start, end, "测试", List.of(), List.of(), "字幕测试", "构图", List.of(), "固定",
+            transition, List.of(), List.of(), List.of(), "w1");
     }
 }

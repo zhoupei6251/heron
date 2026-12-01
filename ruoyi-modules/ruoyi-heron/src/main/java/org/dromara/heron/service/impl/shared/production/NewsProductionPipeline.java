@@ -223,7 +223,7 @@ public class NewsProductionPipeline {
 
     private NewsDirectorExecutionStage directorExecutionStage() {
         return new NewsDirectorExecutionStage(shotDirector, qualityReviewer, processes, artifacts,
-            properties, renderStage());
+            properties, renderStage(), treatmentDirector == null ? null : treatmentDirector.creativeDirector());
     }
 
     private NewsQualityStage qualityStage() {
@@ -259,6 +259,21 @@ public class NewsProductionPipeline {
         return lanes::knowledgeExplainer;
     }
 
+    /** 统一入口按冻结来源选择取证和内容校验，然后进入同一创意交付。 */
+    public IProductionPipeline vibeVideo() {
+        return run -> {
+            JsonNode snapshot = frozenInput(run);
+            var source = ProductionBizType.fromKind(snapshot.path("kind").asString(""));
+            if (run.bizType() != ProductionBizType.vibe_video
+                || !source.kind().equals(snapshot.path("kind").asString(""))
+                || !NewsProductionDomain.sourceTypeOf(source, snapshot.path("evidence")).equals(snapshot.path("sourceType").asString(""))
+                || !CreativeDirector.MODE.equals(snapshot.path("creativeMode").asString(""))) {
+                throw new HeronBusinessException(409, "news_line_conflict", "统一产线缺少相符的冻结来源或创作协议");
+            }
+            return lanes.execute(run, source, begin(run, source, snapshot));
+        };
+    }
+
     record LaneInput(JsonNode snapshot, ProfileRegistry.Profile profile, List<ProductionGate> gates) { }
 
     record DataInput(DatasetFetchService.Result fetched, JsonNode dataset, boolean digest, EditorialStory story) { }
@@ -268,6 +283,10 @@ public class NewsProductionPipeline {
         if (run.bizType() != expected || !expected.kind().equals(input.path("kind").asString(""))) {
             throw new HeronBusinessException(409, "news_line_conflict", "执行器与冻结产线不一致：" + expected);
         }
+        return begin(run, expected, input);
+    }
+
+    private LaneInput begin(ProductionRunVo run, ProductionBizType expected, JsonNode input) {
         JsonNode locked = input.path("assets");
         ProfileRegistry.Profile profile = locked.has("profileId")
             ? new ProfileRegistry(properties).load(expected, locked.path("profileId").asString(""), locked.path("voiceKey").asString(""))
@@ -304,7 +323,7 @@ public class NewsProductionPipeline {
         JsonNode script = JSON.readTree(review.script);
         lane.gates().add(contractGate(script, evidence == null ? null : evidence.dataset(), evidence != null));
         if (evidence == null) {
-            lane.gates().add(evidenceGate(script));
+            lane.gates().add(evidenceGate(script, lane.snapshot()));
         }
         return script;
     }

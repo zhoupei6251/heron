@@ -72,7 +72,13 @@
         "evidenceRefs": {"$ref": "#/$defs/strings", "minItems": 1}, "storyBeatRefs": {"$ref": "#/$defs/strings", "minItems": 1},
         "actions": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["timeMs", "description"]}},
         "soundCues": {"type": "array", "maxItems": 2, "items": {"type": "object", "required": ["timeMs", "assetRef"]}},
-        "recipeRefs": {"$ref": "#/$defs/strings"}, "assetRefs": {"$ref": "#/$defs/strings"}
+        "recipeRefs": {"$ref": "#/$defs/strings"}, "assetRefs": {"$ref": "#/$defs/strings"},
+        "world": {"type": "string"},
+        "scene": {"type": ["object", "null"], "required": ["light", "entities", "actions"], "properties": {
+          "light": {"enum": ["SIDE", "TOP", "BACK"]},
+          "entities": {"type": "array", "minItems": 1, "maxItems": 8, "items": {"type": "object", "required": ["id", "shape", "x", "y", "width", "height", "tone", "material"]}},
+          "actions": {"type": "array", "minItems": 1, "maxItems": 12, "items": {"type": "object", "required": ["motion", "target", "event", "durationMs", "amount"]}}
+        }}
       }
     },
     "scene": {
@@ -84,7 +90,9 @@
       "properties": {
         "verdict": {"enum": ["PASS", "REPAIR", "REJECT"]}, "score": {"type": ["number", "null"], "minimum": 0, "maximum": 100},
         "findings": {"type": "array", "items": {"type": "object", "required": ["code", "severity", "description", "evidence"]}},
-        "repairTargets": {"$ref": "#/$defs/strings"}
+        "repairTargets": {"$ref": "#/$defs/strings"},
+        "samples": {"type": "array", "items": {"type": "object", "required": ["shotId", "atMs"], "properties": {"shotId": {"type": "string"}, "atMs": {"$ref": "#/$defs/ms"}}}},
+        "dimensions": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0, "maximum": 100}}
       }
     }
   }

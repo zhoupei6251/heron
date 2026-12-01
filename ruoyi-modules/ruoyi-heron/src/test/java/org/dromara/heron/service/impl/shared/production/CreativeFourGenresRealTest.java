@@ -31,9 +31,8 @@ import static org.mockito.Mockito.*;
 /**
  * 多题材真实生产（数学/心理/历史/经济/AI）：真音乐量测、真分镜、真镜头 Agent、真渲染与混音。
  *
- * <p>只在显式提供真实模型凭据时运行（{@code HERON_REAL_MODEL_KEY}）；缺凭据按既有约定跳过，
- * 不静默改用固定稿冒充自主创作。视觉审片由固定的合格裁决替身，避免四题材验收被一次审片波动拖停，
- * 镜头是否真的渲染、时长是否对齐、黑场/冻结是否为零仍由真实命令判定。
+ * <p>需要真实模型凭据（{@code HERON_REAL_MODEL_KEY}）。视觉审片默认使用真实模型，
+ * 只有显式设置 {@code HERON_REAL_VISION=off} 才运行替身冒烟并输出 smoke 文件。
  */
 @Tag("real")
 class CreativeFourGenresRealTest {
@@ -65,10 +64,8 @@ class CreativeFourGenresRealTest {
         }
         String base = System.getenv().getOrDefault("HERON_REAL_MODEL_BASE", "https://api.commandcode.ai/provider/v1");
         // 验收默认开真审片：没有模型看画面时审美问题一律 PASS，等于画面没人把关。HERON_REAL_VISION=off 可退回替身。
-        String vision = System.getenv().getOrDefault("HERON_REAL_VISION", model);
-        if ("off".equalsIgnoreCase(vision)) {
-            vision = "";
-        }
+        String visionSetting = System.getenv().getOrDefault("HERON_REAL_VISION", model);
+        String vision = "off".equalsIgnoreCase(visionSetting) ? "" : visionSetting;
         var modelConfig = new java.util.HashMap<String, Object>(java.util.Map.of(
             "heron.model.base-url", base, "heron.model.name", model, "heron.model.api-key", key));
         if (!vision.isBlank()) {
@@ -103,20 +100,27 @@ class CreativeFourGenresRealTest {
         if (vision.isBlank()) {
             reviewer = mock(org.dromara.heron.service.impl.shared.quality.QualityReviewer.class);
             when(reviewer.reviewCreativeFrames(any(), anyString(), anyString(), any(Path.class)))
-                .thenReturn("{\"verdict\":\"PASS\",\"score\":85,\"findings\":[]}");
+                .thenReturn("""
+                    {"verdict":"PASS","dimensions":{"visualEvent":85,"composition":85,"continuity":85,"pacing":85},
+                    "hard":[],"findings":[],"repairTargets":[]}
+                    """);
         } else {
             // 配置了视觉模型就用真审片；未配置才退化为固定裁决，并在验收输出里标注。
             reviewer = new org.dromara.heron.service.impl.shared.quality.QualityReviewer(client);
         }
-        var scenes = new CreativeScenes(agent, reviewer, render, audio,
-            repo.resolve("data/creative-knowledge"), true);
         var director = new CreativeDirector(client);
+        var scenes = new CreativeScenes(agent, reviewer, render, audio,
+            repo.resolve("data/creative-knowledge"), true, director);
         var beats = new BeatAnalysis(processes);
 
         String filter = System.getenv().getOrDefault("HERON_GENRE_FILTER", "");
         boolean fresh = "1".equals(System.getenv("HERON_ACCEPTANCE_FRESH"));
         Path bgmDir = repo.resolve("data/audio/bgm");
-        for (var genre : GENRES.stream().filter(item -> filter.isBlank() || filter.contains(item.name())).toList()) {
+        var selected = GENRES.stream().filter(item -> filter.isBlank() || List.of(filter.split("[, ]+")).contains(item.name())).toList();
+        assertFalse(selected.isEmpty(), "未命中验收题材：" + filter);
+        assertAll("真实题材验收", selected.stream().map(genre -> (org.junit.jupiter.api.function.Executable) () -> {
+            long started = System.nanoTime();
+            System.out.println("GENRE_START[" + genre.name() + "]=vision=" + (vision.isBlank() ? "stub" : vision));
             // 同一条生产上下文贯穿一个题材：固定 runToken 才能跨轮复用已通过的镜头；FRESH=1 时换新目录。
             var run = run(genre, fresh);
             Path work = artifacts.prepareWorkDirectory(run);
@@ -148,12 +152,31 @@ class CreativeFourGenresRealTest {
             render.writeSilentAudio(run, work, composition.resolve("narration.mp3"),
                 plan.music().body().durationMs() / 1000.0);
             var produced = scenes.produce(run, work, composition, plan, null, bgm.file(), null, subtitles);
-            render.render(run, work, false, "composition", "raw.mp4");
+            scenes.renderCreative(run, work, "composition", "raw.mp4");
             var mixed = audio.mixAndTag(run, work, CreativeTimeline.spans(plan.storyboard().body()).getLast(),
                 null, subtitles, bgm, true);
             Path finalFile = mixed.finalFile();
-            Path report = work.resolve("acceptance-" + genre.name() + ".mp4");
-            Files.copy(finalFile, report, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            var shots = plan.storyboard().body().shots();
+            var samples = CreativeReview.filmSamples(shots, plan.music().body().durationMs(), 6);
+            Path sheet = work.resolve("acceptance-sheet.png");
+            var finalReview = scenes.finalReview(run, plan, render.contactSheet(run, work, finalFile, sheet, samples), samples);
+            var repairs = new java.util.ArrayList<Artifact<QualityReport>>();
+            for (int round = 1; round <= CreativeScenes.GROUP_ROUNDS && finalReview.verdict() == Verdict.REPAIR; round++) {
+                var batch = scenes.repairGroups(run, work, composition, plan, null, produced, finalFile, round);
+                repairs.addAll(batch.reviews());
+                if (batch.replaced() == 0) {
+                    break;
+                }
+                scenes.renderCreative(run, work, "composition", "raw.mp4");
+                finalFile = audio.mixAndTag(run, work, CreativeTimeline.spans(plan.storyboard().body()).getLast(),
+                    null, subtitles, bgm, true).finalFile();
+                finalReview = scenes.finalReview(run, plan, render.contactSheet(run, work, finalFile, sheet, samples), samples);
+            }
+            Files.writeString(work.resolve("acceptance-qa.json"), JSON.writeValueAsString(Map.of(
+                "vision", vision.isBlank() ? "stub" : vision, "elapsedMs", (System.nanoTime() - started) / 1_000_000,
+                "scenes", produced.scenes(), "reviews", produced.reviews(), "repairs", repairs, "finalReview", finalReview)));
+            CreativeScenes.requirePass(finalReview);
+            CreativeBeatCheck.gate(processes, run, work, "final.mp4", CreativeTimeline.hardCuts(shots));
             double seconds = render.probeDuration(run, finalFile);
             assertTrue(seconds >= 60 && seconds <= 90, genre.name() + " 成片时长不在 60–90 秒：" + seconds);
             assertTrue(render.aigcMetadataGate(run, finalFile).passed());
@@ -161,9 +184,12 @@ class CreativeFourGenresRealTest {
                 work, "final.mp4", seconds);
             assertTrue(signal.black().isEmpty(), genre.name() + " 存在黑场");
             assertTrue(produced.scenes().size() >= 2, genre.name() + " 镜头数过少");
-            System.out.println("REAL_VIDEO[" + genre.name() + "]=" + report + " shots=" + produced.scenes().size()
-                + " bpm=" + plan.music().body().bpm());
-        }
+            Path report = work.resolve((vision.isBlank() ? "smoke-" : "acceptance-") + genre.name() + ".mp4");
+            Files.copy(finalFile, report, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            System.out.println((vision.isBlank() ? "SMOKE_VIDEO[" : "REAL_VIDEO[") + genre.name() + "]=" + report
+                + " shots=" + produced.scenes().size() + " bpm=" + plan.music().body().bpm()
+                + " elapsedMs=" + (System.nanoTime() - started) / 1_000_000 + " score=" + finalReview.score());
+        }));
     }
 
     private static org.springframework.beans.factory.ObjectProvider<io.agentscope.core.model.Model> modelProvider(
@@ -186,7 +212,7 @@ class CreativeFourGenresRealTest {
         // runToken 必须是 UUID；按题材名生成稳定 UUID，才能跨轮复用同一工作目录。
         String token = fresh ? UUID.randomUUID().toString()
             : UUID.nameUUIDFromBytes(("heron-acceptance-" + genre.name()).getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
-        return new ProductionRunVo(8000L, ProductionBizType.knowledge_explainer, 20L, 6L, 1, token,
+        return new ProductionRunVo(8000L, ProductionBizType.vibe_video, 20L, 6L, 1, token,
             "{\"topic\":\"" + genre.topic() + "\"}");
     }
 

@@ -98,7 +98,7 @@ class SoundCueMixerRenderTest {
                 "旁白场景 " + scene.sceneId() + " 加音效后 " + segment.integratedLufs() + " LUFS，不在目标范围");
         }
 
-        Path bgm = repo().resolve("data/audio/bgm/stereotype-news.mp3");
+        Path bgm = repo().resolve("data/audio/bgm/ruo-ru-chu-jian.mp3");
         NewsNarrationTiming.Span closing = new NewsNarrationTiming.Span("closing-slot", 2_000, 3_000, false);
         String envelope = NewsProductionPipeline.bgmEnvelope(closing);
         AudioLoudness.Measurement bgmMeasured = measure(

@@ -378,7 +378,9 @@ public final class NewsDeliveryOrchestrator {
                 shots = DirectorPipeline.storyboard(renderScript, dataset, images, timeline, profile, null);
             }
         }
-        List<DirectorVisualRework.Sample> samples = shots.isEmpty() ? List.of() : DirectorVisualRework.samples(shots, SHEET_TILES);
+        List<DirectorVisualRework.Sample> samples = vibe
+            ? CreativeReview.filmSamples(creativePlan.storyboard().body().shots(), creativePlan.music().body().durationMs(), SHEET_TILES)
+            : shots.isEmpty() ? List.of() : DirectorVisualRework.samples(shots, SHEET_TILES);
         if (profile == null) {
             timeComposition(composition, timeline, audioSeconds);
         } else if (!vibe) {
@@ -387,9 +389,14 @@ public final class NewsDeliveryOrchestrator {
                 directorExecutionStage.composeAgentShots(run, composition, profile, renderScript, dataset, shots, treatment, beats);
             }
         }
-        JsonNode check = renderStage.checkComposition(run, work, COMPOSITION_DIR);
         long renderStartedAt = System.nanoTime();
-        renderStage.render(run, work, profile == null, COMPOSITION_DIR, RAW_FILE);
+        JsonNode check;
+        if (vibe) {
+            check = creativeScenes.renderCreative(run, work, COMPOSITION_DIR, RAW_FILE);
+        } else {
+            check = renderStage.checkComposition(run, work, COMPOSITION_DIR);
+            renderStage.render(run, work, profile == null, COMPOSITION_DIR, RAW_FILE);
+        }
         long renderMs = (System.nanoTime() - renderStartedAt) / 1_000_000L;
         gates.add(renderGate(work.resolve(RAW_FILE), renderMs, audioSeconds));
         int[] canvas = profile == null ? templateSize(templateDir) : new int[]{profile.width(), profile.height()};
@@ -406,24 +413,27 @@ public final class NewsDeliveryOrchestrator {
         Path sheet = renderStage.contactSheet(run, work, finalFile, work.resolve(SHEET_FILE), samples);
         gates.add(visualGate(check, sheet));
         gates.add(renderStage.videoSignalGate(run, work, finalFile));
-        NewsCover.Result cover = newsProperties.getCover().isEnabled()
-            ? NewsCover.create(processes, run, work, finalFile, canvas[0], canvas[1], timeline.get(0)) : null;
-        if (cover != null) {
-            gates.add(cover.gate());
-        }
         gates.add(aigcVisibleGate(check, composition));
         CreativeContracts.Artifact<CreativeContracts.QualityReport> creativeReview = null;
         List<CreativeContracts.Artifact<CreativeContracts.QualityReport>> creativeRepairs = List.of();
         if (vibe) {
-            var report = creativeScenes.finalReview(run, creativePlan, sheet);
-            List<CreativeContracts.Artifact<CreativeContracts.QualityReport>> repairs = List.of();
-            for (int round = 1; round <= CreativeScenes.GROUP_ROUNDS && report.verdict() != CreativeContracts.Verdict.PASS; round++) {
-                // 整片不合格：按镜头组定位返工后整片重渲复检，只重拍被指出的镜头。
+            var report = creativeScenes.finalReview(run, creativePlan, sheet, samples);
+            var repairs = new java.util.ArrayList<CreativeContracts.Artifact<CreativeContracts.QualityReport>>();
+            int repairRounds = 0;
+            for (int round = 1; round <= CreativeScenes.GROUP_ROUNDS && report.verdict() == CreativeContracts.Verdict.REPAIR; round++) {
                 stages.beginStage(run, "creative-repair", 82);
-                repairs = new java.util.ArrayList<>(repairs);
-                repairs.addAll(creativeScenes.repairGroups(run, work, composition, creativePlan, dataset,
-                    produced.scenes(), produced.sources(), report, finalFile));
-                renderStage.render(run, work, false, COMPOSITION_DIR, RAW_FILE);
+                CreativeScenes.RepairBatch batch;
+                try {
+                    batch = creativeScenes.repairGroups(run, work, composition, creativePlan, dataset, produced, finalFile, round);
+                } catch (IOException e) {
+                    throw new HeronBusinessException(503, "creative_scene_io", "无法保存镜头组返工产物", e);
+                }
+                repairRounds++;
+                repairs.addAll(batch.reviews());
+                if (batch.replaced() == 0) {
+                    break;
+                }
+                creativeScenes.renderCreative(run, work, COMPOSITION_DIR, RAW_FILE);
                 var again = audioStage.mixAndTag(run, work, timeline.getLast(), sound.bed(), burnedSubtitles, bgmPick, true);
                 finalFile = again.finalFile();
                 gates.add(again.gate());
@@ -433,7 +443,7 @@ public final class NewsDeliveryOrchestrator {
                 gates.add(renderStage.aigcMetadataGate(run, finalFile));
                 sheet = renderStage.contactSheet(run, work, finalFile, work.resolve(SHEET_FILE), samples);
                 gates.add(renderStage.videoSignalGate(run, work, finalFile));
-                report = creativeScenes.finalReview(run, creativePlan, sheet);
+                report = creativeScenes.finalReview(run, creativePlan, sheet, samples);
             }
             if (report.verdict() != CreativeContracts.Verdict.PASS) {
                 throw new HeronBusinessException(409, "failed_quality", "整片与镜头组返工后仍未通过："
@@ -443,9 +453,14 @@ public final class NewsDeliveryOrchestrator {
                 produced.scenes().stream().map(CreativeContracts.Artifact::id).toList());
             creativeRepairs = repairs;
             gates.add(CreativeBeatCheck.gate(processes, run, work, FINAL_FILE,
-                creativePlan.storyboard().body().shots().stream().map(shot -> (long) shot.startMs()).toList()));
+                CreativeTimeline.hardCuts(creativePlan.storyboard().body().shots())));
             gates.add(new ProductionGate("creative_qa", "creative.json#finalReview", "逐镜、开头及整片联系表审片通过",
-                Map.of("shots", produced.scenes().size(), "score", report.score(), "repairRounds", repairs.size())));
+                Map.of("shots", produced.scenes().size(), "score", report.score(), "repairRounds", repairRounds)));
+        }
+        NewsCover.Result cover = newsProperties.getCover().isEnabled()
+            ? NewsCover.create(processes, run, work, finalFile, canvas[0], canvas[1], timeline.get(0)) : null;
+        if (cover != null) {
+            gates.add(cover.gate());
         }
         gates.sort((left, right) -> left.gate().compareTo(right.gate()));
 

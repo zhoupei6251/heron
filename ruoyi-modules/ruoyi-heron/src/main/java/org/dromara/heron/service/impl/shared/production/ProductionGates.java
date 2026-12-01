@@ -207,18 +207,25 @@ public final class ProductionGates {
         return new ProductionGate("evidence", "dataset.json:source_url", "数据集出处由快照覆盖，不信模型自述", measured);
     }
 
-    static ProductionGate evidenceGate(JsonNode script) {
+    static ProductionGate evidenceGate(JsonNode script, JsonNode input) {
         String url = script.path("source_url").asString("");
         String fetchedAt = script.path("fetched_at").asString("");
         String sha = script.path("body_sha256").asString("");
-        if (!url.matches("https?://\\S{1,2047}") || fetchedAt.isBlank() || !sha.matches("[0-9a-f]{64}")) {
+        boolean manual = "manual_topic".equals(input.path("sourceType").asString(""));
+        boolean sourceMatches = url.matches("https?://\\S{1,2047}");
+        if (manual) {
+            var evidence = FrozenArticleService.manualBody(input);
+            sourceMatches = evidence.url().equals(url) && evidence.htmlSha256().equals(sha)
+                && evidence.fetchedAt().toString().equals(fetchedAt);
+        }
+        if (!sourceMatches || fetchedAt.isBlank() || !sha.matches("[0-9a-f]{64}")) {
             throw new HeronBusinessException(409, "news_evidence_missing", "出处三字段不完整，不能出片");
         }
         Map<String, Object> measured = new TreeMap<>();
         measured.put("bodySha", true);
         measured.put("fetchedAt", true);
         measured.put("sourceUrl", true);
-        return new ProductionGate("evidence", "script.source_url", "出处由抓取覆盖，不信模型自述", measured);
+        return new ProductionGate("evidence", "script.source_url", manual ? "出处与冻结的手工摘要相符" : "出处由抓取覆盖，不信模型自述", measured);
     }
 
     public static ProductionGate soundCueGate(SoundCue.Check check) {

@@ -6,12 +6,10 @@ import org.dromara.heron.agentscope.agent.ShotDirectorAgent;
 import org.dromara.heron.agentscope.research.ResearchBudget;
 import org.dromara.heron.agentscope.toolkit.ShotRenderTools;
 import org.dromara.heron.domain.HeronBusinessException;
-import org.dromara.heron.domain.bo.ProductionProcessBo;
 import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.service.impl.shared.media.SubtitleBurn;
 import org.dromara.heron.service.impl.shared.quality.QualityReviewer;
 import org.dromara.heron.service.impl.shared.quality.VideoSignalCheck;
-import org.dromara.heron.service.impl.shared.support.ModelJson;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -21,11 +19,9 @@ import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 import static org.dromara.heron.domain.CreativeContracts.*;
 import static org.dromara.heron.service.impl.shared.production.DeliveryFiles.*;
@@ -38,7 +34,9 @@ final class CreativeScenes {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final java.util.regex.Pattern HEX = java.util.regex.Pattern.compile("#[0-9a-fA-F]{6}\\b");
     static final int OPENING_MS = 12_000;
-    private static final int ATTEMPTS = 6;
+    private static final int ATTEMPTS = 3;
+    /** Chromium 的内存峰值与模型并发分开控制。 */
+    private static final java.util.concurrent.Semaphore SHOT_RENDER_SLOT = new java.util.concurrent.Semaphore(1, true);
     /** 整片不合格时允许的镜头组返工轮次：只重拍被指出的镜头，不再从头创作。 */
     static final int GROUP_ROUNDS = 2;
     /** 镜头数超过此值时按组审片，一张联系表覆盖太多镜会看不清问题。 */
@@ -50,6 +48,10 @@ final class CreativeScenes {
     private final Path references;
     /** 逐镜续跑：已通过检查的镜头带 manifest 落盘，重跑时复用，只有失败镜头重新创作。 */
     private final boolean resume;
+    /** 可选的场景修订器：声明式镜头审片不过时，先让它按意见改一版，再考虑退回 HTML。 */
+    private final CreativeDirector sceneDirector;
+    /** 同一任务的外部进程共享监护身份文件，模型生成可并行，媒体工具必须串行。 */
+    private final java.util.concurrent.locks.ReentrantLock taskProcess = new java.util.concurrent.locks.ReentrantLock();
 
     CreativeScenes(ShotDirectorAgent agent, QualityReviewer reviewer, NewsRenderStage render,
                    NewsAudioStage audio, Path references) {
@@ -58,12 +60,18 @@ final class CreativeScenes {
 
     CreativeScenes(ShotDirectorAgent agent, QualityReviewer reviewer, NewsRenderStage render,
                    NewsAudioStage audio, Path references, boolean resume) {
+        this(agent, reviewer, render, audio, references, resume, null);
+    }
+
+    CreativeScenes(ShotDirectorAgent agent, QualityReviewer reviewer, NewsRenderStage render,
+                   NewsAudioStage audio, Path references, boolean resume, CreativeDirector sceneDirector) {
         this.agent = agent;
         this.reviewer = reviewer;
         this.render = render;
         this.audio = audio;
         this.references = references;
         this.resume = resume;
+        this.sceneDirector = sceneDirector;
     }
 
     record Result(List<Artifact<SceneManifest>> scenes, List<Artifact<QualityReport>> reviews, Map<String, String> sources,
@@ -92,41 +100,80 @@ final class CreativeScenes {
             tokens += "\n:root{--bg:" + colors.get(0) + ";--fg:" + colors.get(1) + ";--accent:" + colors.get(2) + ";}\n";
         }
         Files.writeString(dir.resolve("tokens.css"), tokens);
-        // 单镜校验/渲染放进独立项目目录：同一目录同时有 s1.html 与 index.html 会被判为多个根组合。
-        Path stage = dir.resolve("_stage");
-        Files.createDirectories(stage.resolve("fonts"));
-        Files.createDirectories(stage.resolve("vendor"));
-        Files.copy(dir.resolve(ProfileRegistry.FONT), stage.resolve(ProfileRegistry.FONT),
-            java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-        Files.copy(dir.resolve(ProfileRegistry.GSAP), stage.resolve(ProfileRegistry.GSAP),
-            java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-        Files.writeString(stage.resolve("tokens.css"), tokens);
+        // 候选镜头在 composition 外独立渲染，通过技术与视觉审片后才进入整片时间轴。
         var storyboard = plan.storyboard();
         List<ShotPlan> shots = storyboard.body().shots();
         List<Artifact<SceneManifest>> scenes = new ArrayList<>();
         List<Artifact<QualityReport>> reviews = new ArrayList<>();
         Map<String, String> sources = new LinkedHashMap<>();
-        Path opening = null;
-        for (ShotPlan shot : shots) {
-            // 每个镜头按自己所属的色彩世界取色：全片一套色板时，十几个镜头看起来是同一张底图在换贴纸。
-            var scene = produceShot(run, work, dir, shot, plan, dataset, withWorld(tokens, plan, shot), reviews);
-            scenes.add(scene);
-            sources.put(shot.shotId(), Files.readString(dir.resolve(shot.shotId() + ".html")));
-            if (opening == null && shot.endMs() >= OPENING_MS) {
-                compose(composition, shots, OPENING_MS);
-                render.checkComposition(run, work, COMPOSITION_DIR);
-                render.render(run, work, false, COMPOSITION_DIR, "opening-raw.mp4");
-                opening = audio.mixOpening(run, work, OPENING_MS, music, sfx, subtitles);
-                Path sheet = sheet(run, work, opening, work.resolve("opening.png"), OPENING_MS);
-                var result = review(run, "opening", storyboard.id(), plan, shots.stream().filter(s -> s.startMs() < OPENING_MS).toList(), sheet);
-                reviews.add(freeze("QualityReport", result, ProductionGates.sha256(sheet), scenes.stream().map(Artifact::id).toList()));
-                requirePass(result);
+        var previewShots = shots.stream().filter(shot -> shot.startMs() < OPENING_MS).toList();
+        for (ShotPlan shot : previewShots) {
+            completeShot(run, work, dir, shot, plan, dataset, withWorld(tokens, plan, shot))
+                .collect(scenes, reviews, sources);
+        }
+        compose(composition, previewShots, OPENING_MS);
+        renderCreative(run, work, COMPOSITION_DIR, "opening-raw.mp4");
+        Path opening = audio.mixOpening(run, work, OPENING_MS, music, sfx, subtitles);
+        var samples = previewShots.size() <= GROUP_SIZE ? CreativeReview.samples(previewShots, 0, OPENING_MS, 3)
+            : CreativeReview.filmSamples(previewShots, OPENING_MS, 6);
+        Path sheet = render.contactSheet(run, work, opening, work.resolve("opening.png"), samples, 3,
+            Math.max(1, Math.ceilDiv(samples.size(), 3)), 280);
+        var result = review(run, "opening", storyboard.id(), plan, previewShots, sheet, samples);
+        reviews.add(freeze("QualityReport", result, ProductionGates.sha256(sheet), scenes.stream().map(Artifact::id).toList()));
+        requirePass(result);
+
+        List<ShotPlan> tail = shots.subList(previewShots.size(), shots.size());
+        // tokens 在上面按片级色板和字体拼接过，不是 effectively final；并行任务要用拼接后的那一份。
+        String filmTokens = tokens;
+        if (!tail.isEmpty()) {
+            try (var pool = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+                try {
+                    var pending = tail.stream().map(shot -> pool.submit(() ->
+                        completeShot(run, work, dir, shot, plan, dataset, withWorld(filmTokens, plan, shot)))).toList();
+                    for (var future : pending) {
+                        awaitShot(future).collect(scenes, reviews, sources);
+                    }
+                } finally {
+                    pool.shutdownNow();
+                }
             }
         }
         compose(composition, shots, plan.music().body().durationMs());
         Files.writeString(composition.resolve("storyboard.json"), JSON.writeValueAsString(storyboard));
         // 整片与镜头组审片延后到成片混音后（finalReview / repairGroups），这里只交付镜头。
-        return new Result(List.copyOf(scenes), List.copyOf(reviews), Map.copyOf(sources), opening);
+        return new Result(scenes, List.copyOf(reviews), sources, opening);
+    }
+
+    private record CompletedShot(Artifact<SceneManifest> manifest, String source, List<Artifact<QualityReport>> reviews) {
+        void collect(List<Artifact<SceneManifest>> manifests, List<Artifact<QualityReport>> allReviews,
+                     Map<String, String> sources) {
+            manifests.add(manifest);
+            allReviews.addAll(reviews);
+            sources.put(manifest.body().shotId(), source);
+        }
+    }
+
+    private CompletedShot completeShot(ProductionRunVo run, Path work, Path dir, ShotPlan shot,
+                                       CreativeDirector.Plan plan, JsonNode dataset, String tokens) throws IOException {
+        var reviews = new ArrayList<Artifact<QualityReport>>();
+        var manifest = produceShot(run, work, dir, shot, plan, dataset, tokens, reviews);
+        return new CompletedShot(manifest, Files.readString(dir.resolve(shot.shotId() + ".html")), reviews);
+    }
+
+    private static CompletedShot awaitShot(java.util.concurrent.Future<CompletedShot> future) throws IOException {
+        try {
+            return future.get();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new HeronBusinessException(409, "creative_render_interrupted", "等待镜头时任务已取消", e);
+        } catch (java.util.concurrent.ExecutionException e) {
+            switch (e.getCause()) {
+                case IOException io -> throw io;
+                case RuntimeException runtime -> throw runtime;
+                case Error error -> throw error;
+                default -> throw new IOException("并行镜头未完成", e.getCause());
+            }
+        }
     }
 
     /** 本镜色彩世界的一句话说明：不给它，镜头导演就退回"浅底 + 小元素"的默认画法。 */
@@ -199,7 +246,7 @@ final class CreativeScenes {
     private Artifact<SceneManifest> produceShot(ProductionRunVo run, Path work, Path dir, ShotPlan shot,
                                                 CreativeDirector.Plan plan, JsonNode dataset, String tokens,
                                                 List<Artifact<QualityReport>> reviews) throws IOException {
-        Artifact<SceneManifest> resumed = resumeShot(run, dir, shot, reviews);
+        Artifact<SceneManifest> resumed = resumeShot(run, dir, shot, plan, tokens, reviews);
         if (resumed != null) {
             return resumed;
         }
@@ -207,14 +254,12 @@ final class CreativeScenes {
         for (int attempt = 1; attempt <= ATTEMPTS; attempt++) {
             try {
                 Artifact<SceneManifest> manifest = attemptShot(run, work, dir, shot, plan, dataset, tokens, feedback, attempt, reviews);
-                // 只缓存已审片通过的镜头；失败尝试不落 manifest，下一轮仍会重拍。
-                writeArtifact(dir.resolve(shot.shotId() + ".manifest.json"), manifest);
-                if (!reviews.isEmpty()) {
-                    writeArtifact(dir.resolve(shot.shotId() + ".review.json"), reviews.getLast());
-                }
+                publishShot(work, dir, shot, manifest, reviews.getLast());
                 return manifest;
             } catch (HeronBusinessException e) {
-                if (Thread.currentThread().isInterrupted() || "creative_shot_rejected".equals(e.getCode())) {
+                // 只有任务取消才立刻中止。视觉 REJECT 也是可修的：审片员对“主体过小”“画面静止”
+                // 这类硬伤同样给 REJECT，直接终止等于一次判死，返工预算根本没机会用。
+                if (Thread.currentThread().isInterrupted()) {
                     throw e;
                 }
                 feedback = e.getMessage();
@@ -232,8 +277,8 @@ final class CreativeScenes {
      * 已通过的镜头直接复用：manifest、HTML、MP4 三者一致且时长未漂移才认。
      * 任何一项对不上就丢弃缓存重拍，避免把旧画面当成这一版分镜的产物。
      */
-    private Artifact<SceneManifest> resumeShot(ProductionRunVo run, Path dir, ShotPlan shot,
-                                               List<Artifact<QualityReport>> reviews) {
+    private Artifact<SceneManifest> resumeShot(ProductionRunVo run, Path dir, ShotPlan shot, CreativeDirector.Plan plan,
+                                               String tokens, List<Artifact<QualityReport>> reviews) {
         if (!resume) {
             return null;
         }
@@ -241,22 +286,26 @@ final class CreativeScenes {
         Path reviewFile = dir.resolve(shot.shotId() + ".review.json");
         Path html = dir.resolve(shot.shotId() + ".html");
         Path clip = dir.resolve(shot.shotId() + ".mp4");
-        if (!Files.isRegularFile(manifestFile) || !Files.isRegularFile(html) || !Files.isRegularFile(clip)) {
+        if (!Files.isRegularFile(manifestFile) || !Files.isRegularFile(reviewFile)
+            || !Files.isRegularFile(html) || !Files.isRegularFile(clip)) {
             return null;
         }
         try {
             Artifact<SceneManifest> manifest = readArtifact(manifestFile, SceneManifest.class);
+            Artifact<QualityReport> review = readArtifact(reviewFile, QualityReport.class);
             boolean intact = shot.shotId().equals(manifest.body().shotId())
                 && "rendered".equals(manifest.body().renderStatus())
                 && manifest.body().codeHash().equals(ProductionGates.sha256(html))
+                && manifest.parentArtifactIds().equals(List.of(plan.storyboard().id()))
+                && intact(manifest, sceneInput(tokens, brief(plan, List.of(shot)), clip))
+                && review.parentArtifactIds().equals(List.of(manifest.id()))
+                && review.body().verdict() == Verdict.PASS && !review.body().dimensions().isEmpty()
                 && Math.abs(render.probeDuration(run, clip) - (shot.endMs() - shot.startMs()) / 1000.0) <= .05;
             if (!intact) {
                 discardResume(manifestFile, reviewFile);
                 return null;
             }
-            if (Files.isRegularFile(reviewFile)) {
-                reviews.add(readArtifact(reviewFile, QualityReport.class));
-            }
+            reviews.add(review);
             log.info("创意镜头续跑：version={} shot={} attempt={}", run.versionId(), shot.shotId(), manifest.body().attempt());
             return manifest;
         } catch (IOException | RuntimeException e) {
@@ -288,9 +337,10 @@ final class CreativeScenes {
     private Artifact<SceneManifest> attemptShot(ProductionRunVo run, Path work, Path dir, ShotPlan shot,
                                                 CreativeDirector.Plan plan, JsonNode dataset, String tokens,
                                                 String feedback, int attempt, List<Artifact<QualityReport>> reviews) {
-        Path html = dir.resolve(shot.shotId() + ".html");
-        Path clip = dir.resolve(shot.shotId() + ".mp4");
-        Path frameSheet = dir.resolve(shot.shotId() + ".png");
+        Path stage = work.resolve("creative-staging").resolve(shot.shotId());
+        Path html = stage.resolve("index.html");
+        Path clip = stage.resolve("candidate.mp4");
+        Path frameSheet = stage.resolve(shot.shotId() + ".png");
         int duration = shot.endMs() - shot.startMs();
         String brief = brief(plan, List.of(shot));
         // 任务卡直接进目标，省掉一次“读任务卡”往返：单镜最多四次模型调用，往返越少越不容易撞超时。
@@ -305,44 +355,73 @@ final class CreativeScenes {
             + "每镜最多两个文字块，标签 ≥24px；放不下就删字或改图形，不要堆 14px 小字。"
             + "整镜必须持续有可见变化，最后一个变化落在片尾前 1 秒内；静止超过 2 秒会被冻结检查打回。"
             + worldLine(plan, shot) + cardLine(shot);
+        long started = System.nanoTime();
+        prepareCandidate(dir, stage, tokens);
+        List<String> components = List.of();
         try {
-            Files.deleteIfExists(html);
-            Files.deleteIfExists(clip);
-        } catch (IOException e) {
-            throw new HeronBusinessException(503, "creative_scene_io", "镜头工作文件不可清理", e);
-        }
-        // 单镜要读完任务卡、最多一张参考卡，再写一整份 HTML；40k token 会在写回前就耗尽预算。
-        var budget = new ResearchBudget(8, 160_000, Duration.ofSeconds(300), Clock.systemUTC(), null);
-        var tools = new ShotRenderTools(dir, dataset, Map.of("canvas", "1080x1920", "durationMs", duration), tokens,
-            brief, shot.shotId(), budget, references);
-        if (!agent.direct(run, tools, goal + feedback, html, budget)) {
-            throw new HeronBusinessException(409, "creative_scene_missing", "镜头 Agent 未交付代码");
-        }
-        Path stage = dir.resolve("_stage");
-        try {
-            // tokens 随镜头所属世界变化，每次尝试都要重写，否则会拿上一镜的色板渲染这一镜。
-            Files.writeString(stage.resolve("tokens.css"), tokens);
-            // 每个镜头复制到唯一项目目录再检查/渲染，避免与其它镜头的 HTML 并列为多个根组合。
-            Files.copy(html, stage.resolve("index.html"), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            if (shot.scene() != null && attempt == 1) {
+                var compiled = CreativeSceneCompiler.compile(shot);
+                components = compiled.components();
+                Files.writeString(html, compiled.html());
+            } else if (shot.scene() != null && attempt == 2 && !feedback.isBlank() && sceneDirector != null) {
+                // 声明式场景审片不过时先让它改一版：比退回自由 HTML 稳得多。
+                var revised = sceneDirector.revise(run, plan.visual().body(), shot, feedback);
+                var compiled = CreativeSceneCompiler.compile(revised);
+                components = compiled.components();
+                Files.writeString(html, compiled.html());
+                shot = revised;
+            } else {
+                var budget = new ResearchBudget(8, 160_000, Duration.ofSeconds(300), Clock.systemUTC(), null);
+                var tools = new ShotRenderTools(stage, dataset, Map.of("canvas", "1080x1920", "durationMs", duration), tokens,
+                    brief, shot.shotId(), budget, references);
+                Path submitted = stage.resolve(shot.shotId() + ".html");
+                Files.deleteIfExists(submitted);
+                if (!feedback.isBlank()) {
+                    Files.writeString(stage.resolve(shot.shotId() + ".rework.json"), JSON.writeValueAsString(List.of(feedback)));
+                }
+                if (!agent.direct(run, tools, goal + feedback, submitted, budget)) {
+                    throw new HeronBusinessException(409, "creative_scene_missing", "镜头 Agent 未交付代码");
+                }
+                if (!submitted.equals(html)) {
+                    Files.move(submitted, html, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                }
+            }
         } catch (IOException e) {
             throw new HeronBusinessException(503, "creative_scene_io", "镜头入口文件不可写", e);
         }
-        render.checkComposition(run, work, relative(work, stage));
-        render.render(run, work, false, relative(work, stage), relative(work, clip));
-        double seconds = render.probeDuration(run, clip);
-        if (Math.abs(seconds - duration / 1000.0) > .05) {
-            throw new HeronBusinessException(409, "creative_scene_duration", "本镜成片时长与分镜相差超过一帧");
+        long authored = System.nanoTime();
+        var samples = CreativeReview.shotSamples(shot);
+        try {
+            taskProcess.lockInterruptibly();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new HeronBusinessException(409, "creative_render_interrupted", "镜头已取消：" + shot.shotId(), e);
         }
-        var motion = VideoSignalCheck.run(render.processes, run, work, relative(work, clip), seconds);
-        if (!motion.black().isEmpty() || motion.longestFreeze() > 3) {
-            throw new HeronBusinessException(409, "creative_scene_motion", "镜头存在黑场或超过 3 秒静止");
+        long rendered;
+        try {
+            renderCreative(run, work, relative(work, stage), relative(work, clip));
+            double seconds = render.probeDuration(run, clip);
+            if (Math.abs(seconds - duration / 1000.0) > .05) {
+                throw new HeronBusinessException(409, "creative_scene_duration", "本镜成片时长与分镜相差超过一帧");
+            }
+            var motion = VideoSignalCheck.run(render.processes, run, work, relative(work, clip), seconds);
+            if (!motion.black().isEmpty() || motion.longestFreeze() > 3) {
+                throw new HeronBusinessException(409, "creative_scene_motion", "镜头存在黑场或超过 3 秒静止");
+            }
+            render.contactSheet(run, work, clip, frameSheet, samples, 3, Math.ceilDiv(samples.size(), 3), 320);
+            rendered = System.nanoTime();
+        } finally {
+            taskProcess.unlock();
         }
-        sheet(run, work, clip, frameSheet, duration);
-        var manifest = freeze("SceneManifest", new SceneManifest(shot.shotId(), "HTML", "shots/" + shot.shotId() + ".html",
-            "shot", List.of(), shot.assetRefs(), ProductionGates.sha256(html), duration, attempt, "rendered"),
-            DigestUtil.sha256Hex(tokens + brief), List.of(plan.storyboard().id()));
-        var reviewed = review(run, "shot", shot.shotId(), plan, List.of(shot), frameSheet);
+        String implementation = components.isEmpty() ? "HTML" : "SCENE_SPEC";
+        var manifest = freeze("SceneManifest", new SceneManifest(shot.shotId(), implementation, "shots/" + shot.shotId() + ".html",
+            "shot", components, shot.assetRefs(), ProductionGates.sha256(html), duration, attempt, "rendered"),
+            sceneInput(tokens, brief, clip), List.of(plan.storyboard().id()));
+        var reviewed = review(run, "shot", shot.shotId(), plan, List.of(shot), frameSheet, samples);
         reviews.add(freeze("QualityReport", reviewed, ProductionGates.sha256(frameSheet), List.of(manifest.id())));
+        log.info("creative-shot version={} shot={} attempt={} implementation={} authorMs={} renderMs={} qaMs={} bytes={} verdict={}",
+            run.versionId(), shot.shotId(), attempt, implementation, (authored - started) / 1_000_000,
+            (rendered - authored) / 1_000_000, (System.nanoTime() - rendered) / 1_000_000, clip.toFile().length(), reviewed.verdict());
         if (reviewed.verdict() == Verdict.PASS) {
             return manifest;
         }
@@ -354,125 +433,111 @@ final class CreativeScenes {
             + reviewed.findings().stream().map(QualityFinding::description).toList());
     }
 
-    QualityReport finalReview(ProductionRunVo run, CreativeDirector.Plan plan, Path sheet) {
-        return review(run, "full-film", plan.storyboard().id(), plan, plan.storyboard().body().shots(), sheet);
+    QualityReport finalReview(ProductionRunVo run, CreativeDirector.Plan plan, Path sheet,
+                              List<DirectorVisualRework.Sample> samples) {
+        return review(run, "full-film", plan.storyboard().id(), plan, plan.storyboard().body().shots(), sheet, samples);
     }
 
-    /**
-     * 整片不合格时按镜头组定位再返工：镜头多则先分小段审片，只重拍被指出的组；
-     * 每轮重渲后整片复检，最多 {@link #GROUP_ROUNDS} 轮。返回追加的审片记录。
-     */
-    List<Artifact<QualityReport>> repairGroups(ProductionRunVo run, Path work, Path composition, CreativeDirector.Plan plan,
-                                               JsonNode dataset, List<Artifact<SceneManifest>> scenes, Map<String, String> sources,
-                                               QualityReport full, Path finalFile) {
+    record RepairBatch(List<Artifact<QualityReport>> reviews, int replaced) { }
+
+    /** 每组逐镜前、中、后取样，只有明确点名并通过复检的候选镜头进入时间轴。 */
+    RepairBatch repairGroups(ProductionRunVo run, Path work, Path composition, CreativeDirector.Plan plan,
+                             JsonNode dataset, Result production, Path finalFile, int round) throws IOException {
         List<Artifact<QualityReport>> extra = new ArrayList<>();
-        if (full.verdict() == Verdict.PASS) {
-            return extra;
-        }
         List<ShotPlan> shots = plan.storyboard().body().shots();
         Path shotDir = composition.resolve("shots");
-        int totalMs = plan.music().body().durationMs();
-        if (shots.size() > GROUP_SIZE) {
-            for (int start = 0; start < shots.size(); start += GROUP_SIZE) {
-                List<ShotPlan> group = shots.subList(start, Math.min(start + GROUP_SIZE, shots.size()));
-                Path groupSheet = sheet(run, work, finalFile, work.resolve("group-" + (start / GROUP_SIZE) + ".png"), totalMs);
-                QualityReport reviewed = review(run, "shot-group", "g" + (start / GROUP_SIZE + 1), plan, group, groupSheet);
-                extra.add(freeze("QualityReport", reviewed, ProductionGates.sha256(groupSheet), List.of(plan.storyboard().id())));
-                if (reviewed.verdict() == Verdict.REPAIR) {
-                    Set<String> targets = new HashSet<>(reviewed.repairTargets());
-                    if (targets.isEmpty()) {
-                        group.forEach(shot -> targets.add(shot.shotId()));
-                    }
-                    for (ShotPlan shot : group) {
-                        if (targets.contains(shot.shotId())) {
-                            rerenderShot(run, work, shotDir, shot, plan, dataset, sources, scenes,
-                                reviewed.findings().stream().map(QualityFinding::description).toList());
-                        }
+        int replaced = 0;
+        for (int start = 0; start < shots.size(); start += GROUP_SIZE) {
+            var group = shots.subList(start, Math.min(start + GROUP_SIZE, shots.size()));
+            var samples = CreativeReview.samples(group, 0, group.getLast().endMs(), 3);
+            String groupId = "g" + (start / GROUP_SIZE + 1);
+            Path sheet = render.contactSheet(run, work, finalFile, work.resolve("repair-" + round + "-" + groupId + ".png"),
+                samples, 3, group.size(), 240);
+            var reviewed = review(run, "shot-group", groupId, plan, group, sheet, samples);
+            extra.add(freeze("QualityReport", reviewed, ProductionGates.sha256(sheet), List.of(plan.storyboard().id())));
+            if (reviewed.verdict() == Verdict.REJECT) {
+                requirePass(reviewed);
+            }
+            if (reviewed.verdict() == Verdict.REPAIR) {
+                for (ShotPlan shot : group) {
+                    if (reviewed.repairTargets().contains(shot.shotId())
+                        && rerenderShot(run, work, shotDir, shot, plan, dataset, production, reviewed, extra)) {
+                        replaced++;
                     }
                 }
             }
-        } else {
-            for (ShotPlan shot : shots) {
-                Path shotSheet = sheet(run, work, shotDir.resolve(shot.shotId() + ".mp4"),
-                    work.resolve(shot.shotId() + "-repair.png"), shot.endMs() - shot.startMs());
-                QualityReport reviewed = review(run, "shot", shot.shotId(), plan, List.of(shot), shotSheet);
-                extra.add(freeze("QualityReport", reviewed, ProductionGates.sha256(shotSheet), List.of(plan.storyboard().id())));
-                if (reviewed.verdict() == Verdict.REPAIR) {
-                    rerenderShot(run, work, shotDir, shot, plan, dataset, sources, scenes,
-                        reviewed.findings().stream().map(QualityFinding::description).toList());
-                }
-            }
         }
-        if (!extra.isEmpty()) {
-            try {
-                compose(composition, shots, totalMs);
-            } catch (IOException e) {
-                throw new HeronBusinessException(503, "creative_scene_io", "镜头组返工后无法重写时间轴", e);
-            }
-        }
-        return extra;
+        return new RepairBatch(List.copyOf(extra), replaced);
     }
 
-    /** 用同一镜头预算重拍一次，替换场景清单与源码留档；失败保留上一版，整片复检会再次判它。 */
-    private void rerenderShot(ProductionRunVo run, Path work, Path dir, ShotPlan shot, CreativeDirector.Plan plan,
-                              JsonNode dataset, Map<String, String> sources, List<Artifact<SceneManifest>> scenes,
-                              List<String> findings) {
+    private boolean rerenderShot(ProductionRunVo run, Path work, Path dir, ShotPlan shot, CreativeDirector.Plan plan,
+                                 JsonNode dataset, Result production, QualityReport reviewed,
+                                 List<Artifact<QualityReport>> extra) throws IOException {
+        int index = plan.storyboard().body().shots().indexOf(shot);
+        int attempt = production.scenes().get(index).body().attempt() + 1;
+        String tokens = withWorld(Files.readString(dir.resolve("tokens.css")), plan, shot);
+        var candidateReviews = new ArrayList<Artifact<QualityReport>>();
+        Artifact<SceneManifest> manifest;
         try {
-            // 返工同样要按本镜世界取色，否则重拍的画面会比首拍暗一档。
-            String tokens = withWorld(Files.readString(dir.resolve("tokens.css")), plan, shot);
-            Artifact<SceneManifest> previous = scenes.stream().filter(scene -> scene.body().shotId().equals(shot.shotId()))
-                .reduce((first, second) -> second).orElseThrow();
-            int attempt = previous.body().attempt() + 1;
-            var manifest = attemptShot(run, work, dir, shot, plan, dataset, tokens,
-                "；整片审片意见：" + String.join("；", findings), attempt, new ArrayList<>());
-            scenes.removeIf(scene -> scene.body().shotId().equals(shot.shotId()));
-            scenes.add(manifest);
-            sources.put(shot.shotId(), Files.readString(dir.resolve(shot.shotId() + ".html")));
-        } catch (IOException | RuntimeException e) {
-            log.warn("镜头组返工未完成，保留上一版 shot={} version={}：{}", shot.shotId(), run.versionId(), e.toString());
+            manifest = attemptShot(run, work, dir, shot, plan, dataset, tokens,
+                "；整片审片意见：" + reviewed.findings().stream().map(QualityFinding::description).toList(),
+                attempt, candidateReviews);
+        } catch (HeronBusinessException e) {
+            if (Thread.currentThread().isInterrupted()) {
+                throw e;
+            }
+            log.warn("镜头组返工未通过，保留已审镜头 shot={} version={} code={}：{}",
+                shot.shotId(), run.versionId(), e.getCode(), e.getMessage());
+            if (candidateReviews.isEmpty()) {
+                var failed = new QualityReport(shot.shotId(), "technical", Verdict.REPAIR, null,
+                    List.of(new QualityFinding(e.getCode(), "MAJOR", e.getMessage(), shot.shotId(), "render")), List.of(shot.shotId()));
+                candidateReviews.add(freeze("QualityReport", failed, Integer.toString(attempt), List.of(plan.storyboard().id())));
+            }
+            extra.addAll(candidateReviews);
+            return false;
         }
+        publishShot(work, dir, shot, manifest, candidateReviews.getLast());
+        extra.addAll(candidateReviews);
+        production.scenes().set(index, manifest);
+        production.sources().put(shot.shotId(), Files.readString(dir.resolve(shot.shotId() + ".html")));
+        return true;
     }
 
     private QualityReport review(ProductionRunVo run, String scope, String target, CreativeDirector.Plan plan,
-                                 List<ShotPlan> shots, Path sheet) {
-        String raw = reviewer.reviewCreativeFrames(run, scope, brief(plan, shots), sheet);
+                                 List<ShotPlan> shots, Path sheet, List<DirectorVisualRework.Sample> samples) {
+        var frames = samples.stream().map(sample -> new ReviewFrame(sample.shotId(), sample.atMs())).toList();
+        var worldIds = shots.stream().map(ShotPlan::world).toList();
+        var visual = plan.visual().body();
+        var facts = shots.stream().flatMap(shot -> shot.evidenceRefs().stream()).collect(java.util.stream.Collectors.toSet());
+        var input = new LinkedHashMap<String, Object>();
+        input.put("reviewScope", scope);
+        // 实现方式决定画面该按什么标准看：声明式是几何示意，不是写实摄影。
+        input.put("shots", shots.stream().map(shot -> {
+            var view = new java.util.LinkedHashMap<String, Object>();
+            view.put("shotId", shot.shotId());
+            view.put("startMs", shot.startMs());
+            view.put("endMs", shot.endMs());
+            view.put("caption", shot.caption());
+            view.put("composition", shot.composition());
+            view.put("world", shot.world());
+            view.put("actions", shot.actions());
+            view.put("implementation", shot.scene() == null ? "HTML" : "SCENE_SPEC");
+            return view;
+        }).toList());
+        input.put("samples", frames);
+        input.put("facts", plan.direction().knowledge().body().facts().stream().filter(fact -> facts.contains(fact.id())).toList());
+        input.put("worlds", visual.worlds().stream().filter(world -> worldIds.contains(world.id())).toList());
+        if ("full-film".equals(scope)) {
+            input.put("story", plan.direction().creative().body());
+            input.put("continuityRules", visual.continuityRules());
+        } else if ("opening".equals(scope)) {
+            input.put("hook", plan.direction().creative().body().hook());
+        }
+        String raw = reviewer.reviewCreativeFrames(run, scope, JSON.writeValueAsString(input), sheet);
         try {
-            JsonNode node = JSON.readTree(ModelJson.unwrap(raw));
-            Verdict verdict = Verdict.valueOf(node.path("verdict").asString(""));
-            double score = node.path("score").asDouble(-1);
-            JsonNode issues = node.path("findings");
-            // 硬伤才拦：主体过小、世界不符、画面静止。品味意见留在 findings 里记录，不阻断交付。
-            JsonNode hard = node.path("hard");
-            boolean hasHard = hard.isArray() && !hard.isEmpty();
-            if (!node.path("score").isNumber() || !(score >= 0 && score <= 100) || !issues.isArray()
-                || (verdict == Verdict.PASS && (score < 80 || hasHard))
-                || (verdict != Verdict.PASS && issues.isEmpty() && !hasHard)) {
-                throw new IllegalArgumentException("verdict/score/findings 不一致");
-            }
-            List<QualityFinding> findings = new ArrayList<>();
-            if (hasHard) {
-                for (JsonNode item : hard) {
-                    String reason = item.asString("").strip();
-                    if (item.isString() && !reason.isEmpty()) {
-                        findings.add(new QualityFinding("creative_visual_hard", "MAJOR",
-                            reason.substring(0, Math.min(300, reason.length())),
-                            "shot".equals(scope) ? target : null, sheet.getFileName().toString()));
-                    }
-                }
-            }
-            for (JsonNode issue : issues) {
-                String text = issue.asString("").strip();
-                if (!issue.isString() || text.isEmpty()) {
-                    throw new IllegalArgumentException("问题描述为空");
-                }
-                findings.add(new QualityFinding("creative_visual", hasHard ? "MAJOR" : "MINOR",
-                    text.substring(0, Math.min(300, text.length())),
-                    "shot".equals(scope) ? target : null, sheet.getFileName().toString()));
-            }
-            return new QualityReport(target, scope, verdict, score, findings,
-                verdict == Verdict.REPAIR && "shot".equals(scope) ? List.of(target) : List.of());
+            return CreativeReview.parse(scope, target, shots, sheet, frames, raw);
         } catch (RuntimeException e) {
-            throw new HeronBusinessException(409, "creative_review_invalid", scope + "：视觉质量结论不合法", e);
+            throw new HeronBusinessException(409, "creative_review_invalid", scope + " " + target + "：视觉质量结论不合法：" + e.getMessage(), e);
         }
     }
 
@@ -489,17 +554,50 @@ final class CreativeScenes {
             "facts", plan.direction().knowledge().body().facts().stream().filter(f -> refs.contains(f.id())).toList(), "shots", shots));
     }
 
-    private Path sheet(ProductionRunVo run, Path work, Path clip, Path target, int duration) {
-        int frames = Math.max(3, duration * 30 / 1000);
-        int lead = frames / 6;
-        String filter = "select=eq(n\\," + lead + ")+eq(n\\," + frames / 2 + ")+eq(n\\," + (frames - 1 - lead)
-            + "),scale=360:-2,tile=3x1";
-        var result = render.processes.run(run, new ProductionProcessBo("ffmpeg", List.of("-y", "-loglevel", "error",
-            "-i", relative(work, clip), "-vf", filter, "-frames:v", "1", relative(work, target)), work, PACKAGE_TIMEOUT));
-        if (result.exitCode() != 0 || !Files.isRegularFile(target)) {
-            throw new HeronBusinessException(503, "creative_sheet_failed", "创意审片联系表生成失败：" + clip.getFileName());
+    /** 每个候选项目有独立目录，但同一进程只运行一个创意渲染。 */
+    JsonNode renderCreative(ProductionRunVo run, Path work, String composition, String output) {
+        try {
+            SHOT_RENDER_SLOT.acquire();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new HeronBusinessException(409, "creative_render_interrupted", "等待创意渲染时任务已取消", e);
         }
-        return target;
+        try {
+            JsonNode check = render.checkComposition(run, work, composition);
+            render.render(run, work, false, composition, output);
+            return check;
+        } finally {
+            SHOT_RENDER_SLOT.release();
+        }
+    }
+
+    private static String sceneInput(String tokens, String brief, Path clip) {
+        return DigestUtil.sha256Hex(tokens + brief) + ":" + ProductionGates.sha256(clip);
+    }
+
+    private static void prepareCandidate(Path assets, Path stage, String tokens) {
+        try {
+            Files.createDirectories(stage.resolve("fonts"));
+            Files.createDirectories(stage.resolve("vendor"));
+            Files.copy(assets.resolve(ProfileRegistry.FONT), stage.resolve(ProfileRegistry.FONT), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            Files.copy(assets.resolve(ProfileRegistry.GSAP), stage.resolve(ProfileRegistry.GSAP), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            Files.writeString(stage.resolve("tokens.css"), tokens);
+            Files.deleteIfExists(stage.resolve("candidate.mp4"));
+        } catch (IOException e) {
+            throw new HeronBusinessException(503, "creative_scene_io", "镜头工作目录不可写：" + stage.getFileName(), e);
+        }
+    }
+
+    /** 已通过的候选件才可替换当前镜头，manifest 最后落盘作为续跑边界。 */
+    private static void publishShot(Path work, Path dir, ShotPlan shot, Artifact<SceneManifest> manifest,
+                                    Artifact<QualityReport> review) throws IOException {
+        String id = shot.shotId();
+        Path stage = work.resolve("creative-staging").resolve(id);
+        Files.move(stage.resolve("index.html"), dir.resolve(id + ".html"), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        Files.move(stage.resolve("candidate.mp4"), dir.resolve(id + ".mp4"), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        Files.copy(stage.resolve(id + ".png"), dir.resolve(id + ".png"), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        writeArtifact(dir.resolve(id + ".review.json"), review);
+        writeArtifact(dir.resolve(id + ".manifest.json"), manifest);
     }
 
     private static void compose(Path composition, List<ShotPlan> shots, int duration) throws IOException {

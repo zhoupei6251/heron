@@ -51,6 +51,7 @@ public class ProductionRunner {
             return thread;
         }, new ThreadPoolExecutor.AbortPolicy());
     private final Map<ProductionBizType, AtomicBoolean> busy = new EnumMap<>(ProductionBizType.class);
+    private final java.util.concurrent.Semaphore workerSlots = new java.util.concurrent.Semaphore(4);
 
     public ProductionRunner(ApplicationContext pipelines,
                             IProductionExecutionService execution,
@@ -101,44 +102,48 @@ public class ProductionRunner {
     /**
      * 尝试为一条产线领取一个任务并交给本地工作线程。
      *
-     * @return true 表示本次领到了任务（即使执行槽已满、任务仍等租约恢复）；
-     *         false 表示该线已有本地执行占用、没有可用流水线或没有待领任务
+     * @return 是否已领取并交给本地执行槽
      */
     public boolean poll(ProductionBizType type) {
         AtomicBoolean slot = busy.get(type);
         if (slot == null || !slot.compareAndSet(false, true)) {
             return false;
         }
-        IProductionPipeline pipeline = pipeline(type);
-        if (pipeline == null) {
+        if (!workerSlots.tryAcquire()) {
             slot.set(false);
             return false;
         }
-        Optional<ProductionRunVo> claimed;
+        boolean submitted = false;
         try {
-            claimed = execution.claim(type);
-        } catch (RuntimeException e) {
-            slot.set(false);
-            throw e;
+            IProductionPipeline pipeline = pipeline(type);
+            if (pipeline == null) {
+                return false;
+            }
+            Optional<ProductionRunVo> claimed = execution.claim(type);
+            if (claimed.isEmpty()) {
+                return false;
+            }
+            ProductionRunVo run = claimed.get();
+            try {
+                workers.execute(() -> {
+                    try {
+                        execute(run, pipeline);
+                    } finally {
+                        slot.set(false);
+                        workerSlots.release();
+                    }
+                });
+                submitted = true;
+            } catch (RejectedExecutionException e) {
+                log.warn("本地执行器停止或拒绝提交，等待租约恢复: taskId={}", run.taskId());
+            }
+            return submitted;
+        } finally {
+            if (!submitted) {
+                slot.set(false);
+                workerSlots.release();
+            }
         }
-        if (claimed.isEmpty()) {
-            slot.set(false);
-            return false;
-        }
-        ProductionRunVo run = claimed.get();
-        try {
-            workers.execute(() -> {
-                try {
-                    execute(run, pipeline);
-                } finally {
-                    slot.set(false);
-                }
-            });
-        } catch (RejectedExecutionException e) {
-            slot.set(false);
-            log.warn("本地执行槽已满，等待租约恢复: taskId={}", run.taskId());
-        }
-        return true;
     }
 
     /**

@@ -16,6 +16,8 @@ public enum ProductionBizType {
     trend_insight,
     /** 知识解释线：{@code kind=knowledge_explainer}。 */
     knowledge_explainer,
+    /** 统一视频调度类型，内容来源保存在冻结快照。 */
+    vibe_video,
     /**
      * 音乐视频线：当前只有枚举值与容量锁行，没有 domain / pipeline bean。
      *
@@ -30,7 +32,23 @@ public enum ProductionBizType {
      * @return 不含 {@link #music_video} 的固定线列表
      */
     public static List<ProductionBizType> videoLanes() {
-        return List.of(news_explainer, data_board, trend_insight, knowledge_explainer);
+        return List.of(news_explainer, data_board, trend_insight, knowledge_explainer, vibe_video);
+    }
+
+    /** 新任务按创作引擎开关调度，历史任务仍使用数据库里保存的业务类型。 */
+    public ProductionBizType admissionLane(boolean creativeEnabled) {
+        return creativeEnabled && this != music_video ? vibe_video : this;
+    }
+
+    /** 可被统一视频产线消费的具体证据来源。 */
+    public String sourceType() {
+        return switch (this) {
+            case news_explainer -> "news";
+            case data_board -> "dataset";
+            case trend_insight -> "trend";
+            case knowledge_explainer -> "knowledge_pack";
+            case vibe_video, music_video -> throw new IllegalArgumentException("缺少具体视频来源：" + this);
+        };
     }
 
     /**
@@ -57,6 +75,7 @@ public enum ProductionBizType {
             case trend_insight -> "trend";
             case knowledge_explainer -> "knowledge_explainer";
             case news_explainer, music_video -> "article";
+            case vibe_video -> throw new IllegalStateException("统一队列类型没有固定内容来源");
         };
     }
 
@@ -67,6 +86,7 @@ public enum ProductionBizType {
             case data_board -> "dataBoardPipeline";
             case trend_insight -> "trendInsightPipeline";
             case knowledge_explainer -> "knowledgeExplainerPipeline";
+            case vibe_video -> "vibeVideoPipeline";
             case music_video -> null;
         };
     }

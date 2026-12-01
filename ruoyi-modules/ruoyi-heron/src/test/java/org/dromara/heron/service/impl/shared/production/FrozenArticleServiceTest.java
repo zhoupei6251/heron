@@ -74,6 +74,21 @@ class FrozenArticleServiceTest {
     }
 
     @Test
+    void manualTopicReadsFrozenTextAndRejectsChangedSourceFingerprint() {
+        JsonNode snapshot = input("""
+            {"sourceType":"manual_topic","evidence":{"items":[
+            {"manual":true,"summary":"手工证据 <文本>","fetchedAt":"2026-11-30T10:00:00"}]}}
+            """);
+        var body = service(mock(HeronProductionArtifactMapper.class)).of(0L, snapshot);
+        assertEquals("<p>手工证据 &lt;文本&gt;</p>", body.html());
+        var script = JSON.createObjectNode().put("source_url", body.url())
+            .put("body_sha256", body.htmlSha256()).put("fetched_at", body.fetchedAt().toString());
+        assertTrue(ProductionGates.evidenceGate(script, snapshot).passed());
+        script.put("source_url", "manual:" + "a".repeat(64));
+        assertThrows(HeronBusinessException.class, () -> ProductionGates.evidenceGate(script, snapshot));
+    }
+
+    @Test
     @DisplayName("没有正文出处：失败，不写一条没出处的稿")
     void missingSourceFails() {
         HeronBusinessException error = assertThrows(HeronBusinessException.class,

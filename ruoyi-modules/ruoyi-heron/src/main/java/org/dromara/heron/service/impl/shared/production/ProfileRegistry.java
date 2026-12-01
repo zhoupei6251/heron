@@ -43,7 +43,7 @@ public final class ProfileRegistry {
             case data_board -> "data-board-3d".equals(base) ? base : "data-board";
             case trend_insight -> "data-investigation";
             case knowledge_explainer -> "knowledge";
-            case music_video -> throw invalid("音乐视频尚无生产执行器");
+            case vibe_video, music_video -> throw invalid("视觉 Profile 需要具体内容来源：" + line);
         };
         return landscape ? style + LANDSCAPE : style;
     }

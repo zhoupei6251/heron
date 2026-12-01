@@ -114,7 +114,15 @@ public final class CreativeContracts {
     public record ShotPlan(String shotId, int startMs, int endMs, String narrativePurpose, List<String> evidenceRefs,
                               List<String> storyBeatRefs, String caption, String composition, List<VisualAction> actions,
                               String cameraMove, String transitionOut, List<SoundCuePlan> soundCues,
-                              List<String> recipeRefs, List<String> assetRefs, String world) {
+                              List<String> recipeRefs, List<String> assetRefs, String world, CreativeSceneSpec scene) {
+        public ShotPlan(String shotId, int startMs, int endMs, String narrativePurpose, List<String> evidenceRefs,
+                        List<String> storyBeatRefs, String caption, String composition, List<VisualAction> actions,
+                        String cameraMove, String transitionOut, List<SoundCuePlan> soundCues,
+                        List<String> recipeRefs, List<String> assetRefs, String world) {
+            this(shotId, startMs, endMs, narrativePurpose, evidenceRefs, storyBeatRefs, caption, composition, actions,
+                cameraMove, transitionOut, soundCues, recipeRefs, assetRefs, world, null);
+        }
+
         public ShotPlan {
             evidenceRefs = List.copyOf(evidenceRefs);
             storyBeatRefs = List.copyOf(storyBeatRefs);
@@ -141,12 +149,23 @@ public final class CreativeContracts {
 
     public record QualityFinding(String code, String severity, String description, String affectedShotId, String evidence) { }
 
-    /** 质量裁决与问题位置，不能把分数直接当成发布许可。 */
+    /** 联系表中的一格及其在成片中的时间码。 */
+    public record ReviewFrame(String shotId, long atMs) { }
+
+    /** 质量裁决及可回查的证据。 */
     public record QualityReport(String targetId, String qualityType, Verdict verdict, Double score,
-                                   List<QualityFinding> findings, List<String> repairTargets) {
+                                List<QualityFinding> findings, List<String> repairTargets,
+                                List<ReviewFrame> samples, java.util.Map<String, Integer> dimensions) {
+        public QualityReport(String targetId, String qualityType, Verdict verdict, Double score,
+                             List<QualityFinding> findings, List<String> repairTargets) {
+            this(targetId, qualityType, verdict, score, findings, repairTargets, List.of(), java.util.Map.of());
+        }
+
         public QualityReport {
             findings = List.copyOf(findings);
             repairTargets = List.copyOf(repairTargets);
+            samples = samples == null ? List.of() : List.copyOf(samples);
+            dimensions = dimensions == null ? java.util.Map.of() : java.util.Map.copyOf(dimensions);
         }
     }
 
@@ -252,8 +271,15 @@ public final class CreativeContracts {
                 }
                 lastAction = action.timeMs();
             }
+            // 前段必须有可见变化：第一个动作拖到镜头后半段，画面就是一张静止配图加字幕。
+            require(shot.actions().getFirst().timeMs() - shot.startMs()
+                    <= Math.max(600, (shot.endMs() - shot.startMs()) * 2 / 5),
+                where + ": 第一个视觉动作太晚，前半段没有可见变化");
             for (SoundCuePlan cue : shot.soundCues()) {
                 require(inShot(cue.timeMs(), shot) && token(cue.assetRef()), where + ": 音效越界或素材标识不合法");
+            }
+            if (shot.scene() != null) {
+                shot.scene().validate(shot);
             }
             end = shot.endMs();
         }
@@ -347,6 +373,11 @@ public final class CreativeContracts {
             channel[i] = value <= 0.03928 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4);
         }
         return 0.2126 * channel[0] + 0.7152 * channel[1] + 0.0722 * channel[2];
+    }
+
+    /** 两个 #RRGGBB 的 WCAG 对比度；给配色修正用。 */
+    public static double contrastHex(String first, String second) {
+        return contrast(Integer.parseInt(first.substring(1), 16), Integer.parseInt(second.substring(1), 16));
     }
 
     /** WCAG 对比度，1:1 到 21:1。 */

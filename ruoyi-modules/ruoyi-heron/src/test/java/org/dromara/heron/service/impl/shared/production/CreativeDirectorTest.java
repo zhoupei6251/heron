@@ -37,6 +37,22 @@ class CreativeDirectorTest {
     }
 
     @Test
+    void pushesAnUnreadableAccentUntilItPassesContrast() {
+        // 深底配更深的强调色（对比不足 3:1）：应被推到能看清，而不是整片退回。
+        var world = new World("w1", "深空", "#0b1b2b / #e8e2d6 / #1f2a4a", "冷光", "哑光", "冷");
+        var visual = new VisualBible("测试", List.of("母题"), "#0b1b2b / #e8e2d6 / #1f2a4a", "黑体", "哑光",
+            "冷光", "固定", "缓慢", "居中", "同一空间", List.of(world), List.of());
+        var fixed = CreativeDirector.readableWorlds(visual).worlds().getFirst();
+        var colors = java.util.regex.Pattern.compile("#[0-9a-fA-F]{6}").matcher(fixed.palette()).results()
+            .map(java.util.regex.MatchResult::group).toList();
+        assertEquals(3, colors.size());
+        assertNotEquals(world.palette(), fixed.palette());
+        assertTrue(org.dromara.heron.domain.CreativeContracts.contrastHex(colors.get(0), colors.get(2)) >= 3.0,
+            "修正后强调色必须达标：" + fixed.palette());
+        validateVisual(CreativeDirector.readableWorlds(visual));
+    }
+
+    @Test
     void flattensWorldPaletteWrittenAsArray() {
         var model = model();
         // 模型常把色板写成数组；世界嵌在数组里，只扫顶层字段会漏掉它。

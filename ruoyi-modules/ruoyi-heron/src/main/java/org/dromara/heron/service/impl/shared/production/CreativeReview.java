@@ -1,0 +1,125 @@
+package org.dromara.heron.service.impl.shared.production;
+
+import org.dromara.heron.service.impl.shared.support.ModelJson;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+
+import static org.dromara.heron.domain.CreativeContracts.*;
+
+/** 创意审片的帧坐标和模型返回契约。 */
+final class CreativeReview {
+
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+    private static final int FPS = VideoSpec.VERTICAL_NO_VOICE.fps();
+    private static final List<String> DIMENSIONS = List.of("visualEvent", "composition", "continuity", "pacing");
+
+    private CreativeReview() { }
+
+    /** frame 以输入文件起点为基准，atMs 始终是成片时间码。 */
+    static List<DirectorVisualRework.Sample> samples(List<ShotPlan> shots, int originMs, int endMs, int perShot) {
+        List<DirectorVisualRework.Sample> samples = new ArrayList<>();
+        for (ShotPlan shot : shots) {
+            int from = Math.ceilDiv((Math.max(shot.startMs(), originMs) - originMs) * FPS, 1000);
+            int to = Math.ceilDiv((Math.min(shot.endMs(), endMs) - originMs) * FPS, 1000);
+            int count = Math.min(perShot, to - from);
+            for (int i = 0; i < count; i++) {
+                int frame = from + (to - from) * (2 * i + 1) / (2 * count);
+                samples.add(new DirectorVisualRework.Sample(frame, originMs + frame * 1000L / FPS, shot.shotId()));
+            }
+        }
+        return List.copyOf(samples);
+    }
+
+    /** 单镜保留均匀取样，并在最后一个计划动作前后增加取样。 */
+    static List<DirectorVisualRework.Sample> shotSamples(ShotPlan shot) {
+        var frames = new java.util.TreeMap<Integer, DirectorVisualRework.Sample>();
+        samples(List.of(shot), shot.startMs(), shot.endMs(), 3).forEach(frame -> frames.put(frame.frame(), frame));
+        if (!shot.actions().isEmpty()) {
+            int eventMs = shot.actions().getLast().timeMs() - shot.startMs();
+            int lastFrame = Math.ceilDiv((shot.endMs() - shot.startMs()) * FPS, 1000) - 1;
+            for (int delta : List.of(-200, 400)) {
+                int frame = Math.clamp((eventMs + delta) * FPS / 1000, 0, lastFrame);
+                frames.put(frame, new DirectorVisualRework.Sample(frame, shot.startMs() + frame * 1000L / FPS, shot.shotId()));
+            }
+        }
+        return List.copyOf(frames.values());
+    }
+
+    /** 保留完整覆盖范围，在整片联络表内均匀选取镜头代表帧。 */
+    static List<DirectorVisualRework.Sample> filmSamples(List<ShotPlan> shots, int endMs, int limit) {
+        var candidates = samples(shots, 0, endMs, 1);
+        if (candidates.size() <= limit) {
+            return candidates;
+        }
+        return java.util.stream.IntStream.range(0, limit)
+            .mapToObj(i -> candidates.get(i * (candidates.size() - 1) / (limit - 1))).toList();
+    }
+
+    /** 将视觉维度、硬伤和定点返工目标绑定到本次实际取样。 */
+    static QualityReport parse(String scope, String target, List<ShotPlan> shots, Path sheet,
+                               List<ReviewFrame> frames, String raw) {
+        JsonNode node = JSON.readTree(ModelJson.firstValue(ModelJson.unwrap(raw)));
+        Verdict verdict = Verdict.valueOf(node.path("verdict").asString(""));
+        var dimensions = new LinkedHashMap<String, Integer>();
+        for (String dimension : DIMENSIONS) {
+            JsonNode item = node.path("dimensions").path(dimension);
+            int score = item.asInt(-1);
+            if (!item.isIntegralNumber() || score < 0 || score > 100) {
+                throw new IllegalArgumentException("审片维度缺失或超限：" + dimension);
+            }
+            dimensions.put(dimension, score);
+        }
+        double score = dimensions.values().stream().mapToInt(Integer::intValue).average().orElseThrow();
+        // 三个列表缺省即空：模型在不写的时候通常是“没有”，不是“没想清楚”。
+        var hard = node.has("hard") ? strings(node, "hard") : List.<String>of();
+        var issues = node.has("findings") ? strings(node, "findings") : List.<String>of();
+        // repairTargets 只在镜头组返工时用得上；模型常省略，缺省即空，不因此判整份结论作废。
+        var targets = node.has("repairTargets")
+            ? strings(node, "repairTargets").stream().distinct().toList() : List.<String>of();
+        var shotIds = shots.stream().map(ShotPlan::shotId).toList();
+        // 连续性与节奏是整片层面的判断，单镜只反映镜内，门槛放到 60；视觉事件与构图仍要 70。
+        int minimum = "shot".equals(scope) ? 60 : 70;
+        boolean belowThreshold = score < 80 || dimensions.get("visualEvent") < 70 || dimensions.get("composition") < 70
+            || dimensions.values().stream().anyMatch(value -> value < minimum);
+        if (!shotIds.containsAll(targets)
+            || (verdict == Verdict.PASS && (belowThreshold || !hard.isEmpty() || !targets.isEmpty()))
+            || (verdict != Verdict.PASS && hard.isEmpty() && issues.isEmpty())
+            || (verdict == Verdict.REPAIR && "shot-group".equals(scope) && targets.isEmpty())) {
+            throw new IllegalArgumentException("裁决、维度分数或返工目标不一致");
+        }
+        String shotId = "shot".equals(scope) ? target : targets.size() == 1 ? targets.getFirst() : null;
+        List<QualityFinding> findings = new ArrayList<>();
+        addFindings(findings, hard, "creative_visual_hard", "MAJOR", shotId, sheet);
+        addFindings(findings, issues, "creative_visual", verdict == Verdict.PASS ? "MINOR" : "MAJOR", shotId, sheet);
+        return new QualityReport(target, scope, verdict, score, findings,
+            verdict == Verdict.REPAIR && "shot".equals(scope) ? List.of(target) : targets, frames, dimensions);
+    }
+
+    private static List<String> strings(JsonNode root, String field) {
+        JsonNode values = root.path(field);
+        if (!values.isArray()) {
+            throw new IllegalArgumentException("审片列表缺失：" + field);
+        }
+        List<String> result = new ArrayList<>();
+        for (JsonNode value : values) {
+            if (!value.isString() || value.asString().isBlank()) {
+                throw new IllegalArgumentException("审片列表含空项：" + field);
+            }
+            result.add(value.asString().strip());
+        }
+        return result;
+    }
+
+    private static void addFindings(List<QualityFinding> findings, List<String> items, String code, String severity,
+                                    String shotId, Path sheet) {
+        for (String item : items) {
+            findings.add(new QualityFinding(code, severity, item.substring(0, Math.min(300, item.length())), shotId,
+                sheet.getFileName().toString()));
+        }
+    }
+}

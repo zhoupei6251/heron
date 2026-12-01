@@ -12,12 +12,14 @@
 - 单文档自包含：`<!DOCTYPE html><html><head>…</head><body>…</body></html>` 完整外壳，`<link rel="stylesheet" href="tokens.css">` 和 `<script src="vendor/gsap.min.js">` 用相对路径；只写根 div 的片段会被工具直接拒绝；不引外部资源、不写网络请求、不用子组合。
 - 根元素：`<div data-composition-id="shot" data-width="…" data-height="…" data-duration="…">`，宽高与 duration 都用任务卡 profile 里的画布值与实测秒数，不能自定。
 - 颜色、字号、间距一律用 tokens.css 的 CSS 变量（`var(--fg)`、`var(--accent)`、`var(--fs-title)` 等），禁止硬编码 hex 与 px 猜值。
+- 字体只用 `var(--font-body)` / `var(--font-num)`；写 `Noto Serif SC` 等没有 `@font-face` 的字体会被 `font_family_without_font_face` 打回。
 - 画面可读：正文 ≥ 32px、标签 ≥ 24px；观众第一眼能认出唯一主体。
 - 色彩世界：任务卡会给出本镜所属世界（名、底色/前景/强调三色、光、材质、情绪）。底色用世界的 `--bg`，主体按 `lighting` 打光、按 `material` 上质感；同一世界的镜头要看起来像同一部片，换世界才是一次换场。
 - 主体尺度：主体横或竖至少占到画面一半。不要一个小图标飘在大片空白里——那是幻灯片不是画面。底色之上要有层次（渐变、光晕、纹理、投影），不要留大面积死白或死黑。
 - 画面要有「场景感」：先能给它起个名字（深夜海面、暖金湖面、纸做的阶梯），再动笔；起不出名字说明还停在配图阶段。
 - 字幕安全带：画面下三分之一（竖屏 Y ≥ 1280px、横屏 Y ≥ 720px 区域）不放关键信息，字幕会烧在那里。
 - 用 GSAP 建一条 `paused: true` 时间线注册到 `window.__timelines["shot"]`；入场 0.3–0.6s、非线性缓动、有环境层微动；不写 `repeat: -1`、不写墙钟、不用 `Math.random`。
+- 脚本最后必须出现 `window.__timelines["shot"] = tl;`，根节点的 `data-composition-id` 必须是 `shot`。不注册时间线会被 `missing_timeline_registry` / `gsap_timeline_not_registered` 打回，动画也不会播。
 - 旧导演任务右上角固定：`<div id="aigc-badge">内容由 AI 生成</div>`。创意任务明确「Java 统一叠角标」时，单镜不重复叠加。
 - ADR 三律（docs/reference/video-craft/data-motion.md）：不饼图、不多轴图、不六宫格；数字要有视觉重量（比例条、环、色块），不孤零零漂在空白里；一个镜头只讲一件事。
 
@@ -30,7 +32,7 @@
 - 同一元素同一属性只动一次；要分段就合并成一段，或改另一个属性。时间上重叠又动同一属性会被判 `overlapping_gsap_tweens`。
 - 初始隐藏用 CSS `opacity:0` 或时间线外的 `gsap.set`；不要 `tl.set(..., {opacity:0}, 0)`，播放头停在 0 时它不渲染。
 - 不写 `repeat:-1`；不给 `.clip` 动 `visibility/autoAlpha`；不用 `z-index:-1` 放装饰层；装饰层 `pointer-events:none`，不要盖住文字。
-- 内联脚本用普通 `var`/`function` 与双引号，避免模板字符串和复杂表达式，先保证语法能解析。
+- 内联脚本用普通 `var`/`function` 与双引号，避免模板字符串和复杂表达式，先保证语法能解析。脚本里不出现 `?.`、`??`、`${}`、中文引号；写完逐行核对括号与引号配对，语法错误会被 `invalid_inline_script_syntax` 直接打回。
 - 根节点宽高用 `100%`，`html,body{margin:0;width:100%;height:100%}`；不要在根上硬编码 1080px/1920px。
 - 文字各自占独立矩形区域，两个文字块不要重叠；装饰层 `z-index` 低于文字，不要用全屏噪点/渐变/卡面盖住文字。检查会以 `text_occluded`、`content_overlap` 硬错误打回。
 - 文字预算：每镜最多两个文字块（一个主结论 + 一个标注），正文 ≥32px、标签 ≥24px；刻度/图例文字最多 3 个，放不下就删字或改图形，不要缩到 14px，也不要溢出容器。

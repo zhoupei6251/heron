@@ -121,9 +121,10 @@ public class HeronMysqlTestConfiguration {
                                                 HeronUsageRecordMapper usageMapper,
                                                 ApplicationContext context,
                                                 HeronAccessService access,
-                                                ProductionNotificationService notifications) {
+                                                ProductionNotificationService notifications,
+                                                HeronProductionProperties properties) {
         return new ProductionServiceImpl(taskMapper, laneMapper, stepMapper, usageMapper, context, access,
-            notifications);
+            notifications, properties);
     }
 
     @Bean

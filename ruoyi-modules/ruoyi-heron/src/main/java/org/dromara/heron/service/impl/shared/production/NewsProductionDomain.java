@@ -119,6 +119,20 @@ public class NewsProductionDomain implements IProductionDomain, IProductionObjec
         return EditorialSelection.DATA_BOARD.equals(value) ? "data_board" : "article";
     }
 
+    /** 纯手工证据单独标记，混合来源仍按新闻引用处理。 */
+    static String sourceTypeOf(ProductionBizType source, JsonNode evidence) {
+        var items = evidence.path("items");
+        if (source == ProductionBizType.news_explainer && items.isArray() && !items.isEmpty()) {
+            for (JsonNode item : items) {
+                if (!item.path("manual").asBoolean(false)) {
+                    return source.sourceType();
+                }
+            }
+            return "manual_topic";
+        }
+        return source.sourceType();
+    }
+
     /** 总编辑判断：线、意图、理由，以及提示词版本，便于回溯「当时为什么这么选」。 */
     public static Map<String, Object> editorialNode(HeronNewsWork work, ProductionSubmitBo command) {
         Map<String, Object> editorial = new LinkedHashMap<>();
@@ -214,8 +228,10 @@ public class NewsProductionDomain implements IProductionDomain, IProductionObjec
         if (!Objects.equals(work.getRevision(), command.expectedRevision())) throw conflict("revision_conflict", "草稿版本已变化");
         if (work.getActiveTaskId() != null || candidate.getActiveTaskId() != null) throw conflict("inflight", "该候选已有在途任务");
         if (candidate.getPublishedAt() != null) throw conflict("published", "该候选已实际发布，不可重复生产");
-        if (!capabilities.capability(command.bizType()).available()) {
-            throw new HeronBusinessException(503, "news_capability_unavailable", "执行能力未就绪：" + command.bizType());
+        ProductionBizType source = command.bizType();
+        ProductionBizType lane = source.admissionLane(properties.isCreativeEngineEnabled());
+        if (!capabilities.capability(lane).available()) {
+            throw new HeronBusinessException(503, "news_capability_unavailable", "执行能力未就绪：" + lane);
         }
         if (work.getNextVersion() == Integer.MAX_VALUE) throw conflict("version_limit", "版本序号已达上限");
         long versionId = IdUtil.getSnowflakeNextId();
@@ -233,21 +249,26 @@ public class NewsProductionDomain implements IProductionDomain, IProductionObjec
         EditorialSelection selection = command.selection();
         EditorialOverride override = command.override();
         // 没有 selection 也没有 override 的手工重出：线由提交方给，kind 跟着线走。
-        String kind = override != null ? kindOfLine(override.selectionNode())
-            : selection != null ? kindOf(selection) : command.bizType().kind();
-        // 有选择时复核一遍：不一致会让 lane 容量统计与产物闸门对不上。
-        if (ProductionBizType.fromKind(kind) != command.bizType()) {
-            throw conflict("news_line_conflict", "业务线与冻结输入不一致：" + command.bizType());
+        Object overrideLine = override == null ? null : override.selectionNode().get("line");
+        String kind = override != null ? overrideLine == null ? source.kind() : kindOfLine(override.selectionNode())
+            : selection != null ? kindOf(selection) : source.kind();
+        if (ProductionBizType.fromKind(kind) != source) {
+            throw conflict("news_line_conflict", "提交来源与冻结输入不一致：" + source);
         }
         snapshot.put("kind", kind);
         String preferred = selection != null ? selection.templateId()
-            : override != null ? Objects.toString(override.selectionNode().get("templateId"), null) : work.getTemplateKey();
-        String profileId = ProfileRegistry.select(command.bizType(), preferred);
-        var profile = new ProfileRegistry(properties).load(command.bizType(), profileId, ProfileRegistry.voice(work.getVoiceKey()));
-        snapshot.put("assets", profile.lock());
-        if (properties.isCreativeEngineEnabled() && !profile.landscape() && "2d".equals(profile.mode())) {
+            : override != null ? Objects.toString(override.selectionNode().get("templateId"), work.getTemplateKey()) : work.getTemplateKey();
+        if (lane == ProductionBizType.vibe_video) {
+            preferred = preferred == null ? null : preferred.replaceFirst("-landscape$", "");
+            if ("data-board-3d".equals(preferred)) {
+                preferred = "data-board";
+            }
+            snapshot.put("sourceType", sourceTypeOf(source, JsonUtils.getJsonMapper().readTree(candidate.getEvidence())));
             snapshot.put("creativeMode", CreativeDirector.MODE);
         }
+        String profileId = ProfileRegistry.select(source, preferred);
+        var profile = new ProfileRegistry(properties).load(source, profileId, ProfileRegistry.voice(work.getVoiceKey()));
+        snapshot.put("assets", profile.lock());
         if (override != null) {
             // 人工编辑策划结论：沿用上一版冻结的节点，只换 story 一个键。
             // 逐字沿用是有意的——重建节点要还原取数口径，还原错一个字段就是按另一条口径取数。
@@ -378,8 +399,11 @@ public class NewsProductionDomain implements IProductionDomain, IProductionObjec
         if (creative == null || creative.path("mediaPublishEligible").asBoolean(false)
             && org.dromara.heron.service.impl.shared.support.PublishGateChecks.visualAccepted(qualityRecord)) {
             version.setDurationMs(content.path("durationMs").asLong());
-            inventory.admit(version, task.getBizId(), work.getCandidateId(), ProductionBizType.valueOf(task.getBizType()),
-                editorialReview, qualityReport);
+            var scheduling = ProductionBizType.valueOf(task.getBizType());
+            var contentLine = scheduling == ProductionBizType.vibe_video
+                ? ProductionBizType.fromKind(JsonUtils.getJsonMapper().readTree(version.getInputSnapshot()).path("kind").asString(""))
+                : scheduling;
+            inventory.admit(version, task.getBizId(), work.getCandidateId(), contentLine, editorialReview, qualityReport);
         }
     }
 
