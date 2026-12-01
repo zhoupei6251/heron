@@ -110,7 +110,7 @@ class CreativeFourGenresRealTest {
         }
         var director = new CreativeDirector(client);
         var scenes = new CreativeScenes(agent, reviewer, render, audio,
-            repo.resolve("data/creative-knowledge"), true, director);
+            repo.resolve("data/creative-knowledge"), true);
         var beats = new BeatAnalysis(processes);
 
         String filter = System.getenv().getOrDefault("HERON_GENRE_FILTER", "");

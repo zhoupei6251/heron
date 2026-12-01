@@ -41,8 +41,10 @@ class CreativeDirectorTest {
         // 深底配更深的强调色（对比不足 3:1）：应被推到能看清，而不是整片退回。
         var world = new World("w1", "深空", "#0b1b2b / #e8e2d6 / #1f2a4a", "冷光", "哑光", "冷");
         var visual = new VisualBible("测试", List.of("母题"), "#0b1b2b / #e8e2d6 / #1f2a4a", "黑体", "哑光",
-            "冷光", "固定", "缓慢", "居中", "同一空间", List.of(world), List.of());
+            "冷光", "固定", "缓慢", "居中", "同一空间", List.of(world), List.of(),
+            List.of(new Motif("m1", "木块", "方木块，木纹", List.of("一块", "两块"))));
         var fixed = CreativeDirector.readableWorlds(visual).worlds().getFirst();
+        assertEquals(visual.motifs(), CreativeDirector.readableWorlds(visual).motifs());
         var colors = java.util.regex.Pattern.compile("#[0-9a-fA-F]{6}").matcher(fixed.palette()).results()
             .map(java.util.regex.MatchResult::group).toList();
         assertEquals(3, colors.size());
@@ -62,7 +64,8 @@ class CreativeDirectorTest {
              "layout":"保留底部字幕带","continuityRules":"始终是同一台面",
              "worlds":[{"id":"w1","name":"木工台","palette":["#12161f","#f4efe6","#e07a3f"],
                "lighting":"左上侧光","material":"木纹","mood":"安静"}],
-             "recipeRefs":[]}
+             "recipeRefs":[],
+             "motifs":[{"id":"m1","name":"木块","drawing":"方木块，木纹","states":["一块","两块"]}]}
             """);
         var plan = new CreativeDirector(model).plan(RUN, new CreativeDirector(model).brief(RUN, KNOWLEDGE), MUSIC, List.of());
         assertEquals("#12161f、#f4efe6、#e07a3f", plan.visual().body().worlds().getFirst().palette());
@@ -78,7 +81,8 @@ class CreativeDirectorTest {
              "continuityRules":"始终是同一台面",
              "worlds":[{"id":"w1","name":"木工台","palette":"#12161f / #f4efe6 / #e07a3f",
                "lighting":"左上侧光","material":"木纹","mood":"安静"}],
-             "recipeRefs":["huashu-art-motion/animation-grammar/y1_kurzgesagt","不存在/卡"]}
+             "recipeRefs":["huashu-art-motion/animation-grammar/y1_kurzgesagt","不存在/卡"],
+             "motifs":[{"id":"m1","name":"木块","drawing":"方木块，木纹","states":["一块","两块"]}]}
             """);
         var cards = List.of(new RecipeCard("huashu-art-motion/animation-grammar/y1_kurzgesagt", "3b1b 风格"));
         var plan = new CreativeDirector(model).plan(RUN, new CreativeDirector(model).brief(RUN, KNOWLEDGE), MUSIC, cards);
@@ -99,6 +103,32 @@ class CreativeDirectorTest {
         assertEquals("VOICE", plan.storyboard().body().videoSpec().audioMode());
         assertEquals("概念需要口头推演反例，否则观众看不出偏差",
             plan.storyboard().body().videoSpec().narrationReason());
+    }
+
+    @Test
+    void motifsSurviveVisualAndStoryboardSanitizing() {
+        var plan = new CreativeDirector(model()).plan(RUN, new CreativeDirector(model()).brief(RUN, KNOWLEDGE), MUSIC, List.of());
+        assertEquals(List.of("m1"), plan.visual().body().motifs().stream().map(Motif::id).toList());
+        assertEquals(List.of("m1"), plan.storyboard().body().shots().getFirst().motifRefs());
+    }
+
+    @Test
+    void asksTheVisualDirectorAgainWhenNoMotifIsDeclared() {
+        var model = model();
+        String noMotif = """
+            {"artDirection":"木工台微距","visualMotifs":["木块"],"palette":"墅蓝和橘黄","typography":"本地黑体",
+             "materials":"木纹","lighting":"侧光","camera":"俯拍","motion":"逐轮增量","layout":"保留底部字幕带",
+             "continuityRules":"始终是同一台面",
+             "worlds":[{"id":"w1","name":"木工台","palette":"#12161f / #f4efe6 / #e07a3f",
+               "lighting":"左上侧光","material":"木纹","mood":"安静"}],"recipeRefs":[]}
+            """;
+        String withMotif = noMotif.replace("\"recipeRefs\":[]", "\"recipeRefs\":[],\"motifs\":[{\"id\":\"m1\",\"name\":\"木块\","
+            + "\"drawing\":\"方木块\",\"states\":[\"一块\",\"两块\"]}]");
+        when(model.chat(eq(RUN), eq("creative-visual"), anyString(), anyString())).thenReturn(noMotif).thenReturn(withMotif);
+        var plan = new CreativeDirector(model).plan(RUN, new CreativeDirector(model).brief(RUN, KNOWLEDGE), MUSIC, List.of());
+        assertEquals(1, plan.visual().body().motifs().size());
+        verify(model, times(2)).chat(eq(RUN), eq("creative-visual"), anyString(), anyString());
+        verify(model).chat(eq(RUN), eq("creative-visual"), anyString(), contains("母题"));
     }
 
     @Test
@@ -124,7 +154,8 @@ class CreativeDirectorTest {
              "continuityRules":"始终是同一台面",
              "worlds":[{"id":"w1","name":"木工台","palette":"#12161f / #f4efe6 / #e07a3f",
                "lighting":"左上侧光","material":"木纹","mood":"安静"}],
-             "recipeRefs":["huashu-art-motion/animation-grammar/y1_kurzgesagt"]}
+             "recipeRefs":["huashu-art-motion/animation-grammar/y1_kurzgesagt"],
+             "motifs":[{"id":"m1","name":"木块","drawing":"方木块，木纹","states":["一块","两块"]}]}
             """);
         List<ShotPlan> shots = List.of(shot("s1", 0, 16_000, "从一到二"), shot("s2", 16_000, 60_000, "翻倍继续"));
         when(model.chat(eq(RUN), eq("creative-storyboard"), anyString(), anyString())).thenReturn(JSON.writeValueAsString(shots));
@@ -133,6 +164,7 @@ class CreativeDirectorTest {
 
     private static ShotPlan shot(String id, int start, int end, String caption) {
         return new ShotPlan(id, start, end, "理解倍增", List.of("f1"), List.of("b1"), caption, "木块居中",
-            List.of(new VisualAction(start, "木块变多", null)), "拉远", "cut", List.of(), List.of(), List.of(), "w1");
+            List.of(new VisualAction(start, "木块变多", null)), "拉远", "cut", List.of(), List.of(), List.of(), "w1",
+            null, List.of("m1"));
     }
 }

@@ -50,10 +50,15 @@ public record CreativeSceneSpec(Light light, List<Entity> entities, List<Action>
         // 主体是动作指向的实体，不是画面里最大的那个——最大的往往只是装饰。
         // 纸片、硬币这类真实尺寸很小的物体，不夸张就只是画面里的一条细线，审片必然判主体过小。
         var subjects = new java.util.HashSet<String>();
+        // 折叠的纸面单独抬高尺寸下限：短边太薄时折起的翻面只有几个像素，审片看不出折痕和叠厚。
+        var foldTargets = new java.util.HashSet<String>();
         for (Action action : actions) {
             String target = uniques.get(slug(action.target()));
             if (target != null) {
                 subjects.add(target);
+                if (action.motion() == Motion.FOLD) {
+                    foldTargets.add(target);
+                }
             }
         }
         int fallback = -1;
@@ -85,10 +90,18 @@ public record CreativeSceneSpec(Light light, List<Entity> entities, List<Action>
             int width = clamp((int) Math.round(entity.width() * factor), 5, 140);
             int height = clamp((int) Math.round(entity.height() * factor), 5, 140);
             // 只放大最长边会得到一条 55×3 的细线，审片照样判“主体过小”：
-            // 最短边也要占到画面的 18%，主体才是一个面而不是一根线。
+            // 最短边也要占到画面的 18%，主体才是一个面而不是一根线；
+            // 折叠的纸面抬到 26，长边补到 60，折痕和叠厚才排得开、看得见。
             int shortSide = Math.min(width, height);
-            if (shortSide < 18) {
-                double grow = 18.0 / Math.max(1, shortSide);
+            boolean foldedPaper = foldTargets.contains(entity.id()) && entity.shape() == Shape.PLANE;
+            double minimumShort = foldedPaper ? 26.0 : 18.0;
+            if (shortSide < minimumShort) {
+                double grow = minimumShort / Math.max(1, shortSide);
+                width = clamp((int) Math.round(width * grow), 5, 140);
+                height = clamp((int) Math.round(height * grow), 5, 140);
+            }
+            if (foldedPaper && Math.max(width, height) < 60) {
+                double grow = 60.0 / Math.max(1, Math.max(width, height));
                 width = clamp((int) Math.round(width * grow), 5, 140);
                 height = clamp((int) Math.round(height * grow), 5, 140);
             }
@@ -183,6 +196,10 @@ public record CreativeSceneSpec(Light light, List<Entity> entities, List<Action>
             if (motion == Motion.FOLD) {
                 require(shot, entities.stream().anyMatch(entity -> entity.id().equals(action.target())
                     && entity.shape() == Shape.PLANE), "折叠动作需要纸面实体：" + action.target());
+                // 纸面太薄时折起的翻面只有几个像素，折痕和叠厚都读不出来。
+                require(shot, entities.stream().anyMatch(entity -> entity.id().equals(action.target())
+                    && entity.shape() == Shape.PLANE && Math.min(entity.width(), entity.height()) >= 26),
+                    "折叠的纸面短边不足 26：" + action.target());
             }
             int start = shot.actions().get(action.event()).timeMs();
             require(shot, start >= shot.startMs() && start < shot.endMs()

@@ -40,11 +40,15 @@ final class CreativeDirector {
         必须与世界的名称、材质和情绪一致：写米白桌面就给浅底，写深夜海面才给深底。
         最后从候选参考卡（recipeCards）里选 3–5 张：至少一张画派（style-recipes）、一张动效语法
         （animation-grammar）、一到两张光效或运镜（effects/camera）；id 逐字复制候选列表，不要自造。
+        再声明 1–3 个视觉母题（motifs）：母题是跨镜重复出现、画法固定的主体（如一个锥体、一条光束），
+        drawing 写死它的形状、材质、比例，states 写有序状态（如 悬念→机制），镜头间只变状态不变画法；
+        每个母题至少被两个镜头引用，否则不成其为母题。
         视觉隐喻要能被几何图形演出来：用比例、层叠、路径、粒子、光表达关系，
         不要把“手捏纸对折”“人脸”“实物特写”这类写实画面当主视觉，画不出来只会变成静态配图。
         只输出 JSON 对象：artDirection, visualMotifs（字符串数组）, palette（背景、前景、强调三个 #RRGGBB），
         typography, materials, lighting, camera, motion, layout, continuityRules,
         worlds（数组，每项 id, name, palette（三个 #RRGGBB）, lighting, material, mood）,
+        motifs（数组，每项 id, name, drawing, states（字符串数组））,
         recipeRefs（3–5 个候选卡 id）。
         """;
     private static final String STORYBOARD = """
@@ -55,10 +59,13 @@ final class CreativeDirector {
         至少过半切点落在拍点上；这两条是硬校验，不满足会整片退回。actions 与 soundCues 的 timeMs 一律写全片绝对毫秒，
         且必须落在本镜头 [startMs, endMs) 内；引用拍点时复制拍点的 id。字幕每镜一条可独立理解的短句，
         不得增添知识底稿未支持的事实、数字或因果。每镜必须指定 world（所属色彩世界 id，取自 visual.worlds），
-        同一世界的镜头要连成段，至少连续两镜同属一个世界。只输出 JSON 数组：各镜头含 shotId（s1 等独立标识）、startMs、endMs、
+        同一世界的镜头要连成段，至少连续两镜同属一个世界。
+        每镜还要指定 motifRefs（本镜出现的母题 id，取自 visual.motifs）：visual 声明的每个母题
+        至少被两个镜头引用；同一母题在各镜中画法不变，只按 states 演出不同状态。
+        只输出 JSON 数组：各镜头含 shotId（s1 等独立标识）、startMs、endMs、
         narrativePurpose、evidenceRefs（Fact.id）、storyBeatRefs（StoryBeat.id）、caption、composition、actions（每项
         timeMs/description/beatAnchorRef，可无 beatAnchorRef）、cameraMove、transitionOut、soundCues（每项
-        timeMs/assetRef）、recipeRefs、assetRefs、world。每个镜头以上字段必须给全，缺一个整片退回。
+        timeMs/assetRef）、recipeRefs、assetRefs、world、motifRefs（字符串数组，可为空）。每个镜头以上字段必须给全，缺一个整片退回。
         transitionOut 用 cut、wipe、dip 之一：cut 用于节拍冲击或构图匹配，wipe 用于相同方向的空间推进，
         dip 用于情绪或世界的段落转换。至少一半分镜边界用 cut。最后一镜用 cut。
         每镜安排一个可见的视觉事件，写明主体的初始状态、改变它的动作和结果；第一个动作必须在镜头前 40% 内开始，
@@ -69,7 +76,7 @@ final class CreativeDirector {
         "evidenceRefs":["f1"],"storyBeatRefs":["b1"],"caption":"一张纸对折一次，厚度翻倍",
         "composition":"纸张居中，右侧留出对比标尺","actions":[{"timeMs":500,"description":"纸张对折",
         "beatAnchorRef":"a1"}],"cameraMove":"缓慢推近","transitionOut":"cut",
-        "soundCues":[{"timeMs":3200,"assetRef":"whoosh"}],"recipeRefs":[],"assetRefs":[],"world":"w1"}]
+        "soundCues":[{"timeMs":3200,"assetRef":"whoosh"}],"recipeRefs":[],"assetRefs":[],"world":"w1","motifRefs":["m1"]}]
         只引用输入明确提供的素材和技法标识，不使用的数组给 []。
         """;
 
@@ -93,6 +100,9 @@ final class CreativeDirector {
         amount 1–100，target 是该场景实体 id 或 camera。motion: SHIFT_X、SHIFT_Y、PUSH、PULL、GROW、ROTATE、REVEAL、FADE、
         FLIP、PULSE、SCAN、SCATTER、GATHER、REPLICATE、DRAW、FLOW、ORBIT、FOLD。camera 仅用 PUSH、PULL、SHIFT_X、SHIFT_Y、ROTATE。
         FOLD 用在 PLANE，明确表现纸张折起及叠厚；FLOW 用在 PARTICLES，REPLICATE 用在 SPHERE、PLANE 或 FIGURE。
+        可数的量变（厚度翻倍、倍数、增长、比例、层数）用 FOLD（PLANE/PAPER）或 GROW 表达，
+        不要用 FADE、SHIFT_X 这类只做隐现或位移的动作；FOLD 的纸面短边 ≥26、长边 ≥60，
+        否则折痕和叠厚看不出；GROW 的 amount ≥60，放大才读得出倍数。
         避免同一状态跨镜头重复，安排镜头后段仍可见的变化。
         """;
 
@@ -140,6 +150,11 @@ final class CreativeDirector {
                 visual = readableWorlds(keepKnownCards(parse("creative-visual",
                     model.chat(run, "creative-visual", VISUAL, visualQuery), VisualBible.class), recipes));
                 validateVisual(visual);
+                // 新计划的母题是硬要求：没有它就没有跨镜一致性的锚，空母题等于回到第五轮的漂移老路。
+                if (visual.motifs().isEmpty()) {
+                    throw new HeronBusinessException(409, "creative_contract_invalid", "creative-visual：视觉设定缺少母题"
+                        + "（motifs），必须声明至少一个画法固定、跨镜复用的母题");
+                }
                 break;
             } catch (HeronBusinessException e) {
                 if (attempt == 2) {
@@ -239,33 +254,6 @@ final class CreativeDirector {
      * 声明式场景是加速与稳定手段，不是交付前置条件：单镜声明不成立就退回镜头 Agent 写 HTML，
      * 不能因为模型写错一个 id 让整片失败。
      */
-    /**
-     * 按审片意见重画一个声明式镜头。
-     *
-     * <p>审片说“主体太小 / 画面静止 / 世界不符”时，改场景声明比让模型重写整份 HTML 稳得多：
-     * 声明只描述实体与动作，语法面小，改错的可能性也小。
-     */
-    ShotPlan revise(ProductionRunVo run, VisualBible visual, ShotPlan shot, String feedback) {
-        String input = JSON.writeValueAsString(Map.of("worlds", visual.worlds(), "shot", shot, "review", feedback));
-        String query = input;
-        for (int attempt = 1; attempt <= 2; attempt++) {
-            try {
-                var drafts = parseScenes(model.chat(run, "creative-scene-plan", SCENE_PLAN, query));
-                var revised = bindScenes(List.of(shot), drafts).get(shot.shotId());
-                if (revised != null) {
-                    return revised;
-                }
-                throw new HeronBusinessException(409, "creative_contract_invalid", "场景修订没有产出该镜头");
-            } catch (HeronBusinessException e) {
-                if (attempt == 2) {
-                    throw e;
-                }
-                query = input + "\n上一次修订未过校验，必须修正：" + e.getMessage();
-            }
-        }
-        throw new HeronBusinessException(409, "creative_contract_invalid", "场景修订重试未完成");
-    }
-
     static Map<String, ShotPlan> bindScenes(List<ShotPlan> shots, SceneDraft[] drafts) {
         var expected = shots.stream().collect(java.util.stream.Collectors.toMap(ShotPlan::shotId, shot -> shot));
         var bound = new java.util.LinkedHashMap<String, ShotPlan>();
@@ -278,19 +266,12 @@ final class CreativeDirector {
             try {
                 var scene = draft.scene().normalized().fitted(original);
                 scene.validate(original);
-                bound.put(draft.shotId(), withScene(original, scene));
+                bound.put(draft.shotId(), original.withScene(scene));
             } catch (HeronBusinessException e) {
                 log.warn("声明式场景不成立，该镜退回镜头 Agent shot={}：{}", draft.shotId(), e.getMessage());
             }
         }
         return bound;
-    }
-
-    private static ShotPlan withScene(ShotPlan original, org.dromara.heron.domain.CreativeSceneSpec scene) {
-        return new ShotPlan(original.shotId(), original.startMs(), original.endMs(), original.narrativePurpose(),
-            original.evidenceRefs(), original.storyBeatRefs(), original.caption(), original.composition(), original.actions(),
-            original.cameraMove(), original.transitionOut(), original.soundCues(), original.recipeRefs(), original.assetRefs(),
-            original.world(), scene);
     }
 
     /**
@@ -306,7 +287,7 @@ final class CreativeDirector {
         }
         return new VisualBible(visual.artDirection(), visual.visualMotifs(), visual.palette(), visual.typography(),
             visual.materials(), visual.lighting(), visual.camera(), visual.motion(), visual.layout(),
-            visual.continuityRules(), worlds, visual.recipeRefs());
+            visual.continuityRules(), worlds, visual.recipeRefs(), visual.motifs());
     }
 
     private static World readable(World world) {
@@ -363,7 +344,7 @@ final class CreativeDirector {
         log.warn("视觉圣经丢弃 {} 个不存在的参考卡：{}", visual.recipeRefs().size() - kept.size(), visual.recipeRefs());
         return new VisualBible(visual.artDirection(), visual.visualMotifs(), visual.palette(), visual.typography(),
             visual.materials(), visual.lighting(), visual.camera(), visual.motion(), visual.layout(),
-            visual.continuityRules(), visual.worlds(), kept);
+            visual.continuityRules(), visual.worlds(), kept, visual.motifs());
     }
 
     /**
@@ -402,7 +383,7 @@ final class CreativeDirector {
             sanitized.add(new ShotPlan(shot.shotId(), shot.startMs(), shot.endMs(), shot.narrativePurpose(), shot.evidenceRefs(),
                 shot.storyBeatRefs(), caption, shot.composition(), actions,
                 shot.cameraMove(), shot.transitionOut(), normalizeCues(shot, keptCues), keptRecipes, keptAssets, shot.world(),
-                shot.scene()));
+                shot.scene(), shot.motifRefs()));
         }
         return sanitized;
     }

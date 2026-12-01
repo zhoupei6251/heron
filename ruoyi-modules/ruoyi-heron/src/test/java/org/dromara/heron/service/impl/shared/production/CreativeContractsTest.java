@@ -21,7 +21,9 @@ class CreativeContractsTest {
         "雪粉", "侧逆光", "拉远", "加速滚动", "底部保留字幕安全区", "同一雪坡",
         List.of(new World("w1", "雪坡清晨", "#0d1520 / #f2ede4 / #e0563f", "侧逆光", "雪粉", "安静"),
             new World("w2", "雪夜街灯", "#101014 / #e8e2d6 / #f0b429", "顶光", "湿沥青", "冷")),
-        List.of("huashu-art-motion/animation-grammar/y1_kurzgesagt"));
+        List.of("huashu-art-motion/animation-grammar/y1_kurzgesagt"), List.of());
+    private static final VisualBible MOTIF_VISUAL = VISUAL.withMotifs(List.of(
+        new Motif("m1", "雪球", "白色哑光圆球，直径随坡度变大", List.of("拳头大", "磨盘大"))));
     private static final MusicMap MUSIC = new MusicMap("test-track", "local:test-track", "CC0-1.0", "preview+publish", 120, 60_000,
         List.of(new MusicSection("intro", 0, 10_000), new MusicSection("build", 10_000, 60_000)),
         List.of(new BeatAnchor("a1", 500, .8), new BeatAnchor("a3", 9_000, .7),
@@ -84,7 +86,7 @@ class CreativeContractsTest {
         // 真跑里出现过深空底配深蓝前景（#05070A / #3A4A5A），渲染期必挂 contrast_aa_failure。
         var bad = new VisualBible("冬日纪实", List.of("雪球"), "暖白和墨蓝", "本地黑体", "雪粉", "侧逆光", "拉远",
             "加速滚动", "底部保留字幕安全区", "同一雪坡",
-            List.of(new World("w1", "深空", "#05070a / #3a4a5a / #ff8c42", "无环境光", "哑光", "冷")), List.of());
+            List.of(new World("w1", "深空", "#05070a / #3a4a5a / #ff8c42", "无环境光", "哑光", "冷")), List.of(), List.of());
         var error = assertThrows(HeronBusinessException.class, () -> validateVisual(bad));
         assertTrue(error.getMessage().contains("对比度不足"), error.getMessage());
     }
@@ -111,9 +113,62 @@ class CreativeContractsTest {
         assertEquals(first, JSON.readValue(JSON.writeValueAsString(first), type));
     }
 
+    @Test
+    void refusesShotThatCitesAnUndeclaredMotif() {
+        var shots = List.of(motif("s1", 0, 9000, "w1", "m1"), motif("s2", 9000, 22_000, "w1", "m9"),
+            motif("s3", 22_000, 40_000, "w2", "m1"), motif("s4", 40_000, 60_000, "w2", "m1"));
+        var error = assertThrows(HeronBusinessException.class,
+            () -> validate(KNOWLEDGE, BRIEF, MOTIF_VISUAL, MUSIC, new Storyboard(VideoSpec.VERTICAL_NO_VOICE, shots)));
+        assertTrue(error.getMessage().contains("m9"), error.getMessage());
+    }
+
+    @Test
+    void refusesMotifThatAppearsInOnlyOneShot() {
+        // 母题只出现一镜就不是母题，跨镜一致性无从谈起。
+        var shots = List.of(motif("s1", 0, 9000, "w1", "m1"), motif("s2", 9000, 22_000, "w1", null),
+            motif("s3", 22_000, 40_000, "w2", null), motif("s4", 40_000, 60_000, "w2", null));
+        var error = assertThrows(HeronBusinessException.class,
+            () -> validate(KNOWLEDGE, BRIEF, MOTIF_VISUAL, MUSIC, new Storyboard(VideoSpec.VERTICAL_NO_VOICE, shots)));
+        assertTrue(error.getMessage().contains("母题"), error.getMessage());
+    }
+
+    @Test
+    void acceptsMotifReusedAcrossShots() {
+        var shots = List.of(motif("s1", 0, 9000, "w1", "m1"), motif("s2", 9000, 22_000, "w1", null),
+            motif("s3", 22_000, 40_000, "w2", "m1"), motif("s4", 40_000, 60_000, "w2", null));
+        validate(KNOWLEDGE, BRIEF, MOTIF_VISUAL, MUSIC, new Storyboard(VideoSpec.VERTICAL_NO_VOICE, shots));
+    }
+
+    @Test
+    void legacyArtifactsWithoutMotifsStillDeserializeAndValidate() {
+        // 已冻结产物里没有 motifs/motifRefs 字段：读回为空列表，校验跳过母题规则。
+        var visualNode = (tools.jackson.databind.node.ObjectNode) JSON.readTree(JSON.writeValueAsString(VISUAL));
+        visualNode.remove("motifs");
+        var visual = JSON.treeToValue(visualNode, VisualBible.class);
+        assertTrue(visual.motifs().isEmpty());
+        var shotNode = (tools.jackson.databind.node.ObjectNode) JSON.readTree(
+            JSON.writeValueAsString(shot("s1", 0, 60_000, "f1", null)));
+        shotNode.remove("motifRefs");
+        var shot = JSON.treeToValue(shotNode, ShotPlan.class);
+        assertTrue(shot.motifRefs().isEmpty());
+        validate(KNOWLEDGE, BRIEF, visual, MUSIC, new Storyboard(VideoSpec.VERTICAL_NO_VOICE, List.of(shot)));
+    }
+
+    @Test
+    void refusesMotifWithoutDrawingOrStates() {
+        var bad = VISUAL.withMotifs(List.of(new Motif("m1", "雪球", " ", List.of())));
+        assertThrows(HeronBusinessException.class, () -> validateVisual(bad));
+    }
+
     private static void invalid(List<ShotPlan> shots) {
         assertThrows(HeronBusinessException.class,
             () -> validate(KNOWLEDGE, BRIEF, VISUAL, MUSIC, new Storyboard(VideoSpec.VERTICAL_NO_VOICE, shots)));
+    }
+
+    private static ShotPlan motif(String id, int start, int end, String world, String motifRef) {
+        return new ShotPlan(id, start, end, "理解累积", List.of("f1"), List.of("b1"), "收益也会生利息",
+            "雪球在坡中间", List.of(new VisualAction(start, "雪球变大", null)), "拉远", "match cut",
+            List.of(), List.of(), List.of(), world, null, motifRef == null ? List.of() : List.of(motifRef));
     }
 
     private static ShotPlan inWorld(String id, int start, int end, String world) {

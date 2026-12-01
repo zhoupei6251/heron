@@ -1,5 +1,6 @@
 package org.dromara.heron.service.impl.shared.production;
 
+import org.dromara.heron.domain.HeronBusinessException;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
@@ -68,6 +69,65 @@ class CreativeReviewTest {
         // 同一份结论放到整片层面就不成立：整片四项都要 70。
         assertThrows(IllegalArgumentException.class,
             () -> CreativeReview.parse("full-film", "film", List.of(shot), Path.of("film.png"), frames, body));
+    }
+
+    @Test
+    void shotSamplingDoesNotRepeatTheSamePictureWhenTheEventFrameCollides() {
+        // 数学 s2 的真实时序：3715ms 的镜头，均匀取样第 3 点与「动作后 400ms」只差 2 帧。
+        var shot = new ShotPlan("s2", 4296, 8011, "展示增长", List.of(), List.of(), "字幕", "构图",
+            List.of(new VisualAction(4296, "开场", null), new VisualAction(6954, "刻度推进", null)),
+            "固定", "cut", List.of(), List.of(), List.of(), "w1");
+        var frames = CreativeReview.shotSamples(shot).stream().map(DirectorVisualRework.Sample::frame).toList();
+        long minGap = 15;
+        for (int i = 1; i < frames.size(); i++) {
+            assertTrue(frames.get(i) - frames.get(i - 1) >= minGap,
+                "第 " + i + " 对取样帧相距 " + (frames.get(i) - frames.get(i - 1)) + " 帧：" + frames);
+        }
+        // 事件前后两帧仍然保留：动作 −200ms 与 +400ms 是审片最该看的位置。
+        int eventFrame = (6954 - 4296) * 30 / 1000;
+        assertTrue(frames.stream().anyMatch(frame -> Math.abs(frame - (eventFrame - 6)) <= 3), "缺动作前帧：" + frames);
+        assertTrue(frames.stream().anyMatch(frame -> Math.abs(frame - (eventFrame + 12)) <= 3), "缺动作后帧：" + frames);
+    }
+
+    @Test
+    void reviewRetriesWhenTheReviewerReturnsInvalidJson() {
+        String broken = """
+            {"verdict":"REPAIR","dimensions":{"visualEvent":55,"composition":82,"continuity":81,"pacing":76},
+            "hard":[],"findings":["主体过小"] "repairTargets":[]}
+            """;
+        String valid = """
+            {"verdict":"REPAIR","dimensions":{"visualEvent":55,"composition":82,"continuity":81,"pacing":76},
+            "hard":[],"findings":["主体过小"],"repairTargets":[]}
+            """;
+        var reviewer = org.mockito.Mockito.mock(org.dromara.heron.service.impl.shared.quality.QualityReviewer.class);
+        org.mockito.Mockito.when(reviewer.reviewCreativeFrames(org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.any(Path.class)))
+            .thenReturn(broken).thenReturn(broken).thenReturn(valid);
+        var scenes = new CreativeScenes(null, reviewer, null, null, null);
+        var report = scenes.reviewWithRetry(null, "shot", "s1", List.of(shot("s1", 0, 4000)),
+            Path.of("s1.png"), List.of(new ReviewFrame("s1", 1000)), "{}");
+        assertEquals(Verdict.REPAIR, report.verdict());
+        org.mockito.Mockito.verify(reviewer, org.mockito.Mockito.times(3))
+            .reviewCreativeFrames(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any(Path.class));
+    }
+
+    @Test
+    void reviewGivesUpAfterRetryBudgetAndStillThrowsTheInvalidConclusion() {
+        String broken = """
+            {"verdict":"REPAIR","dimensions":{"visualEvent":55,"composition":82,"continuity":81,"pacing":76},
+            "hard":[],"findings":["主体过小"] "repairTargets":[]}
+            """;
+        var reviewer = org.mockito.Mockito.mock(org.dromara.heron.service.impl.shared.quality.QualityReviewer.class);
+        org.mockito.Mockito.when(reviewer.reviewCreativeFrames(org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.any(Path.class)))
+            .thenReturn(broken);
+        var scenes = new CreativeScenes(null, reviewer, null, null, null);
+        var e = assertThrows(HeronBusinessException.class, () -> scenes.reviewWithRetry(null, "shot", "s1",
+            List.of(shot("s1", 0, 4000)), Path.of("s1.png"), List.of(), "{}"));
+        assertEquals("creative_review_invalid", e.getCode());
     }
 
     @Test

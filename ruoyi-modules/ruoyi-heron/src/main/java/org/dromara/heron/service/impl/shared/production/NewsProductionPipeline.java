@@ -223,7 +223,7 @@ public class NewsProductionPipeline {
 
     private NewsDirectorExecutionStage directorExecutionStage() {
         return new NewsDirectorExecutionStage(shotDirector, qualityReviewer, processes, artifacts,
-            properties, renderStage(), treatmentDirector == null ? null : treatmentDirector.creativeDirector());
+            properties, renderStage());
     }
 
     private NewsQualityStage qualityStage() {

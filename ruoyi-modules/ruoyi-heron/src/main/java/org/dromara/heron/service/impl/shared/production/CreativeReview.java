@@ -35,7 +35,13 @@ final class CreativeReview {
         return List.copyOf(samples);
     }
 
-    /** 单镜保留均匀取样，并在最后一个计划动作前后增加取样。 */
+    /** 事件帧是刻意挑选的审片点：均匀取样撞进它周围 5 帧（约 1/6 秒，同一画面）时让位。 */
+    private static final int EVENT_CLEARANCE = 5;
+
+    /**
+     * 单镜保留均匀取样，并在最后一个计划动作前后增加取样；
+     * 均匀取样与事件帧撞车时撤掉均匀帧，同一画面不送评委两次（数学 s2 曾以 2 帧之差重复送审收束段）。
+     */
     static List<DirectorVisualRework.Sample> shotSamples(ShotPlan shot) {
         var frames = new java.util.TreeMap<Integer, DirectorVisualRework.Sample>();
         samples(List.of(shot), shot.startMs(), shot.endMs(), 3).forEach(frame -> frames.put(frame.frame(), frame));
@@ -44,6 +50,7 @@ final class CreativeReview {
             int lastFrame = Math.ceilDiv((shot.endMs() - shot.startMs()) * FPS, 1000) - 1;
             for (int delta : List.of(-200, 400)) {
                 int frame = Math.clamp((eventMs + delta) * FPS / 1000, 0, lastFrame);
+                frames.keySet().removeIf(near -> Math.abs(near - frame) <= EVENT_CLEARANCE && near != frame);
                 frames.put(frame, new DirectorVisualRework.Sample(frame, shot.startMs() + frame * 1000L / FPS, shot.shotId()));
             }
         }

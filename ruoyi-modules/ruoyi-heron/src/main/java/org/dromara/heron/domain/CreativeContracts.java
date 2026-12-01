@@ -74,14 +74,35 @@ public final class CreativeContracts {
      */
     public record World(String id, String name, String palette, String lighting, String material, String mood) { }
 
+    /**
+     * 跨镜重复出现的视觉母题：画法固定，只有状态在镜头间变化。
+     *
+     * @param id      母题标识，分镜的 {@code motifRefs} 引用它
+     * @param name    母题名
+     * @param drawing 固定画法：形状、材质、比例，不随镜头改变
+     * @param states  有序状态（如 悬念→机制），每镜演出其中相邻一段
+     */
+    public record Motif(String id, String name, String drawing, List<String> states) {
+        public Motif { states = states == null ? List.of() : List.copyOf(states); }
+    }
+
     /** 片级视觉方向，不绑定题材或线级皮肤。 */
     public record VisualBible(String artDirection, List<String> visualMotifs, String palette, String typography,
                                  String materials, String lighting, String camera, String motion, String layout,
-                                 String continuityRules, List<World> worlds, List<String> recipeRefs) {
+                                 String continuityRules, List<World> worlds, List<String> recipeRefs,
+                                 List<Motif> motifs) {
         public VisualBible {
             visualMotifs = visualMotifs == null ? List.of() : List.copyOf(visualMotifs);
             worlds = worlds == null ? List.of() : List.copyOf(worlds);
             recipeRefs = recipeRefs == null ? List.of() : List.copyOf(recipeRefs);
+            // 旧冻结产物没有 motifs 字段，读回为空；空表示不启用母题规则。
+            motifs = motifs == null ? List.of() : List.copyOf(motifs);
+        }
+
+        /** 只替换母题，其余字段原样保留。 */
+        public VisualBible withMotifs(List<Motif> replaced) {
+            return new VisualBible(artDirection, visualMotifs, palette, typography, materials, lighting, camera, motion,
+                layout, continuityRules, worlds, recipeRefs, replaced);
         }
     }
 
@@ -114,13 +135,23 @@ public final class CreativeContracts {
     public record ShotPlan(String shotId, int startMs, int endMs, String narrativePurpose, List<String> evidenceRefs,
                               List<String> storyBeatRefs, String caption, String composition, List<VisualAction> actions,
                               String cameraMove, String transitionOut, List<SoundCuePlan> soundCues,
-                              List<String> recipeRefs, List<String> assetRefs, String world, CreativeSceneSpec scene) {
+                              List<String> recipeRefs, List<String> assetRefs, String world, CreativeSceneSpec scene,
+                              List<String> motifRefs) {
         public ShotPlan(String shotId, int startMs, int endMs, String narrativePurpose, List<String> evidenceRefs,
                         List<String> storyBeatRefs, String caption, String composition, List<VisualAction> actions,
                         String cameraMove, String transitionOut, List<SoundCuePlan> soundCues,
                         List<String> recipeRefs, List<String> assetRefs, String world) {
             this(shotId, startMs, endMs, narrativePurpose, evidenceRefs, storyBeatRefs, caption, composition, actions,
-                cameraMove, transitionOut, soundCues, recipeRefs, assetRefs, world, null);
+                cameraMove, transitionOut, soundCues, recipeRefs, assetRefs, world, null, List.of());
+        }
+
+        /** 旧 16 参写法（末位场景，无母题引用）保留给既有调用点；母题引用取空。 */
+        public ShotPlan(String shotId, int startMs, int endMs, String narrativePurpose, List<String> evidenceRefs,
+                        List<String> storyBeatRefs, String caption, String composition, List<VisualAction> actions,
+                        String cameraMove, String transitionOut, List<SoundCuePlan> soundCues,
+                        List<String> recipeRefs, List<String> assetRefs, String world, CreativeSceneSpec scene) {
+            this(shotId, startMs, endMs, narrativePurpose, evidenceRefs, storyBeatRefs, caption, composition, actions,
+                cameraMove, transitionOut, soundCues, recipeRefs, assetRefs, world, scene, List.of());
         }
 
         public ShotPlan {
@@ -130,6 +161,13 @@ public final class CreativeContracts {
             soundCues = List.copyOf(soundCues);
             recipeRefs = List.copyOf(recipeRefs);
             assetRefs = List.copyOf(assetRefs);
+            motifRefs = motifRefs == null ? List.of() : List.copyOf(motifRefs);
+        }
+
+        /** 只替换声明式场景，其余字段（含母题引用）原样保留。 */
+        public ShotPlan withScene(CreativeSceneSpec replaced) {
+            return new ShotPlan(shotId, startMs, endMs, narrativePurpose, evidenceRefs, storyBeatRefs, caption, composition,
+                actions, cameraMove, transitionOut, soundCues, recipeRefs, assetRefs, world, replaced, motifRefs);
         }
     }
 
@@ -300,6 +338,17 @@ public final class CreativeContracts {
             longestRun.forEach((id, length) -> require(length >= 2,
                 "VisualBible: 世界 " + id + " 只覆盖一个镜头，色彩没有段落感"));
         }
+        // 母题只在被声明时启用：旧冻结产物没有 motifs，读到空列表就跳过这套规则。
+        if (!visual.motifs().isEmpty()) {
+            var motifIndex = index(visual.motifs(), Motif::id, "VisualBible.motifs");
+            Map<String, Integer> motifUses = new HashMap<>();
+            for (ShotPlan shot : storyboard.shots()) {
+                refsOptional(shot.motifRefs(), motifIndex, "Storyboard." + shot.shotId() + ".motifRefs");
+                shot.motifRefs().forEach(ref -> motifUses.merge(ref, 1, Integer::sum));
+            }
+            motifIndex.forEach((id, motif) -> require(motifUses.getOrDefault(id, 0) >= 2,
+                "VisualBible.motifs." + id + ": 母题「" + motif.name() + "」只出现在一个镜头，跨镜一致性无从谈起"));
+        }
         // 音乐驱动不能只写在案上：至少一半切点要真的落在拍点容差内。
         int cuts = storyboard.shots().size() - 1;
         int aligned = 0;
@@ -362,6 +411,11 @@ public final class CreativeContracts {
                 "VisualBible.worlds." + world.id() + ": 前景与底色对比度不足 4.5:1，画面上的字会读不清");
             require(contrast(colors.get(0), colors.get(2)) >= 3.0,
                 "VisualBible.worlds." + world.id() + ": 强调色与底色对比度不足 3:1，强调会糊进背景");
+        }
+        // 母题的画法就是分镜要复刻的样板：画法或状态序列缺失，注入给镜头的约束就是空话。
+        for (Motif motif : visual.motifs()) {
+            require(text(motif.id()) && text(motif.name()) && text(motif.drawing()) && !motif.states().isEmpty(),
+                "VisualBible.motifs." + motif.id() + ": 母题缺少名称、画法或状态序列");
         }
     }
 

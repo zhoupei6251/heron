@@ -94,6 +94,29 @@ class CreativeSceneCompilerTest {
     }
 
     @Test
+    void normalizationEnlargesAFoldedPaperSoTheCreaseIsCountable() {
+        var thin = new org.dromara.heron.domain.CreativeSceneSpec(
+            org.dromara.heron.domain.CreativeSceneSpec.Light.TOP,
+            List.of(new Entity("paper", Shape.PLANE, 50, 30, 40, 8, Tone.SURFACE, Material.PAPER)),
+            List.of(new Action(Motion.FOLD, "paper", 0, 900, 70)));
+        var normalized = thin.normalized();
+        var entity = normalized.entities().getFirst();
+        assertTrue(Math.min(entity.width(), entity.height()) >= 26, "折起的纸面短边要 ≥26，翻面才有高度：" + entity);
+        assertTrue(Math.max(entity.width(), entity.height()) >= 60, "折起的纸面长边要 ≥60，折痕和叠厚才排得开：" + entity);
+        assertNotNull(CreativeSceneCompiler.compile(shot(normalized)));
+    }
+
+    @Test
+    void aFoldedPaperWithAShortSideBelowTheMinimumFailsTheGate() {
+        var thin = new org.dromara.heron.domain.CreativeSceneSpec(
+            org.dromara.heron.domain.CreativeSceneSpec.Light.TOP,
+            List.of(new Entity("paper", Shape.PLANE, 50, 30, 70, 20, Tone.SURFACE, Material.PAPER)),
+            List.of(new Action(Motion.FOLD, "paper", 0, 900, 70)));
+        var error = assertThrows(HeronBusinessException.class, () -> thin.validate(shot(thin)));
+        assertTrue(error.getMessage().startsWith("SceneSpec.s1"), "错误串要指明镜头：" + error.getMessage());
+    }
+
+    @Test
     void fittingClampsAnOverlongActionInsteadOfDroppingTheScene() {
         var shot = shot(new Action(Motion.PUSH, "camera", 0, 5_000, 60));
         var fitted = shot.scene().fitted(shot);

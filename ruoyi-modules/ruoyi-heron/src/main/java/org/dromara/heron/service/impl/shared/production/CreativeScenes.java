@@ -34,7 +34,24 @@ final class CreativeScenes {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final java.util.regex.Pattern HEX = java.util.regex.Pattern.compile("#[0-9a-fA-F]{6}\\b");
     static final int OPENING_MS = 12_000;
-    private static final int ATTEMPTS = 3;
+    /** 开场审片 REPAIR 时的逐镜返工轮数上限；REJECT 或未点名镜头仍按旧规则中止。 */
+    static final int OPENING_ROUNDS = 2;
+
+    /**
+     * 开场返工目标：REPAIR 且点名了本段镜头时返回被点名的（按时间轴顺序），否则空列表（含 REJECT 与未点名）。
+     *
+     * @param previewShots 开场段镜头
+     * @param result       开场审片结论
+     * @return 要重拍的镜头
+     */
+    static List<ShotPlan> openingReworkTargets(List<ShotPlan> previewShots, QualityReport result) {
+        if (result.verdict() != Verdict.REPAIR) {
+            return List.of();
+        }
+        return previewShots.stream().filter(shot -> result.repairTargets().contains(shot.shotId())).toList();
+    }
+    /** 第 1 次走声明式探路，其余全走镜头 Agent 的 HTML：三轮真审片里声明式 31 次一次没过，HTML 兜底 13 次过了 3 次，返工预算该花在 HTML 上。 */
+    private static final int ATTEMPTS = 4;
     /** Chromium 的内存峰值与模型并发分开控制。 */
     private static final java.util.concurrent.Semaphore SHOT_RENDER_SLOT = new java.util.concurrent.Semaphore(1, true);
     /** 整片不合格时允许的镜头组返工轮次：只重拍被指出的镜头，不再从头创作。 */
@@ -48,8 +65,6 @@ final class CreativeScenes {
     private final Path references;
     /** 逐镜续跑：已通过检查的镜头带 manifest 落盘，重跑时复用，只有失败镜头重新创作。 */
     private final boolean resume;
-    /** 可选的场景修订器：声明式镜头审片不过时，先让它按意见改一版，再考虑退回 HTML。 */
-    private final CreativeDirector sceneDirector;
     /** 同一任务的外部进程共享监护身份文件，模型生成可并行，媒体工具必须串行。 */
     private final java.util.concurrent.locks.ReentrantLock taskProcess = new java.util.concurrent.locks.ReentrantLock();
 
@@ -60,18 +75,12 @@ final class CreativeScenes {
 
     CreativeScenes(ShotDirectorAgent agent, QualityReviewer reviewer, NewsRenderStage render,
                    NewsAudioStage audio, Path references, boolean resume) {
-        this(agent, reviewer, render, audio, references, resume, null);
-    }
-
-    CreativeScenes(ShotDirectorAgent agent, QualityReviewer reviewer, NewsRenderStage render,
-                   NewsAudioStage audio, Path references, boolean resume, CreativeDirector sceneDirector) {
         this.agent = agent;
         this.reviewer = reviewer;
         this.render = render;
         this.audio = audio;
         this.references = references;
         this.resume = resume;
-        this.sceneDirector = sceneDirector;
     }
 
     record Result(List<Artifact<SceneManifest>> scenes, List<Artifact<QualityReport>> reviews, Map<String, String> sources,
@@ -107,9 +116,12 @@ final class CreativeScenes {
         List<Artifact<QualityReport>> reviews = new ArrayList<>();
         Map<String, String> sources = new LinkedHashMap<>();
         var previewShots = shots.stream().filter(shot -> shot.startMs() < OPENING_MS).toList();
+        // 世界锚点：每个世界第一个过审镜头的样式块与场景，后续同世界镜头沿用其画法。
+        var anchors = new java.util.concurrent.ConcurrentHashMap<String, Anchor>();
         for (ShotPlan shot : previewShots) {
-            completeShot(run, work, dir, shot, plan, dataset, withWorld(tokens, plan, shot))
+            completeShot(run, work, dir, shot, plan, dataset, withWorld(tokens, plan, shot), anchors)
                 .collect(scenes, reviews, sources);
+            rememberAnchor(anchors, shot, sources.get(shot.shotId()));
         }
         compose(composition, previewShots, OPENING_MS);
         renderCreative(run, work, COMPOSITION_DIR, "opening-raw.mp4");
@@ -120,6 +132,30 @@ final class CreativeScenes {
             Math.max(1, Math.ceilDiv(samples.size(), 3)), 280);
         var result = review(run, "opening", storyboard.id(), plan, previewShots, sheet, samples);
         reviews.add(freeze("QualityReport", result, ProductionGates.sha256(sheet), scenes.stream().map(Artifact::id).toList()));
+        // 开场不再一票否决：REPAIR 且点名了镜头时只重拍被点名的，重混再审；REJECT 或没点名才中止。
+        var production = new Result(scenes, reviews, sources, opening);
+        for (int round = 1; round <= OPENING_ROUNDS; round++) {
+            var targets = openingReworkTargets(previewShots, result);
+            if (targets.isEmpty()) {
+                break;
+            }
+            log.warn("开场审片未过（第 {}/{} 轮），重拍镜头 {}：{}", round, OPENING_ROUNDS,
+                targets.stream().map(ShotPlan::shotId).toList(),
+                result.findings().stream().map(QualityFinding::description).toList());
+            for (ShotPlan shot : targets) {
+                rerenderShot(run, work, dir, shot, plan, dataset, production, result, reviews);
+            }
+            compose(composition, previewShots, OPENING_MS);
+            renderCreative(run, work, COMPOSITION_DIR, "opening-raw.mp4");
+            opening = audio.mixOpening(run, work, OPENING_MS, music, sfx, subtitles);
+            samples = targets.size() <= GROUP_SIZE ? CreativeReview.samples(targets, 0, OPENING_MS, 3)
+                : CreativeReview.filmSamples(targets, OPENING_MS, 6);
+            sheet = render.contactSheet(run, work, opening, work.resolve("opening-" + round + ".png"), samples, 3,
+                Math.max(1, Math.ceilDiv(samples.size(), 3)), 280);
+            result = review(run, "opening", storyboard.id(), plan, targets, sheet, samples);
+            reviews.add(freeze("QualityReport", result, ProductionGates.sha256(sheet),
+                targets.stream().map(shot -> sources.get(shot.shotId())).toList()));
+        }
         requirePass(result);
 
         List<ShotPlan> tail = shots.subList(previewShots.size(), shots.size());
@@ -128,11 +164,12 @@ final class CreativeScenes {
         if (!tail.isEmpty()) {
             try (var pool = java.util.concurrent.Executors.newFixedThreadPool(2)) {
                 try {
-                    var pending = tail.stream().map(shot -> pool.submit(() ->
-                        completeShot(run, work, dir, shot, plan, dataset, withWorld(filmTokens, plan, shot)))).toList();
-                    for (var future : pending) {
-                        awaitShot(future).collect(scenes, reviews, sources);
-                    }
+                    // 两波调度：首波给尚无锚点的世界各拍一镜，第二波等锚点齐了再并行跑其余镜头。
+                    var first = firstWave(tail, anchors);
+                    var firstIds = first.stream().map(ShotPlan::shotId).collect(java.util.stream.Collectors.toSet());
+                    var rest = tail.stream().filter(shot -> !firstIds.contains(shot.shotId())).toList();
+                    runWave(pool, first, run, work, dir, plan, dataset, filmTokens, anchors, scenes, reviews, sources);
+                    runWave(pool, rest, run, work, dir, plan, dataset, filmTokens, anchors, scenes, reviews, sources);
                 } finally {
                     pool.shutdownNow();
                 }
@@ -154,10 +191,83 @@ final class CreativeScenes {
     }
 
     private CompletedShot completeShot(ProductionRunVo run, Path work, Path dir, ShotPlan shot,
-                                       CreativeDirector.Plan plan, JsonNode dataset, String tokens) throws IOException {
+                                       CreativeDirector.Plan plan, JsonNode dataset, String tokens,
+                                       Map<String, Anchor> anchors) throws IOException {
         var reviews = new ArrayList<Artifact<QualityReport>>();
-        var manifest = produceShot(run, work, dir, shot, plan, dataset, tokens, reviews);
+        var manifest = produceShot(run, work, dir, shot, plan, dataset, tokens, anchors, reviews);
         return new CompletedShot(manifest, Files.readString(dir.resolve(shot.shotId() + ".html")), reviews);
+    }
+
+    /** 一波镜头并行拍摄并落库；过审镜头的世界锚点就地登记，下一波即可引用。 */
+    private void runWave(java.util.concurrent.ExecutorService pool, List<ShotPlan> wave, ProductionRunVo run, Path work,
+                         Path dir, CreativeDirector.Plan plan, JsonNode dataset, String tokens,
+                         Map<String, Anchor> anchors, List<Artifact<SceneManifest>> scenes,
+                         List<Artifact<QualityReport>> reviews, Map<String, String> sources) throws IOException {
+        var pending = wave.stream().map(shot -> pool.submit(() ->
+            completeShot(run, work, dir, shot, plan, dataset, withWorld(tokens, plan, shot), anchors))).toList();
+        for (int i = 0; i < pending.size(); i++) {
+            awaitShot(pending.get(i)).collect(scenes, reviews, sources);
+            rememberAnchor(anchors, wave.get(i), sources.get(wave.get(i).shotId()));
+        }
+    }
+
+    private static void rememberAnchor(Map<String, Anchor> anchors, ShotPlan shot, String source) {
+        anchors.putIfAbsent(shot.world(), anchor(shot.world(), shot, source));
+    }
+
+    /** 世界锚点：worldId、产生它的已过审镜头、截断后的样式与场景文本。 */
+    record Anchor(String worldId, String shotId, String value) { }
+
+    /** 锚点上限：HTML 镜头最多 400 行，整文件塞进任务卡会挤占审片反馈的上下文。 */
+    static final int ANCHOR_BUDGET = 4000;
+
+    /**
+     * 从已过审镜头提取世界锚点：该镜 HTML 的 &lt;style&gt; 块加声明式场景 JSON，截断到预算。
+     *
+     * @param worldId 世界 id
+     * @param shot    已过审镜头（取其 scene 的 JSON）
+     * @param source  该镜交付的 HTML 源码
+     * @return 锚点记录
+     */
+    static Anchor anchor(String worldId, ShotPlan shot, String source) {
+        StringBuilder value = new StringBuilder();
+        if (source != null) {
+            java.util.regex.Matcher style = java.util.regex.Pattern.compile("(?s)<style>.*?</style>")
+                .matcher(source);
+            if (style.find()) {
+                value.append(style.group());
+            }
+        }
+        if (shot.scene() != null) {
+            if (!value.isEmpty()) {
+                value.append('\n');
+            }
+            value.append("scene-spec:").append(JSON.writeValueAsString(shot.scene()));
+        }
+        String text = value.toString();
+        return new Anchor(worldId, shot.shotId(), text.length() > ANCHOR_BUDGET ? text.substring(0, ANCHOR_BUDGET) : text);
+    }
+
+    /**
+     * 首波镜头：尚无锚点的世界各取顺序第一镜；已有锚点的世界留给第二波，让它们能引用锚点样式。
+     *
+     * @param tail    尾段镜头（顺序稳定）
+     * @param anchors 已登记锚点
+     * @return 首波镜头列表
+     */
+    static List<ShotPlan> firstWave(List<ShotPlan> tail, Map<String, Anchor> anchors) {
+        var picked = new java.util.HashSet<String>();
+        return tail.stream().filter(shot -> !anchors.containsKey(shot.world()) && picked.add(shot.world())).toList();
+    }
+
+    /** 同世界后续镜头的锚点指令：点名已过审镜头并要求沿用其类名、渐变、阴影与母题画法；无锚点或不同世界返回空串。 */
+    static String anchorLine(Map<String, Anchor> anchors, ShotPlan shot) {
+        Anchor anchor = anchors.get(shot.world());
+        if (anchor == null || anchor.value().isBlank()) {
+            return "";
+        }
+        return "。同世界已过审镜头 " + anchor.shotId() + " 的样式如下，沿用其类名、渐变、阴影与母题画法，不要另起一套："
+            + anchor.value();
     }
 
     private static CompletedShot awaitShot(java.util.concurrent.Future<CompletedShot> future) throws IOException {
@@ -181,7 +291,8 @@ final class CreativeScenes {
         return plan.visual().body().worlds().stream().filter(world -> world.id().equals(shot.world())).findFirst()
             .map(world -> "本镜色彩世界「" + world.name() + "」：底色/前景/强调 " + world.palette()
                 + "，光：" + world.lighting() + "，材质：" + world.material() + "，情绪：" + world.mood()
-                + "。画面要比底色暗或亮出整块层次，主体横或竖至少占到画面一半，不要小物件浮在大片空处。")
+                + "。画面要比底色暗或亮出整块层次，主体横或竖至少占到画面一半，不要小物件浮在大片空处。"
+                + "变化要能被数出来：折起后要看到折痕和叠出来的厚度，放大要看出明显倍数。")
             .orElse("");
     }
 
@@ -245,15 +356,17 @@ final class CreativeScenes {
 
     private Artifact<SceneManifest> produceShot(ProductionRunVo run, Path work, Path dir, ShotPlan shot,
                                                 CreativeDirector.Plan plan, JsonNode dataset, String tokens,
-                                                List<Artifact<QualityReport>> reviews) throws IOException {
+                                                Map<String, Anchor> anchors, List<Artifact<QualityReport>> reviews) throws IOException {
         Artifact<SceneManifest> resumed = resumeShot(run, dir, shot, plan, tokens, reviews);
         if (resumed != null) {
             return resumed;
         }
         String feedback = "";
+        String latest = "";
         for (int attempt = 1; attempt <= ATTEMPTS; attempt++) {
             try {
-                Artifact<SceneManifest> manifest = attemptShot(run, work, dir, shot, plan, dataset, tokens, feedback, attempt, reviews);
+                Artifact<SceneManifest> manifest = attemptShot(run, work, dir, shot, plan, dataset, tokens, anchors,
+                    feedback, attempt, reviews);
                 publishShot(work, dir, shot, manifest, reviews.getLast());
                 return manifest;
             } catch (HeronBusinessException e) {
@@ -262,15 +375,19 @@ final class CreativeScenes {
                 if (Thread.currentThread().isInterrupted()) {
                     throw e;
                 }
-                feedback = e.getMessage();
+                // 累积而不是覆盖：中间一轮若是技术性失败（非法 JSON、版式闸），
+                // 覆盖会让下一轮丢失上一轮审片给的画面意见，等于盲改。
+                latest = e.getMessage();
+                feedback = (feedback.isBlank() ? "" : feedback + "\n") + latest;
                 log.warn("创意镜头返工: version={} shot={} attempt={} code={} reason={}", run.versionId(), shot.shotId(),
-                    attempt, e.getCode(), e.getMessage());
+                    attempt, e.getCode(), latest);
+                // 报告与最终异常只写最近一次失败：累积的历史只喂给下一轮，写进报告会让人误以为已修掉的旧问题仍在。
                 var failed = new QualityReport(shot.shotId(), "technical", Verdict.REPAIR, null,
-                    List.of(new QualityFinding(e.getCode(), "MAJOR", feedback, shot.shotId(), "render")), List.of(shot.shotId()));
+                    List.of(new QualityFinding(e.getCode(), "MAJOR", latest, shot.shotId(), "render")), List.of(shot.shotId()));
                 reviews.add(freeze("QualityReport", failed, Integer.toString(attempt), List.of(plan.storyboard().id())));
             }
         }
-        throw new HeronBusinessException(409, "failed_quality", "镜头 " + shot.shotId() + " 返工预算耗尽：" + feedback);
+        throw new HeronBusinessException(409, "failed_quality", "镜头 " + shot.shotId() + " 返工预算耗尽：" + latest);
     }
 
     /**
@@ -336,7 +453,8 @@ final class CreativeScenes {
     /** 一次完整尝试：技术检查 + 单镜审片；技术或视觉未过都抛出，由调用方决定是否再拍。 */
     private Artifact<SceneManifest> attemptShot(ProductionRunVo run, Path work, Path dir, ShotPlan shot,
                                                 CreativeDirector.Plan plan, JsonNode dataset, String tokens,
-                                                String feedback, int attempt, List<Artifact<QualityReport>> reviews) {
+                                                Map<String, Anchor> anchors, String feedback, int attempt,
+                                                List<Artifact<QualityReport>> reviews) {
         Path stage = work.resolve("creative-staging").resolve(shot.shotId());
         Path html = stage.resolve("index.html");
         Path clip = stage.resolve("candidate.mp4");
@@ -354,7 +472,9 @@ final class CreativeScenes {
             + "首帧就要有标题或主图；字幕按 6 字/秒加 0.6 秒入场，读不完会被契约打回。"
             + "每镜最多两个文字块，标签 ≥24px；放不下就删字或改图形，不要堆 14px 小字。"
             + "整镜必须持续有可见变化，最后一个变化落在片尾前 1 秒内；静止超过 2 秒会被冻结检查打回。"
-            + worldLine(plan, shot) + cardLine(shot);
+            + worldLine(plan, shot) + cardLine(shot)
+            + anchorLine(anchors, shot)
+            + motifLine(plan.visual().body(), shot);
         long started = System.nanoTime();
         prepareCandidate(dir, stage, tokens);
         List<String> components = List.of();
@@ -363,13 +483,6 @@ final class CreativeScenes {
                 var compiled = CreativeSceneCompiler.compile(shot);
                 components = compiled.components();
                 Files.writeString(html, compiled.html());
-            } else if (shot.scene() != null && attempt == 2 && !feedback.isBlank() && sceneDirector != null) {
-                // 声明式场景审片不过时先让它改一版：比退回自由 HTML 稳得多。
-                var revised = sceneDirector.revise(run, plan.visual().body(), shot, feedback);
-                var compiled = CreativeSceneCompiler.compile(revised);
-                components = compiled.components();
-                Files.writeString(html, compiled.html());
-                shot = revised;
             } else {
                 var budget = new ResearchBudget(8, 160_000, Duration.ofSeconds(300), Clock.systemUTC(), null);
                 var tools = new ShotRenderTools(stage, dataset, Map.of("canvas", "1080x1920", "durationMs", duration), tokens,
@@ -479,7 +592,7 @@ final class CreativeScenes {
         var candidateReviews = new ArrayList<Artifact<QualityReport>>();
         Artifact<SceneManifest> manifest;
         try {
-            manifest = attemptShot(run, work, dir, shot, plan, dataset, tokens,
+            manifest = attemptShot(run, work, dir, shot, plan, dataset, tokens, Map.of(),
                 "；整片审片意见：" + reviewed.findings().stream().map(QualityFinding::description).toList(),
                 attempt, candidateReviews);
         } catch (HeronBusinessException e) {
@@ -527,18 +640,50 @@ final class CreativeScenes {
         input.put("samples", frames);
         input.put("facts", plan.direction().knowledge().body().facts().stream().filter(fact -> facts.contains(fact.id())).toList());
         input.put("worlds", visual.worlds().stream().filter(world -> worldIds.contains(world.id())).toList());
+        // 审片点名母题漂移的前提是它知道每个母题该长什么样；只给被取样镜头引用的那些。
+        var motifs = forShots(visual, shots).motifs();
+        if (!motifs.isEmpty()) {
+            input.put("motifs", motifs);
+        }
         if ("full-film".equals(scope)) {
             input.put("story", plan.direction().creative().body());
             input.put("continuityRules", visual.continuityRules());
         } else if ("opening".equals(scope)) {
             input.put("hook", plan.direction().creative().body().hook());
         }
-        String raw = reviewer.reviewCreativeFrames(run, scope, JSON.writeValueAsString(input), sheet);
-        try {
-            return CreativeReview.parse(scope, target, shots, sheet, frames, raw);
-        } catch (RuntimeException e) {
-            throw new HeronBusinessException(409, "creative_review_invalid", scope + " " + target + "：视觉质量结论不合法：" + e.getMessage(), e);
+        return reviewWithRetry(run, scope, target, shots, sheet, frames, JSON.writeValueAsString(input));
+    }
+
+    /** 结论解析失败重问评委的预算：三次都不合法才判审片结论无效。 */
+    static final int REVIEW_RETRIES = 2;
+
+    /**
+     * 调用视觉评委并解析结论；解析失败只重问评委，不烧镜头返工预算。
+     * 历史上开场审片一次 JSON 缺分隔符就中止整片、单镜一次就烧掉一次返工尝试。
+     *
+     * @param run    生产运行
+     * @param scope  审片范围（shot / shot-group / opening / full-film）
+     * @param target 审片对象标识
+     * @param shots  取样覆盖的镜头
+     * @param sheet  联络表文件
+     * @param frames 送审帧清单
+     * @param input  评委输入 JSON
+     * @return 解析后的质量结论
+     */
+    QualityReport reviewWithRetry(ProductionRunVo run, String scope, String target, List<ShotPlan> shots,
+                                  Path sheet, List<ReviewFrame> frames, String input) {
+        RuntimeException last = null;
+        for (int attempt = 0; attempt <= REVIEW_RETRIES; attempt++) {
+            String raw = reviewer.reviewCreativeFrames(run, scope, input, sheet);
+            try {
+                return CreativeReview.parse(scope, target, shots, sheet, frames, raw);
+            } catch (RuntimeException e) {
+                last = e;
+                log.warn("{} {} 审片结论不合法（第 {}/{} 次）：{}", scope, target, attempt + 1, REVIEW_RETRIES + 1, e.getMessage());
+            }
         }
+        throw new HeronBusinessException(409, "creative_review_invalid",
+            scope + " " + target + "：视觉质量结论不合法：" + last.getMessage(), last);
     }
 
     static void requirePass(QualityReport report) {
@@ -550,8 +695,32 @@ final class CreativeScenes {
 
     private static String brief(CreativeDirector.Plan plan, List<ShotPlan> shots) {
         var refs = shots.stream().flatMap(s -> s.evidenceRefs().stream()).collect(java.util.stream.Collectors.toSet());
-        return JSON.writeValueAsString(Map.of("story", plan.direction().creative().body(), "visual", plan.visual().body(),
+        // 任务卡只带本镜引用的母题：整份母题清单塞进每镜任务卡，画法约束反而被稀释。
+        return JSON.writeValueAsString(Map.of("story", plan.direction().creative().body(), "visual",
+            forShots(plan.visual().body(), shots),
             "facts", plan.direction().knowledge().body().facts().stream().filter(f -> refs.contains(f.id())).toList(), "shots", shots));
+    }
+
+    /** 任务卡只保留本镜引用的母题；没引用就给空列表，镜头不必硬画。 */
+    static VisualBible forShots(VisualBible visual, List<ShotPlan> shots) {
+        var cited = shots.stream().flatMap(shot -> shot.motifRefs().stream()).collect(java.util.stream.Collectors.toSet());
+        var motifs = visual.motifs().stream().filter(motif -> cited.contains(motif.id())).toList();
+        return motifs.size() == visual.motifs().size() ? visual : visual.withMotifs(motifs);
+    }
+
+    /** 母题注入行：画法固定 + 状态序列，要求本镜只演其中相邻一段；未引用母题返回空串。 */
+    static String motifLine(VisualBible visual, ShotPlan shot) {
+        var cited = visual.motifs().stream().filter(motif -> shot.motifRefs().contains(motif.id())).toList();
+        if (cited.isEmpty()) {
+            return "";
+        }
+        StringBuilder line = new StringBuilder("。母题画法固定：");
+        for (Motif motif : cited) {
+            line.append(motif.name()).append("（").append(motif.drawing()).append("）状态序列：")
+                .append(String.join("→", motif.states())).append("；");
+        }
+        line.append("本镜演出其中相邻一段，画法不变");
+        return line.toString();
     }
 
     /** 每个候选项目有独立目录，但同一进程只运行一个创意渲染。 */

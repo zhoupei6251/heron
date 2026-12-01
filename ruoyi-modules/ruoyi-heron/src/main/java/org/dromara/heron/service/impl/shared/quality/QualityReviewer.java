@@ -122,6 +122,8 @@ public class QualityReviewer {
                 repairTargets（需要重拍的 shotId 数组）。四项平均低于 80 或 hard 非空不得 PASS；
                 整片与镜头组四项都要 70，单镜的 continuity 与 pacing 只反映镜内、门槛 60，visualEvent 与 composition 仍要 70。
                 REPAIR 要有具体修法；镜头组 REPAIR 必须点名组内要重拍的镜头。无证据的事实必须 REJECT。
+                输入给了 motifs 时按它核对：同一母题在各镜中的画法（形状、材质、比例）不一致，
+                要在 findings 里写明哪个母题画法漂了、漂在哪一镜，并把漂移的镜头写进 repairTargets。
                 """, scope + "\n" + brief, png);
         } catch (IOException e) {
             throw new org.dromara.heron.domain.HeronBusinessException(503, "creative_review_unavailable", scope + "：联络表不可读", e);

@@ -46,7 +46,7 @@
     }
 
     function at(target, ms) {
-        var pose = { x: 0, y: 0, scale: 1, rotate: 0, alpha: 1, flip: 1,
+        var pose = { x: 0, y: 0, scale: 1, grow: 1, rotate: 0, alpha: 1, flip: 1,
             reveal: 1, travel: 0, spread: 1, copies: 0, glow: 0, fold: 0 };
         for (var i = 0; i < spec.actions.length; i++) {
             var action = spec.actions[i];
@@ -62,8 +62,9 @@
                 case 'SHIFT_Y': pose.y -= height * p * 0.35; break;
                 case 'PUSH': pose.scale *= 1 + p; break;
                 case 'PULL': pose.scale *= 1 + amount * (1 - t); break;
-                // 增长必须看得出量级变化：amout=100 时约 2.6 倍，“翻倍”才成立。
-                case 'GROW': pose.scale *= 1 + p * 1.6; break;
+                // 增长必须看得出量级变化：amount=100 时约 3 倍；底边锚定交给 draw 的 grow 通道，
+                // 中心缩放会把条带一半压进基线以下，审片读成“贴在基线附近又矮又窄”。
+                case 'GROW': pose.grow *= 1 + p * 2; break;
                 case 'ROTATE': pose.rotate += Math.PI * p; break;
                 case 'REVEAL':
                 case 'DRAW': pose.reveal *= t; break;
@@ -142,35 +143,108 @@
                 break;
             }
             case 'PLANE': {
-                var angle = pose.fold * Math.PI;
-                var edgeX = w * (0.07 + Math.cos(angle) * 0.43);
-                var lift = Math.sin(angle) * h * 0.5;
-                // 折叠的可见结果就是叠厚：层数越多、偏移越大，“翻倍”才读得出来。
-                // 关键是整体向上长高——只往下叠，审片会判“对折后厚度不变”。
-                var layers = 3 + Math.round(pose.fold * 4);
-                var gap = h * 0.05 * (1 + pose.fold * 1.6);
-                var stackTop = -(layers - 1) * gap;
-                for (var layer = layers - 1; layer >= 0; layer--) {
-                    var offset = stackTop + layer * gap;
-                    ctx.fillStyle = layer === 0 ? fill : mix(shade, color, layer / (layers + 1));
+                // 没有折叠动作的纸面就是一张整纸：画成两半加中缝会被审片读成“折纸状平面”。
+                if (pose.fold <= 0) {
                     ctx.beginPath();
-                    ctx.moveTo(-w * 0.5, -h * 0.28 + offset);
-                    ctx.lineTo(w * 0.07, -h * 0.5 + offset);
-                    ctx.lineTo(w * 0.07, h * 0.23 + offset);
-                    ctx.lineTo(-w * 0.36, h * 0.46 + offset);
-                    ctx.closePath();
+                    ctx.rect(-w * 0.5, -h * 0.5, w, h);
                     ctx.fill();
+                    ctx.lineWidth = 2;
+                    ctx.stroke();
+                    if (entity.material === 'PAPER') {
+                        ctx.save();
+                        ctx.globalAlpha *= 0.42;
+                        ctx.shadowBlur = 0;
+                        ctx.strokeStyle = mix(color, ink, 0.62);
+                        ctx.lineWidth = 2;
+                        for (var tick = 0; tick < 10; tick++) {
+                            var u = (tick + 0.5) / 10;
+                            ctx.beginPath();
+                            ctx.moveTo(-w * 0.42, -h * 0.5 + h * u);
+                            ctx.lineTo(w * 0.42, -h * 0.5 + h * u);
+                            ctx.stroke();
+                        }
+                        ctx.restore();
+                    }
+                    break;
                 }
-                ctx.fillStyle = mix(color, highlight, 0.26 + pose.fold * 0.5);
+                var angle = pose.fold * Math.PI;
+                var pinch = Math.cos(angle);
+                var lift = Math.sin(angle) * h * 0.7;
+                // 折完是两层纸：纸面自身视觉高 0.96h，加 1.04h 层缝正好 2×h，不再堆成一叠实心。
+                var settle = Math.max(0, Math.min(1, (pose.fold - 0.6) / 0.4));
+                settle = settle * settle * (3 - 2 * settle);
+                var gap = h * 1.04 * settle;
+                var baseShift = gap * 0.5;
+                var topShift = -gap * 0.5;
+                var ax = -w * 0.5;
+                var ay = -h * 0.28 + baseShift;
+                var bx = 0;
+                var by = -h * 0.5 + baseShift;
+                var cx = 0;
+                var cy = h * 0.23 + baseShift;
+                var dx = -w * 0.36;
+                var dy = h * 0.46 + baseShift;
+                ctx.fillStyle = fill;
                 ctx.beginPath();
-                ctx.moveTo(w * 0.07, -h * 0.5);
-                ctx.lineTo(edgeX, -h * 0.27 - lift);
-                ctx.lineTo(edgeX + w * 0.06, h * 0.45 - lift);
-                ctx.lineTo(w * 0.07, h * 0.23);
+                ctx.moveTo(ax, ay);
+                ctx.lineTo(bx, by);
+                ctx.lineTo(cx, cy);
+                ctx.lineTo(dx, dy);
+                ctx.closePath();
+                ctx.fill();
+                // 翻起的半页露出背面：明度随折叠步进，中间帧才读成“纸沿正在翻起来”。
+                var back = mix(color, ink, pose.fold * 0.42);
+                var outX = w * 0.5 * pinch;
+                var outY = -h * 0.28 + topShift - lift;
+                var out2X = w * 0.36 * pinch;
+                var out2Y = h * 0.46 + topShift - lift;
+                ctx.fillStyle = back;
+                ctx.beginPath();
+                ctx.moveTo(0, -h * 0.5 + topShift);
+                ctx.lineTo(outX, outY);
+                ctx.lineTo(out2X, out2Y);
+                ctx.lineTo(0, h * 0.23 + topShift);
                 ctx.closePath();
                 ctx.fill();
                 ctx.lineWidth = 2;
                 ctx.stroke();
+                // 刻度只有纸面才有：折起那一半随折边压缩翻转，GROW 时跟着主体一起缩放（都在本坐标系内）。
+                if (entity.material === 'PAPER') {
+                    ctx.save();
+                    ctx.globalAlpha *= 0.42;
+                    ctx.shadowBlur = 0;
+                    ctx.strokeStyle = mix(color, ink, 0.62);
+                    ctx.lineWidth = 2;
+                    for (var tick = 0; tick < 5; tick++) {
+                        var u = (tick + 0.5) / 5;
+                        ctx.beginPath();
+                        ctx.moveTo(ax * u, by + (ay - by) * u);
+                        ctx.lineTo(dx * u, cy + (dy - cy) * u);
+                        ctx.stroke();
+                        ctx.beginPath();
+                        ctx.moveTo(outX * u, -h * 0.5 + topShift + (outY + h * 0.5 - topShift) * u);
+                        ctx.lineTo(out2X * u, h * 0.23 + topShift + (out2Y - h * 0.23 - topShift) * u);
+                        ctx.stroke();
+                    }
+                    ctx.restore();
+                }
+                // 折痕线：折边位置全程可见，落层后两层各自留下折边，厚度才连得起来。
+                if (pose.fold > 0) {
+                    ctx.save();
+                    ctx.globalAlpha *= Math.min(1, pose.fold * 6);
+                    ctx.shadowBlur = 0;
+                    ctx.strokeStyle = mix(color, ink, 0.8);
+                    ctx.lineWidth = 3;
+                    ctx.beginPath();
+                    ctx.moveTo(0, by);
+                    ctx.lineTo(0, cy);
+                    ctx.stroke();
+                    ctx.beginPath();
+                    ctx.moveTo(0, -h * 0.5 + topShift);
+                    ctx.lineTo(0, h * 0.23 + topShift);
+                    ctx.stroke();
+                    ctx.restore();
+                }
                 break;
             }
             case 'RING':
@@ -183,9 +257,10 @@
                 break;
             case 'BEAM': {
                 var beam = ctx.createLinearGradient(-w / 2, 0, w / 2, 0);
-                beam.addColorStop(0, mix(bg, color, 0.06));
-                beam.addColorStop(0.52, highlight);
-                beam.addColorStop(1, mix(bg, color, 0.06));
+                // 光束主色必须是声明的色板色：直接用 highlight（GLASS 往白混 73%）会洗成淡薄荷，审片读成“世界不符”。
+                beam.addColorStop(0, mix(bg, color, 0.55));
+                beam.addColorStop(0.52, mix(color, highlight, 0.3));
+                beam.addColorStop(1, mix(bg, color, 0.55));
                 ctx.fillStyle = beam;
                 ctx.beginPath();
                 ctx.moveTo(-w * 0.05, -h * 0.5);
@@ -221,7 +296,7 @@
             case 'ROUTE':
                 ctx.lineWidth = w * 0.025;
                 for (var route = 0; route < 3; route++) {
-                    ctx.strokeStyle = route === 1 ? fill : mix(bg, color, 0.35);
+                    ctx.strokeStyle = route === 1 ? fill : mix(bg, color, 0.7);
                     ctx.beginPath();
                     ctx.moveTo(-w * 0.47, h * (0.30 - route * 0.16));
                     ctx.bezierCurveTo(-w * 0.04, -h * 0.54, w * 0.09, h * 0.42, w * 0.47, -h * (0.08 + route * 0.14));
@@ -258,9 +333,11 @@
             var h = height * entity.height / 100;
             var color = tones[entity.tone];
             ctx.save();
-            ctx.translate(width * entity.x / 100 + pose.x, height * entity.y / 100 + pose.y);
+            // GROW 沿底边锚定：主体从自己的基线向上长，缩放中心不在画面几何中心。
+            var growY = pose.grow === 1 ? 0 : h * 0.5 * (1 - pose.grow);
+            ctx.translate(width * entity.x / 100 + pose.x, height * entity.y / 100 + pose.y + growY);
             ctx.rotate(pose.rotate);
-            ctx.scale(pose.scale * pose.flip, pose.scale);
+            ctx.scale(pose.scale * pose.flip * pose.grow, pose.scale * pose.grow);
             ctx.globalAlpha = pose.alpha;
             ctx.shadowColor = mix(bg, color, 0.65);
             ctx.shadowBlur = 18 + pose.glow * 48;
