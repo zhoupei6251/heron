@@ -90,6 +90,14 @@ application-ga.yml
 # 弹药库与知识底座：_gen/behaviors 已过闸动效手法 + reference-cards（Apache-2.0 / MIT，见其 ATTRIBUTION.md）
 # + styles.json 的叙事词汇与风格归属并入。参考配方库是建工母本，必须可重放
 !/data/creative-knowledge/
+# 视觉验收基准：上限样片的源文件进仓库（可重放）；成片、渲染缓存、vendor/字体/音频副本不进
+!/data/benchmark/
+/data/benchmark/**/*.mp4
+/data/benchmark/**/vendor/
+/data/benchmark/**/fonts/
+/data/benchmark/**/audio/
+/data/benchmark/**/shots/
+/data/benchmark/**/.hyperframes/
 # data/tools 只放行 node 依赖清单；node_modules 与第三方工具靠 npm ci / 单独安装还原
 !/data/tools/
 /data/tools/*
@@ -99,6 +107,8 @@ application-ga.yml
 # 抖音热点采集脚本是生产依赖：Java 侧 TrendCollectService 直接调它，漏了它自动采集就起不来
 !/data/tools/douyin-trend/
 !/data/tools/douyin-trend/trend.py
+# 视觉验收基准脚本：measure（成片可量指标）与 verify-recipes（配方卡骨架复验），验收时必跑
+!/data/tools/benchmark/
 *.rp
 *.rplib
 
