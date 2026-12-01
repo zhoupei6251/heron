@@ -160,6 +160,37 @@ class CreativeContractsTest {
         assertThrows(HeronBusinessException.class, () -> validateVisual(bad));
     }
 
+    @Test
+    void shortfallMessageNamesTheLastEndTheTargetAndTheGap() {
+        // 模型重试时只看得到错误信息：只说「未覆盖全片」它不知道差多少，三次都没修对。
+        var shots = List.of(shot("s1", 0, 10_000, "f1", "a1"), shot("s2", 10_000, 12_794, "f1", "a2"));
+        var error = assertThrows(HeronBusinessException.class,
+            () -> validate(KNOWLEDGE, BRIEF, VISUAL, MUSIC, new Storyboard(VideoSpec.VERTICAL_NO_VOICE, shots)));
+        String message = error.getMessage();
+        assertTrue(message.contains("12794"), message);
+        assertTrue(message.contains("60000"), message);
+        assertTrue(message.contains("47206"), message);
+        assertTrue(message.contains("s2"), message);
+        assertTrue(message.contains("不足"), message);
+    }
+
+    @Test
+    void emptyStoryboardIsABusinessErrorNotACrash() {
+        // 空镜头表由 index() 更早拦下、抓不到末镜；锁定它仍是可重试的业务异常，而不是 NoSuchElementException。
+        var error = assertThrows(HeronBusinessException.class,
+            () -> validate(KNOWLEDGE, BRIEF, VISUAL, MUSIC, new Storyboard(VideoSpec.VERTICAL_NO_VOICE, List.of())));
+        assertTrue(error.getMessage().contains("Storyboard.shots"), error.getMessage());
+    }
+
+    @Test
+    void overrunMessageIsWorded() {
+        // endMs > duration 已经被“镜头时间轴断裂或越界”抓住，这里锁定它仍然指明哪一镜越界。
+        var shots = List.of(shot("s1", 0, 10_000, "f1", "a1"), shot("s2", 10_000, 60_500, "f1", "a2"));
+        var error = assertThrows(HeronBusinessException.class,
+            () -> validate(KNOWLEDGE, BRIEF, VISUAL, MUSIC, new Storyboard(VideoSpec.VERTICAL_NO_VOICE, shots)));
+        assertTrue(error.getMessage().contains("s2"), error.getMessage());
+    }
+
     private static void invalid(List<ShotPlan> shots) {
         assertThrows(HeronBusinessException.class,
             () -> validate(KNOWLEDGE, BRIEF, VISUAL, MUSIC, new Storyboard(VideoSpec.VERTICAL_NO_VOICE, shots)));

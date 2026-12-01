@@ -335,7 +335,10 @@ public final class CreativeContracts {
             }
             end = shot.endMs();
         }
-        require(end == duration, "Storyboard: 镜头未覆盖全片");
+        // 模型重试时只看得到这句话：把末镜结束时刻、目标时长和差值都给它，否则它不知道该改哪一镜、改多少。
+        require(end == duration, "Storyboard: 镜头未覆盖全片，末镜 "
+            + storyboard.shots().getLast().shotId() + " 的 endMs=" + end + "，必须等于成片时长 " + duration
+            + "（还不足 " + (duration - end) + "ms），请把末镜 endMs 改为 " + duration + " 或补一镜接到 " + duration);
         // 世界要成段：同一世界连续覆盖至少两镜，观众才读到「换场」而不是「换色」。
         // 三镜以下构不成段落，只校验引用合法，不然短片和回归夹具都会被这条卡死。
         if (storyboard.shots().size() >= 4) {
