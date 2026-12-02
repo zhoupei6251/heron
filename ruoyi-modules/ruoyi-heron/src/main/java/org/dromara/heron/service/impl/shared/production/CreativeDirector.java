@@ -436,7 +436,7 @@ final class CreativeDirector {
             }
             sanitized.add(new ShotPlan(shot.shotId(), shot.startMs(), shot.endMs(), shot.narrativePurpose(), shot.evidenceRefs(),
                 shot.storyBeatRefs(), caption, shot.composition(), actions,
-                shot.cameraMove(), shot.transitionOut(), normalizeCues(shot, keptCues), keptRecipes, keptAssets, shot.world(),
+                shot.cameraMove(), shot.transitionOut(), normalizeCues(shot, keptCues, music), keptRecipes, keptAssets, shot.world(),
                 shot.scene(), shot.motifRefs(), shot.visualMethod()));
         }
         return sanitized;
@@ -473,16 +473,41 @@ final class CreativeDirector {
         return List.copyOf(actions);
     }
 
-    /** 音效时刻同样按镜头窗裁剪；相对写法换算成绝对毫秒。 */
-    private static List<SoundCuePlan> normalizeCues(ShotPlan shot, List<SoundCuePlan> cues) {
+    /**
+     * 音效时刻归一：绑动作的取该动作时刻（与画面同一事件），绑拍点的取拍点，
+     * 其余按相对写法换算并裁进镜头窗。明确要求同步的坏引用直接拒，不静默丢弃。
+     *
+     * <p>解析后不再保留 {@code eventRef}：动作列表会按时刻重排，下标已不可靠；
+     * 对齐结果由绝对毫秒承载。
+     */
+    private static List<SoundCuePlan> normalizeCues(ShotPlan shot, List<SoundCuePlan> cues, MusicMap music) {
+        java.util.Map<String, BeatAnchor> anchors = new java.util.HashMap<>();
+        for (BeatAnchor anchor : music.beatAnchors()) {
+            anchors.put(anchor.id(), anchor);
+        }
         int duration = shot.endMs() - shot.startMs();
         List<SoundCuePlan> normalized = new ArrayList<>();
         for (SoundCuePlan cue : cues) {
-            int time = cue.timeMs();
-            if (time < shot.startMs() && time + duration <= shot.endMs()) {
+            if (cue.eventRef() != null) {
+                if (cue.eventRef() < 0 || cue.eventRef() >= shot.actions().size()) {
+                    throw new HeronBusinessException(409, "creative_contract_invalid",
+                        "镜头 " + shot.shotId() + " 的音效绑定了不存在的动作下标 " + cue.eventRef());
+                }
+            }
+            if (cue.beatAnchorRef() != null) {
+                BeatAnchor anchor = anchors.get(cue.beatAnchorRef());
+                if (anchor == null || anchor.timeMs() < shot.startMs() || anchor.timeMs() >= shot.endMs()) {
+                    throw new HeronBusinessException(409, "creative_contract_invalid",
+                        "镜头 " + shot.shotId() + " 的音效引用了不在本镜内的拍点 " + cue.beatAnchorRef());
+                }
+            }
+            int time = cue.resolveMs(shot.actions(), anchors, shot.startMs(), shot.endMs());
+            if (cue.eventRef() == null && cue.beatAnchorRef() == null && time < shot.startMs()
+                && time + duration <= shot.endMs()) {
                 time += shot.startMs();
             }
-            normalized.add(new SoundCuePlan(Math.max(shot.startMs(), Math.min(shot.endMs() - 1, time)), cue.assetRef()));
+            normalized.add(new SoundCuePlan(Math.max(shot.startMs(), Math.min(shot.endMs() - 1, time)),
+                cue.assetRef(), null, null));
         }
         return List.copyOf(normalized);
     }

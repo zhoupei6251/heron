@@ -29,6 +29,9 @@ public final class CreativeContracts {
     private static final int DOWNBEAT_TOLERANCE_MS = 34;
     /** 字幕里的四位年份；前后不能紧邻数字，避免把更长的数字串截成年份。 */
     private static final java.util.regex.Pattern YEAR = java.util.regex.Pattern.compile("(?<!\\d)((?:19|20)\\d{2})(?!\\d)");
+    /** 百分数与小数：上屏即主张，必须有冻结出处；裸整数不算。 */
+    private static final java.util.regex.Pattern NUMBER_CLAIM =
+        java.util.regex.Pattern.compile("(?<![\\d.])(\\d+(?:\\.\\d+)?\\s*%|\\d+\\.\\d+)(?![\\d%])");
     private static final java.util.regex.Pattern HEX = java.util.regex.Pattern.compile("#[0-9a-fA-F]{6}\\b");
     private static final JsonMapper JSON = JsonMapper.builder()
         .enable(MapperFeature.SORT_PROPERTIES_ALPHABETICALLY)
@@ -186,7 +189,31 @@ public final class CreativeContracts {
     public record MusicSection(String label, int startMs, int endMs) { }
     public record BeatAnchor(String id, int timeMs, double strength) { }
     public record EnergyPoint(int timeMs, double energy) { }
-    public record SoundCuePlan(int timeMs, String assetRef) { }
+    /**
+     * 音效落点：{@code timeMs} 直给毫秒；{@code eventRef} 绑定本镜动作下标，与画面同一时刻；
+     * {@code beatAnchorRef} 绑拍点。三者至少给一个，解析后时刻落在本镜内。
+     */
+    public record SoundCuePlan(Integer timeMs, String assetRef, Integer eventRef, String beatAnchorRef) {
+
+        /** 旧冻结产物只有 timeMs 与 assetRef。 */
+        public SoundCuePlan(int timeMs, String assetRef) {
+            this(timeMs, assetRef, null, null);
+        }
+
+        /** 解析后的绝对毫秒：绑了动作就取动作时刻，否则取 timeMs。 */
+        public int resolveMs(List<VisualAction> actions, Map<String, BeatAnchor> anchors, int shotStart, int shotEnd) {
+            int time = eventRef != null && eventRef >= 0 && eventRef < actions.size()
+                ? actions.get(eventRef).timeMs() : (timeMs == null ? shotStart : timeMs);
+            if (beatAnchorRef != null) {
+                BeatAnchor anchor = anchors.get(beatAnchorRef);
+                if (anchor != null) {
+                    time = anchor.timeMs();
+                }
+            }
+            return Math.max(shotStart, Math.min(shotEnd - 1, time));
+        }
+    }
+
 
     /** 音频例外必须带依据；V1 默认无旁白。 */
     public record VideoSpec(int width, int height, int fps, String audioMode, String narrationReason) {
@@ -402,6 +429,13 @@ public final class CreativeContracts {
                 require(frozenKnowledge.contains(year.group(1)),
                     where + ": 字幕年份 " + year.group(1) + " 未出现在冻结的主题、事实或证据里");
             }
+            // 百分数与小数是主张，不是计数：屏上出现就必须在冻结知识里找得到同一数值。
+            // 裸整数不在此列——「三步」「第 2 镜」是编排语言，不是事实主张。
+            var claim = NUMBER_CLAIM.matcher(shot.caption());
+            while (claim.find()) {
+                require(frozenKnowledge.contains(claim.group(1).replace(" ", "")),
+                    where + ": 字幕数值 " + claim.group(1) + " 未出现在冻结的主题、事实或证据里");
+            }
             require(text(shot.composition()), where + ": 缺少构图");
             require(text(shot.cameraMove()), where + ": 缺少运镜");
             require(text(shot.transitionOut()), where + ": 缺少转场");
@@ -430,7 +464,20 @@ public final class CreativeContracts {
                     <= Math.max(600, (shot.endMs() - shot.startMs()) * 2 / 5),
                 where + ": 第一个视觉动作太晚，前半段没有可见变化");
             for (SoundCuePlan cue : shot.soundCues()) {
-                require(inShot(cue.timeMs(), shot) && token(cue.assetRef()), where + ": 音效越界或素材标识不合法");
+                require(token(cue.assetRef()), where + ": 音效素材标识不合法");
+                require(cue.timeMs() != null || cue.eventRef() != null || cue.beatAnchorRef() != null,
+                    where + ": 音效缺少落点（timeMs/eventRef/beatAnchorRef 至少给一个）");
+                if (cue.eventRef() != null) {
+                    require(cue.eventRef() >= 0 && cue.eventRef() < shot.actions().size(),
+                        where + ": 音效绑定了不存在的动作下标 " + cue.eventRef());
+                }
+                if (cue.beatAnchorRef() != null) {
+                    BeatAnchor anchor = anchors.get(cue.beatAnchorRef());
+                    require(anchor != null && inShot(anchor.timeMs(), shot),
+                        where + ": 音效引用的拍点不在本镜内");
+                }
+                int at = cue.resolveMs(shot.actions(), anchors, shot.startMs(), shot.endMs());
+                require(inShot(at, shot), where + ": 音效越界");
             }
             if (shot.scene() != null) {
                 shot.scene().validate(shot);

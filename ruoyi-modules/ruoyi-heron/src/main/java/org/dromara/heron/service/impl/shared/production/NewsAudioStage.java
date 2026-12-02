@@ -65,7 +65,7 @@ public final class NewsAudioStage {
             .map(SoundCue.Type::assetName).toList();
     }
 
-    /** 直接混入导演指定的毫秒时刻，不从稿件或旁白重新推导。 */
+    /** 音效落点已由导演归一为绝对毫秒：绑动作/拍点的在冻结前解析，混音只读时刻。 */
     SoundCueMixer.Result renderCreativeSound(ProductionRunVo run, Path work, Storyboard board) {
         List<SoundCue.Cue> cues = new ArrayList<>();
         for (var shot : board.shots()) {

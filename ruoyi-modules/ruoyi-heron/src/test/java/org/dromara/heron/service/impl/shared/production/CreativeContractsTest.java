@@ -334,6 +334,82 @@ class CreativeContractsTest {
                 List.of(shot("s1", 0, 22_000, "f1", "a1"), shot("s2", 22_000, 60_000, "f1", null)))));
     }
 
+    @Test
+    void acceptsCueBoundToAnActionInTheSameShot() {
+        // 音效与画面同一事件：cue 绑 eventRef=0，落点就是该动作时刻，不必手写毫秒。
+        var shots = List.of(shotWithCue(new SoundCuePlan(null, "whoosh", 0, null)),
+            shot("s2", 22_000, 60_000, "f1", null));
+        validate(KNOWLEDGE, BRIEF, VISUAL, MUSIC, new Storyboard(VideoSpec.VERTICAL_NO_VOICE, shots));
+    }
+
+    @Test
+    void acceptsCueBoundToABeatAnchorInTheSameShot() {
+        var shots = List.of(shotWithCue(new SoundCuePlan(null, "whoosh", null, "a1")),
+            shot("s2", 22_000, 60_000, "f1", null));
+        validate(KNOWLEDGE, BRIEF, VISUAL, MUSIC, new Storyboard(VideoSpec.VERTICAL_NO_VOICE, shots));
+    }
+
+    @Test
+    void refusesCuePointingAtANonExistentAction() {
+        var shots = List.of(shotWithCue(new SoundCuePlan(null, "whoosh", 3, null)),
+            shot("s2", 22_000, 60_000, "f1", null));
+        var error = assertThrows(HeronBusinessException.class,
+            () -> validate(KNOWLEDGE, BRIEF, VISUAL, MUSIC, new Storyboard(VideoSpec.VERTICAL_NO_VOICE, shots)));
+        assertTrue(error.getMessage().contains("动作下标"), error.getMessage());
+    }
+
+    @Test
+    void refusesCuePointingAtABeatOutsideItsShot() {
+        // a4 在 22s，s1 的时间窗是 [0, 22s)：落在边界上不算本镜内。
+        var shots = List.of(shotWithCue(new SoundCuePlan(null, "whoosh", null, "a4")),
+            shot("s2", 22_000, 60_000, "f1", null));
+        var error = assertThrows(HeronBusinessException.class,
+            () -> validate(KNOWLEDGE, BRIEF, VISUAL, MUSIC, new Storyboard(VideoSpec.VERTICAL_NO_VOICE, shots)));
+        assertTrue(error.getMessage().contains("拍点"), error.getMessage());
+    }
+
+    private static ShotPlan shotWithCue(SoundCuePlan cue) {
+        return new ShotPlan("s1", 0, 22_000, "理解累积", List.of("f1"), List.of("b1"), "收益也会生利息",
+            "雪球在坡中间", List.of(new VisualAction(500, "雪球变大", "a1")), "拉远", "match cut",
+            List.of(cue), List.of(), List.of(), "w1");
+    }
+
+    @Test
+    void refusesCueWithoutAnyAnchor() {
+        var shots = List.of(shotWithCue(new SoundCuePlan(null, "whoosh", null, null)),
+            shot("s2", 22_000, 60_000, "f1", null));
+        var error = assertThrows(HeronBusinessException.class,
+            () -> validate(KNOWLEDGE, BRIEF, VISUAL, MUSIC, new Storyboard(VideoSpec.VERTICAL_NO_VOICE, shots)));
+        assertTrue(error.getMessage().contains("落点"), error.getMessage());
+    }
+
+    @Test
+    void refusesCaptionPercentageThatIsNotInFrozenKnowledge() {
+        var shots = List.of(shot("s1", 0, 22_000, "f1", "a1", "收益能涨 47%"),
+            shot("s2", 22_000, 60_000, "f1", null));
+        var error = assertThrows(HeronBusinessException.class,
+            () -> validate(KNOWLEDGE, BRIEF, VISUAL, MUSIC, new Storyboard(VideoSpec.VERTICAL_NO_VOICE, shots)));
+        assertTrue(error.getMessage().contains("47%"), error.getMessage());
+    }
+
+    @Test
+    void acceptsCaptionPercentagePresentInFrozenKnowledge() {
+        var knowledge = new KnowledgeBrief("复利", "何为复利？", "收益重新投入",
+            List.of(new Fact("f1", "十年后收益 47%", List.of("e1"))),
+            List.of(new Evidence("e1", "https://example.org/compound", "十年后收益 47%")), List.of());
+        var shots = List.of(shot("s1", 0, 22_000, "f1", "a1", "十年后收益 47%"),
+            shot("s2", 22_000, 60_000, "f1", null));
+        validate(knowledge, BRIEF, VISUAL, MUSIC, new Storyboard(VideoSpec.VERTICAL_NO_VOICE, shots));
+    }
+
+    @Test
+    void acceptsBareIntegerThatIsJustSequencing() {
+        // 「三步」「第 2 镜」是编排语言，不是事实主张，不该被数值对账误伤。
+        var shots = List.of(shot("s1", 0, 22_000, "f1", "a1", "三步看清复利"),
+            shot("s2", 22_000, 60_000, "f1", null));
+        validate(KNOWLEDGE, BRIEF, VISUAL, MUSIC, new Storyboard(VideoSpec.VERTICAL_NO_VOICE, shots));
+    }
+
     private static MusicMap grid(Integer meter, List<Integer> barStartsMs) {
         return new MusicMap("test-track", "local:test-track", "CC0-1.0", "preview+publish", 120, 60_000,
             List.of(new MusicSection("intro", 0, 10_000), new MusicSection("build", 10_000, 60_000)),
