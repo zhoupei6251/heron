@@ -97,6 +97,8 @@ final class CreativeDirector {
         composition 只写静态站位与布局；凡是会动的元素（刻度环亮点、标尺单位、计数器数字、台阶层数、光效位移）
         都必须在 actions 里有一条对应动作，写「它会怎么动、何时动、动到什么程度」——
         审片会按 composition 与 actions 联合核对，composition 承诺了动作而 actions 没写的镜头会被契约退回。
+        写「对折/翻倍/叠高」的镜头，actions 里写明层数或高度的单调递增档位（如 1→2→4→8→16，至少三档），
+        并说明用层缝或厚度表达；审片会数层缝验证翻倍，只把条子拉长、层数跳变或回缩都会被打回。
         mystery 开场镜 s1：actions 最多 3 项，顺序为「主体入场→一次可见提问（弹出选项/亮出问题，勿提前揭示答案）→
         末项悬置（等待选择/停住/轻微呼吸）」；末项写等待/停住时，同一镜 actions 不得再写堆叠生长、对折揭示、冲出画面
         （放到 s2 及之后）。composition 与 actions 一致，禁止「actions 说等待、composition 写正在生长」。
