@@ -1,0 +1,60 @@
+# Golden 成片基准登记册
+
+状态：机制建立（2026-12-02）。真实成片跑批待注入基准凭据后追加，未跑完之前本页没有任何「达标」记录。
+
+## 口径
+
+- **一次达标** = 测试实际执行（非跳过）、Maven 退出码 0、产出新的 `REAL_VIDEO[<题材>]` 标记、且 `measure.mjs --gate` 退出码 0。只有 MP4 或 QA JSON 不算达标。
+- 真实视觉审片：`HERON_REAL_VISION` 必须显式设为真实模型；留空或 `off` 会退化为固定 PASS 替身，该次运行不得登记。
+- 结果与日志保持私有；只登记路径与指标，不粘贴模型请求内容。
+- 每轮追加一行，不覆盖历史。基线是序列，不是单点。
+
+## 登记字段
+
+| 字段 | 说明 |
+| --- | --- |
+| 日期 | UTC+8 |
+| 题材 | math / psychology / history / economics / ai |
+| 叙事语法 | `creative.json` 的 storyGrammarId |
+| 视觉世界 | `visual.json` 的 worlds id |
+| 输出规格 | `creative.json` 的 outputProfileId |
+| 任务/工作目录 | `data/it-render/work/vibe_video/8000/a1-<UUID>/` |
+| 成片 | `acceptance-<genre>.mp4` 路径与大小 |
+| measure gate | 帧间差 / 最长近静止 / LUFS，退出码 |
+| 单镜通过率 | 通过镜数 / 总镜数 |
+| 每镜重试次数 | 按 shot 汇总 |
+| 模型与渲染耗时 | 日志内时间戳 |
+| 失败定位 | 首个失败镜与原因；全过写 — |
+| 结论 | 基线达标 / 待修（写明哪条闸） |
+
+## 已知口径冲突（登记时必须两列都记）
+
+Java 混音目标为 −16 ±1 LUFS，而 `measure.mjs` 的 gate 要求 −14 ±1 LUFS。真实验收通过后仍可能被 measure gate 判失败；这是两条独立闸，不因一方通过而放宽另一方。
+
+## 记录
+
+| 日期 | 题材 | 语法 | 规格 | 工作目录 | measure | 单镜通过率 | 结论 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-02 | math | — | — | — | 未跑（缺 `HERON_REAL_MODEL_KEY`） | — | 待跑 |
+| 2026-12-02 | psychology | — | — | — | 未跑（缺 `HERON_REAL_MODEL_KEY`） | — | 待跑 |
+
+## 复现命令
+
+```powershell
+Set-Location -LiteralPath 'D:\zhoupei\heron'
+if ([string]::IsNullOrWhiteSpace($env:HERON_REAL_MODEL_KEY)) { throw 'Inject an approved benchmark key before running.' }
+$env:HERON_REAL_MODEL_BASE = 'https://api.commandcode.ai/provider/v1'
+$env:HERON_REAL_MODEL = 'deepseek/deepseek-v4.1-flash'
+$env:HERON_REAL_VISION = 'deepseek/deepseek-v4.1-flash'
+$env:HERON_REAL_JEV = '0'
+$env:HERON_ACCEPTANCE_FRESH = '1'
+$env:HYPERFRAMES_NO_TELEMETRY = '1'
+$env:HERON_GENRE_FILTER = 'math'
+mvn.cmd -o -B -pl :ruoyi-heron -am '-Dtest=CreativeFourGenresRealTest#producesMathPsychologyHistoryEconomics' '-Dsurefire.failIfNoSpecifiedTests=false' '-Dflatten.skip=true' test
+```
+
+psychology 单独再跑一次（共享 `CreativeScenes` 会让上一题材的审片解析失败影响下一题材）。产物路径从日志 `REAL_VIDEO[<genre>]=` 行取，再对成片跑：
+
+```powershell
+node data/tools/benchmark/measure.mjs <mp4> --gate
+```
