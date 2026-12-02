@@ -15,12 +15,12 @@
 
 | 步 | 6 步流 | heron 现状 | 判定 |
 | --- | --- | --- | --- |
-| 1 搜知识点验出处 | 检索并验证来源 | 制作单证据闸：evidence 不足标 `pending` 阻断开拍；来源三字段（source_url / fetched_at / sha） | ✅ 已覆盖 |
-| 2 改分幕口播文案 | 分幕口语化文案 | 文案契约（每句字数/停留/口语化，字幕按 6 字/秒 + 0.6 秒入场）；旁白默认关，导演写 `narrationReason` 可开 | 🔶 按需（见 §4） |
+| 1 搜知识点验出处 | 检索并验证来源 | Vibe 冻结时写入 `productionBrief`；任一条 evidence `status=pending` 抛 `brief_evidence_pending` 拒冻结开拍（`NewsProductionDomain`）；各 `sourceType` 在写稿/数据集路径另有出处字段闸 | ✅ 已覆盖 |
+| 2 改分幕口播文案 | 分幕口语化文案 | 分镜 `caption`/字幕烧录 + 契约字数；默认 `NO_VOICE`（`CreativeDirector`）；`voiceRequired` 时 `audioMode=VOICE` 且 `narrationReason` 非空才过 `CreativeContracts.validate` | 🔶 按需（见 §4） |
 | 3 配可商用图 | 可商用素材图 | 画面全部程序化渲染（声明式场景 / HTML + `heron-kit.js`），无外部素材 | 🔶 按需未落地（见 §4） |
-| 4 出 3 套画风选 + 卡点分镜 | 多套画风任人选 | `recipeCards` 配方卡候选 + 色彩世界（World 硬校验）；`BeatAnalysis` 节拍时刻表 + `CreativeBeatCheck` 视觉同步 | 🔶 画风改自动选（见 §3）；节拍 ✅ |
+| 4 出 3 套画风选 + 卡点分镜 | 多套画风任人选 | `recipeCards()`（`ShotRenderTools.candidates` + DB 货架）；导演 prompt 要求选 **3–5 张**参考卡 + VisualBible **2–5 个色彩世界**（对比度闸）；卡点：`BeatAnalysis` 出 bar/拍点 + `CreativeBeatCheck` 对成片切点硬闸 | 🔶 画风自动选（见 §3）；节拍 ✅ |
 | 5 校验分镜 | 分镜事实准 | 契约硬校验（world / 字幕预算 / 三问）+ 遮字幕三问 + 静态检查 | ✅ 已覆盖 |
-| 6 先出 10 秒样片确认再做全片 | 样片等人点继续 | 12 秒开场试片闸 + 开场审片，过机审**自动续做**全片；人只在发布确认 | ⚠️ 不采纳「等确认」（见 §5）；时长不改 |
+| 6 先出 10 秒样片确认再做全片 | 样片等人点继续 | `OPENING_MS=12000`：`produce()` 先过开场镜头→`reviewOpening`→PASS/REPAIR 点名重拍（最多 10 轮）后**并行**拍 tail；非人等闸 | ⚠️ 不采纳「等确认」（见 §5）；时长不改 |
 
 ## 3. 画风怎么搞
 
@@ -59,10 +59,10 @@
 | avoid：深色霓虹重 AI 风 | 色彩世界契约硬校验（未声明的 world 拒绝；镜头必须绑定已声明 world） |
 | avoid：编无来源内容 | 证据闸 pending 阻断 + fact 审（数值/口径/来源不一致打回） |
 | avoid：书面套话 | 文案契约口语化（字数/停留/一行放下） |
-| check：知识点带来源 | 制作单 evidence + 来源三字段 |
+| check：知识点带来源 | 制作单 evidence；写稿/数据类另有 `source_url` 等字段（非 Vibe Brief 统一三字段） |
 | check：文案口语化 | 文案契约 |
 | check：图片标出处 | 素材引入时授权闸前置；数据类画面「来源：xxx」屏上标注已有 |
-| check：分镜事实准、卡节拍 | 契约硬校验（三问）+ `BeatAnalysis` 节拍时刻表 |
+| check：分镜事实准、卡节拍 | 契约三问 + 世界换场落小节线；成片 `CreativeBeatCheck` 计划切点与 ffmpeg 实测对齐 |
 | check：无文字重叠出框 | `text_occluded` / `content_overlap` 硬错误 + quality-review 版式审（spacing） |
 
 ## 7. 明确不做
@@ -71,3 +71,20 @@
 - 不做「3 套画风全渲染给人挑」。
 - 不为素材图新增渲染管线或图片素材源采购流程。
 - 不在流程内新增任何人工确认点。
+
+## 8. 代码核对（2026-12-02）
+
+对 `dev` 工作区 Java 只读核对，**六步定调不变**；下列为表述与实现锚点修正。
+
+| 主题 | 文档原表述 | 代码事实 |
+| --- | --- | --- |
+| 证据闸 | evidence 标 pending 阻断 | 冻结前 `ProductionBrief.hasPendingEvidence` → `brief_evidence_pending`（注释：冻结前拒绝，不占版本） |
+| 口播 | `narrationReason` 可开 | `voiceRequired()` 为真才 `VOICE`；`validate` 要求 `narrationReason` 有字 |
+| 画风 | 导演从候选卡选一套 | `CreativeDirector.plan(..., recipeCards(), ...)`；prompt 写「选 3–5 张」含 style-recipes；`expressionHints` 从 `inputJson.productionBrief` 读入 |
+| 色彩世界 | 未声明 world 拒绝 | `validateVisual`：2–5 世界、每世界 3 色 #RRGGBB、fg/bg 对比度 ≥4.5:1；镜头 `shot.world` 须在 VisualBible 声明 |
+| 素材 | 无外部素材 | `ShotPlan.assetRefs` 仅存契约字段，**无 license 校验实现**；新闻线 Agent 失败仍有确定性画面兜底（非 Vibe `produce` 主路径） |
+| 开场 | 12 秒试片后续做 | `CreativeScenes.produce` 注释「首段 12 秒经审核通过后才投资剩余镜头」；tail 两线程池；`resume` 在 `NewsDirectorExecutionStage.creativeScenes` 固定 `false` |
+| 卡点 | BeatAnalysis | BGM 低频包络峰 → `barStartsMs`；契约校验世界首次换场对齐小节线；混音后对 `creative-final.mp4` 跑 `CreativeBeatCheck` |
+| 重叠 | 静态 + 版式审 | `shot-director.md` 硬错误 + `QualityReviewer` spacing/fact；开场另有 `requireOpeningLayout` |
+
+**未改判定**：仍为「主干同构 + 口播/素材按需 + 画风自动选 + 不等人确认」。与六步流最大差仍是交互形态，不是缺闸。
