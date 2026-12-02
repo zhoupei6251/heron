@@ -335,7 +335,7 @@ final class CreativeDirector {
         ShotPlan[] repaired = parse("creative-storyboard-repair",
             model.chat(run, "creative-storyboard-repair", STORYBOARD_REPAIR, query), ShotPlan[].class);
         var byId = new java.util.LinkedHashMap<String, ShotPlan>();
-        for (ShotPlan shot : sanitize(repaired, cards, assets, music)) {
+        for (ShotPlan shot : repaired) {
             byId.put(shot.shotId(), shot);
         }
         if (byId.isEmpty()) {
@@ -345,8 +345,10 @@ final class CreativeDirector {
         for (ShotPlan shot : current) {
             merged.add(byId.getOrDefault(shot.shotId(), shot));
         }
+        // 窗口改了 startMs/endMs 后，窗外镜的接缝/字幕预算也要重算：整表再走一遍 sanitize。
+        List<ShotPlan> resanitized = sanitize(merged.toArray(ShotPlan[]::new), cards, assets, music);
         log.info("分镜最小修复面：重写 {}，冻结其余 {} 镜", byId.keySet(), current.size() - byId.size());
-        return List.copyOf(merged);
+        return resanitized;
     }
 
     /**
@@ -508,6 +510,11 @@ final class CreativeDirector {
                 log.warn("分镜 {} 字幕超出阅读预算，已截短：{} → {}", shot.shotId(), shot.caption(), caption);
             }
             List<VisualAction> actions = normalizeActions(shot, music);
+            // 画法名归一：模型写「并排对比」这类变体不该让整片重排。
+            String method = ShotPlan.normalizeVisualMethod(shot.visualMethod());
+            if (!java.util.Objects.equals(method, shot.visualMethod())) {
+                log.warn("分镜 {} 画法名归一：{} → {}", shot.shotId(), shot.visualMethod(), method);
+            }
             // 并排比漏写左右对照：自动补前缀而不是退回整片重排——真跑里模型每次都在同一处犯同一个错。
             String compositionText = shot.composition();
             if ("并排比".equals(shot.visualMethod()) && !describesSideBySide(compositionText)) {
@@ -518,7 +525,7 @@ final class CreativeDirector {
             ShotPlan trimmed = new ShotPlan(shot.shotId(), shot.startMs(), shot.endMs(), shot.narrativePurpose(),
                 shot.evidenceRefs(), shot.storyBeatRefs(), caption, compositionText, actions,
                 shot.cameraMove(), shot.transitionOut(), normalizeCues(shot, keptCues, music, actions),
-                keptRecipes, keptAssets, shot.world(), shot.scene(), shot.motifRefs(), shot.visualMethod());
+                keptRecipes, keptAssets, shot.world(), shot.scene(), shot.motifRefs(), method);
             int duration = shot.endMs() - shot.startMs();
             int latest = Math.max(600, duration * 2 / 5);
             if (actions.isEmpty() || actions.getFirst().timeMs() - shot.startMs() > latest) {
@@ -533,7 +540,7 @@ final class CreativeDirector {
                     trimmed.evidenceRefs(), trimmed.storyBeatRefs(), trimmed.caption(), trimmed.composition(), actions,
                     trimmed.cameraMove(), trimmed.transitionOut(), normalizeCues(shot, keptCues, music, actions),
                     trimmed.recipeRefs(), trimmed.assetRefs(), trimmed.world(), trimmed.scene(), trimmed.motifRefs(),
-                    trimmed.visualMethod());
+                    method);
             }
             sanitized.add(trimmed);
         }

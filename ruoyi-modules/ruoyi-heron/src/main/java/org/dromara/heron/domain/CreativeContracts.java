@@ -265,6 +265,48 @@ public final class CreativeContracts {
         public static final Set<String> VISUAL_METHODS = Set.of(
             "亲自试", "照着句子画", "当场做一遍", "并排比", "摆到一张图上", "只上字", "停住", "回场", "合体");
 
+        /**
+         * 画法名归一：错别字、同义写法折回白名单（并排对比 → 并排比、并列比较 → 并排比等）；
+         * 无法归一的返回原值，交给硬校验整片退回。
+         *
+         * @param method 模型给的画法名，可为 null
+         * @return 白名单内的画法名；null 或无法归一时原样返回
+         */
+        public static String normalizeVisualMethod(String method) {
+            if (method == null || VISUAL_METHODS.contains(method)) {
+                return method;
+            }
+            String compact = method.replaceAll("[\\s的画法]", "");
+            if (compact.contains("并排") || compact.contains("并列") || compact.contains("对比")) {
+                return "并排比";
+            }
+            if (compact.contains("照着句子") || compact.contains("按句子") || compact.contains("照句子")) {
+                return "照着句子画";
+            }
+            if (compact.contains("当场") || compact.contains("做一遍") || compact.contains("演示")) {
+                return "当场做一遍";
+            }
+            if (compact.contains("只上字") || compact.contains("纯文字") || compact.contains("上字")) {
+                return "只上字";
+            }
+            if (compact.contains("停住") || compact.contains("定格") || compact.contains("悬置")) {
+                return "停住";
+            }
+            if (compact.contains("摆到") || compact.contains("一张图")) {
+                return "摆到一张图上";
+            }
+            if (compact.contains("亲自") || compact.contains("尝试")) {
+                return "亲自试";
+            }
+            if (compact.contains("回场")) {
+                return "回场";
+            }
+            if (compact.contains("合体") || compact.contains("合并")) {
+                return "合体";
+            }
+            return method;
+        }
+
         public ShotPlan(String shotId, int startMs, int endMs, String narrativePurpose, List<String> evidenceRefs,
                         List<String> storyBeatRefs, String caption, String composition, List<VisualAction> actions,
                         String cameraMove, String transitionOut, List<SoundCuePlan> soundCues,
@@ -899,18 +941,27 @@ public final class CreativeContracts {
         }
         for (String clause : shot.composition().split("[，。、；：,;]")) {
             int verb = -1;
+            String verbWord = null;
             for (String candidate : MOTION_VERBS) {
                 int at = clause.indexOf(candidate);
                 if (at >= 0 && (verb < 0 || at < verb)) {
                     verb = at;
+                    verbWord = candidate;
                 }
             }
-            // 动词在分句开头（「翻倍台阶已叠成矮塔」）：元素在前一分句，不在此追。
-            if (verb <= 0) {
+            if (verb < 0) {
                 continue;
             }
-            String head = clause.substring(0, verb)
-                .split("(在|从|向|往|至|到|由|被|把|让|和|与)", 2)[0].strip();
+            // 动词在分句开头（「翻倍台阶已叠成矮塔」「生长出层叠」）：主语是动词之后的名词短语，
+            // 或延续上一分句的主语——取动词后 2 字作为元素线索核对 actions。
+            String head;
+            if (verb == 0) {
+                head = clause.length() > verbWord.length() + 2
+                    ? clause.substring(verbWord.length(), verbWord.length() + 2) : clause;
+            } else {
+                head = clause.substring(0, verb)
+                    .split("(在|从|向|往|至|到|由|被|把|让|和|与)", 2)[0].strip();
+            }
             if (head.length() < 2) {
                 continue;
             }
