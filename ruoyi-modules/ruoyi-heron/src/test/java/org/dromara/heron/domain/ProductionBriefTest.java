@@ -35,4 +35,13 @@ class ProductionBriefTest {
         var map = Map.<String, Object>of("evidence", List.of(Map.of("ref", "x", "status", "pending")));
         assertTrue(ProductionBrief.hasPendingEvidence(map));
     }
+
+    @Test
+    void hasPendingEvidence_toleratesNullAndBlank() {
+        assertFalse(ProductionBrief.hasPendingEvidence(null));
+        assertFalse(ProductionBrief.hasPendingEvidence(Map.of()));
+        var map = new ProductionBrief("q", List.of(new ProductionBrief.EvidenceItem("r", null, null)),
+            List.of(), null).toMap();
+        assertFalse(ProductionBrief.hasPendingEvidence(map));
+    }
 }

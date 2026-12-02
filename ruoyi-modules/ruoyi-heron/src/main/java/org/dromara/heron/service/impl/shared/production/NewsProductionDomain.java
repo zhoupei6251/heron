@@ -309,6 +309,10 @@ public class NewsProductionDomain implements IProductionDomain, IProductionObjec
             snapshot.put("creativeMode", CreativeDirector.MODE);
             Map<String, Object> brief = productionBriefFrozen(work, selection, source, kind).toMap();
             if (brief != null) {
+                // 制作单闸：证据 pending 不开拍（业务设计 §5）；在冻结前拒绝，不占用版本号与任务行。
+                if (ProductionBrief.hasPendingEvidence(brief)) {
+                    throw conflict("brief_evidence_pending", "制作单证据未齐，待补证后再生产");
+                }
                 snapshot.put("productionBrief", brief);
             }
         }
