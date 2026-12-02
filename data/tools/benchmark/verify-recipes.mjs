@@ -35,6 +35,20 @@ export function skeleton(markdown) {
   return match[1];
 }
 
+/** 声明了 qualityChecks 就必须有本卡断言来兑现：否则只是写在卡上的空话。 */
+const SHARED_CHECKS = new Set(['subject_visibility', 'motion_continuity']);
+
+export function unfulfilledChecks(qualityChecks, hasAssert) {
+  if (!Array.isArray(qualityChecks)) return [];
+  return qualityChecks.filter((check) => !SHARED_CHECKS.has(check) && !hasAssert);
+}
+
+/** 未兑现只告警不判失败：现有 7 张卡都还没写断言，判失败会把整套闸从全绿变全红。 */
+export function checkCoverage(qualityChecks, hasAssert) {
+  const missing = unfulfilledChecks(qualityChecks, hasAssert);
+  return missing.length ? [`qualityChecks 未兑现（仅告警）：${missing.join('、')}——没有 assert.mjs 执行它`] : [];
+}
+
 /** 目录式五件套的输入解析：recipe.json + index.html + 可选 assert.mjs；不满足就报错，不静默回退。 */
 function loadRecipe(entry) {
   if (!entry.isDirectory) {
@@ -55,7 +69,8 @@ function loadRecipe(entry) {
     throw new Error('recipe.json 标识、版本或必填元数据非法');
   }
   const assertPath = join(entry.path, 'assert.mjs');
-  return { html: readFileSync(htmlPath, 'utf8'), assertPath: existsSync(assertPath) ? assertPath : null };
+  return { html: readFileSync(htmlPath, 'utf8'), assertPath: existsSync(assertPath) ? assertPath : null,
+    qualityChecks: meta.qualityChecks };
 }
 
 function run(command, args) {
@@ -87,6 +102,7 @@ async function verifyOne(entry, { kit, cli, gsap }) {
     if (render.status !== 0 || !existsSync(out)) return { ok: false, why: `render 失败：${(render.stderr || render.stdout).slice(-300)}` };
 
     const m = measure(out);
+    const warnings = checkCoverage(recipe.qualityChecks, Boolean(recipe.assertPath));
     const failures = [];
     if (m.meanFrameDiff < MIN_FRAME_DIFF) failures.push(`帧间差 ${m.meanFrameDiff} < ${MIN_FRAME_DIFF}，几乎不动`);
     if (m.longestStillSeconds > MAX_STILL_SECONDS) failures.push(`最长近静止 ${m.longestStillSeconds}s > ${MAX_STILL_SECONDS}s`);
@@ -98,7 +114,7 @@ async function verifyOne(entry, { kit, cli, gsap }) {
       if (frame.status !== 0 || !existsSync(preview)) failures.push(`preview.png 抽帧失败：${frame.stderr}`);
       else copyFileSync(preview, join(entry.path, 'preview.png'));
     }
-    return { ok: failures.length === 0, why: failures.join('；'), frameDiff: m.meanFrameDiff, still: m.longestStillSeconds, seconds: m.durationSeconds };
+    return { ok: failures.length === 0, why: failures.join('；'), warnings, frameDiff: m.meanFrameDiff, still: m.longestStillSeconds, seconds: m.durationSeconds };
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -135,6 +151,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       result = { ok: false, why: error.message };
     }
     if (!result.ok) failed++;
+    if (result.warnings?.length) console.log(`WARN ${entry.name}  ${result.warnings.join('；')}`);
     console.log(`${result.ok ? 'PASS' : 'FAIL'} ${entry.name}  ${result.ok ? `帧间差 ${result.frameDiff}  最长近静止 ${result.still}s  ${result.seconds}s` : result.why}`);
   }
   process.exit(failed ? 1 : 0);
