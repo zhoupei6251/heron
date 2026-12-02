@@ -151,6 +151,18 @@ class CreativeDirectorTest {
     }
 
     @Test
+    void fillsMissingEvidenceRefsFromTheNeighbouringShot() {
+        // psychology 首跑：模型在重试间摇摆，最后一次 s2 的 evidenceRefs 为空，整片报废。
+        var missing = new ShotPlan("s2", 16_000, 60_000, "理解倍增", List.of(), List.of("b1"), "翻倍继续",
+            "木块居中", List.of(new VisualAction(16_500, "木块变多", null)), "拉远", "cut",
+            List.of(), List.of(), List.of(), "w1", null, List.of("m1"), null);
+        var plan = CreativeDirector.fillMissingEvidence(
+            List.of(shot("s1", 0, 16_000, "从一到二"), missing), List.of("f1"));
+        assertEquals(List.of("f1"), plan.get(1).evidenceRefs(), "缺事实引用时继承前镜");
+        assertEquals(List.of("f1"), plan.get(0).evidenceRefs(), "已填的不动");
+    }
+
+    @Test
     void rejectsUnverifiedEvidenceBeforeCallingDirector() {
         var model = model();
         var bad = new KnowledgeBrief("指数增长", "何谓倍增？", "数量每轮翻倍",

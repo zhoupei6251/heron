@@ -277,7 +277,9 @@ final class CreativeDirector {
                 // 分镜是整条片的第一道结构闸；保留原文才能在字段漂移时定位是模型写法还是契约问题。
                 log.info("分镜模型输出：{}", response.length() > 4000 ? response.substring(0, 4000) + "…" : response);
                 ShotPlan[] shots = parse("creative-storyboard", response, ShotPlan[].class);
-                List<ShotPlan> cleaned = sanitize(shots, recipes, assets, music);
+                List<ShotPlan> cleaned = fillMissingEvidence(
+                    sanitize(shots, recipes, assets, music),
+                    knowledge.body().facts().stream().map(Fact::id).toList());
                 lastShots = cleaned;
                 List<DisplayClaim> claims = displayClaimsForKnowledge(knowledge.body(), cleaned);
                 storyboard = new Storyboard(spec, cleaned, claims);
@@ -292,7 +294,9 @@ final class CreativeDirector {
                 // 全量重排时模型会顺手改坏没被点名的镜头（真跑里四次重试次次新错）。
                 if (lastShots != null) {
                     try {
-                        List<ShotPlan> repaired = repairWindow(run, lastShots, e.getMessage(), recipes, assets, music);
+                        List<ShotPlan> repaired = fillMissingEvidence(
+                            repairWindow(run, lastShots, e.getMessage(), recipes, assets, music),
+                            knowledge.body().facts().stream().map(Fact::id).toList());
                         if (repaired != null) {
                             storyboard = new Storyboard(spec, repaired,
                                 displayClaimsForKnowledge(knowledge.body(), repaired));
@@ -507,6 +511,38 @@ final class CreativeDirector {
      * 技法与素材只是可选提示：模型点到未冻结的 id 就丢弃并留日志，不因此报废整条片；
      * 事实与叙事拍引用仍然严格（validate 内校验），那是内容真值。
      */
+    /**
+     * 缺 evidenceRefs 的镜头继承前一镜的事实引用（首镜用第一条冻结事实）：模型偶发漏字段，
+     * 不该让整片在「叙事拍没有事实落点」上反复重排——事实仍是知识底稿里的，不新增。
+     */
+    static List<ShotPlan> fillMissingEvidence(List<ShotPlan> shots, List<String> facts) {
+        if (facts == null || facts.isEmpty() || shots == null || shots.isEmpty()) {
+            return shots;
+        }
+        var filled = new ArrayList<ShotPlan>();
+        List<String> inherited = List.of(facts.getFirst());
+        for (ShotPlan shot : shots) {
+            List<String> refs = shot.evidenceRefs();
+            if (refs == null || refs.isEmpty()) {
+                if (!shot.storyBeatRefs().isEmpty()) {
+                    log.warn("分镜 {} 缺事实引用，继承 {} 的事实 {}", shot.shotId(),
+                        inherited.equals(List.of(facts.getFirst())) ? "首条" : "前镜", inherited);
+                    refs = inherited;
+                } else {
+                    refs = List.of();
+                }
+            } else {
+                inherited = refs;
+            }
+            filled.add(refs == shot.evidenceRefs() ? shot
+                : new ShotPlan(shot.shotId(), shot.startMs(), shot.endMs(), shot.narrativePurpose(), refs,
+                    shot.storyBeatRefs(), shot.caption(), shot.composition(), shot.actions(), shot.cameraMove(),
+                    shot.transitionOut(), shot.soundCues(), shot.recipeRefs(), shot.assetRefs(), shot.world(),
+                    shot.scene(), shot.motifRefs(), shot.visualMethod()));
+        }
+        return List.copyOf(filled);
+    }
+
     private static List<ShotPlan> sanitize(ShotPlan[] shots, List<RecipeCard> cards, List<String> assets,
                                            MusicMap music) {
         List<String> recipes = cards.stream().map(RecipeCard::id).toList();
