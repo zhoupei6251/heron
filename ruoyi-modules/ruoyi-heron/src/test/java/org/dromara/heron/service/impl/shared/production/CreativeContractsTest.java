@@ -574,6 +574,18 @@ class CreativeContractsTest {
     }
 
     @Test
+    void allowsCompositionNegationBeforeMotionVerb() {
+        // 重跑 9：composition「纸柱尚未堆叠」是否定式静态描述，不是动作承诺，不应被 coverage 契约打回。
+        var mystery = new CreativeBrief("猜纸厚", "错觉", "揭示", "叙事", "母题", "结尾", 60_000,
+            List.of(new StoryBeat("b1", "提问", "好奇")), null, "mystery", "vertical-60-90s");
+        var negated = new ShotPlan("s2", 22_000, 60_000, "理解", List.of("f1"), List.of("b1"), "标题写猜想",
+            "米白纸面，纸柱尚未堆叠，仅一页平铺", List.of(new VisualAction(23_000, "标题浮现", null)),
+            "推", "cut", List.of(), List.of(), List.of(), "w1");
+        validate(KNOWLEDGE, mystery, VISUAL, MUSIC, new Storyboard(VideoSpec.VERTICAL_NO_VOICE,
+            List.of(shot("s1", 0, 22_000, "f1", "a1"), negated)));
+    }
+
+    @Test
     void refusesCompositionMotionThatActionsDoNotDeliver() {
         // s3 真跑缺口：composition 承诺「刻度环亮点加速前进」，actions 只有台阶升高，审片要求画计划里没有的动作。
         var mystery = new CreativeBrief("猜纸厚", "错觉", "揭示", "叙事", "母题", "结尾", 60_000,

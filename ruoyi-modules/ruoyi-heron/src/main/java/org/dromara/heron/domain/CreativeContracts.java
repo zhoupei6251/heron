@@ -952,6 +952,12 @@ public final class CreativeContracts {
             if (verb < 0) {
                 continue;
             }
+            // 否定式描述（「纸柱尚未堆叠」「台阶还没翻倍」）是静态铺垫，不是动作承诺，不算 coverage 缺口。
+            String beforeVerb = clause.substring(0, verb);
+            if (beforeVerb.endsWith("尚未") || beforeVerb.endsWith("还没") || beforeVerb.endsWith("没有")
+                || beforeVerb.endsWith("未") || beforeVerb.endsWith("不")) {
+                continue;
+            }
             // 动词在分句开头（「翻倍台阶已叠成矮塔」「生长出层叠」）：主语是动词之后的名词短语，
             // 或延续上一分句的主语——取动词后 2 字作为元素线索核对 actions。
             String head;
