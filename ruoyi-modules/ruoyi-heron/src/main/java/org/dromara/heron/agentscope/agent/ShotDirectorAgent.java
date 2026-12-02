@@ -36,8 +36,8 @@ import java.util.concurrent.atomic.AtomicLong;
 public class ShotDirectorAgent {
 
     private static final String STAGE = "shot-director";
-    // 单镜是一次完整 HTML 生成，推理 token 加工具调用参数很容易超过两分钟；给足五分钟再判超时。
-    private static final Duration TIMEOUT = Duration.ofSeconds(300);
+    // 单镜是一次完整 HTML 生成，推理 token 加工具调用参数很容易超过两分钟；给足八分钟再判超时（与 CreativeScenes 预算同步）。
+    private static final Duration TIMEOUT = Duration.ofSeconds(480);
 
     private final ObjectProvider<Model> models;
     private final ProductionUsageService usage;
@@ -90,7 +90,7 @@ public class ShotDirectorAgent {
             .sysPrompt(resource())
             .model(model)
             .toolkit(toolkit)
-            .maxIters(4)
+            .maxIters(6)
             .hook(new Hook() {
                 @Override
                 public <T extends HookEvent> Mono<T> onEvent(T event) {

@@ -56,9 +56,10 @@ final class CreativeScenes {
     /**
      * 第 1 次走声明式探路，其余全走镜头 Agent 的 HTML：三轮真审片里声明式 31 次一次没过，HTML 兜底 13 次过了 3 次，返工预算该花在 HTML 上。
      * 2026-12-02 真审片（三问口径）math s3 连续四轮被判静态配图，预算耗尽；抬到 6 给复杂机制镜两轮收敛机会。
+     * 2026-12-02 Golden 重跑 2：s1 五轮审片意见已收敛但第 6 轮 Agent 未交付代码；抬到 8 覆盖交付侧抖动。
      * 代价是最坏情况下单镜多花约 2–3 分钟与两次模型调用，仍由审查不通过即停的循环兜底。
      */
-    private static final int ATTEMPTS = 6;
+    private static final int ATTEMPTS = 8;
     /** Chromium 的内存峰值与模型并发分开控制。 */
     private static final java.util.concurrent.Semaphore SHOT_RENDER_SLOT = new java.util.concurrent.Semaphore(1, true);
     /** 整片不合格时允许的镜头组返工轮次：只重拍被指出的镜头，不再从头创作。 */
@@ -606,7 +607,7 @@ final class CreativeScenes {
                 components = compiled.components();
                 Files.writeString(html, compiled.html());
             } else {
-                var budget = new ResearchBudget(8, 160_000, Duration.ofSeconds(300), Clock.systemUTC(), null);
+                var budget = new ResearchBudget(12, 240_000, Duration.ofSeconds(480), Clock.systemUTC(), null);
                 var tools = new ShotRenderTools(stage, dataset, Map.of("canvas", "1080x1920", "durationMs", duration), tokens,
                     brief, shot.shotId(), budget, references, databaseShelf);
                 Path submitted = stage.resolve(shot.shotId() + ".html");
