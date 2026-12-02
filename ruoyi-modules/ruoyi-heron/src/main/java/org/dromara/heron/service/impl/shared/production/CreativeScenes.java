@@ -424,10 +424,11 @@ final class CreativeScenes {
         }
         String feedback = "";
         String latest = "";
+        String previousHtml = null;
         for (int attempt = 1; attempt <= ATTEMPTS; attempt++) {
             try {
                 Artifact<SceneManifest> manifest = attemptShot(run, work, dir, shot, plan, dataset, tokens, anchors,
-                    feedback, null, attempt, reviews);
+                    feedback, previousHtml, attempt, reviews);
                 publishShot(work, dir, shot, manifest, reviews.getLast());
                 return manifest;
             } catch (HeronBusinessException e) {
@@ -446,9 +447,25 @@ final class CreativeScenes {
                 var failed = new QualityReport(shot.shotId(), "technical", Verdict.REPAIR, null,
                     List.of(new QualityFinding(e.getCode(), "MAJOR", latest, shot.shotId(), "render")), List.of(shot.shotId()));
                 reviews.add(freeze("QualityReport", failed, Integer.toString(attempt), List.of(plan.storyboard().id())));
+                // 重试不再从零重画：把上一版实际渲染过的画面带回给 Agent 定点修改。
+                // 读卡耗尽（creative_scene_missing）的版本没有新画面，上一版仍然要带；再把迭代留给写码。
+                previousHtml = lastAttemptedHtml(work, shot.shotId());
+                if ("creative_scene_missing".equals(e.getCode())) {
+                    feedback += "\n上一轮没有交付新画面，已把上一版 HTML 附在下方：先直接 write_shot_html 交付修改稿，本轮不要再读卡。";
+                }
             }
         }
         throw new HeronBusinessException(409, "failed_quality", "镜头 " + shot.shotId() + " 返工预算耗尽：" + latest);
+    }
+
+    /** 上一版候选画面：staging 的 index.html 是最近一次尝试实际写入的稿（编译稿或 Agent 交付稿）。 */
+    private static String lastAttemptedHtml(Path work, String shotId) {
+        try {
+            Path html = work.resolve("creative-staging").resolve(shotId).resolve("index.html");
+            return Files.isRegularFile(html) && Files.size(html) > 0 ? Files.readString(html) : null;
+        } catch (IOException e) {
+            return null;
+        }
     }
 
     /**
