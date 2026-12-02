@@ -598,6 +598,17 @@ class CreativeContractsTest {
     }
 
     @Test
+    void readableCaptionNeverExceedsTheReadingBudget() {
+        // 重跑 13：19 字字幕在 3762ms 镜头里差 5ms；末尾标点恰好落在预算位时旧实现把整句原样返回。
+        String caption = "一张纸，对折四十几次，真能碰到月亮吗？";
+        int duration = 3_762;
+        int budget = (duration - 600) * 6 / 1_000;
+        String fitted = readableCaption(caption, duration);
+        assertTrue(fitted.length() <= budget, "截短后字数必须装得下：" + fitted.length() + " > " + budget);
+        assertEquals("一张纸，对折四十几次，", fitted);
+    }
+
+    @Test
     void stripsCompositionClauseThatActionsDoNotDeliver() {
         // 重跑 12：composition 写了 actions 没兑现的动作分句。sanitize 直接删该分句，不让整片退回重排。
         var actions = List.of(new VisualAction(23_000, "台阶升高一档", null));

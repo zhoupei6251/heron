@@ -1129,8 +1129,9 @@ public final class CreativeContracts {
         if (budget < 4 || caption.length() <= budget) {
             return caption;
         }
+        // 只在前 budget 个字符里找标点：cut+1 必须 ≤ budget，否则截完仍超读预算（重跑 13 的 19 字差 5ms 即此）。
         int cut = -1;
-        for (int i = 0; i < Math.min(budget + 1, caption.length()); i++) {
+        for (int i = 0; i < Math.min(budget, caption.length()); i++) {
             if ("，。、；：！？,;:!?".indexOf(caption.charAt(i)) >= 0) {
                 cut = i;
             }
