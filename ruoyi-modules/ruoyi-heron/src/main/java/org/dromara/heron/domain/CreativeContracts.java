@@ -29,6 +29,12 @@ public final class CreativeContracts {
     private static final int DOWNBEAT_TOLERANCE_MS = 34;
     /** 字幕里的四位年份；前后不能紧邻数字，避免把更长的数字串截成年份。 */
     private static final java.util.regex.Pattern YEAR = java.util.regex.Pattern.compile("(?<!\\d)((?:19|20)\\d{2})(?!\\d)");
+    /** 分镜 actions 中标了悬置/等待：审片豁免与契约对齐用。 */
+    private static final java.util.regex.Pattern WAIT_BEAT =
+        java.util.regex.Pattern.compile(".*(等待|停住|悬置|屏息|等待选择|题目悬置|轻微呼吸).*");
+    /** 与等待段不宜叠在同镜的主变化动词。 */
+    private static final java.util.regex.Pattern MAJOR_CHANGE =
+        java.util.regex.Pattern.compile(".*(生长|堆叠|长成|翻倍|对折|折起|冲出|层数|加厚).*");
     /** 百分数与小数：上屏即主张，必须有冻结出处；裸整数不算。 */
     private static final java.util.regex.Pattern NUMBER_CLAIM =
         java.util.regex.Pattern.compile("(?<![\\d.])(\\d+(?:\\.\\d+)?\\s*%|\\d+\\.\\d+)(?![\\d%])");
@@ -459,6 +465,7 @@ public final class CreativeContracts {
                 }
                 lastAction = action.timeMs();
             }
+            validateShotActions(shot, brief.storyGrammarId(), where);
             // 前段必须有可见变化：第一个动作拖到镜头后半段，画面就是一张静止配图加字幕。
             require(shot.actions().getFirst().timeMs() - shot.startMs()
                     <= Math.max(600, (shot.endMs() - shot.startMs()) * 2 / 5),
@@ -613,6 +620,32 @@ public final class CreativeContracts {
             warnings.add("情绪曲线[振幅]：最高 " + max + "、最低 " + min + "，起伏不足 0.4，整片强度一个样");
         }
         return List.copyOf(warnings);
+    }
+
+    /**
+     * 动作表与时间线口径：悬置/等待之后不得再排主变化；mystery 开场镜 actions 条数上限。
+     * Golden math/psychology 真跑里「等待选择」与审片「要持续动」矛盾的契约侧收口。
+     */
+    private static void validateShotActions(ShotPlan shot, String storyGrammar, String where) {
+        if ("mystery".equals(storyGrammar) && "s1".equals(shot.shotId()) && shot.startMs() == 0) {
+            require(shot.actions().size() <= 3,
+                where + ": mystery 开场镜 actions 超过 3 项，应合并为入场、一次提问动作、可选悬置");
+        }
+        for (VisualAction wait : shot.actions()) {
+            if (!WAIT_BEAT.matcher(wait.description()).matches()) {
+                continue;
+            }
+            int waitAt = wait.timeMs();
+            for (VisualAction other : shot.actions()) {
+                if (other == wait) {
+                    continue;
+                }
+                if (MAJOR_CHANGE.matcher(other.description()).matches() && other.timeMs() >= waitAt) {
+                    require(false, where + ": 已声明「" + wait.description() + "」（" + waitAt
+                        + "ms）后，不得再写主变化「" + other.description() + "」（" + other.timeMs() + "ms）");
+                }
+            }
+        }
     }
 
     private static boolean inShot(int time, ShotPlan shot) {

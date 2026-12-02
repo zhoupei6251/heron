@@ -454,6 +454,39 @@ class CreativeContractsTest {
             List.of(), List.of(), List.of(), world);
     }
 
+    @Test
+    void refusesMajorChangeAfterAWaitBeatOnTheSameShot() {
+        var mystery = new CreativeBrief("猜纸厚", "错觉", "揭示", "叙事", "母题", "结尾", 60_000,
+            List.of(new StoryBeat("b1", "提问", "好奇")), null, "mystery", "vertical-60-90s");
+        var actions = List.of(
+            new VisualAction(500, "选项条弹出", "a1"),
+            new VisualAction(3500, "等待选择", null),
+            new VisualAction(3600, "纸层堆叠生长", null));
+        var s1 = new ShotPlan("s1", 0, 22_000, "理解", List.of("f1"), List.of("b1"), "猜几次能到月亮",
+            "纸横条居中", actions, "定", "cut", List.of(), List.of(), List.of(), "w1", null, List.of(), "停住");
+        var error = assertThrows(HeronBusinessException.class,
+            () -> validate(KNOWLEDGE, mystery, VISUAL, MUSIC, new Storyboard(VideoSpec.VERTICAL_NO_VOICE, List.of(s1,
+                shot("s2", 22_000, 60_000, "f1", null)))));
+        assertTrue(error.getMessage().contains("等待选择"), error.getMessage());
+    }
+
+    @Test
+    void limitsMysteryOpeningShotToThreeActions() {
+        var mystery = new CreativeBrief("猜纸厚", "错觉", "揭示", "叙事", "母题", "结尾", 60_000,
+            List.of(new StoryBeat("b1", "提问", "好奇")), null, "mystery", "vertical-60-90s");
+        var actions = List.of(
+            new VisualAction(200, "入场", null),
+            new VisualAction(800, "提问", null),
+            new VisualAction(1600, "选项", null),
+            new VisualAction(2800, "悬置", null));
+        var s1 = new ShotPlan("s1", 0, 22_000, "理解", List.of("f1"), List.of("b1"), "猜几次",
+            "纸横条", actions, "定", "cut", List.of(), List.of(), List.of(), "w1");
+        var error = assertThrows(HeronBusinessException.class,
+            () -> validate(KNOWLEDGE, mystery, VISUAL, MUSIC, new Storyboard(VideoSpec.VERTICAL_NO_VOICE, List.of(s1,
+                shot("s2", 22_000, 60_000, "f1", null)))));
+        assertTrue(error.getMessage().contains("超过 3"), error.getMessage());
+    }
+
     private static ShotPlan shot(String id, int start, int end, String fact, String beat) {
         return shot(id, start, end, fact, beat, "收益也会生利息");
     }

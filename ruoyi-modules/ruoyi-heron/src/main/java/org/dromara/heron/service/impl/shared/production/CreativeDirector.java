@@ -91,6 +91,10 @@ final class CreativeDirector {
         遮住字幕仍要讲得清：composition 写日常能叫出名字的主体，actions 的动词必须是字幕里的那个动作或其直接后果
         （折、叠、越过、分开），不能只写发光、漂浮或换色。提问、命名、下结论的镜头不要换一套新主体，
         把上一镜的状态停住即可，但仍要有一处可见的停留或回场，避免整段静止。
+        mystery 开场镜 s1：actions 最多 3 项，顺序为「主体入场→一次可见提问（弹出选项/亮出问题，勿提前揭示答案）→
+        末项悬置（等待选择/停住/轻微呼吸）」；末项写等待/停住时，同一镜 actions 不得再写堆叠生长、对折揭示、冲出画面
+        （放到 s2 及之后）。composition 与 actions 一致，禁止「actions 说等待、composition 写正在生长」。
+        提问悬置镜优先 visualMethod「停住」或「只上字」；末段悬置允许轻微高亮/呼吸，勿在悬置后再排 major 变化。
         字段名必须逐字一致，示例：
         [{"shotId":"s1","startMs":0,"endMs":4200,"narrativePurpose":"先让观众猜结果",
         "evidenceRefs":["f1"],"storyBeatRefs":["b1"],"caption":"一张纸对折一次，厚度翻倍",

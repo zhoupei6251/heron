@@ -816,6 +816,7 @@ final class CreativeScenes {
             view.put("composition", shot.composition());
             view.put("world", shot.world());
             view.put("actions", shot.actions());
+            view.put("visualMethod", shot.visualMethod());
             view.put("implementation", implementation(shot, rendered));
             return view;
         }).toList());
@@ -832,6 +833,10 @@ final class CreativeScenes {
             input.put("continuityRules", visual.continuityRules());
         } else if ("opening".equals(scope)) {
             input.put("hook", plan.direction().creative().body().hook());
+            input.put("storyGrammarId", plan.direction().creative().body().storyGrammarId());
+        }
+        if ("shot".equals(scope) || "shot-group".equals(scope)) {
+            input.put("storyGrammarId", plan.direction().creative().body().storyGrammarId());
         }
         try {
             return reviewWithRetry(run, scope, target, shots, sheet, frames, JSON.writeValueAsString(input));
