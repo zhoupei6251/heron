@@ -666,6 +666,8 @@ final class CreativeScenes {
             + "三问答不出就 visualEvent≤79 判返工。不要用纯文字卡片当主视觉；提问/选项必须挂在画面里的物理主体上。"
             + "文字（含 SVG text、小标签）一律用 --fg；--accent 只用于图形与大字号（≥40px），"
             + "小字用强调色会被 WCAG 文字对比度闸（4.5:1）打回。"
+            + "整幅底色必须用本镜世界的底色（--bg），前景用 --fg、强调用 --accent；"
+            + "禁止网格、棋盘格、灰白默认底或与色板无关的背景装饰——底色对不上会被审片判世界不符。"
             + "文字块不得互相遮挡，也不得压住主体的关键部位。"
             + worldLine(plan, shot) + cardLine(shot)
             + kitLine(kit() != null)
