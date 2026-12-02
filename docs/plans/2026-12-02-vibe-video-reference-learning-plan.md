@@ -111,7 +111,7 @@
 
 | 仓库 | 许可 | 什么时候查 | 抄什么 | 不抄什么 |
 | --- | --- | --- | --- | --- |
-| [andyhuo520/vibe-knowledge](https://github.com/andyhuo520/vibe-knowledge) | MIT | 需要组件库或叙事母版时 | 44 风格 / 8 家族、6 种叙事母版、`know.js` 组件、OCR 回读对照 facts、响度/冻结/BGM 质检 | 强制 BGM、Renoise 增强档依赖、默认旁白、1080p60 |
+| [andyhuo520/vibe-knowledge](https://github.com/andyhuo520/vibe-knowledge) | MIT | ~~需要组件库或叙事母版时~~ **2026-12-02 已精读收录**（[study](2026-12-02-vibe-knowledge-study.md)，收进 `data/creative-knowledge/reference-cards/vibe-knowledge/`） | 44 风格 / 8 家族、6 种叙事母版、`know.js` 组件、OCR 回读对照 facts、响度/冻结/BGM 质检 | 强制 BGM、Renoise 增强档依赖、默认旁白、1080p60 |
 | [Azure12355/weilanx-claude-videos](https://github.com/Azure12355/weilanx-claude-videos) | MIT | 需要「参考片→风格套件」或字幕/拍点对齐时 | 风格蒸馏 Skill（逐镜、关键帧、色板、运动条、拍点）、`cf(n)`/`cw(n, word)` 字幕驱动、`timeline.ts` 拍点锁定、50+ 期源码 | Remotion 栈迁移、作者私有配音/素材/音乐 |
 | [nativejie/knowledge-video-agent](https://github.com/nativejie/knowledge-video-agent) | MIT | 需要中文运营流程或证据 schema 时 | `facts.json` 每条带出处、一句一屏、换屏卡拍、先出定格图自查、7 个 skill 的职责切分 | 横屏 1920×1080、只平移和硬切、七步人工确认 |
 
@@ -124,6 +124,9 @@
 | 已消化 | 落点 |
 | --- | --- |
 | `HeyChengC/vibe-knowledge-film` | 六种画法、遮字幕三问、26–42% 无字幕时间（[study](2026-12-02-vibe-knowledge-film-study.md)） |
+| `andyhuo520/vibe-knowledge` | know.js 组件、qa.py 冻结分级检测（>3s 返工 / >10s 重录）、facts/sources 引用层 schema、fit_bgm.py beats.json 节拍表（[study](2026-12-02-vibe-knowledge-study.md)，已收录） |
+| `Vincentwei1021/mg-styles-15` | cues.json「画面与配乐共读一张帧级表」的卡点结构性保证、rubric.md 三段审片协议、19-paperclip 句子驱动入场、18-hanazi 9:16 原生规格（[study](2026-12-02-mg-styles-15-study.md)，已收录） |
+| `hypit-ai/hypit` | 修改版 Apache-2.0 **不收录文件**，只留方法：拆解生命周期四段、continuityObjects 跨镜登记、变化绑词拍锚点、变体=语义锚点+复用边界表（[study](2026-12-02-hypit-method-study.md)）；换脸/搬运/复刻/洗稿红线逐条不采纳 |
 | `hyperframes` 官方 registry 448 组件 | 31 件已 vendor，`data/reference-cards/` |
 | `video-shotcraft` 125 卡 / `video-talkcraft` 卡格式 / `anything2explainer` 视觉纪律 | 配方卡字段设计（[2026-11-26](2026-11-26-visual-recipe-field-design.md)） |
 | `OpenMontage` 预算、选择理由、节奏阈值 | [借鉴计划](2026-11-25-openmontage-borrowing-plan.md) |
