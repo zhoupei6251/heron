@@ -101,8 +101,10 @@ final class CreativeScenes {
      * 2026-12-02 真审片（三问口径）math s3 连续四轮被判静态配图，预算耗尽；抬到 6 给复杂机制镜两轮收敛机会。
      * 2026-12-02 Golden 重跑 2：s1 五轮审片意见已收敛但第 6 轮 Agent 未交付代码；抬到 8 覆盖交付侧抖动。
      * 代价是最坏情况下单镜多花约 2–3 分钟与两次模型调用，仍由审查不通过即停的循环兜底。
+     * 2026-12-03 psychology 第 11 跑：同一计划下渲染质量随机波动（横梁被画歪、主体忽大忽小），
+     * 8 次覆盖不到成功样本；抬到 12 直接提高单镜命中率，仍是「过了即停」。
      */
-    private static final int ATTEMPTS = 8;
+    private static final int ATTEMPTS = 12;
     /** Chromium 的内存峰值与模型并发分开控制。 */
     private static final java.util.concurrent.Semaphore SHOT_RENDER_SLOT = new java.util.concurrent.Semaphore(1, true);
     /** 整片不合格时允许的镜头组返工轮次：只重拍被指出的镜头，不再从头创作。 */
