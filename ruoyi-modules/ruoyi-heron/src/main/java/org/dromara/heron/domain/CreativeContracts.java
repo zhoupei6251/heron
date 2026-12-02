@@ -35,6 +35,9 @@ public final class CreativeContracts {
     /** 与等待段不宜叠在同镜的主变化动词。 */
     private static final java.util.regex.Pattern MAJOR_CHANGE =
         java.util.regex.Pattern.compile(".*(生长|堆叠|长成|翻倍|对折|折起|冲出|层数|加厚).*");
+    /** 并排比分镜要求两个可比较的主体；composition 只有单一主体却声明并排比时整片退回。 */
+    private static final java.util.regex.Pattern SIDE_BY_SIDE =
+        java.util.regex.Pattern.compile(".*(并排|左右|对照|两侧|比较).*");
     /** 百分数与小数：上屏即主张，必须有冻结出处；裸整数不算。 */
     private static final java.util.regex.Pattern NUMBER_CLAIM =
         java.util.regex.Pattern.compile("(?<![\\d.])(\\d+(?:\\.\\d+)?\\s*%|\\d+\\.\\d+)(?![\\d%])");
@@ -443,6 +446,9 @@ public final class CreativeContracts {
                     where + ": 字幕数值 " + claim.group(1) + " 未出现在冻结的主题、事实或证据里");
             }
             require(text(shot.composition()), where + ": 缺少构图");
+            // 并排比是本镜画法：composition 必须写明左右/并排两个可比较的主体，否则画面只会画出同一样东西重复三次。
+            require(!"并排比".equals(shot.visualMethod()) || SIDE_BY_SIDE.matcher(shot.composition()).find(),
+                where + ": visualMethod 并排比要求 composition 写明左右（并排/对照/两侧）两个可比较的主体");
             require(text(shot.cameraMove()), where + ": 缺少运镜");
             require(text(shot.transitionOut()), where + ": 缺少转场");
             require(!shot.actions().isEmpty(), where + ": 缺少动作");

@@ -487,6 +487,25 @@ class CreativeContractsTest {
         assertTrue(error.getMessage().contains("超过 3"), error.getMessage());
     }
 
+    @Test
+    void refusesSideBySideWithoutComparableSubjects() {
+        // 并排比却只写单一主体：真跑里画面变成同一纸叠重复三格，审片必然判「缺左右对照」。
+        var s2 = withVisualMethod(shot("s2", 22_000, 60_000, "f1", null), "并排比");
+        var error = assertThrows(HeronBusinessException.class,
+            () -> validate(KNOWLEDGE, BRIEF, VISUAL, MUSIC, new Storyboard(VideoSpec.VERTICAL_NO_VOICE,
+                List.of(shot("s1", 0, 22_000, "f1", "a1"), s2))));
+        assertTrue(error.getMessage().contains("并排比"), error.getMessage());
+    }
+
+    @Test
+    void acceptsSideBySideWithTwoComparableSubjects() {
+        var left = new ShotPlan("s1", 0, 22_000, "理解", List.of("f1"), List.of("b1"), "两种方案并排比较",
+            "左半厚纸叠、右半薄纸片，并排对照", List.of(new VisualAction(500, "右侧纸叠变厚", "a1")),
+            "定", "cut", List.of(), List.of(), List.of(), "w1", null, List.of(), "并排比");
+        var right = shot("s2", 22_000, 60_000, "f1", null);
+        validate(KNOWLEDGE, BRIEF, VISUAL, MUSIC, new Storyboard(VideoSpec.VERTICAL_NO_VOICE, List.of(left, right)));
+    }
+
     private static ShotPlan shot(String id, int start, int end, String fact, String beat) {
         return shot(id, start, end, fact, beat, "收益也会生利息");
     }

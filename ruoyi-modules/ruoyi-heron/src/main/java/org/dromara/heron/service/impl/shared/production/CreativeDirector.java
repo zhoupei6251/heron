@@ -76,7 +76,8 @@ final class CreativeDirector {
         至少被两个镜头引用；同一母题在各镜中画法不变，只按 states 演出不同状态。
         每镜必须声明 visualMethod：亲自试、照着句子画、当场做一遍、并排比、摆到一张图上、只上字、停住、回场、合体之一。
         六种画法说的是这一句怎么让观众懂：「提问/命名/结论」用只上字或停住，不要另起新主体；
-        讲方法或因果用当场做一遍；比较用并排比。
+        讲方法或因果用当场做一遍；比较用并排比——并排比的 composition 必须写明左右两个可比较的主体
+        （左半 X、右半 Y 各占约一半画面，同一世界同一画法），只写单一主体的并排比会被契约退回。
         只输出 JSON 数组：各镜头含 shotId（s1 等独立标识）、startMs、endMs、
         narrativePurpose、evidenceRefs（Fact.id）、storyBeatRefs（StoryBeat.id）、caption、composition、actions（每项
         timeMs/description/beatAnchorRef，可无 beatAnchorRef）、cameraMove、transitionOut、soundCues（每项

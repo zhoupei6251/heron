@@ -35,7 +35,8 @@ Java 混音目标为 −16 ±1 LUFS，而 `measure.mjs` 的 gate 要求 −14 ±
 
 | 日期 | 题材 | 语法 | 规格 | 工作目录 | measure | 单镜通过率 | 结论 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 2026-12-02 | math | mystery | vertical-60-90s | `a1-e89d62a7-538b-41eb-9eb1-e4c40e1c8a55` | 未跑（未产出成片） | 0/1（s1 六轮全 REPAIR） | 待重跑（已修：悬置/等待契约 + 审片豁免 + mystery s1 分镜上限；失败时：s1 动作表与审片「持续变化」矛盾） |
+| 2026-12-02 | math | mystery | vertical-60-90s | `a1-e89d62a7-538b-41eb-9eb1-e4c40e1c8a55` | 未跑（未产出成片） | 0/1（s1 六轮全 REPAIR） | 待修→已修（悬置契约+审片豁免+mystery s1 上限，`a508bdd`） |
+| 2026-12-02 | math（重跑 1） | mystery | vertical-60-90s | `a1-30775834-a6ce-4646-8381-c719dec187c6` | 未跑（未产出成片） | 1/2（s1 attempt2 PASS；s2 六轮全 REPAIR） | 待修→已修（并排比必须写明左右两主体，`composition` 单主体被契约退回；s2 失败时：三格重复同一纸叠、无可见层数变化） |
 | 2026-12-02 | psychology | mystery | vertical-60-90s | `a1-603d2755-95a5-4e4d-8c4c-1ad83fff9d76` | 未跑（未产出成片） | 0/1（s1 六轮全 REPAIR） | 待重跑（同上；失败时：天平先静后动与材质厚度多轮不收敛） |
 
 ## 复现命令
