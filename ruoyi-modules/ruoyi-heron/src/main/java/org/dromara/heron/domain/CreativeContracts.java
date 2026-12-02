@@ -958,6 +958,15 @@ public final class CreativeContracts {
                 || beforeVerb.endsWith("未") || beforeVerb.endsWith("不")) {
                 continue;
             }
+            // 构图留白（「右侧留出对折空间」）是布局说明；对折/加厚出现在此只描述静态态，不算动作承诺。
+            if (beforeVerb.contains("留出") || clause.contains("落位空间") || clause.contains("留白")) {
+                continue;
+            }
+            // 天空/大底establishing 分句里的「亮起/落下」等子串误匹配（如「天空下」），不算本镜动作承诺。
+            if ((clause.startsWith("浅灰天空") || clause.startsWith("深灰天空") || clause.startsWith("夜空"))
+                && verb > 0) {
+                continue;
+            }
             // 动词在分句开头（「翻倍台阶已叠成矮塔」「生长出层叠」）：主语是动词之后的名词短语，
             // 或延续上一分句的主语——取动词后 2 字作为元素线索核对 actions。
             String head;
@@ -1147,15 +1156,33 @@ public final class CreativeContracts {
                     previous.composition(), previous.actions(), previous.cameraMove(), previous.transitionOut(),
                     previous.soundCues(), previous.recipeRefs(), previous.assetRefs(), previous.world(),
                     previous.scene(), previous.motifRefs(), previous.visualMethod()));
-            } else {
-                merged.set(merged.size() - 1, new ShotPlan(previous.shotId(), shot.startMs(), previous.endMs(),
-                    previous.narrativePurpose(), previous.evidenceRefs(), previous.storyBeatRefs(), previous.caption(),
-                    previous.composition(), previous.actions(), previous.cameraMove(), previous.transitionOut(),
-                    previous.soundCues(), previous.recipeRefs(), previous.assetRefs(), previous.world(),
-                    previous.scene(), previous.motifRefs(), previous.visualMethod()));
             }
+            // 过短镜不在接缝上：丢弃该镜，末尾 rechainTimeline 接齐时间轴。
         }
-        return List.copyOf(merged);
+        return rechainTimeline(List.copyOf(merged));
+    }
+
+    /**
+     * 吞掉过短镜或间隙碎片后，把各镜 startMs 依次接上，避免 s4.end 与 s5.start 留空。
+     */
+    static List<ShotPlan> rechainTimeline(List<ShotPlan> shots) {
+        if (shots == null || shots.isEmpty()) {
+            return shots;
+        }
+        var rechained = new ArrayList<ShotPlan>();
+        int cursor = 0;
+        for (ShotPlan shot : shots) {
+            int duration = shot.endMs() - shot.startMs();
+            if (duration <= 0) {
+                continue;
+            }
+            rechained.add(new ShotPlan(shot.shotId(), cursor, cursor + duration, shot.narrativePurpose(),
+                shot.evidenceRefs(), shot.storyBeatRefs(), shot.caption(), shot.composition(), shot.actions(),
+                shot.cameraMove(), shot.transitionOut(), shot.soundCues(), shot.recipeRefs(), shot.assetRefs(),
+                shot.world(), shot.scene(), shot.motifRefs(), shot.visualMethod()));
+            cursor += duration;
+        }
+        return List.copyOf(rechained);
     }
 
     /**

@@ -574,6 +574,29 @@ class CreativeContractsTest {
     }
 
     @Test
+    void rechainsTimelineWhenDisjointShortShotIsDropped() {
+        var s1 = shot("s1", 0, 9_000, "f1", "a1");
+        var floating = shot("sx", 10_000, 10_400, "f1", null);
+        var s2 = shot("s2", 17_020, 60_000, "f1", null);
+        var merged = mergeShortShots(List.of(s1, floating, s2));
+        assertEquals(2, merged.size());
+        assertEquals(9_000, merged.get(1).startMs(), "扔掉接缝外短镜后应无缝接上");
+        assertEquals(9_000 + (60_000 - 17_020), merged.get(1).endMs());
+    }
+
+    @Test
+    void allowsCompositionLayoutLeaveSpaceClause() {
+        var mystery = new CreativeBrief("猜纸厚", "错觉", "揭示", "叙事", "母题", "结尾", 60_000,
+            List.of(new StoryBeat("b1", "提问", "好奇")), null, "mystery", "vertical-60-90s");
+        var layout = new ShotPlan("s3", 22_000, 60_000, "理解", List.of("f1"), List.of("b1"), "对折",
+            "米白桌面上单层折纸层块贴下缘，右侧留出对折后加厚的落位空间",
+            List.of(new VisualAction(23_000, "薄纸对折成两层", null)), "推", "cut",
+            List.of(), List.of(), List.of(), "w1");
+        validate(KNOWLEDGE, mystery, VISUAL, MUSIC, new Storyboard(VideoSpec.VERTICAL_NO_VOICE,
+            List.of(shot("s1", 0, 22_000, "f1", "a1"), layout)));
+    }
+
+    @Test
     void allowsCompositionNegationBeforeMotionVerb() {
         // 重跑 9：composition「纸柱尚未堆叠」是否定式静态描述，不是动作承诺，不应被 coverage 契约打回。
         var mystery = new CreativeBrief("猜纸厚", "错觉", "揭示", "叙事", "母题", "结尾", 60_000,
