@@ -4,7 +4,9 @@ import org.dromara.heron.domain.HeronBusinessException;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 
 import static org.dromara.heron.domain.CreativeContracts.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -504,6 +506,54 @@ class CreativeContractsTest {
             "定", "cut", List.of(), List.of(), List.of(), "w1", null, List.of(), "并排比");
         var right = shot("s2", 22_000, 60_000, "f1", null);
         validate(KNOWLEDGE, BRIEF, VISUAL, MUSIC, new Storyboard(VideoSpec.VERTICAL_NO_VOICE, List.of(left, right)));
+    }
+
+    @Test
+    void resolveEventTimeAlignsCueWithSecondAction() {
+        var actions = List.of(new VisualAction(500, "a0", null), new VisualAction(3200, "a1", null));
+        int time = resolveEventTime(actions, Map.of(), 0, 22_000, 1, null, null);
+        assertEquals(3200, time);
+    }
+
+    @Test
+    void refusesDisplayClaimNumberWithoutFactRefs() {
+        var shots = List.of(shot("s1", 0, 22_000, "f1", "a1", "十年后收益 47%"),
+            shot("s2", 22_000, 60_000, "f1", null));
+        var claims = List.of(new DisplayClaim("c1", "s1", DisplayClaim.KIND_CAPTION_NUMBER, "47%", List.of(), List.of()));
+        var board = new Storyboard(VideoSpec.VERTICAL_NO_VOICE, shots, claims);
+        var error = assertThrows(HeronBusinessException.class, () -> validateDisplayClaims(KNOWLEDGE, board, Path.of(".").toAbsolutePath()));
+        assertTrue(error.getMessage().contains("factRefs"), error.getMessage());
+    }
+
+    @Test
+    void refusesDisplayClaimNumberWithWrongUnit() {
+        var knowledge = new KnowledgeBrief("复利", "何为复利？", "收益重新投入",
+            List.of(new Fact("f1", "十年后收益 47%", List.of("e1"))),
+            List.of(new Evidence("e1", "https://example.org/compound", "47%")), List.of());
+        var shots = List.of(shot("s1", 0, 22_000, "f1", "a1", "收益 470‰"),
+            shot("s2", 22_000, 60_000, "f1", null));
+        var claims = List.of(new DisplayClaim("c1", "s1", DisplayClaim.KIND_CAPTION_NUMBER, "470‰",
+            List.of("f1"), List.of()));
+        var board = new Storyboard(VideoSpec.VERTICAL_NO_VOICE, shots, claims);
+        var error = assertThrows(HeronBusinessException.class, () -> validateDisplayClaims(knowledge, board, Path.of(".").toAbsolutePath()));
+        assertTrue(error.getMessage().contains("不一致"), error.getMessage());
+    }
+
+    @Test
+    void acceptsRecipeReadoutWhenNumberCounterAndFactBound() {
+        java.nio.file.Path root = java.nio.file.Path.of("data/creative-knowledge").toAbsolutePath().normalize();
+        org.junit.jupiter.api.Assumptions.assumeTrue(java.nio.file.Files.isRegularFile(root.resolve("recipes/number-counter/recipe.json")));
+        var knowledge = new KnowledgeBrief("复利", "何为复利？", "收益重新投入",
+            List.of(new Fact("f1", "终值 47%", List.of("e1"))),
+            List.of(new Evidence("e1", "https://example.org", "47%")), List.of());
+        var actions = List.of(new VisualAction(500, "滚动", null));
+        var s1 = new ShotPlan("s1", 0, 22_000, "理解", List.of("f1"), List.of("b1"), "终值 47%",
+            "读数居中", actions, "定", "cut",
+            List.of(), List.of("recipes/number-counter"), List.of(), "w1");
+        var claims = List.of(new DisplayClaim("r1", "s1", DisplayClaim.KIND_RECIPE_READOUT, "47%",
+            List.of("f1"), List.of()));
+        var board = new Storyboard(VideoSpec.VERTICAL_NO_VOICE, List.of(s1, shot("s2", 22_000, 60_000, "f1", null)), claims);
+        validateDisplayClaims(knowledge, board, root);
     }
 
     private static ShotPlan shot(String id, int start, int end, String fact, String beat) {

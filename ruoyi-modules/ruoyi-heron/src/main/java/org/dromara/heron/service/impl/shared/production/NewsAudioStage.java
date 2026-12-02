@@ -72,7 +72,8 @@ public final class NewsAudioStage {
             for (var cue : shot.soundCues()) {
                 var type = java.util.Arrays.stream(SoundCue.Type.values()).filter(item -> item.assetName().equals(cue.assetRef()))
                     .findFirst().orElseThrow(() -> new HeronBusinessException(409, "creative_sound_invalid", "未知音效：" + cue.assetRef()));
-                cues.add(new SoundCue.Cue("sfx" + cues.size(), type, shot.shotId(), cue.timeMs(), soundDirectory().resolve(type.assetName())));
+                int at = cue.timeMs() == null ? shot.startMs() : cue.timeMs();
+                cues.add(new SoundCue.Cue("sfx" + cues.size(), type, shot.shotId(), at, soundDirectory().resolve(type.assetName())));
             }
         }
         var result = SoundCueMixer.render(processes, run, work, new SoundCue.Plan(cues, List.of()), List.of(), board.shots().getLast().endMs());

@@ -245,7 +245,9 @@ final class CreativeDirector {
                 // 分镜是整条片的第一道结构闸；保留原文才能在字段漂移时定位是模型写法还是契约问题。
                 log.info("分镜模型输出：{}", response.length() > 4000 ? response.substring(0, 4000) + "…" : response);
                 ShotPlan[] shots = parse("creative-storyboard", response, ShotPlan[].class);
-                storyboard = new Storyboard(spec, sanitize(shots, recipes, assets, music));
+                List<ShotPlan> cleaned = sanitize(shots, recipes, assets, music);
+                List<DisplayClaim> claims = displayClaimsForKnowledge(knowledge.body(), cleaned);
+                storyboard = new Storyboard(spec, cleaned, claims);
                 validate(knowledge.body(), creative.body(), visual, music, storyboard);
                 break;
             } catch (HeronBusinessException e) {
@@ -306,7 +308,7 @@ final class CreativeDirector {
         }
         log.info("声明式场景分镜 version={} drafted={} total={}", run.versionId(), compiled.size(), storyboard.shots().size());
         return new ScenePlan(new Storyboard(storyboard.videoSpec(), storyboard.shots().stream()
-            .map(shot -> compiled.getOrDefault(shot.shotId(), shot)).toList()), inputs.toString());
+            .map(shot -> compiled.getOrDefault(shot.shotId(), shot)).toList(), storyboard.displayClaims()), inputs.toString());
     }
 
     /**
@@ -410,7 +412,8 @@ final class CreativeDirector {
      * 技法与素材只是可选提示：模型点到未冻结的 id 就丢弃并留日志，不因此报废整条片；
      * 事实与叙事拍引用仍然严格（validate 内校验），那是内容真值。
      */
-    private static List<ShotPlan> sanitize(ShotPlan[] shots, List<RecipeCard> cards, List<String> assets, MusicMap music) {
+    private static List<ShotPlan> sanitize(ShotPlan[] shots, List<RecipeCard> cards, List<String> assets,
+                                           MusicMap music) {
         List<String> recipes = cards.stream().map(RecipeCard::id).toList();
         List<ShotPlan> sanitized = new ArrayList<>();
         for (ShotPlan shot : shots) {
@@ -428,6 +431,10 @@ final class CreativeDirector {
                 log.warn("分镜 {} 字幕超出阅读预算，已截短：{} → {}", shot.shotId(), shot.caption(), caption);
             }
             List<VisualAction> actions = normalizeActions(shot, music);
+            ShotPlan trimmed = new ShotPlan(shot.shotId(), shot.startMs(), shot.endMs(), shot.narrativePurpose(),
+                shot.evidenceRefs(), shot.storyBeatRefs(), caption, shot.composition(), actions,
+                shot.cameraMove(), shot.transitionOut(), normalizeCues(shot, keptCues, music, actions),
+                keptRecipes, keptAssets, shot.world(), shot.scene(), shot.motifRefs(), shot.visualMethod());
             int duration = shot.endMs() - shot.startMs();
             int latest = Math.max(600, duration * 2 / 5);
             if (actions.isEmpty() || actions.getFirst().timeMs() - shot.startMs() > latest) {
@@ -438,13 +445,19 @@ final class CreativeDirector {
                 early.addAll(actions);
                 actions = early;
                 log.warn("分镜 {} 首个动作过晚，已补开场就位动作", shot.shotId());
+                trimmed = new ShotPlan(trimmed.shotId(), trimmed.startMs(), trimmed.endMs(), trimmed.narrativePurpose(),
+                    trimmed.evidenceRefs(), trimmed.storyBeatRefs(), trimmed.caption(), trimmed.composition(), actions,
+                    trimmed.cameraMove(), trimmed.transitionOut(), normalizeCues(shot, keptCues, music, actions),
+                    trimmed.recipeRefs(), trimmed.assetRefs(), trimmed.world(), trimmed.scene(), trimmed.motifRefs(),
+                    trimmed.visualMethod());
             }
-            sanitized.add(new ShotPlan(shot.shotId(), shot.startMs(), shot.endMs(), shot.narrativePurpose(), shot.evidenceRefs(),
-                shot.storyBeatRefs(), caption, shot.composition(), actions,
-                shot.cameraMove(), shot.transitionOut(), normalizeCues(shot, keptCues, music), keptRecipes, keptAssets, shot.world(),
-                shot.scene(), shot.motifRefs(), shot.visualMethod()));
+            sanitized.add(trimmed);
         }
         return sanitized;
+    }
+
+    private static List<DisplayClaim> displayClaimsForKnowledge(KnowledgeBrief knowledge, List<ShotPlan> shots) {
+        return inferDisplayClaims(knowledge, new Storyboard(VideoSpec.VERTICAL_NO_VOICE, shots));
     }
 
     /**
@@ -485,34 +498,23 @@ final class CreativeDirector {
      * <p>解析后不再保留 {@code eventRef}：动作列表会按时刻重排，下标已不可靠；
      * 对齐结果由绝对毫秒承载。
      */
-    private static List<SoundCuePlan> normalizeCues(ShotPlan shot, List<SoundCuePlan> cues, MusicMap music) {
+    private static List<SoundCuePlan> normalizeCues(ShotPlan shot, List<SoundCuePlan> cues, MusicMap music,
+                                                    List<VisualAction> actions) {
         java.util.Map<String, BeatAnchor> anchors = new java.util.HashMap<>();
         for (BeatAnchor anchor : music.beatAnchors()) {
             anchors.put(anchor.id(), anchor);
         }
-        int duration = shot.endMs() - shot.startMs();
         List<SoundCuePlan> normalized = new ArrayList<>();
         for (SoundCuePlan cue : cues) {
-            if (cue.eventRef() != null) {
-                if (cue.eventRef() < 0 || cue.eventRef() >= shot.actions().size()) {
-                    throw new HeronBusinessException(409, "creative_contract_invalid",
-                        "镜头 " + shot.shotId() + " 的音效绑定了不存在的动作下标 " + cue.eventRef());
-                }
+            if (cue.eventRef() != null || cue.beatAnchorRef() != null) {
+                int time = resolveEventTime(actions, anchors, shot.startMs(), shot.endMs(),
+                    cue.eventRef(), cue.beatAnchorRef(), cue.timeMs());
+                normalized.add(new SoundCuePlan(time, cue.assetRef(), null, null));
+            } else {
+                int time = resolveEventTime(actions, anchors, shot.startMs(), shot.endMs(),
+                    null, null, cue.timeMs());
+                normalized.add(new SoundCuePlan(time, cue.assetRef(), null, null));
             }
-            if (cue.beatAnchorRef() != null) {
-                BeatAnchor anchor = anchors.get(cue.beatAnchorRef());
-                if (anchor == null || anchor.timeMs() < shot.startMs() || anchor.timeMs() >= shot.endMs()) {
-                    throw new HeronBusinessException(409, "creative_contract_invalid",
-                        "镜头 " + shot.shotId() + " 的音效引用了不在本镜内的拍点 " + cue.beatAnchorRef());
-                }
-            }
-            int time = cue.resolveMs(shot.actions(), anchors, shot.startMs(), shot.endMs());
-            if (cue.eventRef() == null && cue.beatAnchorRef() == null && time < shot.startMs()
-                && time + duration <= shot.endMs()) {
-                time += shot.startMs();
-            }
-            normalized.add(new SoundCuePlan(Math.max(shot.startMs(), Math.min(shot.endMs() - 1, time)),
-                cue.assetRef(), null, null));
         }
         return List.copyOf(normalized);
     }

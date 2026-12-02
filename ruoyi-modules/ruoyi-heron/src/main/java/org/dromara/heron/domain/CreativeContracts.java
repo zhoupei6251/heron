@@ -3,6 +3,7 @@ package org.dromara.heron.domain;
 import cn.hutool.crypto.digest.DigestUtil;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import lombok.extern.slf4j.Slf4j;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.MapperFeature;
 import tools.jackson.databind.SerializationFeature;
 import tools.jackson.databind.json.JsonMapper;
@@ -209,17 +210,23 @@ public final class CreativeContracts {
             this(timeMs, assetRef, null, null);
         }
 
-        /** 解析后的绝对毫秒：绑了动作就取动作时刻，否则取 timeMs。 */
+        /** 解析后的绝对毫秒；校验与导演归一共用 {@link #resolveEventTime}。 */
         public int resolveMs(List<VisualAction> actions, Map<String, BeatAnchor> anchors, int shotStart, int shotEnd) {
-            int time = eventRef != null && eventRef >= 0 && eventRef < actions.size()
-                ? actions.get(eventRef).timeMs() : (timeMs == null ? shotStart : timeMs);
-            if (beatAnchorRef != null) {
-                BeatAnchor anchor = anchors.get(beatAnchorRef);
-                if (anchor != null) {
-                    time = anchor.timeMs();
-                }
-            }
-            return Math.max(shotStart, Math.min(shotEnd - 1, time));
+            return resolveEventTime(actions, anchors, shotStart, shotEnd, eventRef, beatAnchorRef, timeMs);
+        }
+    }
+
+    /** 屏上可核对的主张：字幕数字、年份或配方读数终值，须能追到冻结事实。 */
+    public record DisplayClaim(String claimId, String shotId, String kind, String literal,
+                             List<String> factRefs, List<String> evidenceIds) {
+        public static final String KIND_CAPTION_NUMBER = "caption_number";
+        public static final String KIND_CAPTION_YEAR = "caption_year";
+        public static final String KIND_CAPTION_QUOTE = "caption_quote";
+        public static final String KIND_RECIPE_READOUT = "recipe_readout";
+
+        public DisplayClaim {
+            factRefs = factRefs == null ? List.of() : List.copyOf(factRefs);
+            evidenceIds = evidenceIds == null ? List.of() : List.copyOf(evidenceIds);
         }
     }
 
@@ -230,8 +237,19 @@ public final class CreativeContracts {
     }
 
     /** 分镜描述意图，镜头代码和成片不写回该契约。 */
-    public record Storyboard(VideoSpec videoSpec, List<ShotPlan> shots) {
-        public Storyboard { shots = List.copyOf(shots); }
+    public record Storyboard(VideoSpec videoSpec, List<ShotPlan> shots, List<DisplayClaim> displayClaims) {
+        public Storyboard(VideoSpec videoSpec, List<ShotPlan> shots) {
+            this(videoSpec, shots, List.of());
+        }
+
+        public Storyboard {
+            shots = List.copyOf(shots);
+            displayClaims = displayClaims == null ? List.of() : List.copyOf(displayClaims);
+        }
+
+        public Storyboard withDisplayClaims(List<DisplayClaim> claims) {
+            return new Storyboard(videoSpec, shots, claims);
+        }
     }
 
     public record ShotPlan(String shotId, int startMs, int endMs, String narrativePurpose, List<String> evidenceRefs,
@@ -572,6 +590,203 @@ public final class CreativeContracts {
             }
         }
         require(cited, "Storyboard: 全片没有任何事实引用");
+        validateDisplayClaims(knowledge, storyboard, defaultRecipeRoot());
+    }
+
+    /**
+     * 解析音效或动作落点：{@code eventRef} 优先于 {@code beatAnchorRef}，再退回 {@code fallbackMs}；
+     * 相对毫秒（小于 {@code shotStart} 且在镜长内）会加 {@code shotStart}。结果钳在本镜 {@code [shotStart, shotEnd)}。
+     */
+    public static int resolveEventTime(List<VisualAction> actions, Map<String, BeatAnchor> anchors,
+                                       int shotStart, int shotEnd, Integer eventRef, String beatAnchorRef,
+                                       Integer fallbackMs) {
+        int duration = shotEnd - shotStart;
+        int time = fallbackMs == null ? shotStart : fallbackMs;
+        if (eventRef != null) {
+            require(eventRef >= 0 && eventRef < actions.size(),
+                "音效绑定了不存在的动作下标 " + eventRef);
+            time = actions.get(eventRef).timeMs();
+        }
+        if (beatAnchorRef != null) {
+            BeatAnchor anchor = anchors.get(beatAnchorRef);
+            require(anchor != null && inShot(anchor.timeMs(), shotStart, shotEnd),
+                "引用的拍点不在本镜内：" + beatAnchorRef);
+            time = anchor.timeMs();
+        }
+        if (eventRef == null && beatAnchorRef == null && time < shotStart && time + duration <= shotEnd) {
+            time += shotStart;
+        }
+        return Math.max(shotStart, Math.min(shotEnd - 1, time));
+    }
+
+    private static boolean inShot(int timeMs, int shotStart, int shotEnd) {
+        return timeMs >= shotStart && timeMs < shotEnd;
+    }
+
+    /**
+     * 冻结后主张对账：导演或机抽的 {@link DisplayClaim} 必须能追到 {@link KnowledgeBrief}。
+     *
+     * @param recipeRoot {@code data/creative-knowledge} 一类根目录，用于读配方 {@code qualityChecks}；不存在则跳过 recipe 硬规则
+     */
+    public static void validateDisplayClaims(KnowledgeBrief knowledge, Storyboard storyboard, java.nio.file.Path recipeRoot) {
+        var facts = index(knowledge.facts(), Fact::id, "KnowledgeBrief.facts");
+        var evidence = index(knowledge.evidence(), Evidence::id, "KnowledgeBrief.evidence");
+        var shots = index(storyboard.shots(), ShotPlan::shotId, "Storyboard.shots");
+        List<String> knownTexts = frozenKnowledgeTexts(knowledge);
+        String frozenKnowledge = String.join("\n", knownTexts);
+        Map<String, DisplayClaim> claimsById = new HashMap<>();
+        for (DisplayClaim claim : storyboard.displayClaims()) {
+            String where = "DisplayClaim " + claim.claimId();
+            require(token(claim.claimId()), where + ": claimId 非法");
+            require(claimsById.putIfAbsent(claim.claimId(), claim) == null, where + ": claimId 重复");
+            require(shots.containsKey(claim.shotId()), where + ": 未知镜头 " + claim.shotId());
+            require(text(claim.literal()), where + ": literal 为空");
+            require(claimKindValid(claim.kind()), where + ": kind 非法 " + claim.kind());
+            refsOptional(claim.evidenceIds(), evidence, where + ".evidenceIds");
+            refsOptional(claim.factRefs(), facts, where + ".factRefs");
+            switch (claim.kind()) {
+                case DisplayClaim.KIND_CAPTION_YEAR -> require(frozenKnowledge.contains(yearToken(claim.literal())),
+                    where + ": 年份主张未出现在冻结知识里 " + claim.literal());
+                case DisplayClaim.KIND_CAPTION_NUMBER -> {
+                    require(!claim.factRefs().isEmpty(), where + ": 数字主张缺少 factRefs");
+                    require(literalBackedByFacts(claim, facts), where + ": 数字主张与 factRefs 不一致 " + claim.literal());
+                }
+                case DisplayClaim.KIND_RECIPE_READOUT -> {
+                    require(!claim.factRefs().isEmpty(), where + ": 配方读数缺少 factRefs");
+                    require(literalBackedByFacts(claim, facts), where + ": 读数与 factRefs 不一致 " + claim.literal());
+                }
+                case DisplayClaim.KIND_CAPTION_QUOTE -> {
+                    if (!claim.factRefs().isEmpty()) {
+                        require(literalQuotedInFacts(claim, facts), where + ": 引用与事实不符");
+                    }
+                }
+                default -> { }
+            }
+        }
+        for (ShotPlan shot : storyboard.shots()) {
+            if (!shotNeedsRecipeReadout(shot, recipeRoot)) {
+                continue;
+            }
+            boolean bound = storyboard.displayClaims().stream()
+                .anyMatch(c -> DisplayClaim.KIND_RECIPE_READOUT.equals(c.kind())
+                    && shot.shotId().equals(c.shotId()) && !c.factRefs().isEmpty());
+            require(bound, "Storyboard." + shot.shotId() + ": number-counter 终值须有 recipe_readout 且绑定 factRefs");
+        }
+    }
+
+    /** V1：从字幕机抽年份与百分数/小数主张，供导演未输出 displayClaims 时补齐。 */
+    public static List<DisplayClaim> inferDisplayClaims(KnowledgeBrief knowledge, Storyboard storyboard) {
+        var facts = index(knowledge.facts(), Fact::id, "KnowledgeBrief.facts");
+        List<DisplayClaim> claims = new ArrayList<>();
+        int seq = 0;
+        for (ShotPlan shot : storyboard.shots()) {
+            var year = YEAR.matcher(shot.caption());
+            while (year.find()) {
+                String literal = year.group(1);
+                claims.add(new DisplayClaim("c" + (++seq), shot.shotId(), DisplayClaim.KIND_CAPTION_YEAR, literal,
+                    factRefsForYear(literal, facts), List.of()));
+            }
+            var number = NUMBER_CLAIM.matcher(shot.caption());
+            while (number.find()) {
+                String literal = number.group(1).replace(" ", "");
+                List<String> refs = factRefsForLiteral(literal, facts);
+                if (!refs.isEmpty()) {
+                    claims.add(new DisplayClaim("c" + (++seq), shot.shotId(), DisplayClaim.KIND_CAPTION_NUMBER, literal,
+                        refs, List.of()));
+                }
+            }
+        }
+        return List.copyOf(claims);
+    }
+
+    private static List<String> frozenKnowledgeTexts(KnowledgeBrief knowledge) {
+        List<String> knownTexts = new ArrayList<>(List.of(knowledge.topic(), knowledge.coreQuestion(), knowledge.coreThesis()));
+        knowledge.facts().forEach(fact -> knownTexts.add(fact.statement()));
+        knowledge.evidence().forEach(item -> {
+            knownTexts.add(item.source());
+            knownTexts.add(item.excerpt());
+        });
+        return knownTexts;
+    }
+
+    private static java.nio.file.Path defaultRecipeRoot() {
+        return java.nio.file.Path.of("data/creative-knowledge").toAbsolutePath().normalize();
+    }
+
+    private static boolean claimKindValid(String kind) {
+        return DisplayClaim.KIND_CAPTION_NUMBER.equals(kind) || DisplayClaim.KIND_CAPTION_YEAR.equals(kind)
+            || DisplayClaim.KIND_CAPTION_QUOTE.equals(kind) || DisplayClaim.KIND_RECIPE_READOUT.equals(kind);
+    }
+
+    private static String yearToken(String literal) {
+        var m = YEAR.matcher(literal);
+        return m.find() ? m.group(1) : literal;
+    }
+
+    private static boolean literalBackedByFacts(DisplayClaim claim, Map<String, Fact> facts) {
+        String norm = normalizeLiteral(claim.literal());
+        for (String ref : claim.factRefs()) {
+            Fact fact = facts.get(ref);
+            if (fact != null && normalizeLiteral(fact.statement()).contains(norm)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean literalQuotedInFacts(DisplayClaim claim, Map<String, Fact> facts) {
+        String literal = claim.literal().strip();
+        for (String ref : claim.factRefs()) {
+            Fact fact = facts.get(ref);
+            if (fact != null && fact.statement().contains(literal)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String normalizeLiteral(String value) {
+        return value == null ? "" : value.replace(" ", "").toLowerCase(java.util.Locale.ROOT);
+    }
+
+    private static List<String> factRefsForYear(String year, Map<String, Fact> facts) {
+        return facts.entrySet().stream().filter(e -> e.getValue().statement().contains(year)).map(Map.Entry::getKey).toList();
+    }
+
+    private static List<String> factRefsForLiteral(String literal, Map<String, Fact> facts) {
+        String norm = normalizeLiteral(literal);
+        return facts.entrySet().stream().filter(e -> normalizeLiteral(e.getValue().statement()).contains(norm))
+            .map(Map.Entry::getKey).toList();
+    }
+
+    private static boolean shotNeedsRecipeReadout(ShotPlan shot, java.nio.file.Path recipeRoot) {
+        for (String ref : shot.recipeRefs()) {
+            if (!ref.startsWith("recipes/")) {
+                continue;
+            }
+            String name = ref.substring("recipes/".length());
+            java.nio.file.Path json = recipeRoot.resolve("recipes").resolve(name).resolve("recipe.json");
+            if (!java.nio.file.Files.isRegularFile(json)) {
+                continue;
+            }
+            try {
+                JsonNode meta = JSON.readTree(java.nio.file.Files.readString(json));
+                boolean counter = "number-counter".equals(meta.path("recipeId").asString());
+                boolean check = false;
+                for (JsonNode item : meta.path("qualityChecks")) {
+                    if ("count_reaches_target".equals(item.asString())) {
+                        check = true;
+                        break;
+                    }
+                }
+                if (counter && check) {
+                    return true;
+                }
+            } catch (Exception e) {
+                log.warn("配方元数据只读失败 ref={}：{}", ref, e.getMessage());
+            }
+        }
+        return false;
     }
 
     /**
