@@ -34,8 +34,12 @@ final class CreativeScenes {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final java.util.regex.Pattern HEX = java.util.regex.Pattern.compile("#[0-9a-fA-F]{6}\\b");
     static final int OPENING_MS = 12_000;
-    /** 开场审片 REPAIR 时的逐镜返工轮数上限；REJECT 或未点名镜头仍按旧规则中止。 */
-    static final int OPENING_ROUNDS = 10;
+    /**
+     * 开场审片 REPAIR 时的逐镜返工轮数上限；REJECT 或未点名镜头仍按旧规则中止。
+     * 2026-12-02 Golden：计划本身错误（纯文字卡片开场）时 10 轮也不会收敛，磨轮数只是烧钱；
+     * 4 轮足够证明「重拍能不能解决」，不能就失败关闭、改计划重跑。
+     */
+    static final int OPENING_ROUNDS = 4;
     /** 镜头货架 HeronKit：仓库自有的外链脚本，随 gsap 一起复制进每个候选镜头目录（设计见 docs/plans/2026-12-01-shared-drawing-kit-design.md）。 */
     static final String KIT = "vendor/heron-kit.js";
     private static final String KIT_SOURCE = "kit/heron-kit.js";
@@ -52,6 +56,43 @@ final class CreativeScenes {
             return List.of();
         }
         return previewShots.stream().filter(shot -> result.repairTargets().contains(shot.shotId())).toList();
+    }
+
+    /**
+     * 开场熔断判据：同一镜连续两轮被同一句「看到」点名，说明重拍没有改变审片看到的事实。
+     * findings 格式是 {@code shotId｜看到：事实｜改成：修法｜保留：母题}；只比较「看到」段，忽略改法与保留的措辞变化。
+     *
+     * @param previous 上一轮审片
+     * @param current  本轮审片
+     * @return true 表示存在同一镜、同一句「看到」的事实
+     */
+    static boolean sameOpeningComplaint(QualityReport previous, QualityReport current) {
+        if (previous == null || current == null) {
+            return false;
+        }
+        var prior = openingSeen(previous);
+        for (String fact : openingSeen(current)) {
+            if (prior.contains(fact)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static List<String> openingSeen(QualityReport report) {
+        var seen = new java.util.ArrayList<String>();
+        for (QualityFinding finding : report.findings()) {
+            String text = finding.description();
+            if (text == null) {
+                continue;
+            }
+            int cut = text.indexOf("｜改成");
+            String head = (cut > 0 ? text.substring(0, cut) : text).replaceAll("\\s+", " ").trim();
+            if (head.length() > 8) {
+                seen.add(head.length() > 160 ? head.substring(0, 160) : head);
+            }
+        }
+        return List.copyOf(seen);
     }
     /**
      * 第 1 次走声明式探路，其余全走镜头 Agent 的 HTML：三轮真审片里声明式 31 次一次没过，HTML 兜底 13 次过了 3 次，返工预算该花在 HTML 上。
@@ -205,6 +246,7 @@ final class CreativeScenes {
         reviews.add(freeze("QualityReport", result, ProductionGates.sha256(sheet), scenes.stream().map(Artifact::id).toList()));
         // 开场不再一票否决：REPAIR 且点名了镜头时只重拍被点名的，重混再审；REJECT 或没点名才中止。
         var production = new Result(scenes, reviews, sources, opening);
+        QualityReport previous = result;
         for (int round = 1; round <= OPENING_ROUNDS; round++) {
             var targets = openingReworkTargets(previewShots, result);
             if (targets.isEmpty()) {
@@ -226,6 +268,12 @@ final class CreativeScenes {
                 Math.max(1, Math.ceilDiv(samples.size(), 3)), 280);
             result = review(run, "opening", storyboard.id(), plan, previewShots, sheet, samples, renderedImplementations(scenes));
             reviews.add(freeze("QualityReport", result, ProductionGates.sha256(sheet), scenes.stream().map(Artifact::id).toList()));
+            // 熔断：同一镜连续两轮被同一句「看到」点名 = 重拍没有改变审片看到的事实，计划与口径在打架，再拍无益。
+            if (sameOpeningComplaint(previous, result)) {
+                log.warn("开场熔断：同一镜连续两轮收到相同审片事实，提前停止重拍（第 {}/{} 轮）", round, OPENING_ROUNDS);
+                break;
+            }
+            previous = result;
         }
         log.info("创意开场审片 version={} shots={} verdict={}", run.versionId(),
             previewShots.stream().map(ShotPlan::shotId).toList(), result.verdict());

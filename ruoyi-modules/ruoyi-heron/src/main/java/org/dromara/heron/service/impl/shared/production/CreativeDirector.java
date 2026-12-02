@@ -75,8 +75,10 @@ final class CreativeDirector {
         每镜还要指定 motifRefs（本镜出现的母题 id，取自 visual.motifs）：visual 声明的每个母题
         至少被两个镜头引用；同一母题在各镜中画法不变，只按 states 演出不同状态。
         每镜必须声明 visualMethod：亲自试、照着句子画、当场做一遍、并排比、摆到一张图上、只上字、停住、回场、合体之一。
-        六种画法说的是这一句怎么让观众懂：「提问/命名/结论」用只上字或停住，不要另起新主体；
-        讲方法或因果用当场做一遍；比较用并排比——并排比的 composition 必须写明左右两个可比较的主体
+        六种画法说的是这一句怎么让观众懂：「提问/命名/结论」不要另起新主体，也不要用纯文字卡片当主视觉——
+        问题必须挂到画面里已有的物理主体上（纸页上压两张卡、刻度旁挂标签，主体同时仍在轻微移动或做动作），
+        凭空弹出纯文字卡片、纸面只叠文字选项都会被审片判「遮字幕说不出主体」；「只上字」仅限全片第一个镜
+        且确实没有实物主体时；讲方法或因果用当场做一遍；比较用并排比——并排比的 composition 必须写明左右两个可比较的主体
         （左半 X、右半 Y 各占约一半画面，同一世界同一画法），只写单一主体的并排比会被契约退回。
         只输出 JSON 数组：各镜头含 shotId（s1 等独立标识）、startMs、endMs、
         narrativePurpose、evidenceRefs（Fact.id）、storyBeatRefs（StoryBeat.id）、caption、composition、actions（每项
@@ -95,7 +97,7 @@ final class CreativeDirector {
         mystery 开场镜 s1：actions 最多 3 项，顺序为「主体入场→一次可见提问（弹出选项/亮出问题，勿提前揭示答案）→
         末项悬置（等待选择/停住/轻微呼吸）」；末项写等待/停住时，同一镜 actions 不得再写堆叠生长、对折揭示、冲出画面
         （放到 s2 及之后）。composition 与 actions 一致，禁止「actions 说等待、composition 写正在生长」。
-        提问悬置镜优先 visualMethod「停住」或「只上字」；末段悬置允许轻微高亮/呼吸，勿在悬置后再排 major 变化。
+        提问悬置镜优先 visualMethod「停住」；末段悬置允许轻微高亮/呼吸，勿在悬置后再排 major 变化。
         字段名必须逐字一致，示例：
         [{"shotId":"s1","startMs":0,"endMs":4200,"narrativePurpose":"先让观众猜结果",
         "evidenceRefs":["f1"],"storyBeatRefs":["b1"],"caption":"一张纸对折一次，厚度翻倍",

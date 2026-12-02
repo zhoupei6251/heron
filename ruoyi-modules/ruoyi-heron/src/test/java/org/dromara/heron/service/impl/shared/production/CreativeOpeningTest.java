@@ -34,6 +34,23 @@ class CreativeOpeningTest {
     Path work;
 
     @Test
+    void fusesWhenTheSameShotIsNamedWithTheSameSeenFactTwiceInARow() {
+        // 熔断只看「看到」段：同一镜连续两轮看到同一事实 = 重拍没有改变画面，再拍只是烧预算。
+        var previous = report("s1｜看到：纯净文字卡片叠出｜改成：把问题贴到纸页上｜保留：纸页世界");
+        var same = report("s1｜看到：纯净文字卡片叠出｜改成：让纸页同时移动｜保留：纸页世界");
+        var changed = report("s1｜看到：纸页移动过慢｜改成：加快纸页入场｜保留：纸页世界");
+        assertTrue(CreativeScenes.sameOpeningComplaint(previous, same), "同镜同事实必须熔断");
+        assertFalse(CreativeScenes.sameOpeningComplaint(previous, changed), "看到的事实变了就继续返工");
+        assertFalse(CreativeScenes.sameOpeningComplaint(null, same), "第一轮没有上一轮可比较");
+    }
+
+    private static QualityReport report(String finding) {
+        return new QualityReport("s1", "opening", Verdict.REPAIR, null,
+            List.of(new QualityFinding("failed_quality", "MAJOR", finding, "s1", "opening.png")),
+            List.of("s1"), List.of(), Map.of());
+    }
+
+    @Test
     void oneShotRepairRetainsTheWholeOpeningAndReviewsThePublishedImplementations() throws Exception {
         var run = new ProductionRunVo(1, ProductionBizType.vibe_video, 2, 3, 1, "test", "{}");
         var first = shot("s1", 0, 6000);
