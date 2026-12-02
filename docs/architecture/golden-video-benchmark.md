@@ -38,7 +38,8 @@ Java 混音目标为 −16 ±1 LUFS，而 `measure.mjs` 的 gate 要求 −14 ±
 | 2026-12-02 | math | mystery | vertical-60-90s | `a1-e89d62a7-538b-41eb-9eb1-e4c40e1c8a55` | 未跑（未产出成片） | 0/1（s1 六轮全 REPAIR） | 待修→已修（悬置契约+审片豁免+mystery s1 上限，`a508bdd`） |
 | 2026-12-02 | math（重跑 1） | mystery | vertical-60-90s | `a1-30775834-a6ce-4646-8381-c719dec187c6` | 未跑（未产出成片） | 1/2（s1 attempt2 PASS；s2 六轮全 REPAIR） | 待修→已修（并排比必须写明左右两主体，`composition` 单主体被契约退回；s2 失败时：三格重复同一纸叠、无可见层数变化） |
 | 2026-12-02 | psychology | mystery | vertical-60-90s | `a1-603d2755-95a5-4e4d-8c4c-1ad83fff9d76` | 未跑（未产出成片） | 0/1（s1 六轮全 REPAIR） | 待重跑（同上；失败时：天平先静后动与材质厚度多轮不收敛） |
-| 2026-12-02 | math（重跑 7） | scale-journey | vertical-60-90s | `a1-`（见 rerun7 日志） | 未跑（未产出成片） | 2/3（s1/s2 过审；s3 八轮全 REPAIR） | 待修（质量闸：s3 审片要求「标尺单位切换/刻度环加速」做成可见几何变化，但分镜 actions 只写了台阶与单位滚动，没有给刻度环动作——计划面缺动作，镜头面补不出来） |
+| 2026-12-02 | math（重跑 7） | scale-journey | vertical-60-90s | `a1-`（见 rerun7 日志） | 未跑（未产出成片） | 2/3（s1/s2 过审；s3 八轮全 REPAIR） | 待修→已修（s3 类 composition/actions 缺口，coverage 契约） |
+| 2026-12-02 | math（重跑 8） | scale-journey | vertical-60-90s | `a1-7c081d93-7460-4c6c-aa87-904dc334e2e3` | 未跑（未产出成片） | 0/1（s1 八轮：视觉↔版式闸打地鼠） | 待修→已修（任务卡补「accent 禁用于小字，WCAG 4.5:1」；失败时：SVG 小字用 accent 对比 4.05:1） |
 
 ## 复现命令
 
