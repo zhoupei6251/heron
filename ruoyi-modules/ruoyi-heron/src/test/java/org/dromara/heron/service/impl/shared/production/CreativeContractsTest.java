@@ -573,6 +573,26 @@ class CreativeContractsTest {
         assertEquals(0, tinyFirst.getFirst().startMs());
     }
 
+    @Test
+    void refusesCompositionMotionThatActionsDoNotDeliver() {
+        // s3 真跑缺口：composition 承诺「刻度环亮点加速前进」，actions 只有台阶升高，审片要求画计划里没有的动作。
+        var mystery = new CreativeBrief("猜纸厚", "错觉", "揭示", "叙事", "母题", "结尾", 60_000,
+            List.of(new StoryBeat("b1", "提问", "好奇")), null, "mystery", "vertical-60-90s");
+        var uncovered = new ShotPlan("s3", 22_000, 60_000, "理解", List.of("f1"), List.of("b1"), "标尺单位换成厘米",
+            "米白纸面，刻度环亮点加速前进", List.of(new VisualAction(23_000, "台阶升高一档", null)),
+            "推", "cut", List.of(), List.of(), List.of(), "w1");
+        var error = assertThrows(HeronBusinessException.class,
+            () -> validate(KNOWLEDGE, mystery, VISUAL, MUSIC, new Storyboard(VideoSpec.VERTICAL_NO_VOICE,
+                List.of(shot("s1", 0, 22_000, "f1", "a1"), uncovered))));
+        assertTrue(error.getMessage().contains("刻度环亮点"), error.getMessage());
+        // 把动作写进 actions 后通过。
+        var covered = new ShotPlan("s3", 22_000, 60_000, "理解", List.of("f1"), List.of("b1"), "标尺单位换成厘米",
+            "米白纸面，刻度环亮点加速前进", List.of(new VisualAction(23_000, "刻度环亮点沿环前进", null),
+                new VisualAction(30_000, "台阶升高一档", null)), "推", "cut", List.of(), List.of(), List.of(), "w1");
+        validate(KNOWLEDGE, mystery, VISUAL, MUSIC, new Storyboard(VideoSpec.VERTICAL_NO_VOICE,
+            List.of(shot("s1", 0, 22_000, "f1", "a1"), covered)));
+    }
+
     private static ShotPlan shot(String id, int start, int end, String fact, String beat) {
         return shot(id, start, end, fact, beat, "收益也会生利息");
     }

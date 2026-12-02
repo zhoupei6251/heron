@@ -39,6 +39,10 @@ public final class CreativeContracts {
     /** 并排比分镜要求两个可比较的主体；composition 只有单一主体却声明并排比时整片退回。 */
     private static final java.util.regex.Pattern SIDE_BY_SIDE =
         java.util.regex.Pattern.compile(".*(并排|左右|对照|两侧|比较).*");
+    /** composition 里表示「会动」的动词；含这些词的分句必须在 actions 有动作兑现。 */
+    private static final List<String> MOTION_VERBS = List.of("前进", "滚动", "跳动", "翻转", "生长", "攀升", "升起",
+        "滑出", "弹出", "加速", "切换", "翻倍", "缩小", "放大", "旋转", "位移", "冲出", "冒出", "亮起", "点亮",
+        "飞入", "落下", "增长", "加厚", "减半", "拉长", "缩短", "对折", "折起", "叠高", "推移", "延伸", "收缩");
     /** 百分数与小数：上屏即主张，必须有冻结出处；裸整数不算。 */
     private static final java.util.regex.Pattern NUMBER_CLAIM =
         java.util.regex.Pattern.compile("(?<![\\d.])(\\d+(?:\\.\\d+)?\\s*%|\\d+\\.\\d+)(?![\\d%])");
@@ -495,6 +499,7 @@ public final class CreativeContracts {
                 lastAction = action.timeMs();
             }
             validateShotActions(shot, brief.storyGrammarId(), where);
+            validateCompositionCoverage(shot, brief.storyGrammarId(), where);
             // 前段必须有可见变化：第一个动作拖到镜头后半段，画面就是一张静止配图加字幕。
             require(shot.actions().getFirst().timeMs() - shot.startMs()
                     <= Math.max(600, (shot.endMs() - shot.startMs()) * 2 / 5),
@@ -881,6 +886,41 @@ public final class CreativeContracts {
                         + "ms）后，不得再写主变化「" + other.description() + "」（" + other.timeMs() + "ms）");
                 }
             }
+        }
+    }
+
+    /**
+     * composition 里承诺会动的元素必须在 actions 有动作兑现：s3 类缺口让审片要求画面做计划里没有的动作，
+     * 镜头怎么补都过不了。旧冻结产物（无 storyGrammarId）跳过，避免恢复旧计划被新规则判死。
+     */
+    private static void validateCompositionCoverage(ShotPlan shot, String storyGrammar, String where) {
+        if (storyGrammar == null) {
+            return;
+        }
+        for (String clause : shot.composition().split("[，。、；：,;]")) {
+            int verb = -1;
+            for (String candidate : MOTION_VERBS) {
+                int at = clause.indexOf(candidate);
+                if (at >= 0 && (verb < 0 || at < verb)) {
+                    verb = at;
+                }
+            }
+            // 动词在分句开头（「翻倍台阶已叠成矮塔」）：元素在前一分句，不在此追。
+            if (verb <= 0) {
+                continue;
+            }
+            String head = clause.substring(0, verb)
+                .split("(在|从|向|往|至|到|由|被|把|让|和|与)", 2)[0].strip();
+            if (head.length() < 2) {
+                continue;
+            }
+            String front = head.substring(0, 2);
+            String back = head.substring(head.length() - 2);
+            boolean covered = shot.actions().stream().anyMatch(action -> action.description() != null
+                && (action.description().contains(head) || action.description().contains(front)
+                    || action.description().contains(back)));
+            require(covered, where + ": composition 承诺「" + head + "」会动，但 actions 没有对应动作"
+                + "——把该元素的动作写进 actions，或从 composition 删掉这个承诺");
         }
     }
 
