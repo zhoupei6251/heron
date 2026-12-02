@@ -109,7 +109,9 @@
 
 ## 11. 后续工作（本文不展开实现）
 
+详细 **术语 / 表结构 / 枚举 / UI 对齐与分阶段迁移** 见：[2026-12-02-vibe-terminology-and-model-alignment.md](2026-12-02-vibe-terminology-and-model-alignment.md)。
+
 1. 修订 `2026-10-29-heron-business-spec.md` §3 与核心对象表，纳入制作单与制片 Agent。
 2. 管理台：作品创建入口统一为 Vibe，来源与表达约束收进表单。
-3. 旧队列排空、历史 `bizType` 只读策略与报表维度迁移。
-4. 可选：将制作单 JSON 纳入冻结产物 schema（与 `creative` 并列或内嵌）。
+3. 旧队列排空、历史 `bizType` 只读策略与报表维度迁移（见对齐文档 Phase C）。
+4. 可选：将制作单 JSON 纳入冻结快照 `productionBrief`（见对齐文档 §4）。
