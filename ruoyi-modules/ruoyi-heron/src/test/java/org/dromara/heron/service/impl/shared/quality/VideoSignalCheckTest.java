@@ -94,4 +94,31 @@ class VideoSignalCheckTest {
         assertNull(VideoSignalCheck.blockingBlack(result));
         assertEquals(1, result.freeze().size());
     }
+
+    @Test
+    @DisplayName("冻结段映射到重叠镜头：返工知道该改哪几镜")
+    void freezeMapsToOverlappingShots() {
+        VideoSignalCheck.Result result = VideoSignalCheck.parse(LOG, 12.0);
+        var shots = java.util.List.of(
+            new VideoSignalCheck.ShotWindow("s1", 0, 3_000),
+            new VideoSignalCheck.ShotWindow("s2", 3_000, 6_000),
+            new VideoSignalCheck.ShotWindow("s3", 6_000, 9_000),
+            new VideoSignalCheck.ShotWindow("s4", 9_000, 12_000));
+        var spans = VideoSignalCheck.freezeWithShots(result, shots);
+        assertEquals(2, spans.size());
+        // 0–4 秒横跨 s1、s2
+        assertEquals(java.util.List.of("s1", "s2"), spans.get(0).shotIds());
+        // 4 秒起延续到片尾：s2、s3、s4
+        assertEquals(java.util.List.of("s2", "s3", "s4"), spans.get(1).shotIds());
+    }
+
+    @Test
+    @DisplayName("没有分镜表时冻结段照常报告，只是不点名镜头")
+    void freezeWithoutStoryboardHasNoShotIds() {
+        VideoSignalCheck.Result result = VideoSignalCheck.parse(LOG, 12.0);
+        var spans = VideoSignalCheck.freezeWithShots(result, java.util.List.of());
+        assertEquals(2, spans.size());
+        assertTrue(spans.get(0).shotIds().isEmpty());
+        assertEquals(0.0, spans.get(0).startSec(), 0.001);
+    }
 }

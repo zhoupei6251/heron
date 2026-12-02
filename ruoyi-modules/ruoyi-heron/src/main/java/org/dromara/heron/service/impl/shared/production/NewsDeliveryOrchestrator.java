@@ -196,6 +196,15 @@ public final class NewsDeliveryOrchestrator {
         return JSON.writeValueAsString(manifest);
     }
 
+    /** 分镜镜头窗，供画面信号闸把冻结段映射回镜头。 */
+    private static List<org.dromara.heron.service.impl.shared.quality.VideoSignalCheck.ShotWindow> shotWindows(
+            CreativeDirector.Plan plan) {
+        return plan.storyboard().body().shots().stream()
+            .map(shot -> new org.dromara.heron.service.impl.shared.quality.VideoSignalCheck.ShotWindow(
+                shot.shotId(), shot.startMs(), shot.endMs()))
+            .toList();
+    }
+
     private static List<Map<String, Object>> fileHashes(Path composition) {
         List<Map<String, Object>> hashes = new ArrayList<>();
         try (Stream<Path> paths = Files.walk(composition)) {
@@ -412,7 +421,8 @@ public final class NewsDeliveryOrchestrator {
         gates.add(renderStage.aigcMetadataGate(run, finalFile));
         Path sheet = renderStage.contactSheet(run, work, finalFile, work.resolve(SHEET_FILE), samples);
         gates.add(visualGate(check, sheet));
-        gates.add(renderStage.videoSignalGate(run, work, finalFile));
+        gates.add(vibe ? renderStage.videoSignalGate(run, work, finalFile, shotWindows(creativePlan))
+            : renderStage.videoSignalGate(run, work, finalFile));
         gates.add(aigcVisibleGate(check, composition));
         CreativeContracts.Artifact<CreativeContracts.QualityReport> creativeReview = null;
         List<CreativeContracts.Artifact<CreativeContracts.QualityReport>> creativeRepairs = List.of();
@@ -442,7 +452,7 @@ public final class NewsDeliveryOrchestrator {
                 }
                 gates.add(renderStage.aigcMetadataGate(run, finalFile));
                 sheet = renderStage.contactSheet(run, work, finalFile, work.resolve(SHEET_FILE), samples);
-                gates.add(renderStage.videoSignalGate(run, work, finalFile));
+                gates.add(renderStage.videoSignalGate(run, work, finalFile, shotWindows(creativePlan)));
                 report = creativeScenes.finalReview(run, creativePlan, sheet, samples);
             }
             if (report.verdict() != CreativeContracts.Verdict.PASS) {

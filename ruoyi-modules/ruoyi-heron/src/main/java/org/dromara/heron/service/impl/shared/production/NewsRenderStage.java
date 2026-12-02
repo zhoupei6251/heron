@@ -282,6 +282,14 @@ void writeSilentAudio(ProductionRunVo run, Path work, Path voice, double seconds
     }
 
     ProductionGate videoSignalGate(ProductionRunVo run, Path work, Path finalFile) {
+        return videoSignalGate(run, work, finalFile, List.of());
+    }
+
+    /**
+     * 画面信号闸。给出分镜表时把冻结段映射到镜头，返工才知道该改哪几镜。
+     */
+    ProductionGate videoSignalGate(ProductionRunVo run, Path work, Path finalFile,
+                                   List<VideoSignalCheck.ShotWindow> shots) {
         double seconds = probeDuration(run, finalFile);
         VideoSignalCheck.Result signal = VideoSignalCheck.run(processes, run, work, relative(work, finalFile), seconds);
         Map<String, Object> measured = new TreeMap<>();
@@ -290,6 +298,15 @@ void writeSilentAudio(ProductionRunVo run, Path work, Path voice, double seconds
         measured.put("freezeSpans", signal.freeze().size());
         measured.put("longestFreezeSeconds", round2(signal.longestFreeze()));
         measured.put("videoSeconds", round2(seconds));
+        List<Map<String, Object>> freezeDetail = new ArrayList<>();
+        for (VideoSignalCheck.FreezeSpan span : VideoSignalCheck.freezeWithShots(signal, shots)) {
+            Map<String, Object> item = new TreeMap<>();
+            item.put("startSec", round2(span.startSec()));
+            item.put("endSec", round2(span.endSec()));
+            item.put("shotIds", span.shotIds());
+            freezeDetail.add(item);
+        }
+        measured.put("freezeSegments", freezeDetail);
         VideoSignalCheck.Span black = VideoSignalCheck.blockingBlack(signal);
         if (black != null) {
             throw new HeronBusinessException(409, "news_video_black_frame",
@@ -299,8 +316,19 @@ void writeSilentAudio(ProductionRunVo run, Path work, Path voice, double seconds
         String reason = signal.freeze().isEmpty()
             ? "全片没有黑场与冻结段"
             : "无黑场；检出冻结 " + signal.freeze().size() + " 段（最长 "
-                + round2(signal.longestFreeze()) + " 秒），冻结只记不拦";
+                + round2(signal.longestFreeze()) + " 秒），冻结只记不拦" + freezeHint(freezeDetail);
         return new ProductionGate("video_signal", FINAL_FILE + ":vf", reason, measured);
+    }
+
+    /** 冻结段涉及的镜头写进 reason，审片报告不翻 measured 也读得到。 */
+    private static String freezeHint(List<Map<String, Object>> freezeDetail) {
+        if (freezeDetail.isEmpty()) {
+            return "";
+        }
+        Map<String, Object> first = freezeDetail.getFirst();
+        Object ids = first.get("shotIds");
+        return "；首段 " + first.get("startSec") + "–" + first.get("endSec") + "s 涉及 "
+            + (ids instanceof List<?> list && !list.isEmpty() ? list : "未映射到分镜");
     }
 
     ProductionGate aigcMetadataGate(ProductionRunVo run, Path finalFile) {

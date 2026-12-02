@@ -63,6 +63,33 @@ public final class VideoSignalCheck {
         }
     }
 
+    /** 分镜镜头的时间窗，用来把冻结段映射回镜头。 */
+    public record ShotWindow(String shotId, int startMs, int endMs) { }
+
+    /** 冻结段及其覆盖的镜头；没有分镜表时 shotIds 为空。 */
+    public record FreezeSpan(double startSec, double endSec, List<String> shotIds) { }
+
+    /**
+     * 冻结段映射到分镜镜头：只要时间窗有重叠就算涉及。
+     *
+     * <p>只做定位，不改判定——冻结仍然只记不拦，哪几镜被点名交给审片与返工。
+     */
+    public static List<FreezeSpan> freezeWithShots(Result result, List<ShotWindow> shots) {
+        List<FreezeSpan> mapped = new ArrayList<>();
+        for (Span span : result.freeze()) {
+            List<String> ids = new ArrayList<>();
+            for (ShotWindow shot : shots) {
+                double shotStart = shot.startMs() / 1000.0;
+                double shotEnd = shot.endMs() / 1000.0;
+                if (span.start() < shotEnd && span.end() > shotStart) {
+                    ids.add(shot.shotId());
+                }
+            }
+            mapped.add(new FreezeSpan(span.start(), span.end(), List.copyOf(ids)));
+        }
+        return List.copyOf(mapped);
+    }
+
     /** 一次检测的结果。 */
     public record Result(List<Span> black, List<Span> freeze, double videoSeconds) {
 
