@@ -96,7 +96,7 @@
 - **闸**：`pending` 证据非空 → 任务状态 `blocked`，不调用导演。
 - **与现有对象**：`EditorialStory` = 策划叙事；`productionBrief` = 开拍契约（更短、可机读）。
 
-`FrozenContext.SCHEMA` 升级策略：新字段可选；旧版本只读不加 `productionBrief` 的历史任务仍按现逻辑跑。
+`FrozenContext.SCHEMA` 升级策略：新字段可选；**已实现**：创意冻结路径写入 `productionBrief`（`ProductionBrief` + `NewsProductionDomain#productionBriefFrozen`）。
 
 ## 5. 分阶段收敛（推荐顺序）
 

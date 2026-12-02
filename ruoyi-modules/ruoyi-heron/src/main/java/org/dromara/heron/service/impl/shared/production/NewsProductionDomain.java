@@ -119,6 +119,48 @@ public class NewsProductionDomain implements IProductionDomain, IProductionObjec
         return EditorialSelection.DATA_BOARD.equals(value) ? "data_board" : "article";
     }
 
+    /**
+     * 创意引擎冻结路径的最小制作单：优先作品标题与策划角度，证据条目来自选题与候选。
+     *
+     * <p>完整制片 Agent 接入后可替换本方法，历史快照无 {@code productionBrief} 仍可读。
+     */
+    static ProductionBrief productionBriefFrozen(HeronNewsWork work, EditorialSelection selection,
+                                               ProductionBizType source, String kind) {
+        String title = work.getTitle() == null ? "" : work.getTitle().strip();
+        String angle = selection != null && selection.storyAngle() != null ? selection.storyAngle().strip() : "";
+        String question = !title.isBlank() ? title : angle.isBlank() ? "（待制片补全观众问题）" : angle;
+        List<ProductionBrief.EvidenceItem> evidence = new ArrayList<>();
+        if (selection != null && selection.candidateId() != null) {
+            evidence.add(new ProductionBrief.EvidenceItem("candidate:" + selection.candidateId(), "ready", null));
+        }
+        if (selection != null && selection.dataSourceKey() != null && !selection.dataSourceKey().isBlank()) {
+            evidence.add(new ProductionBrief.EvidenceItem("dataset:" + selection.dataSourceKey(), "ready", null));
+        }
+        if (selection != null && selection.sourceEvidenceIds() != null) {
+            for (String id : selection.sourceEvidenceIds()) {
+                if (id != null && !id.isBlank()) {
+                    evidence.add(new ProductionBrief.EvidenceItem("evidence:" + id, "ready", null));
+                }
+            }
+        }
+        if (evidence.isEmpty()) {
+            evidence.add(new ProductionBrief.EvidenceItem("kind:" + kind + "/" + source.name(), "ready",
+                "自动占位，待制片 Agent 细化"));
+        }
+        List<String> must = new ArrayList<>();
+        if (!angle.isBlank() && !angle.equals(question)) {
+            must.add(angle);
+        }
+        String preference = switch (kind) {
+            case "data_board", "trend" -> "偏数据看板开场";
+            case "knowledge_explainer" -> "偏知识图解";
+            default -> null;
+        };
+        ProductionBrief.ExpressionHints hints = preference == null ? null
+            : new ProductionBrief.ExpressionHints(preference, List.of());
+        return new ProductionBrief(question, evidence, must, hints);
+    }
+
     /** 纯手工证据单独标记，混合来源仍按新闻引用处理。 */
     static String sourceTypeOf(ProductionBizType source, JsonNode evidence) {
         var items = evidence.path("items");
@@ -265,6 +307,10 @@ public class NewsProductionDomain implements IProductionDomain, IProductionObjec
             }
             snapshot.put("sourceType", sourceTypeOf(source, JsonUtils.getJsonMapper().readTree(candidate.getEvidence())));
             snapshot.put("creativeMode", CreativeDirector.MODE);
+            Map<String, Object> brief = productionBriefFrozen(work, selection, source, kind).toMap();
+            if (brief != null) {
+                snapshot.put("productionBrief", brief);
+            }
         }
         String profileId = ProfileRegistry.select(source, preferred);
         var profile = new ProfileRegistry(properties).load(source, profileId, ProfileRegistry.voice(work.getVoiceKey()));

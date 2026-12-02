@@ -18,6 +18,12 @@
 
 ## 试运行边界
 
+**配置开关**（`classpath:heron-production.yml`）：
+
+- `heron.production.creative-engine-enabled`（默认 `false`）：`true` 时新提交经 `admissionLane` 仅入 `vibe_video` 队列；历史任务仍按任务表 `biz_type` 排空。
+- 与 `heron.news.pipeline-enabled`、`worker-enabled` 同时就绪后再开创意准入；只开 creative 不关 worker 则任务不入队执行。
+- 运维顺序：升级应用 → 观察 legacy `queued/running` 归零 → 再设 `creative-engine-enabled: true`（见 [术语 Phase C](../plans/2026-12-02-vibe-terminology-and-model-alignment.md)）。
+
 `heron.production.creative-engine-enabled=true` 将新视频送到 `vibe_video` 队列，按 `kind` 与 `sourceType` 选择冻结来源，画布归一为 9:16 的 2D Profile。该开关默认关闭。应用启动时 Flyway 增补队列锁行，已冻结任务按保存的队列和创作协议完成。部署时先升级能读写新类型的应用，再开启新任务准入。旧执行器退役以前，需要完成四类样片验收并核对旧队列的 `queued`、`running`、`cancelling` 三种状态均已清空。
 
 真实验收使用隔离的开发配置，接入叙事模型、镜头 Agent 和视觉模型，输出落在本地或专用测试桶且不触发发布。配乐与音效照常核验授权。

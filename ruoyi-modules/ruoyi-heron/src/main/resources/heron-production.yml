@@ -5,7 +5,9 @@ heron:
     news-max-bytes: 209715200
     # 平台门禁未通过前保持关闭，只有受控 Linux 环境显式打开
     worker-enabled: false
-    # 文章解说线与数据看板线并行：模板根下的 news-* 与 news-data-* 都参与生产
+    # Vibe 创意引擎：true 时新任务仅入 vibe_video 队列（证据仍走 kind 适配）；默认关，排空旧队列后再开。详见 docs/plans/2026-12-02-vibe-terminology-and-model-alignment.md Phase C
+    creative-engine-enabled: false
+    # 新闻文稿证据（kind=article）是否允许进入写稿分支
     article-enabled: true
     # 清理仅生成候选清单，不自动删除
     cleanup-retention-days: 15
