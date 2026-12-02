@@ -57,11 +57,61 @@ public final class CreativeContracts {
 
     public record Evidence(String id, String source, String excerpt) { }
 
+    /** 八种叙事语法白名单：导演必须从其中选一；兑现程度由整片审片按最小承诺抽查，不单独计维度。 */
+    public static final Set<String> STORY_GRAMMARS = Set.of("mystery", "dilemma", "mechanism", "story-journey",
+        "challenge", "investigation", "comparison", "scale-journey");
+
+    /**
+     * 输出规格：交付比例、帧率与时长档的登记表。导演只能选 {@code enabled=true} 的档位；
+     * 已登记但未启用的规格（横屏）直接拒绝，等渲染链路真的支持后再打开开关，契约不用改。
+     */
+    public record OutputProfile(String profileId, int width, int height, int fps, int minDurationMs,
+                                int maxDurationMs, boolean enabled) {
+        public static final OutputProfile VERTICAL_60_90S =
+            new OutputProfile("vertical-60-90s", 1080, 1920, 30, 60_000, 90_000, true);
+        public static final OutputProfile LANDSCAPE_16_9 =
+            new OutputProfile("landscape-16-9", 1920, 1080, 30, 60_000, 90_000, false);
+        public static final Map<String, OutputProfile> REGISTRY = Map.of(
+            VERTICAL_60_90S.profileId(), VERTICAL_60_90S, LANDSCAPE_16_9.profileId(), LANDSCAPE_16_9);
+    }
+
+    /** 按所选规格解析白名单；{@code null}（旧冻结产物没有该字段）回退默认竖屏档，与 visualMethod 的兼容口径一致。 */
+    public static OutputProfile outputProfile(String profileId) {
+        if (profileId == null) {
+            return OutputProfile.VERTICAL_60_90S;
+        }
+        OutputProfile profile = OutputProfile.REGISTRY.get(profileId);
+        require(profile != null, "OutputProfile: 未登记的输出规格 " + profileId + "，可用：" + OutputProfile.REGISTRY.keySet());
+        require(profile.enabled(), "OutputProfile: 输出规格 " + profileId + " 未启用，当前只有 vertical-60-90s 可选");
+        return profile;
+    }
+
     /** 叙事节奏独立于镜头；一个叙事拍可以由多镜共同表达。 */
     public record CreativeBrief(String hook, String misconception, String revelation, String narrativeStrategy,
                                    String visualMetaphor, String endingIdea, int durationMs, List<StoryBeat> storyBeats,
-                                   String narrationReason) {
+                                   String narrationReason, String storyGrammarId, String outputProfileId) {
         public CreativeBrief { storyBeats = List.copyOf(storyBeats); }
+
+        /** 旧 9 参写法保留给既有调用点：叙事语法与输出规格取空，按旧件兼容读回。 */
+        public CreativeBrief(String hook, String misconception, String revelation, String narrativeStrategy,
+                             String visualMetaphor, String endingIdea, int durationMs, List<StoryBeat> storyBeats,
+                             String narrationReason) {
+            this(hook, misconception, revelation, narrativeStrategy, visualMetaphor, endingIdea, durationMs,
+                storyBeats, narrationReason, null, null);
+        }
+
+        /**
+         * 旧冻结产物（无 storyGrammarId / outputProfileId）兼容读回：两维取默认值。
+         * 新片由 {@code CreativeDirector.brief} 在冻结前补全，不依赖这里。
+         */
+        public CreativeBrief withDefaults() {
+            return storyGrammarId == null || outputProfileId == null
+                ? new CreativeBrief(hook, misconception, revelation, narrativeStrategy, visualMetaphor, endingIdea,
+                    durationMs, storyBeats, narrationReason,
+                    storyGrammarId == null ? "mystery" : storyGrammarId,
+                    outputProfileId == null ? OutputProfile.VERTICAL_60_90S.profileId() : outputProfileId)
+                : this;
+        }
 
         /** 旁白是例外：必须给出理由才算导演申请。 */
         public boolean voiceRequired() {
@@ -288,6 +338,11 @@ public final class CreativeContracts {
         var story = index(brief.storyBeats(), StoryBeat::id, "CreativeBrief.storyBeats");
         require(text(brief.hook()) && text(brief.revelation()) && text(brief.narrativeStrategy()) && text(brief.visualMetaphor())
             && text(brief.endingIdea()), "CreativeBrief: 缺少开场、揭示、叙事、母题或结尾");
+        // 叙事语法：旧冻结产物没有该字段（null）不判死；填了就必须在白名单内。新片由导演侧强制必填。
+        require(brief.storyGrammarId() == null || STORY_GRAMMARS.contains(brief.storyGrammarId()),
+            "CreativeBrief: storyGrammarId 不在八种叙事语法白名单内（mystery/dilemma/mechanism/story-journey/"
+                + "challenge/investigation/comparison/scale-journey），当前 " + brief.storyGrammarId());
+        OutputProfile profile = outputProfile(brief.outputProfileId());
         story.values().forEach(beat -> require(text(beat.purpose()) && text(beat.audienceEmotion()), "叙事拍为空：" + beat.id()));
         // 曲线形状只告警不拒绝：一次节奏不理想毁掉整条产线不划算，先看真跑里的出现率再决定要不要升级。
         arcWarnings(brief.storyBeats()).forEach(warning -> log.warn("{}", warning));
@@ -297,7 +352,9 @@ public final class CreativeContracts {
         validateVisual(visual);
         var worlds = index(visual.worlds(), World::id, "VisualBible.worlds");
         int duration = brief.durationMs();
-        require(duration >= 60_000 && duration <= 90_000 && duration == music.durationMs(), "MusicMap: 音乐与成片时长不一致或不在 60–90 秒");
+        require(duration >= profile.minDurationMs() && duration <= profile.maxDurationMs()
+                && duration == music.durationMs(),
+            "MusicMap: 音乐与成片时长不一致或不在 " + profile.minDurationMs() + "–" + profile.maxDurationMs() + " 秒");
         require(text(music.musicAssetId()) && text(music.source()) && text(music.license()) && text(music.useScope())
             && Double.isFinite(music.bpm()) && music.bpm() > 0, "MusicMap: 缺少音乐来源、使用范围或实测节拍");
         require(music.meter() == null || music.meter() == 2 || music.meter() == 3 || music.meter() == 4,
@@ -329,9 +386,10 @@ public final class CreativeContracts {
             previous = point.timeMs();
         }
         VideoSpec spec = storyboard.videoSpec();
-        require(spec != null && spec.width() == 1080 && spec.height() == 1920 && spec.fps() == 30
-            && ("NO_VOICE".equals(spec.audioMode()) || "VOICE".equals(spec.audioMode()) && text(spec.narrationReason())),
-            "Storyboard: 规格或旁白例外非法");
+        require(spec != null && spec.width() == profile.width() && spec.height() == profile.height()
+                && spec.fps() == profile.fps()
+                && ("NO_VOICE".equals(spec.audioMode()) || "VOICE".equals(spec.audioMode()) && text(spec.narrationReason())),
+            "Storyboard: 规格与输出档 " + profile.profileId() + " 不符，或旁白例外非法");
         index(storyboard.shots(), ShotPlan::shotId, "Storyboard.shots");
         require(storyboard.shots().size() <= 30, "Storyboard: 镜头数超过预算 30");
         int end = 0;

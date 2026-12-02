@@ -291,6 +291,47 @@ class CreativeContractsTest {
             List.of(shot("s1", 0, 22_000, "f1", "a1"), shot("s2", 22_000, 60_000, "f1", null))));
     }
 
+    @Test
+    void acceptsStoryGrammarFromTheWhitelistAndFillsDefaultsForLegacyBriefs() {
+        // 旧冻结产物没有 storyGrammarId/outputProfileId：withDefaults 读回两维默认值，校验照常通过。
+        validate(KNOWLEDGE, BRIEF.withDefaults(), VISUAL, MUSIC, new Storyboard(VideoSpec.VERTICAL_NO_VOICE,
+            List.of(shot("s1", 0, 22_000, "f1", "a1"), shot("s2", 22_000, 60_000, "f1", null))));
+        assertEquals("mystery", BRIEF.withDefaults().storyGrammarId());
+        assertEquals(OutputProfile.VERTICAL_60_90S.profileId(), BRIEF.withDefaults().outputProfileId());
+        var declared = new CreativeBrief("本金会长大吗？", "只看每期利率", "收益也会生利息", "先展示翻倍，再解释机制",
+            "滚雪球", "拉远揭示", 60_000, List.of(new StoryBeat("b1", "解释累积", "惊讶")), null, "scale-journey",
+            "vertical-60-90s");
+        validate(KNOWLEDGE, declared, VISUAL, MUSIC, new Storyboard(VideoSpec.VERTICAL_NO_VOICE,
+            List.of(shot("s1", 0, 22_000, "f1", "a1"), shot("s2", 22_000, 60_000, "f1", null))));
+    }
+
+    @Test
+    void refusesStoryGrammarOutsideTheWhitelist() {
+        var bad = new CreativeBrief("本金会长大吗？", "只看每期利率", "收益也会生利息", "先展示翻倍，再解释机制",
+            "滚雪球", "拉远揭示", 60_000, List.of(new StoryBeat("b1", "解释累积", "惊讶")), null, "三幕剧", null);
+        var error = assertThrows(HeronBusinessException.class,
+            () -> validate(KNOWLEDGE, bad, VISUAL, MUSIC, new Storyboard(VideoSpec.VERTICAL_NO_VOICE,
+                List.of(shot("s1", 0, 22_000, "f1", "a1"), shot("s2", 22_000, 60_000, "f1", null)))));
+        assertTrue(error.getMessage().contains("storyGrammarId"), error.getMessage());
+    }
+
+    @Test
+    void refusesOutputProfileThatIsNotEnabled() {
+        // 横屏已登记但未启用：导演选它直接拒，提示当前只有竖屏档可选。
+        var landscape = new CreativeBrief("本金会长大吗？", "只看每期利率", "收益也会生利息", "先展示翻倍，再解释机制",
+            "滚雪球", "拉远揭示", 60_000, List.of(new StoryBeat("b1", "解释累积", "惊讶")), null, "mystery", "landscape-16-9");
+        var error = assertThrows(HeronBusinessException.class,
+            () -> validate(KNOWLEDGE, landscape, VISUAL, MUSIC, new Storyboard(VideoSpec.VERTICAL_NO_VOICE,
+                List.of(shot("s1", 0, 22_000, "f1", "a1"), shot("s2", 22_000, 60_000, "f1", null)))));
+        assertTrue(error.getMessage().contains("未启用"), error.getMessage());
+        // 未登记的规格同样拒绝。
+        var unknown = new CreativeBrief("本金会长大吗？", "只看每期利率", "收益也会生利息", "先展示翻倍，再解释机制",
+            "滚雪球", "拉远揭示", 60_000, List.of(new StoryBeat("b1", "解释累积", "惊讶")), null, "mystery", "square-1-1");
+        assertThrows(HeronBusinessException.class,
+            () -> validate(KNOWLEDGE, unknown, VISUAL, MUSIC, new Storyboard(VideoSpec.VERTICAL_NO_VOICE,
+                List.of(shot("s1", 0, 22_000, "f1", "a1"), shot("s2", 22_000, 60_000, "f1", null)))));
+    }
+
     private static MusicMap grid(Integer meter, List<Integer> barStartsMs) {
         return new MusicMap("test-track", "local:test-track", "CC0-1.0", "preview+publish", 120, 60_000,
             List.of(new MusicSection("intro", 0, 10_000), new MusicSection("build", 10_000, 60_000)),
