@@ -1178,13 +1178,11 @@ public final class CreativeContracts {
             return shots;
         }
         var merged = new ArrayList<ShotPlan>();
-        boolean changed = false;
         for (ShotPlan shot : shots) {
             if (shot.endMs() - shot.startMs() >= 1000) {
-                changed |= absorbPlaceholder(merged, shot);
+                absorbPlaceholder(merged, shot);
                 continue;
             }
-            changed = true;
             if (merged.isEmpty()) {
                 // 过短首镜没有前镜可并：先占位保留 startMs=0，下一个镜把它吃掉（提前 startMs）。
                 merged.add(shot);
@@ -1202,8 +1200,9 @@ public final class CreativeContracts {
             }
             // 过短镜不在接缝上：丢弃该镜，末尾 rechainTimeline 接齐时间轴。
         }
-        // 只在真的吞过镜时才接轴：模型自己给出的间隙是它的错误，保留原样交给契约与修复流程处理。
-        return changed ? rechainTimeline(List.copyOf(merged)) : List.copyOf(merged);
+        // 时间轴断裂是机械问题：模型给的间隙也在这里接齐（间隙并进前镜、切点保持原 startMs），
+        // 别把「补 500ms 空档」交给分镜重排——重试常修好一处又冒一处。
+        return rechainTimeline(List.copyOf(merged));
     }
 
     /**

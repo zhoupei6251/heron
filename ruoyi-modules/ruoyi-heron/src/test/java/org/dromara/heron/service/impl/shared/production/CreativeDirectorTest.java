@@ -187,18 +187,37 @@ class CreativeDirectorTest {
 
     @Test
     void repairsOnlyTheNamedShotWindowInsteadOfReRequestingTheWholeStoryboard() {
-        // 时间轴断裂只点名 s2：修复面应是 s1+s2 窗口，全量重排的第一次调用只发生一次。
+        // 错误点名 s2（画法名非法）：修复面应是 s1+s2 窗口，全量重排的第一次调用只发生一次。
         var model = model();
+        var broken = new ShotPlan("s2", 16_000, 60_000, "理解倍增", List.of("f1"), List.of("b1"), "翻倍继续",
+            "木块居中", List.of(new VisualAction(16_500, "木块变多", null)), "拉远", "cut",
+            List.of(), List.of(), List.of(), "w1", null, List.of("m1"), "乱写的画法");
         when(model.chat(eq(RUN), eq("creative-storyboard"), anyString(), anyString()))
-            .thenReturn(JSON.writeValueAsString(List.of(shot("s1", 0, 16_000, "从一到二"),
-                shot("s2", 16_500, 60_000, "翻倍继续"))));
+            .thenReturn(JSON.writeValueAsString(List.of(shot("s1", 0, 16_000, "从一到二"), broken)));
         when(model.chat(eq(RUN), eq("creative-storyboard-repair"), anyString(), anyString()))
             .thenReturn(JSON.writeValueAsString(List.of(shot("s1", 0, 16_000, "从一到二"),
                 shot("s2", 16_000, 60_000, "翻倍继续"))));
         var plan = new CreativeDirector(model).plan(RUN, new CreativeDirector(model).brief(RUN, KNOWLEDGE), MUSIC, List.of());
         assertEquals(16_000, plan.storyboard().body().shots().get(1).startMs());
         verify(model, times(1)).chat(eq(RUN), eq("creative-storyboard"), anyString(), anyString());
-        verify(model).chat(eq(RUN), eq("creative-storyboard-repair"), anyString(), contains("时间轴断裂"));
+        verify(model).chat(eq(RUN), eq("creative-storyboard-repair"), anyString(), contains("visualMethod"));
+    }
+
+    @Test
+    void closesModelTimelineGapAutomaticallyInsteadOfRetryingTheStoryboard() {
+        // 模型给的 500ms 间隙应在 sanitize 里接齐（并进前镜），不消耗分镜重排。
+        var music = new MusicMap("test", "local:test", "CC0-1.0", "preview+publish", 120, 60_000,
+            List.of(new MusicSection("build", 0, 60_000)),
+            List.of(new BeatAnchor("a1", 500, .9), new BeatAnchor("a2", 16_500, .8)),
+            List.of(new EnergyPoint(0, .5)));
+        var model = model();
+        when(model.chat(eq(RUN), eq("creative-storyboard"), anyString(), anyString()))
+            .thenReturn(JSON.writeValueAsString(List.of(shot("s1", 0, 16_000, "从一到二"),
+                shot("s2", 16_500, 60_000, "翻倍继续"))));
+        var plan = new CreativeDirector(model).plan(RUN, new CreativeDirector(model).brief(RUN, KNOWLEDGE), music, List.of());
+        assertEquals(16_500, plan.storyboard().body().shots().get(1).startMs());
+        assertEquals(16_500, plan.storyboard().body().shots().getFirst().endMs(), "间隙并进前镜");
+        verify(model, never()).chat(eq(RUN), eq("creative-storyboard-repair"), anyString(), anyString());
     }
 
     private static OpenAiModelClient model() {
