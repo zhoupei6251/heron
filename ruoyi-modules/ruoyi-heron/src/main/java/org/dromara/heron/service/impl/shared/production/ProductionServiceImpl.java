@@ -293,6 +293,7 @@ public class ProductionServiceImpl implements IProductionService {
         ProductionTaskVo vo = new ProductionTaskVo();
         vo.setId(task.getId());
         vo.setBizType(ProductionBizType.valueOf(task.getBizType()));
+        vo.setWorkerQueue(vo.getBizType());
         vo.setBizId(task.getBizId());
         vo.setVersionId(task.getVersionId());
         vo.setStatus(ProductionStatus.valueOf(task.getStatus()));

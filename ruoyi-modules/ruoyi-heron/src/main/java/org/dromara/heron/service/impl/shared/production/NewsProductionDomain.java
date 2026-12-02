@@ -109,7 +109,10 @@ public class NewsProductionDomain implements IProductionDomain, IProductionObjec
      */
     public static String kindOfLine(Map<String, Object> node) {
         Object line = node == null ? null : node.get("line");
-        String value = line == null ? "" : String.valueOf(line);
+        Object preference = node == null ? null : node.get("evidenceSource");
+        String value = preference != null && !String.valueOf(preference).isBlank()
+            ? String.valueOf(preference)
+            : line == null ? "" : String.valueOf(line);
         if (EditorialSelection.TREND_INSIGHT.equals(value)) {
             return "trend";
         }
@@ -215,8 +218,11 @@ public class NewsProductionDomain implements IProductionDomain, IProductionObjec
     /** 线内编辑结果：具体选了哪条候选、哪个数据集、哪套模板、引用了哪些证据。 */
     public static Map<String, Object> selectionNode(EditorialSelection selection) {
         Map<String, Object> node = new LinkedHashMap<>();
+        node.put("line", selection.line());
+        if (selection.line() != null) {
+            node.put("evidenceSource", selection.line());
+        }
         node.put("candidateId", selection.candidateId());
-        node.put("dataSourceKey", selection.dataSourceKey());
         node.put("digest", selection.digest());
         node.put("templateId", selection.templateId());
         node.put("storyAngle", selection.storyAngle());

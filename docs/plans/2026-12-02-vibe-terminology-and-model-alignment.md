@@ -121,11 +121,12 @@
 
 ### Phase D — 可选物理重命名（仅当 Phase C 稳定后）
 
-| 候选 | 风险 | 建议 |
-| --- | --- | --- |
-| 列 `biz_type` → `worker_queue` | 全库 + 报表 | **暂缓**；用 VO 字段别名即可 |
-| 枚举 `ProductionBizType` → 拆 `EvidenceSource` + `WorkerQueue` | 大重构 | **仅在新模块边界引入**，旧枚举 `@Deprecated` 映射 |
-| `selection.line` → `evidenceSource` JSON 键 | 冻结历史 | **新快照双写** `line` + `evidenceSource`，读优先新键 |
+| 候选 | 风险 | 建议 | 状态 |
+| --- | --- | --- | --- |
+| 列 `biz_type` → `worker_queue` | 全库 + 报表 | **暂缓**；用 VO 字段别名即可 | 未做 |
+| 枚举拆 `EvidenceSource` + `WorkerQueue` | 大重构 | **暂缓**；`ProductionBizType` 保留 | 未做 |
+| `selection.line` → `evidenceSource` JSON 键 | 冻结历史 | **已双写** `line` + `evidenceSource`；`kindOfLine` 读新键优先 | ✅ |
+| API `workerQueue` 别名 | 低 | **已加** `ProductionTaskVo.workerQueue` = `bizType`；前端 types 同步 | ✅ |
 
 ## 6. 设计规范检查清单（PR 自检）
 

@@ -25,6 +25,9 @@ public class ProductionTaskVo implements Serializable {
 
     private ProductionBizType bizType;
 
+    /** 执行队列，与 {@link #bizType} 同值；API 稳定期保留 bizType，新客户端可读本字段。 */
+    private ProductionBizType workerQueue;
+
     /** 证据来源，取冻结快照 kind（article / data_board / trend / knowledge_explainer）；music_video 或无快照为 null。legacy 字段 bizType 语义是执行队列。 */
     private String evidenceSource;
 
