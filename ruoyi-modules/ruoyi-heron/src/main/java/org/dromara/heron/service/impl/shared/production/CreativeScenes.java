@@ -247,6 +247,8 @@ final class CreativeScenes {
         // 开场不再一票否决：REPAIR 且点名了镜头时只重拍被点名的，重混再审；REJECT 或没点名才中止。
         var production = new Result(scenes, reviews, sources, opening);
         QualityReport previous = result;
+        // 历轮意见累积：每轮任务卡只带当轮意见会让导演满足第 N 轮就丢第 N-1 轮，画面在两轮要求间打地鼠。
+        var history = new ArrayList<String>();
         for (int round = 1; round <= OPENING_ROUNDS; round++) {
             var targets = openingReworkTargets(previewShots, result);
             if (targets.isEmpty()) {
@@ -256,8 +258,14 @@ final class CreativeScenes {
             log.warn("开场审片未过（第 {}/{} 轮），重拍镜头 {}：{}", round, OPENING_ROUNDS,
                 targets.stream().map(ShotPlan::shotId).toList(),
                 result.findings().stream().map(QualityFinding::description).toList());
+            for (String description : result.findings().stream().map(QualityFinding::description).toList()) {
+                if (!history.contains(description)) {
+                    history.add(description);
+                }
+            }
+            String carried = String.join("\n", history);
             for (ShotPlan shot : targets) {
-                rerenderShot(run, work, dir, shot, plan, dataset, production, result, reviews, diagnosis);
+                rerenderShot(run, work, dir, shot, plan, dataset, production, result, reviews, diagnosis, carried);
             }
             compose(composition, previewShots, OPENING_MS);
             check = renderCreative(run, work, COMPOSITION_DIR, "opening-raw.mp4");
@@ -776,7 +784,7 @@ final class CreativeScenes {
                 String diagnosis = reflectFeedback(run, "shot-group", reviewed, sheet);
                 for (ShotPlan shot : group) {
                     if (reviewed.repairTargets().contains(shot.shotId())
-                        && rerenderShot(run, work, shotDir, shot, plan, dataset, production, reviewed, extra, diagnosis)) {
+                        && rerenderShot(run, work, shotDir, shot, plan, dataset, production, reviewed, extra, diagnosis, null)) {
                         replaced++;
                     }
                 }
@@ -816,7 +824,7 @@ final class CreativeScenes {
 
     private boolean rerenderShot(ProductionRunVo run, Path work, Path dir, ShotPlan shot, CreativeDirector.Plan plan,
                                  JsonNode dataset, Result production, QualityReport reviewed,
-                                 List<Artifact<QualityReport>> extra, String diagnosis) throws IOException {
+                                 List<Artifact<QualityReport>> extra, String diagnosis, String carriedHistory) throws IOException {
         int index = plan.storyboard().body().shots().indexOf(shot);
         int attempt = production.scenes().get(index).body().attempt() + 1;
         String tokens = withWorld(Files.readString(dir.resolve("tokens.css")), plan, shot);
@@ -825,6 +833,8 @@ final class CreativeScenes {
         try {
             String feedback = "；" + ("opening".equals(reviewed.qualityType()) ? "开场" : "镜头组") + "审片意见："
                 + reviewed.findings().stream().map(QualityFinding::description).toList()
+                + (carriedHistory == null || carriedHistory.isBlank() ? ""
+                    : "\n历轮未消除意见（都要满足，不得只修最新一条）：\n" + carriedHistory)
                 + (diagnosis == null || diagnosis.isBlank() ? "" : "\n" + diagnosis);
             manifest = attemptShot(run, work, dir, shot, plan, dataset, tokens, Map.of(),
                 feedback,

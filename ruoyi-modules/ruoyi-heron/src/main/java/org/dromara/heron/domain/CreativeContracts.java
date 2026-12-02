@@ -1137,11 +1137,13 @@ public final class CreativeContracts {
             return shots;
         }
         var merged = new ArrayList<ShotPlan>();
+        boolean changed = false;
         for (ShotPlan shot : shots) {
             if (shot.endMs() - shot.startMs() >= 1000) {
-                absorbPlaceholder(merged, shot);
+                changed |= absorbPlaceholder(merged, shot);
                 continue;
             }
+            changed = true;
             if (merged.isEmpty()) {
                 // 过短首镜没有前镜可并：先占位保留 startMs=0，下一个镜把它吃掉（提前 startMs）。
                 merged.add(shot);
@@ -1159,51 +1161,74 @@ public final class CreativeContracts {
             }
             // 过短镜不在接缝上：丢弃该镜，末尾 rechainTimeline 接齐时间轴。
         }
-        return rechainTimeline(List.copyOf(merged));
+        // 只在真的吞过镜时才接轴：模型自己给出的间隙是它的错误，保留原样交给契约与修复流程处理。
+        return changed ? rechainTimeline(List.copyOf(merged)) : List.copyOf(merged);
     }
 
     /**
-     * 吞掉过短镜或间隙碎片后，把各镜 startMs 依次接上，避免 s4.end 与 s5.start 留空。
+     * 吞掉过短镜或间隙碎片后接齐时间轴：镜头之间的间隙并进前镜（延伸其 endMs），后续镜头保持原时间——
+     * 总时长不变，末镜 endMs 仍能对齐全片 duration。首镜若不从 0 开始则前移到 0。
      */
     static List<ShotPlan> rechainTimeline(List<ShotPlan> shots) {
         if (shots == null || shots.isEmpty()) {
             return shots;
         }
         var rechained = new ArrayList<ShotPlan>();
-        int cursor = 0;
         for (ShotPlan shot : shots) {
             int duration = shot.endMs() - shot.startMs();
             if (duration <= 0) {
                 continue;
             }
-            rechained.add(new ShotPlan(shot.shotId(), cursor, cursor + duration, shot.narrativePurpose(),
-                shot.evidenceRefs(), shot.storyBeatRefs(), shot.caption(), shot.composition(), shot.actions(),
-                shot.cameraMove(), shot.transitionOut(), shot.soundCues(), shot.recipeRefs(), shot.assetRefs(),
-                shot.world(), shot.scene(), shot.motifRefs(), shot.visualMethod()));
-            cursor += duration;
+            if (rechained.isEmpty()) {
+                rechained.add(startAtZero(shot));
+                continue;
+            }
+            ShotPlan previous = rechained.getLast();
+            if (shot.startMs() > previous.endMs()) {
+                rechained.set(rechained.size() - 1, extendEnd(previous, shot.startMs()));
+            }
+            rechained.add(shot);
         }
         return List.copyOf(rechained);
+    }
+
+    private static ShotPlan startAtZero(ShotPlan shot) {
+        if (shot.startMs() == 0) {
+            return shot;
+        }
+        return new ShotPlan(shot.shotId(), 0, shot.endMs() - shot.startMs(), shot.narrativePurpose(),
+            shot.evidenceRefs(), shot.storyBeatRefs(), shot.caption(), shot.composition(), shot.actions(),
+            shot.cameraMove(), shot.transitionOut(), shot.soundCues(), shot.recipeRefs(), shot.assetRefs(),
+            shot.world(), shot.scene(), shot.motifRefs(), shot.visualMethod());
+    }
+
+    private static ShotPlan extendEnd(ShotPlan shot, int endMs) {
+        return new ShotPlan(shot.shotId(), shot.startMs(), endMs, shot.narrativePurpose(),
+            shot.evidenceRefs(), shot.storyBeatRefs(), shot.caption(), shot.composition(), shot.actions(),
+            shot.cameraMove(), shot.transitionOut(), shot.soundCues(), shot.recipeRefs(), shot.assetRefs(),
+            shot.world(), shot.scene(), shot.motifRefs(), shot.visualMethod());
     }
 
     /**
      * 吸收占位的过短首镜：本镜 startMs 提前到占位镜的 startMs（保住时间轴从 0 开始），其余字段用本镜的。
      * 末尾无占位时什么也不做。
      */
-    private static void absorbPlaceholder(ArrayList<ShotPlan> merged, ShotPlan shot) {
+    private static boolean absorbPlaceholder(ArrayList<ShotPlan> merged, ShotPlan shot) {
         if (merged.isEmpty()) {
             merged.add(shot);
-            return;
+            return false;
         }
         ShotPlan previous = merged.getLast();
         if (previous.endMs() - previous.startMs() >= 1000) {
             merged.add(shot);
-            return;
+            return false;
         }
         merged.set(merged.size() - 1, new ShotPlan(shot.shotId(), previous.startMs(), shot.endMs(),
             shot.narrativePurpose(), shot.evidenceRefs(), shot.storyBeatRefs(), shot.caption(),
             shot.composition(), shot.actions(), shot.cameraMove(), shot.transitionOut(), shot.soundCues(),
             shot.recipeRefs(), shot.assetRefs(), shot.world(), shot.scene(), shot.motifRefs(),
             shot.visualMethod()));
+        return true;
     }
 
     private static void require(boolean ok, String message) {

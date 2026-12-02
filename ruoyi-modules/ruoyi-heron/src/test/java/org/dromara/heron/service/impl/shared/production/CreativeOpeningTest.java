@@ -116,6 +116,68 @@ class CreativeOpeningTest {
     }
 
     @Test
+    void openingReworkCarriesFindingsFromAllPreviousRounds() throws Exception {
+        // 重跑 11：四轮意见各自只带当轮，导演满足第 N 轮就丢第 N-1 轮，主体在「细线」与「剖面」间摇摆。
+        // 历轮意见必须累积进任务卡，让返工同时满足所有未消除的要求。
+        var run = new ProductionRunVo(1, ProductionBizType.vibe_video, 2, 3, 1, "test", "{}");
+        var first = shot("s1", 0, 6000);
+        var second = shot("s2", 6000, 12_000);
+        var plan = plan(first, second);
+        Path composition = Files.createDirectory(work.resolve("composition"));
+        Files.writeString(composition.resolve("tokens.css"), ":root{}");
+        for (String asset : List.of(ProfileRegistry.FONT, ProfileRegistry.GSAP)) {
+            var file = composition.resolve(asset);
+            Files.createDirectories(file.getParent());
+            Files.writeString(file, "fixture");
+        }
+        var processes = mock(ProductionProcessService.class);
+        when(processes.run(eq(run), any())).thenReturn(new ProductionProcessVo(0, false, false, "", ""));
+        var render = mock(NewsRenderStage.class, withSettings().useConstructor(processes, null, null));
+        when(render.checkComposition(eq(run), eq(work), anyString())).thenReturn(JSON.readTree("{\"ok\":true}"));
+        when(render.probeDuration(eq(run), any())).thenReturn(6.0);
+        doAnswer(call -> {
+            Files.writeString(work.resolve(call.<String>getArgument(4)), "video");
+            return null;
+        }).when(render).render(eq(run), eq(work), eq(false), anyString(), anyString());
+        when(render.contactSheet(eq(run), eq(work), any(), any(), anyList(), anyInt(), anyInt(), anyInt())).thenAnswer(call ->
+            Files.writeString(call.<Path>getArgument(3), "sheet"));
+        var audio = mock(NewsAudioStage.class);
+        when(audio.mixOpening(eq(run), eq(work), eq(12_000), isNull(), isNull(), isNull())).thenReturn(work.resolve("opening.mp4"));
+        var agent = mock(ShotDirectorAgent.class);
+        when(agent.enabled()).thenReturn(true);
+        when(agent.direct(eq(run), any(), anyString(), any(), any())).thenAnswer(call -> {
+            Files.writeString(call.<Path>getArgument(3), "<html>返工后的沙漏</html>");
+            return true;
+        });
+        var reviewer = mock(QualityReviewer.class);
+        when(reviewer.arbitrateWithJev(any(), anyString(), anyString(), anyString())).thenReturn(Boolean.TRUE);
+        when(reviewer.reviewCreativeFrames(eq(run), eq("shot"), anyString(), any())).thenReturn(PASS);
+        String round1 = """
+            {"verdict":"REPAIR","dimensions":{"visualEvent":69,"composition":85,"continuity":70,"pacing":80},
+            "findings":["s2｜看到：第一轮意见甲｜改成：修法甲｜保留：世界"],"repairTargets":["s2"]}
+            """;
+        String round2 = """
+            {"verdict":"REPAIR","dimensions":{"visualEvent":70,"composition":85,"continuity":71,"pacing":81},
+            "findings":["s2｜看到：第二轮意见乙｜改成：修法乙｜保留：世界"],"repairTargets":["s2"]}
+            """;
+        when(reviewer.reviewCreativeFrames(eq(run), eq("opening"), anyString(), any())).thenReturn(round1, round2, PASS);
+        when(reviewer.reflect(eq(run), eq("opening"), any(), any())).thenReturn(new QualityReviewer.Reflection(
+            List.of("s2"), Map.of("s2", List.of("visualEvent")), "根因", "修法方向", List.of("scene")));
+
+        new CreativeScenes(agent, reviewer, render, audio, null)
+            .produce(run, work, composition, plan, null, null, null, null);
+
+        var goals = ArgumentCaptor.forClass(String.class);
+        verify(agent, times(2)).direct(eq(run), any(), goals.capture(), any(), any());
+        var firstRework = goals.getAllValues().get(0);
+        var secondRework = goals.getAllValues().get(1);
+        assertTrue(firstRework.contains("第一轮意见甲"), "首轮只带当轮意见");
+        assertFalse(firstRework.contains("历轮意见"), "首轮没有历史可带");
+        assertTrue(secondRework.contains("第二轮意见乙"), "次轮带当轮意见");
+        assertTrue(secondRework.contains("第一轮意见甲"), "次轮必须同时带上一轮意见，防打地鼠");
+    }
+
+    @Test
     void reflectFailureFallsBackToFindingsWithoutInterruptingRework() throws Exception {
         var run = new ProductionRunVo(1, ProductionBizType.vibe_video, 2, 3, 1, "test", "{}");
         var first = shot("s1", 0, 6000);

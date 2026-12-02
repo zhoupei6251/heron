@@ -580,8 +580,9 @@ class CreativeContractsTest {
         var s2 = shot("s2", 17_020, 60_000, "f1", null);
         var merged = mergeShortShots(List.of(s1, floating, s2));
         assertEquals(2, merged.size());
-        assertEquals(9_000, merged.get(1).startMs(), "扔掉接缝外短镜后应无缝接上");
-        assertEquals(9_000 + (60_000 - 17_020), merged.get(1).endMs());
+        assertEquals(17_020, merged.get(0).endMs(), "间隙并进前镜：s1 延伸到 s2 起点");
+        assertEquals(17_020, merged.get(1).startMs(), "后续镜头保持原时间");
+        assertEquals(60_000, merged.get(1).endMs(), "末镜 endMs 不变，仍对齐全片时长");
     }
 
     @Test
