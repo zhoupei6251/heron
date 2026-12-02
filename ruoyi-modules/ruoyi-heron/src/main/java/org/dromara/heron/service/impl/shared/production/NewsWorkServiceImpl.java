@@ -30,6 +30,8 @@ import org.dromara.heron.service.impl.shared.publish.SandboxPublishAdapter;
 import org.dromara.heron.service.impl.shared.publish.YouTubePublishAdapter;
 import org.dromara.heron.service.impl.shared.quality.QualityFrameService;
 import org.dromara.heron.service.impl.shared.research.EditorialDecisionService;
+import org.dromara.heron.service.impl.shared.research.OpportunityScore;
+import org.dromara.heron.service.impl.shared.research.PublishedTopicCatalog;
 import org.dromara.heron.service.impl.shared.support.NewsDedup;
 import org.dromara.heron.service.impl.shared.support.HeronAccessService;
 import org.springframework.beans.factory.ObjectProvider;
@@ -272,6 +274,7 @@ public class NewsWorkServiceImpl implements INewsWorkService {
         lockLane();
         HeronNewsCandidate candidate = candidateMapper.lockById(candidateId);
         if (candidate == null) throw new HeronAccessException();
+        assertTopicGate(candidate);
         HeronNewsWork existing = workMapper.byCandidate(candidateId);
         if (existing != null) {
             if (existing.getOwnerId() != actor) throw conflict("already_claimed", "候选已被其他用户认领");
@@ -1158,6 +1161,24 @@ public class NewsWorkServiceImpl implements INewsWorkService {
         return files.stream().filter(a -> a != null && Objects.equals(id, a.artifactId())).findFirst().orElseThrow(HeronAccessException::new);
     }
     private void lockLane() { if (laneMapper.lockByType(LANE) == null) throw new HeronBusinessException(503, "news_lane_missing", "新闻生产线未初始化"); }
+
+    /** 与已发布作品撞题则拒绝认领（可配置 pool-gate-enforced）。 */
+    private void assertTopicGate(HeronNewsCandidate candidate) {
+        HeronNewsProperties.OpportunityScoring scoring = news.getOpportunityScoring();
+        if (scoring != null && !scoring.isPoolGateEnforced()) {
+            return;
+        }
+        String sourceType = HeronNewsCandidate.SOURCE_RESEARCH.equals(candidate.getSourceKind()) ? "research"
+            : HeronNewsCandidate.SOURCE_KNOWLEDGE.equals(candidate.getSourceKind()) ? "knowledge" : "hot";
+        List<String> blocklist = scoring == null || scoring.getBlocklist() == null ? List.of() : scoring.getBlocklist();
+        var gate = PublishedTopicCatalog.gateCandidate(candidate, sourceType,
+            PublishedTopicCatalog.load(versionMapper, workMapper, candidateMapper), blocklist, now());
+        if (gate.gate() == OpportunityScore.Gate.BLOCK) {
+            throw new HeronBusinessException(409, "duplicate_topic",
+                gate.blockReason() == null ? "与已发布作品重复" : gate.blockReason());
+        }
+    }
+
     private LocalDateTime now() { return LocalDateTime.now(clocks.getIfAvailable(Clock::systemUTC)); }
     private boolean sha(String value) { return value != null && value.matches("[0-9a-f]{64}"); }
     /** 只认 douyin.com 的 https 作品链接，拒绝任何可伪装成它的形状。 */

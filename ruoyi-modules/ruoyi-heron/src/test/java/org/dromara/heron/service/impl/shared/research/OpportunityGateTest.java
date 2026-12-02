@@ -70,8 +70,8 @@ class OpportunityGateTest {
     }
 
     @Test
-    @DisplayName("近 14 天相同 dedupKey 触发重复闸并留版本证据")
-    void duplicateKeyWithinFourteenDaysBlocksWithPublicationEvidence() {
+    @DisplayName("相同 dedupKey 对已发布作品永久触发重复闸")
+    void duplicateKeyAgainstPublishedBlocksWithPublicationEvidence() {
         HeronNewsCandidate candidate = new HeronNewsCandidate();
         candidate.setId(12L);
         candidate.setTitle("新标题");
@@ -85,7 +85,7 @@ class OpportunityGateTest {
         OpportunityScore.GateResult result = OpportunityGate.evaluate(facts, publications, List.of());
 
         assertEquals(OpportunityScore.Gate.BLOCK, result.gate());
-        assertTrue(result.blockReason().contains("duplicate_recent"));
+        assertTrue(result.blockReason().contains("duplicate_published"));
         assertTrue(result.blockReason().contains("77"));
         assertTrue(result.blockReason().contains("已发布标题"));
     }
@@ -126,7 +126,24 @@ class OpportunityGateTest {
     }
 
     @Test
-    @DisplayName("候选几天前就进池时，重复窗口锚在评分当下，不漏这期间发布的作品")
+    @DisplayName("已发布超过 14 天的撞题仍应挡住")
+    void duplicateBlocksEvenWhenPublicationIsOlderThanFourteenDays() {
+        LocalDateTime now = LocalDateTime.of(2026, 12, 2, 12, 0);
+        HeronNewsCandidate candidate = new HeronNewsCandidate();
+        candidate.setId(12L);
+        candidate.setTitle("新标题");
+        candidate.setDedupKey("same-key");
+        candidate.setLastSeenAt(now);
+        OpportunityFacts facts = OpportunityFacts.fromCandidate(candidate, "hot");
+        List<OpportunityFacts.Publication> publications = List.of(publication(77L, "已发布标题",
+            "same-key", now.minusDays(60)));
+
+        OpportunityScore.GateResult result = OpportunityGate.evaluate(facts, publications, List.of(), now);
+
+        assertEquals(OpportunityScore.Gate.BLOCK, result.gate());
+    }
+
+    @DisplayName("候选几天前就进池时，仍可对这期间新发布的作品挡重复")
     void duplicateWindowAnchorsOnScoringTime() {
         LocalDateTime now = LocalDateTime.of(2026, 11, 25, 12, 0);
         HeronNewsCandidate candidate = new HeronNewsCandidate();

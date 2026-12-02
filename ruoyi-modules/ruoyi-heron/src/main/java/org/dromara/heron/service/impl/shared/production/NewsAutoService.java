@@ -32,6 +32,7 @@ import org.dromara.heron.service.impl.shared.research.EditorialLineEditor;
 import org.dromara.heron.service.impl.shared.research.NewsCandidateScreener;
 import org.dromara.heron.service.impl.shared.research.OpportunityFacts;
 import org.dromara.heron.service.impl.shared.research.OpportunityGate;
+import org.dromara.heron.service.impl.shared.research.PublishedTopicCatalog;
 import org.dromara.heron.service.impl.shared.research.OpportunityScore;
 import org.dromara.heron.service.impl.shared.research.OpportunityScorer;
 import org.dromara.heron.service.impl.shared.research.StrategyReferenceService;
@@ -237,7 +238,7 @@ public class NewsAutoService {
                 return;
             }
             pools = pools(pool, lockedScopes());
-            // 阶段 1 只观察：分数写进留痕，不进提示词，BLOCK 也不出池。误杀看完再让它影响选线。
+            // 硬挡开启：与已发布作品撞题的不进本期编辑池（仍留痕可观测）。
             scores = observeScores(pool, now);
             decision = editorial.decide(pools);
         } catch (RuntimeException e) {
@@ -451,6 +452,12 @@ public class NewsAutoService {
         allowed.addAll(researchCandidates(now));
         // 知识候选按配置清单的逐源开关准入；knowledge 会在建池时单独成池，不混进解说线
         allowed.addAll(knowledgeCandidates(now, manual));
+        if (poolGateEnforced()) {
+            List<OpportunityFacts.Publication> published = publishedWorks();
+            List<String> blocklist = scoringBlocklist();
+            allowed = filterCandidatesByGate(allowed, published, blocklist, now);
+            opportunities = filterOpportunitiesByGate(opportunities, published, blocklist, now);
+        }
         if (allowed.isEmpty() && opportunities.isEmpty()) {
             // 新闻、数据机会、知识候选都空才是真的没得做
             String reason = sources.isEmpty()
@@ -723,34 +730,53 @@ public class NewsAutoService {
     }
 
     private List<OpportunityFacts.Publication> recentPublications(LocalDateTime now) {
-        List<HeronVideoVersion> versions = versionMapper.selectList(QueryBuilder.lambda(HeronVideoVersion.class)
-            .isNotNull(HeronVideoVersion::getPublishAt)
-            .ge(HeronVideoVersion::getPublishAt, now.minusDays(14))
-            .orderByDesc(HeronVideoVersion::getPublishAt).build());
-        if (versions.isEmpty()) {
+        return publishedWorks();
+    }
+
+    List<OpportunityFacts.Publication> publishedWorks() {
+        return PublishedTopicCatalog.load(versionMapper, workMapper, candidateMapper);
+    }
+
+    boolean poolGateEnforced() {
+        HeronNewsProperties.OpportunityScoring scoring = news.getOpportunityScoring();
+        return scoring == null || scoring.isPoolGateEnforced();
+    }
+
+    List<String> scoringBlocklist() {
+        HeronNewsProperties.OpportunityScoring scoring = news.getOpportunityScoring();
+        if (scoring == null || scoring.getBlocklist() == null) {
             return List.of();
         }
-        Set<Long> workIds = versions.stream().map(HeronVideoVersion::getWorkId)
-            .filter(Objects::nonNull).collect(Collectors.toSet());
-        Map<Long, HeronNewsWork> works = workIds.isEmpty() ? Map.of() : workMapper.selectList(
-            QueryBuilder.lambda(HeronNewsWork.class).in(HeronNewsWork::getId, workIds).build()).stream()
-            .filter(work -> work.getId() != null)
-            .collect(Collectors.toMap(HeronNewsWork::getId, work -> work, (left, right) -> left));
-        Set<Long> candidateIds = works.values().stream().map(HeronNewsWork::getCandidateId)
-            .filter(Objects::nonNull).collect(Collectors.toSet());
-        Map<Long, HeronNewsCandidate> candidates = candidateIds.isEmpty() ? Map.of() : candidateMapper.selectList(
-            QueryBuilder.lambda(HeronNewsCandidate.class).in(HeronNewsCandidate::getId, candidateIds).build()).stream()
-            .filter(candidate -> candidate.getId() != null)
-            .collect(Collectors.toMap(HeronNewsCandidate::getId, candidate -> candidate, (left, right) -> left));
-        List<OpportunityFacts.Publication> publications = new ArrayList<>(versions.size());
-        for (HeronVideoVersion version : versions) {
-            HeronNewsWork work = works.get(version.getWorkId());
-            HeronNewsCandidate candidate = work == null ? null : candidates.get(work.getCandidateId());
-            publications.add(new OpportunityFacts.Publication(version.getId(),
-                work == null || work.getTitle() == null ? "" : work.getTitle(),
-                candidate == null ? null : candidate.getDedupKey(), version.getPublishAt()));
+        return scoring.getBlocklist();
+    }
+
+    static List<HeronNewsCandidate> filterCandidatesByGate(List<HeronNewsCandidate> candidates,
+        List<OpportunityFacts.Publication> published, List<String> blocklist, LocalDateTime now) {
+        List<HeronNewsCandidate> kept = new ArrayList<>();
+        for (HeronNewsCandidate candidate : candidates) {
+            String sourceType = HeronNewsCandidate.SOURCE_RESEARCH.equals(candidate.getSourceKind())
+                ? "research"
+                : HeronNewsCandidate.SOURCE_KNOWLEDGE.equals(candidate.getSourceKind())
+                ? "knowledge" : "hot";
+            if (PublishedTopicCatalog.gateCandidate(candidate, sourceType, published, blocklist, now).gate()
+                == OpportunityScore.Gate.PASS) {
+                kept.add(candidate);
+            }
         }
-        return publications;
+        return kept;
+    }
+
+    static List<HeronDataOpportunity> filterOpportunitiesByGate(List<HeronDataOpportunity> items,
+        List<OpportunityFacts.Publication> published, List<String> blocklist, LocalDateTime now) {
+        List<HeronDataOpportunity> kept = new ArrayList<>();
+        for (HeronDataOpportunity item : items) {
+            OpportunityScore.GateResult gate = OpportunityGate.evaluate(
+                OpportunityFacts.fromOpportunity(item, ""), published, blocklist, now);
+            if (gate.gate() == OpportunityScore.Gate.PASS) {
+                kept.add(item);
+            }
+        }
+        return kept;
     }
 
     /** 知识候选摘要：标题 + 钩子，钩子过长只留前 80 字。 */

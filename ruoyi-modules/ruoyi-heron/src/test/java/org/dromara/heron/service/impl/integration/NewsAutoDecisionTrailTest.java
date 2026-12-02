@@ -263,7 +263,7 @@ class NewsAutoDecisionTrailTest {
         assertEquals("candidate:12", scores.get(0).refKey());
         assertEquals(OpportunityScore.Gate.BLOCK, scores.get(0).gate(),
             "重复与合规都命中时优先报重复");
-        assertTrue(scores.get(0).blockReason().contains("duplicate_recent"));
+        assertTrue(scores.get(0).blockReason().contains("duplicate_published"));
         assertEquals("hot", scores.get(0).sourceType());
         assertEquals("opportunity:12", scores.get(1).refKey(), "同一 id 的机会是另一条对象");
         assertEquals("opportunity", scores.get(1).sourceType());

@@ -97,7 +97,7 @@ public final class OpportunityScorer {
         double maximum = 0;
         if (publications != null) {
             for (OpportunityFacts.Publication publication : publications) {
-                if (publication != null && OpportunityGate.isRecent(publication.publishedAt(), now)) {
+                if (publication != null && publication.publishedAt() != null) {
                     maximum = Math.max(maximum,
                         OpportunityGate.bigramJaccard(facts.normalizedTitle(), publication.title()));
                 }

@@ -45,8 +45,8 @@ public class HeronNewsProperties {
     private Long autoActorId = 1L;
 
     /**
-     * 选题评分。默认关：关时不查近 14 天发布、不写 scores，选线与现在相同。
-     * 打开后只把分数和门禁写进槽位留痕，BLOCK 的候选仍留在池里。
+     * 选题评分。默认关：关时不查已发布作品、不写 scores，选线与现在相同。
+     * 打开后把分数和门禁写进槽位留痕；poolGateEnforced 为 true 时 BLOCK 不进自动池。
      */
     private OpportunityScoring opportunityScoring = new OpportunityScoring();
 
@@ -135,6 +135,8 @@ public class HeronNewsProperties {
     @Data
     public static class OpportunityScoring {
         private boolean enabled;
+        /** 建池与认领前硬挡 duplicate_published 等门禁；默认开。 */
+        private boolean poolGateEnforced = true;
         /** 阶段 2 批量打分条数。阶段 1 不读。 */
         private int topN = 12;
         private int evidenceWeight = 20;
