@@ -67,7 +67,6 @@ flowchart LR
     BIZ --> REDIS[(Redis)]
     BIZ --> MODEL[OpenAI 兼容模型]
     BIZ --> RENDER[HyperFrames / FFmpeg]
-    BIZ --> PROTO[zee-rp / Axure RP9]
     BIZ --> OSS[S3 兼容 OSS]
 ```
 
@@ -100,7 +99,6 @@ heron/
 - MySQL 8.x
 - Redis 6+
 - Node.js 22+、FFmpeg、FFprobe（新闻渲染需要）
-- 原型线另需 zee-rp v0.2.1 和 Axure RP9 空白工程
 
 ### 1. 准备数据库与 Redis
 
@@ -161,7 +159,7 @@ npm ci
 | `ruoyi-admin/src/main/resources/application.yml` | 端口、Sa-Token、Flyway、消息推送、接口文档等公共配置 |
 | `application-dev.yml` | 本机开发数据源、Redis、渲染路径和发布适配器 |
 | `application-prod.yml` | 生产数据源、Redis 和外部服务配置 |
-| `ruoyi-modules/ruoyi-heron/src/main/resources/heron-production.yml` | 新闻、原型、采集、自动槽位和产物保留规则 |
+| `ruoyi-modules/ruoyi-heron/src/main/resources/heron-production.yml` | 新闻、采集、自动槽位和产物保留规则 |
 | `sys_config` | 模型地址、模型名和密钥等运行参数 |
 
 常用覆盖项：
@@ -173,7 +171,6 @@ npm ci
 | `HERON_NODE` | 固定 Node 可执行文件路径 |
 | `HERON_HYPERFRAMES` | HyperFrames 入口路径 |
 | `HERON_NEWS_TEMPLATE` | 新闻模板根目录 |
-| `HERON_ZEE_RP` | zee-rp 引擎根目录 |
 | `HERON_PUBLISH_COMMAND` | `douyin-cli` 发布命令路径 |
 
 `heron.news.subtitles.burn` 与 `heron.news.cover.enabled` 默认关闭：前者要增加整片重编码，需先验收质量与耗时；后者待字幕稳定观察后再开，避免一次同时改变成片与交付面。
@@ -235,7 +232,6 @@ npm run templates:check
 - 产品是单租户自部署，不包含多租户、套餐、配额、计费、自助注册和第二套 RBAC。
 - 新闻自动产出和自动确认默认关闭；开启前必须完成源级准入、发布出口和止损配置。
 - 当前发布适配器为 `sandbox` 与 `douyin-cli`。抖音开放平台 `video.create` 尚未形成已装配的官方适配器。
-- 原型线依赖外部 zee-rp 引擎和 Axure RP9 空白工程；商业模板和 `.rp` 文件不入库。
 - 研究 Agent 受配置和模型凭据约束；Elasticsearch、MQTT、MCP 等可选能力默认未装配。
 - 页面存在、接口存在、配置打开是三件事，不能互相推导为生产验收通过。
 

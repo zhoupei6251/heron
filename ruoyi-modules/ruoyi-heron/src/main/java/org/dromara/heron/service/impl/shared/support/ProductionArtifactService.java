@@ -220,7 +220,7 @@ public class ProductionArtifactService {
     }
 
     /**
-     * 校验后交给 controller 的字节流。对象存储模式返回阻塞流，由调用方（NewsFileVo / ProtoFile）关闭。
+     * 校验后交给 controller 的字节流。对象存储模式返回阻塞流，由调用方（NewsFileVo）关闭。
      */
     public InputStream openVerified(ProductionArtifactVo artifact) {
         verify(artifact);

@@ -195,7 +195,6 @@ data-board/{routing, script-contract, title-contract}.md
 data-board/columns/{atlas,business,market,other,tech,trend}.md
 editorial/daily-editor.md
 news-explainer/{script-contract, selection, writing-style}.md
-prototype/rp1-authoring-contract.md
 review/{editorial-review, evidence-review}.md
 ```
 
@@ -318,7 +317,6 @@ plan.md §15 第 16 条要求「模型和 Prompt 支持版本管理」。现状�
 | 新闻 | `heron_news_source`、`heron_news_candidate`、`heron_news_work`、`heron_video_version`、`heron_news_metric` |
 | 数据线 | `heron_data_source`、`heron_dataset_usage`、`heron_data_opportunity` |
 | 调度 | `heron_auto_slot` |
-| 原型工坊 | `heron_proto_project`、`heron_proto_version` |
 
 **Phase 0 不建任何表。** 后续改造范围（Phase 2 起）：
 
@@ -449,7 +447,6 @@ Phase 0 盘点后要给一个诚实的进展判断：
 | `heron-ui` 只看了目录结构（`views/heron/*` 8 个模块 + `views/ai/chat` + `views/monitor/snailai`），**没读具体页面代码** | 前端改造量估计只能给到「页面级」，给不到「组件级」 |
 | `ruoyi-common-*` 20 多个公共模块只确认了 `ai` / `mcp` 的内容 | 若将来要用 `liteflow`（已引入）做 Agent 编排，未评估 |
 | `data/` 下 100+ 适配器的具体实现 | 只知道契约与产出形状，不知道单个适配器的健壮性 |
-| `heron_proto_*`（原型工坊） | 与 Agent 线无关，未深入 |
 | SnailJob 的实际可用性 | 只确认依赖存在，未验证能接到现有任务 |
 | AgentScope 的实际运行（无 PoC） | 这是 Phase 1 的事，Phase 0 只做代码与文档层面的核实 |
 | 生产环境实际配置 | 只读了 `application-dev.yml` 与 `application-prod.yml` 的片段；`application-prod.yml` 有本地未提交修改，未据其下结论 |

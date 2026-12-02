@@ -191,7 +191,7 @@ Asset Library（角色 / 场景 / 道具 / 风格 / 音频）──────�
 | `heron_video_version` | 保留并扩展 | 加 `project_id / context_id`；`work_id` 可空以支持手工主题项目；旧工作流继续填充 |
 | `heron_news_candidate / source` | 保留 | 仍是选题与证据来源，不提升成视频项目 |
 | `heron_news_publish_attempt` | 保留 | 发布副作用账本独立于生成 Run；保持视频 SHA 绑定与不确定结果处置 |
-| `heron_proto_project / version` | 不并入 | 原型工坊是另一业务域，不属于 Vibe 视频 Project |
+| `heron_proto_project / version` | 已删除 | 原型工坊整线已作废（2026-11-25 迁移清库），不属于 Vibe 视频 Project |
 
 ## 3.2 建议新增的核心表
 
@@ -490,16 +490,16 @@ API 要点：
 
 建议把 Vibe 视频业务统一成以下主导航：
 
-| 一级菜单 | 页面 | 来源 / 复用 |
-|---|---|---|
-| 视频项目 | 项目库、创建项目、项目 Studio | 新增 Project 页面；复用 `news/work/studio.vue` 与 `CreativeVersionPanel.vue` |
-| 选题与证据 | 选题雷达、证据来源、研究记录 | 保留 `news/topic`、`news/source`、`research`、数据集等页面 |
+| 一级菜单 | 页面                                   | 来源 / 复用 |
+|---|----------------------------------------|---|
+| 视频项目 | 项目库、创建项目、项目 Studio          | 新增 Project 页面；复用 `news/work/studio.vue` 与 `CreativeVersionPanel.vue` |
+| 选题与证据 | 选题雷达、证据来源、研究记录           | 保留 `news/topic`、`news/source`、`research`、数据集等页面 |
 | 生产监控 | Run 列表、Task DAG、失败队列、模型用量 | 重构 `production/index.vue`，将它从“生产任务”变成“执行监控” |
-| 视觉资产 | 角色、场景、道具、视觉风格、音频资产 | 新增 Asset Library；现有模板/数据集菜单保留为专用资料库 |
-| 审片与交付 | 审片队列、版本审核、最终成片 | 复用 `review`、Studio 版本面板、Artifact 下载 |
-| 发布与表现 | 发布记录、发布尝试、效果分析 | 保留 `publish`、`analytics`；不把发布状态塞入 Run 状态 |
-| 决策记录 | 自动选题与总编辑决策日志 | 保留 `editorial`，作为诊断/运营页面，不再是核心制片入口 |
-| 原型工坊 | 原型项目、版本、交付 | 独立保留，不与视频 Project 合并 |
+| 视觉资产 | 角色、场景、道具、视觉风格、音频资产   | 新增 Asset Library；现有模板/数据集菜单保留为专用资料库 |
+| 审片与交付 | 审片队列、版本审核、最终成片           | 复用 `review`、Studio 版本面板、Artifact 下载 |
+| 发布与表现 | 发布记录、发布尝试、效果分析           | 保留 `publish`、`analytics`；不把发布状态塞入 Run 状态 |
+| 决策记录 | 自动选题与总编辑决策日志               | 保留 `editorial`，作为诊断/运营页面，不再是核心制片入口 |
+| 原型工坊 | 已删除（2026-11-25）                   |
 
 ## 6.2 页面一：视频项目库
 

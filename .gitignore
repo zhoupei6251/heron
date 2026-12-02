@@ -60,7 +60,7 @@ redis-local.conf
 application-ga.yml
 
 ######################################################################
-# Heron 产物与 Axure 素材
+# Heron 产物目录
 # 产物目录只跟仓库根（data-root: ./data）；素材是商业软件产物，不进仓库
 # data/ 下只放行可复现资产：共用字体与音效/BGM，换机器 clone 后无需另外下载
 /data/*
@@ -134,8 +134,7 @@ harness.json
 .claude/launch.json
 .claude/agents/frontend-*.md
 
-# 原型与设计产物：仅本机留存，不进仓库
-axure/
+# 设计产物：仅本机留存，不进仓库
 docs/design/
 
 # 样片 mp4 只留本机：三条 45 秒 1080×1920 加起来 60MB+，

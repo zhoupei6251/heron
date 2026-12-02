@@ -6,7 +6,7 @@
 
 Heron 业务管理系统，基座 RuoYi-Vue-Plus 6.1.0（Spring Boot 4.1.2 / JDK 21 / MyBatis-Plus / Sa-Token / Jetty）。
 业务模块 `ruoyi-modules/ruoyi-heron`，包 `org.dromara.heron`，由 `ruoyi-admin` 统一启动。
-业务规格（闸与角色）：`docs/plans/2026-10-29-heron-business-spec.md`。**Vibe 单线**：[业务设计](docs/plans/2026-12-02-vibe-single-line-business-design.md)、[术语对齐](docs/plans/2026-12-02-vibe-terminology-and-model-alignment.md)。单租户：**Vibe 知识视频** + 原型工坊。
+业务规格（闸与角色）：`docs/plans/2026-10-29-heron-business-spec.md`。**Vibe 单线**：[业务设计](docs/plans/2026-12-02-vibe-single-line-business-design.md)、[术语对齐](docs/plans/2026-12-02-vibe-terminology-and-model-alignment.md)。单租户：只有 **Vibe 知识视频** 一条产品线。
 前端在 `../heron-ui`（plus-ui）。
 设计工具 `hallmark`（做新落地页/官网页用，`Skill: hallmark`）已挂到 `.claude/skills/hallmark`，指向 `D:\zhoupei\hallmark`。
 

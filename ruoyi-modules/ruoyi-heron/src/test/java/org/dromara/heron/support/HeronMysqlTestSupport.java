@@ -133,7 +133,7 @@ public abstract class HeronMysqlTestSupport {
     }
 
     /**
-     * 001-production.sql 是历史基线，里面只有 news_video 与 prototype 两行；
+     * 001-production.sql 是历史基线，里面只有 news_video 一行；
      * 枚举已按视频四线拆开，测试库按当前口径重播容量锁行。
      */
     private static void reseedLanes(Connection connection) throws SQLException {

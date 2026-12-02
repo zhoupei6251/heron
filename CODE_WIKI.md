@@ -39,8 +39,7 @@ D:\zhoupei\
 │   ├── ruoyi-modules\     # 业务模块：system/job/gen/demo/workflow/ai/heron
 │   ├── script\            # sql / docker / bin 部署脚本
 │   ├── data\              # 运行时数据根（模板、字体、音频、工作区、样例）
-│   ├── docs\design\       # UI 阶段性报告
-│   └── axure\             # Axure RP9 空白模板等原语
+│   └── docs\design\       # UI 阶段性报告
 ├── heron-ui\              # 前端仓库（独立 Git）：plus-ui 分支
 │   └── src\
 │       ├── api\heron\     # Heron 接口封装
@@ -184,7 +183,6 @@ org.dromara.heron
 | `NewsWorkController` | `/heron/newsWork` | `list` / `{id}` / `{id}/generate` / `versions` / `review` / `confirm` / `publish` / `publish-url` / `preview` / `download` |
 | `NewsMetricController` | `/heron/metrics` | 保存/查询某版本指标 |
 | `ProductionController` | `/heron/production` | `list` / `capabilities` / `{taskId}` / `cancel` / `evidence` |
-| `ProtoController` | `/heron/proto` | 项目 CRUD / `archive` / `generate` / `versions` / `review` / `native-verifications` / `deliver` / 下载 |
 | `HeronExceptionHandler` | — | 把 `HeronBusinessException` 映射为带 code 的 JSON |
 
 ---
@@ -409,7 +407,6 @@ heron-ui/src
 | `views/heron/asset/dataset` | `api/heron/dataSource` | `DataSourceController` |
 | `views/heron/asset/template` | `api/heron/template` | `TemplateController` |
 | `views/heron/production` | `api/heron/production` | `ProductionController` |
-| `views/heron/proto` | `api/heron/proto` + `production` | `ProtoController` + `ProductionController` |
 | （无独立页面） | `api/heron/auto`、`api/heron/health` | `HeronAutoController`、`HeronHealthController` |
 
 ---
@@ -604,14 +601,13 @@ Redis 私密配置：`script/docker/dev/redis/conf/redis-local.conf` 写 `requir
 | `script/sql/heron/001~015-*.sql` | Heron 业务表、菜单种子、模型配置占位、数据源注册 | **文件头明写「幂等迁移由 E2 在授权环境执行，本文件不在现有 heron 库直接运行」**；不要在现有库直接跑 |
 | `script/sql/update/` | 基座版本升级 | 按版本顺序 |
 
-Heron 业务表（14 张）：
+Heron 业务表（12 张）：
 
 ```text
 heron_production_lane   heron_production_task   heron_task_step
 heron_usage_record      heron_news_source       heron_news_candidate
-heron_news_work         heron_video_version     heron_proto_project
-heron_proto_version     heron_auto_slot         heron_news_metric
-heron_data_source       heron_dataset_usage
+heron_news_work         heron_video_version     heron_auto_slot
+heron_news_metric       heron_data_source       heron_dataset_usage
 ```
 
 ### 9.4 裸机启停
@@ -682,7 +678,7 @@ pnpm build                                       # vite build --mode production
 | 文档 | 内容 |
 | --- | --- |
 | [业务规格](docs/plans/2026-10-29-heron-business-spec.md) | 角色、业务流程、验收口径（**业务规则的唯一来源**） |
-| [双线需求](docs/plans/2026-11-02-heron-two-line-requirements.md) | 历史需求（原型线部分已作废，见 [原型线作废设计](docs/plans/2026-11-25-prototype-line-removal-design.md)） |
+| [双线需求](docs/plans/2026-11-02-heron-two-line-requirements.md) | 历史需求（原型线部分已作废，见 [原型线删除设计](docs/plans/2026-11-25-prototype-line-removal-design.md)） |
 | [实现设计](docs/plans/2026-11-03-heron-implementation-design.md) | 生产底座、状态机、并发与恢复设计 |
 | [Dataset 契约](docs/plans/2026-11-10-dataset-contract.md) | 数据看板契约与产物格式 |
 | [后端仓库指令](AGENTS.md) / [CLAUDE.md](CLAUDE.md) | 后端编码规范与验证要求 |

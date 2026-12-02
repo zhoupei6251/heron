@@ -87,12 +87,12 @@ class SysOssRegistrationTest {
         SysOss first = new SysOss();
         first.setFileName("videos/7/v1/a1-object.mp4");
         SysOss second = new SysOss();
-        second.setFileName("protos/8/v2/a1-object.rp");
+        second.setFileName("videos/8/v2/a1-object.mp4");
         when(mapper.selectList(any())).thenReturn(List.of(first, second));
 
         List<String> keys = service.listUploadedKeysBefore("qiniu", "heron", cutoff, 200);
 
-        assertEquals(List.of("videos/7/v1/a1-object.mp4", "protos/8/v2/a1-object.rp"), keys);
+        assertEquals(List.of("videos/7/v1/a1-object.mp4", "videos/8/v2/a1-object.mp4"), keys);
         ArgumentCaptor<LambdaQueryWrapper<SysOss>> query = ArgumentCaptor.forClass(LambdaQueryWrapper.class);
         verify(mapper).selectList(query.capture());
         String sql = query.getValue().getSqlSegment();

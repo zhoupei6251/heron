@@ -20,7 +20,7 @@ import java.util.List;
 import java.util.stream.Stream;
 
 /**
- * 过期尝试目录的只读候选清单；不删除文件，失败证据与原型目录一律跳过。
+ * 过期尝试目录的只读候选清单；不删除文件，失败证据一律跳过。
  */
 @Service
 public class ProductionCleanupService {

@@ -26,7 +26,7 @@ public record ProductionSubmitBo(ProductionBizType bizType, long bizId,
                                  EditorialSelection selection,
                                  org.dromara.heron.domain.EditorialOverride override) {
 
-    /** 手工/原型路径：没有编辑决策。 */
+    /** 手工路径：没有编辑决策。 */
     public ProductionSubmitBo(ProductionBizType bizType, long bizId, String requestKey, long expectedRevision) {
         this(bizType, bizId, requestKey, expectedRevision, null, null, null);
     }

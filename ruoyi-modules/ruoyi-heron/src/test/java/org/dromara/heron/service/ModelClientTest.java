@@ -44,7 +44,7 @@ class ModelClientTest {
     private volatile int responseStatus = 200;
     private final AtomicInteger requestCount = new AtomicInteger();
     private volatile String responseBody = """
-        {"choices":[{"message":{"content":"rp/1 target=9 name=\\"清单\\"\\n"}}]}""";
+        {"choices":[{"message":{"content":"ok"}}]}""";
 
     private OpenAiModelClient client;
     private ProductionRunVo run;
@@ -72,7 +72,7 @@ class ModelClientTest {
     @Test
     @DisplayName("按 OpenAI 兼容形态请求并取回内容")
     void postsChatCompletionsAndReturnsContent() {
-        String content = client.chat(run, "rp1", "创作契约", "写一个两页清单");
+        String content = client.chat(run, "unit", "创作契约", "写一个两页清单");
 
         assertEquals(1, requestCount.get());
         assertEquals("/chat/completions", path);
@@ -80,7 +80,7 @@ class ModelClientTest {
         assertTrue(requestBody.contains("\"model\":\"unit-model\""), requestBody);
         assertTrue(requestBody.contains("创作契约"), requestBody);
         assertTrue(requestBody.contains("写一个两页清单"), requestBody);
-        assertTrue(content.startsWith("rp/1 target=9"), content);
+        assertTrue(content.startsWith("ok"), content);
     }
 
     @Test
@@ -89,7 +89,7 @@ class ModelClientTest {
         configValues.remove("heron.model.base-url");
         fallbacks.put("heron.model.base-url", baseUrl);
 
-        assertTrue(client.chat(run, "rp1", "契约", "需求").startsWith("rp/1"));
+        assertTrue(client.chat(run, "unit", "契约", "需求").startsWith("ok"));
     }
 
     @Test
@@ -98,7 +98,7 @@ class ModelClientTest {
         configValues.remove("heron.model.api-key");
 
         HeronBusinessException error =
-            assertThrows(HeronBusinessException.class, () -> client.chat(run, "rp1", "契约", "需求"));
+            assertThrows(HeronBusinessException.class, () -> client.chat(run, "unit", "契约", "需求"));
 
         assertEquals("model_not_configured", error.getCode());
         assertEquals(503, error.getStatus());
@@ -113,7 +113,7 @@ class ModelClientTest {
         responseBody = "boom";
 
         HeronBusinessException http =
-            assertThrows(HeronBusinessException.class, () -> client.chat(run, "rp1", "契约", "需求"));
+            assertThrows(HeronBusinessException.class, () -> client.chat(run, "unit", "契约", "需求"));
         assertEquals("model_failed", http.getCode());
         assertEquals(1, requestCount.get());
         assertEquals("model_failed", usage.errorCode);
@@ -121,7 +121,7 @@ class ModelClientTest {
         responseStatus = 200;
         responseBody = "{\"choices\":[{\"message\":{\"content\":\"\"}}]}";
         HeronBusinessException empty =
-            assertThrows(HeronBusinessException.class, () -> client.chat(run, "rp1", "契约", "需求"));
+            assertThrows(HeronBusinessException.class, () -> client.chat(run, "unit", "契约", "需求"));
         assertEquals("model_failed", empty.getCode());
         assertEquals(2, requestCount.get());
         assertEquals(2, usage.fails);
@@ -134,7 +134,7 @@ class ModelClientTest {
         server.stop(0);
 
         HeronBusinessException error =
-            assertThrows(HeronBusinessException.class, () -> client.chat(run, "rp1", "契约", "需求"));
+            assertThrows(HeronBusinessException.class, () -> client.chat(run, "unit", "契约", "需求"));
 
         assertEquals("model_failed", error.getCode());
         assertEquals(0, requestCount.get());
@@ -145,19 +145,19 @@ class ModelClientTest {
     @DisplayName("供应商上报的用量进账本，未上报保持空")
     void recordsReportedUsageAndKeepsUnreportedEmpty() {
         responseBody = """
-            {"id":"gen-1","choices":[{"message":{"content":"rp/1\\n"}}],
+            {"id":"gen-1","choices":[{"message":{"content":"ok"}}],
              "usage":{"prompt_tokens":120,"completion_tokens":340}}""";
-        client.chat(run, "rp1", "契约", "需求");
+        client.chat(run, "unit", "契约", "需求");
 
-        assertEquals("rp1", usage.stage);
+        assertEquals("unit", usage.stage);
         assertEquals("unit-model", usage.model);
         assertEquals("127.0.0.1", usage.provider);
         assertEquals("gen-1", usage.providerCallId);
         assertEquals(120L, usage.inputTokens);
         assertEquals(340L, usage.outputTokens);
 
-        responseBody = "{\"choices\":[{\"message\":{\"content\":\"rp/1\\n\"}}]}";
-        client.chat(run, "rp1", "契约", "需求");
+        responseBody = "{\"choices\":[{\"message\":{\"content\":\"ok\"}}]}";
+        client.chat(run, "unit", "契约", "需求");
 
         assertNull(usage.inputTokens);
         assertNull(usage.outputTokens);

@@ -19,7 +19,7 @@
 
 | 官方中文 | 官方英文（代码内新符号优先） | 含义 | 不是什么 |
 | --- | --- | --- | --- |
-| **产品线** | product | 对外只有 **Vibe 知识视频**（+ 原型工坊另计） | 不是 `data_board` |
+| **产品线** | product | 对外只有 **Vibe 知识视频** | 不是 `data_board` |
 | **证据来源** | evidence source | 新闻 / 数据集 / 趋势 / 知识包等取证与闸 | 不是独立 Pipeline 产品 |
 | **执行队列** | worker queue / scheduling lane | Worker 轮询与并发槽（`heron_production_lane`） | 不是栏目、不是表达方式 |
 | **表达方式** | expression | 看板、大数字、动画等导演选用 | 不进 `ProductionBizType` |
