@@ -25,6 +25,9 @@ public class ProductionTaskVo implements Serializable {
 
     private ProductionBizType bizType;
 
+    /** 证据来源，取冻结快照 kind（article / data_board / trend / knowledge_explainer）；music_video 或无快照为 null。legacy 字段 bizType 语义是执行队列。 */
+    private String evidenceSource;
+
     /** 业务对象 id；新闻视频线为作品 id。 */
     private Long bizId;
 

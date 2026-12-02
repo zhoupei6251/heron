@@ -303,6 +303,15 @@ public class ProductionServiceImpl implements IProductionService {
         vo.setFinishedAt(task.getFinishedAt());
         vo.setErrorCode(task.getErrorCode());
         vo.setErrorReason(task.getErrorReason());
+        // 列表页复用已选列，从冻结快照解析证据来源，不新增 SQL；快照缺失或解析失败留 null，不影响任务视图。
+        if (task.getInputSnapshot() != null) {
+            try {
+                String kind = JSON.readTree(task.getInputSnapshot()).path("kind").asString("");
+                vo.setEvidenceSource(kind.isEmpty() ? null : kind);
+            } catch (RuntimeException ignored) {
+                // 非法快照不阻断列表渲染
+            }
+        }
         return vo;
     }
 
