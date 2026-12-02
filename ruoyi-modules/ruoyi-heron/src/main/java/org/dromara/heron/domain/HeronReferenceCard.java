@@ -7,7 +7,7 @@ import lombok.Data;
 import lombok.EqualsAndHashCode;
 import org.dromara.common.mybatis.core.domain.BaseEntity;
 
-/** 导演参考卡的读侧实体。新导入的原始卡不直接投喂模型。 */
+/** 导演参考卡；新入库的草稿不直接投喂模型。 */
 @Data
 @EqualsAndHashCode(callSuper = true)
 @TableName("heron_reference_card")
@@ -15,6 +15,11 @@ public class HeronReferenceCard extends BaseEntity {
 
     @TableId
     private Long id;
+    /** 出处稳定键，重试时用于去重。 */
+    private String cardKey;
+    private String sourceRepo;
+    private String sourcePath;
+    private String sourceUrl;
     /** 旧分镜引用的文件货架 ID；非空表示该卡在切换前已可用。 */
     private String legacyCardId;
     private String title;

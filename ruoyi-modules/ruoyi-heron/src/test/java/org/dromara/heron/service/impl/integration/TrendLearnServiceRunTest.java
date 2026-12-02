@@ -2,11 +2,14 @@ package org.dromara.heron.service.impl.integration;
 
 import org.dromara.heron.config.properties.HeronNewsProperties;
 import org.dromara.heron.domain.HeronBusinessException;
+import org.dromara.heron.domain.HeronReferenceCard;
 import org.dromara.heron.domain.HeronTrendVideo;
-import org.dromara.heron.enums.TrendLearnState;
 import org.dromara.heron.domain.TrendTechniqueCard;
+import org.dromara.heron.enums.TrendLearnState;
+import org.dromara.heron.mapper.HeronReferenceCardMapper;
 import org.dromara.heron.mapper.HeronTrendVideoMapper;
 import org.dromara.heron.service.impl.shared.media.ReferenceVideoDownloader;
+import org.dromara.heron.service.impl.shared.production.ReferenceCardService;
 import org.dromara.heron.service.impl.shared.research.TrendLearnDocuments;
 import org.dromara.heron.service.impl.shared.research.TrendLearnService;
 import org.dromara.heron.service.impl.shared.research.TrendLearnStorage;
@@ -16,8 +19,15 @@ import org.dromara.heron.service.impl.shared.support.OpenAiModelClient;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.SimpleTransactionStatus;
+import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -35,6 +45,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -64,6 +75,10 @@ class TrendLearnServiceRunTest {
     private final TrendVideoDecomposer decomposer = mock(TrendVideoDecomposer.class);
     private final TrendLearningAgent agent = mock(TrendLearningAgent.class);
     private final TrendLearnDocuments documents = mock(TrendLearnDocuments.class);
+    private final HeronReferenceCardMapper referenceCards = mock(HeronReferenceCardMapper.class);
+    private final PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
+    private final TransactionTemplate transactionTemplate = new TransactionTemplate(transactions);
+    private final ReferenceCardService cardService = new ReferenceCardService(referenceCards);
     private final HeronNewsProperties news = new HeronNewsProperties();
     private final LocalDate date = LocalDate.of(2026, 11, 24);
     private TrendLearnService service;
@@ -73,7 +88,10 @@ class TrendLearnServiceRunTest {
         news.setTrendLearnOutputDir(tempDir.resolve("learned"));
         news.setTrendLearnBatchSize(10);
         news.setTrendLearnMaxBytes(1234L);
-        service = new TrendLearnService(videos, model, downloader, storage, decomposer, agent, documents, news);
+        service = new TrendLearnService(videos, model, downloader, storage, decomposer, agent, documents, news,
+            cardService, transactionTemplate);
+        when(transactions.getTransaction(any())).thenAnswer(invocation -> new SimpleTransactionStatus());
+        when(referenceCards.insert(any(HeronReferenceCard.class))).thenReturn(1);
         when(documents.today()).thenReturn(date);
         when(documents.writeSummary(eq(date), anySet())).thenReturn(tempDir.resolve("learned").resolve(date.toString()).resolve("techniques.md"));
     }
@@ -150,7 +168,7 @@ class TrendLearnServiceRunTest {
         TrendLearnService.Report report = service.run();
 
         assertEquals(1, report.learned());
-        InOrder order = inOrder(videos, downloader, storage, decomposer, agent);
+        InOrder order = inOrder(videos, downloader, storage, decomposer, agent, referenceCards);
         order.verify(videos).markSelected(eq(3L), eq(TrendLearnState.SEEN), isNull(), anyString());
         order.verify(downloader).download(video.getDownloadUrl(), 1234L);
         order.verify(storage).uploadVideo(eq(video), any());
@@ -160,6 +178,17 @@ class TrendLearnServiceRunTest {
         order.verify(videos).markDecomposed(eq(3L), eq(TrendLearnState.DOWNLOADED), anyString(), anyString());
         order.verify(agent).learn(eq(video), any(), any(), eq(1));
         order.verify(videos).markLearned(eq(3L), eq(TrendLearnState.DECOMPOSED), anyString(), anyString());
+        var saved = ArgumentCaptor.forClass(HeronReferenceCard.class);
+        order.verify(referenceCards).insert(saved.capture());
+        assertEquals("trend-learn/douyin/3", saved.getValue().getCardKey());
+        assertEquals("https://www.douyin.com/video/3", saved.getValue().getSourceUrl());
+        assertEquals("raw", saved.getValue().getStatus());
+        assertNull(saved.getValue().getLegacyCardId());
+        assertNull(saved.getValue().getAdaptedBody());
+        var raw = JsonMapper.builder().build().readTree(saved.getValue().getRawBody());
+        assertEquals(300L, raw.path("source").path("ossId").asLong());
+        assertEquals("breakdown.json", raw.path("source").path("rawOssKeys").path("breakdown.json").asString());
+        assertEquals("反常识提问", raw.path("technique").path("hookType").asString());
     }
 
     @Test
@@ -207,7 +236,7 @@ class TrendLearnServiceRunTest {
         when(clocks.getIfAvailable()).thenReturn(Clock.fixed(Instant.parse("2026-11-25T00:00:00Z"), ZoneOffset.UTC));
         TrendLearnDocuments realDocuments = new TrendLearnDocuments(news, clocks);
         TrendLearnService realService = new TrendLearnService(videos, model, downloader, storage, decomposer,
-            agent, realDocuments, news);
+            agent, realDocuments, news, cardService, transactionTemplate);
         HeronTrendVideo video = video(7L, "LEARN_FAILED", 700L);
         Path ossOutput = tempDir.resolve("oss-output");
         Files.createDirectories(ossOutput);
@@ -284,6 +313,61 @@ class TrendLearnServiceRunTest {
         assertThrows(HeronBusinessException.class, service::run);
 
         verify(videos, never()).markSelected(anyLong(), any(), any(), anyString());
+    }
+
+    @Test
+    void failedArchiveRollsBackLearnedAndRecordsTheFailedStage() throws Exception {
+        prepareArchiveRetry();
+        when(referenceCards.insert(any(HeronReferenceCard.class)))
+            .thenThrow(new DataAccessResourceFailureException("database unavailable"));
+
+        TrendLearnService.Report report = service.run();
+
+        assertEquals(0, report.learned());
+        assertEquals("LEARN_FAILED", report.failures().getFirst().state());
+        assertTrue(report.failures().getFirst().reason().contains("trend-learn/douyin/9"));
+        var order = inOrder(videos, transactions);
+        order.verify(transactions).rollback(any());
+        order.verify(videos).markFailed(eq(9L), eq(TrendLearnState.SELECTED), eq(TrendLearnState.LEARN_FAILED),
+            contains("参考卡入库失败"), anyString());
+        verify(transactions, never()).commit(any());
+    }
+
+    @Test
+    void retryKeepsPreviouslyArchivedCard() throws Exception {
+        prepareArchiveRetry();
+        when(referenceCards.insert(any(HeronReferenceCard.class))).thenThrow(new DuplicateKeyException("existing card"));
+        when(referenceCards.exists(any())).thenReturn(true);
+
+        assertEquals(1, service.run().learned());
+        verify(transactions).commit(any());
+        verify(referenceCards, never()).updateById(any(HeronReferenceCard.class));
+    }
+
+    @Test
+    void lostLeaseDoesNotWriteTheDraft() throws Exception {
+        prepareArchiveRetry();
+        when(videos.markLearned(eq(9L), eq(TrendLearnState.SELECTED), anyString(), anyString())).thenReturn(0);
+
+        assertEquals(0, service.run().learned());
+        verify(referenceCards, never()).insert(any(HeronReferenceCard.class));
+        verify(transactions).rollback(any());
+    }
+
+    private void prepareArchiveRetry() throws Exception {
+        HeronTrendVideo source = video(9L, "LEARN_FAILED", 900L);
+        when(videos.selectLearnCandidates(90_000L)).thenReturn(List.of(source));
+        when(model.chatWithoutUsage(anyString(), anyString())).thenReturn(
+            "{\"selected\":[{\"awemeId\":\"9\",\"relevance\":0.9,\"reason\":\"趋势\"}]}");
+        when(videos.markSelected(eq(9L), eq(TrendLearnState.LEARN_FAILED), anyString(), anyString())).thenReturn(1);
+        when(storage.downloadRaw(eq(source), any())).thenReturn(tempDir.resolve("restored-9"));
+        when(storage.rawKeys(source)).thenReturn(Map.of("breakdown.json", "raw/9/breakdown.json"));
+        when(agent.learn(eq(source), any(), any(), eq(2))).thenReturn(card());
+        when(documents.saveCard(eq(source), any(), anyDouble(), anyString(), eq(date), eq(900L), anyMap()))
+            .thenReturn(tempDir.resolve("9.md"));
+        when(videos.markLearned(eq(9L), eq(TrendLearnState.SELECTED), anyString(), anyString())).thenReturn(1);
+        when(videos.markFailed(eq(9L), eq(TrendLearnState.SELECTED), eq(TrendLearnState.LEARN_FAILED), anyString(), anyString()))
+            .thenReturn(1);
     }
 
     private static HeronTrendVideo video(long id, String state, Long ossId) {

@@ -10,8 +10,10 @@ import org.dromara.heron.enums.TrendLearnState;
 import org.dromara.heron.domain.TrendTechniqueCard;
 import org.dromara.heron.mapper.HeronTrendVideoMapper;
 import org.dromara.heron.service.impl.shared.media.ReferenceVideoDownloader;
+import org.dromara.heron.service.impl.shared.production.ReferenceCardService;
 import org.dromara.heron.service.impl.shared.support.OpenAiModelClient;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -55,6 +57,8 @@ public class TrendLearnService {
     private final TrendLearningAgent learningAgent;
     private final TrendLearnDocuments documents;
     private final HeronNewsProperties news;
+    private final ReferenceCardService referenceCards;
+    private final TransactionTemplate transactionTemplate;
 
     /**
      * 跑一轮爆款学习：硬筛候选 → 模型排序 → 逐条领取、下载、拆解、ReAct 归纳 → 写当日汇总。
@@ -181,8 +185,13 @@ public class TrendLearnService {
                     output.resolve("storyboard.jpg"), attempt);
                 Path cardPath = documents.saveCard(video, card, ranked.relevance(), ranked.reason(), date,
                     video.getOssId(), rawKeys);
-                requireTransition(videos.markLearned(video.getId(), expected,
-                    note(attempt, "learned; card=" + cardPath), token));
+                Map<String, String> evidence = rawKeys;
+                // 先检查租约，再写卡；写卡失败必须回滚学习状态，避免成功记录丢失草稿。
+                transactionTemplate.executeWithoutResult(status -> {
+                    requireTransition(videos.markLearned(video.getId(), expected,
+                        note(attempt, "learned; card=" + cardPath), token));
+                    referenceCards.archiveTrendTechnique(video, card, evidence);
+                });
             } catch (RuntimeException e) {
                 throw new StageException(TrendLearnState.LEARN_FAILED, expected, token, e);
             }

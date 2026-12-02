@@ -29,4 +29,5 @@ python -I data/tools/import_reference_cards.py --legacy-root data/creative-knowl
 ## 使用约束
 
 - `behaviors/` 与 `hyperframes-registry/` 进镜头创作时必须适配 Profile 令牌（`@import` tokens.css、本地 `@font-face`），禁止硬编码色值/字号/间距——HyperFrames 硬性契约见 `docs/plans/2026-11-26-video-director-contracts.md` §五。
-- 后续演进（参考片逆向沉淀、发布表现反哺）经人工审核后入本目录，见 ADR §七。
+- 爆款学习成功时，以 `trend-learn/<platform>/<作品 ID>` 往 `heron_reference_card` 登记一张 `raw` 草稿，重试不改已有卡。原片 OSS ID 和拆解产物键在草稿的 `source` 中，具体时间码仍以 `breakdown.json` 为准；原有 Markdown 和汇总继续输出。
+- 待调和草稿人工确认后才可加入导演货架。发布表现反哺见 ADR §七。
