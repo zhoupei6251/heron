@@ -473,6 +473,21 @@ class CreativeContractsTest {
     }
 
     @Test
+    void allowsReplayMontageAfterAWaitBeat() {
+        // 重跑 14：停住之后接「反向扫过、重放累积过程」是蒙太奇复述，不是新的知识变化，不该判成主变化。
+        var mystery = new CreativeBrief("猜纸厚", "错觉", "揭示", "叙事", "母题", "结尾", 60_000,
+            List.of(new StoryBeat("b1", "提问", "好奇")), null, "mystery", "vertical-60-90s");
+        var actions = List.of(
+            new VisualAction(500, "薄片沿中线对折", "a1"),
+            new VisualAction(1500, "薄片对折后半边停住", null),
+            new VisualAction(2000, "右侧翻倍台阶从底层到顶层做一次快速反向扫过，重放四十二次累积过程", null));
+        var s1 = new ShotPlan("s1", 0, 22_000, "理解", List.of("f1"), List.of("b1"), "猜几次",
+            "薄片居中", actions, "定", "cut", List.of(), List.of(), List.of(), "w1");
+        validate(KNOWLEDGE, mystery, VISUAL, MUSIC, new Storyboard(VideoSpec.VERTICAL_NO_VOICE, List.of(s1,
+            shot("s2", 22_000, 60_000, "f1", null))));
+    }
+
+    @Test
     void limitsMysteryOpeningShotToThreeActions() {
         var mystery = new CreativeBrief("猜纸厚", "错觉", "揭示", "叙事", "母题", "结尾", 60_000,
             List.of(new StoryBeat("b1", "提问", "好奇")), null, "mystery", "vertical-60-90s");

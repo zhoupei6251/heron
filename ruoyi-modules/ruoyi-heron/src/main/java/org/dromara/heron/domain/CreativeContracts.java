@@ -36,6 +36,9 @@ public final class CreativeContracts {
     /** 与等待段不宜叠在同镜的主变化动词。 */
     private static final java.util.regex.Pattern MAJOR_CHANGE =
         java.util.regex.Pattern.compile(".*(生长|堆叠|长成|翻倍|对折|折起|冲出|层数|加厚).*");
+    /** 蒙太奇式复述（重放/扫过/回放）：复述已有变化，不是新的知识变化，不参与悬置后主变化判定。 */
+    private static final java.util.regex.Pattern REPLAY_MONTAGE =
+        java.util.regex.Pattern.compile(".*(重放|回放|扫过|快进|闪回|重现|重演).*");
     /** 并排比分镜要求两个可比较的主体；composition 只有单一主体却声明并排比时整片退回。 */
     private static final java.util.regex.Pattern SIDE_BY_SIDE =
         java.util.regex.Pattern.compile(".*(并排|左右|对照|两侧|比较).*");
@@ -921,6 +924,9 @@ public final class CreativeContracts {
             int waitAt = wait.timeMs();
             for (VisualAction other : shot.actions()) {
                 if (other == wait) {
+                    continue;
+                }
+                if (REPLAY_MONTAGE.matcher(other.description()).matches()) {
                     continue;
                 }
                 if (MAJOR_CHANGE.matcher(other.description()).matches() && other.timeMs() >= waitAt) {
