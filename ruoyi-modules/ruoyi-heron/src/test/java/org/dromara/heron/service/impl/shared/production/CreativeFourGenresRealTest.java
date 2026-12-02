@@ -103,6 +103,22 @@ class CreativeFourGenresRealTest {
         var audio = new NewsAudioStage(processes, properties);
         var agent = new ShotDirectorAgent(modelProvider(base, model, key), usage);
         org.dromara.heron.service.impl.shared.quality.QualityReviewer reviewer;
+        // jev 仲裁：HERON_REAL_JEV=1 时给真审片接上 typesafe/jev 独立裁决（未设则旁路）。
+        java.util.function.Supplier<org.springframework.beans.factory.ObjectProvider<io.agentscope.extensions.judge.jev.JevClient>>
+            jevProvider = () -> "1".equals(System.getenv("HERON_REAL_JEV"))
+                ? new org.springframework.beans.factory.ObjectProvider<>() {
+                    @Override public io.agentscope.extensions.judge.jev.JevClient getObject() {
+                        return io.agentscope.extensions.judge.jev.JevClient.builder()
+                            .apiKey(key).baseUrl(base).model("typesafe/jev").build();
+                    }
+                    @Override public io.agentscope.extensions.judge.jev.JevClient getObject(Object... args) { return getObject(); }
+                    @Override public io.agentscope.extensions.judge.jev.JevClient getIfAvailable() { return getObject(); }
+                    @Override public io.agentscope.extensions.judge.jev.JevClient getIfUnique() { return getObject(); }
+                    @Override public java.util.Iterator<io.agentscope.extensions.judge.jev.JevClient> iterator() {
+                        return java.util.List.<io.agentscope.extensions.judge.jev.JevClient>of(getObject()).iterator();
+                    }
+                }
+                : null;
         if (vision.isBlank()) {
             reviewer = mock(org.dromara.heron.service.impl.shared.quality.QualityReviewer.class);
             when(reviewer.reviewCreativeFrames(any(), anyString(), anyString(), any(Path.class)))
@@ -113,6 +129,13 @@ class CreativeFourGenresRealTest {
         } else {
             // 配置了视觉模型就用真审片；未配置才退化为固定裁决，并在验收输出里标注。
             reviewer = new org.dromara.heron.service.impl.shared.quality.QualityReviewer(client);
+        }
+        if (jevProvider.get() != null) {
+            // 反射注入 jev Provider：仅验收用；生产路径由 Spring 自动装配。
+            java.lang.reflect.Field field = org.dromara.heron.service.impl.shared.quality.QualityReviewer.class.getDeclaredField("jevClient");
+            field.setAccessible(true);
+            field.set(reviewer, jevProvider.get());
+            System.out.println("JEV_ARBITRATION=on provider=typesafe/jev");
         }
         var director = new CreativeDirector(client);
         var scenes = new CreativeScenes(agent, reviewer, render, audio,

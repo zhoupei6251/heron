@@ -886,6 +886,13 @@ final class CreativeScenes {
         RuntimeException last = null;
         for (int attempt = 0; attempt <= REVIEW_RETRIES; attempt++) {
             String raw = reviewer.reviewCreativeFrames(run, scope, input, sheet);
+            // jev 仲裁（未配置即旁路）：聊天评委结论不自洽时视同解析失败，重问评委，不烧返工预算。
+            Boolean arbitration = reviewer.arbitrateWithJev(run, scope, target, raw);
+            if (Boolean.FALSE.equals(arbitration)) {
+                last = new IllegalStateException("jev 仲裁否决：评委结论不自洽");
+                log.warn("{} {} 审片结论被 jev 仲裁否决（第 {}/{} 次），重问评委", scope, target, attempt + 1, REVIEW_RETRIES + 1);
+                continue;
+            }
             try {
                 return CreativeReview.parse(scope, target, shots, sheet, frames, raw);
             } catch (RuntimeException e) {

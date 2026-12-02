@@ -66,6 +66,7 @@ class CreativeOpeningTest {
             return true;
         });
         var reviewer = mock(QualityReviewer.class);
+        when(reviewer.arbitrateWithJev(any(), anyString(), anyString(), anyString())).thenReturn(Boolean.TRUE);
         when(reviewer.reviewCreativeFrames(eq(run), eq("shot"), anyString(), any())).thenReturn(PASS);
         when(reviewer.reviewCreativeFrames(eq(run), eq("opening"), anyString(), any())).thenReturn("""
             {"verdict":"REPAIR","dimensions":{"visualEvent":69,"composition":85,"continuity":70,"pacing":80},
@@ -130,6 +131,7 @@ class CreativeOpeningTest {
             return true;
         });
         var reviewer = mock(QualityReviewer.class);
+        when(reviewer.arbitrateWithJev(any(), anyString(), anyString(), anyString())).thenReturn(Boolean.TRUE);
         when(reviewer.reviewCreativeFrames(eq(run), eq("shot"), anyString(), any())).thenReturn(PASS);
         when(reviewer.reviewCreativeFrames(eq(run), eq("opening"), anyString(), any())).thenReturn("""
             {"verdict":"REPAIR","dimensions":{"visualEvent":69,"composition":85,"continuity":70,"pacing":80},
@@ -189,6 +191,7 @@ class CreativeOpeningTest {
             return true;
         });
         var reviewer = mock(QualityReviewer.class);
+        when(reviewer.arbitrateWithJev(any(), anyString(), anyString(), anyString())).thenReturn(Boolean.TRUE);
         String repair = """
             {"verdict":"REPAIR","dimensions":{"visualEvent":60,"composition":60,"continuity":60,"pacing":60},
             "findings":["s1｜看到：沙流偏弱｜改成：推进沙流｜保留：世界与母题"],"repairTargets":["s1"]}
@@ -247,6 +250,7 @@ class CreativeOpeningTest {
             return true;
         });
         var reviewer = mock(QualityReviewer.class);
+        when(reviewer.arbitrateWithJev(any(), anyString(), anyString(), anyString())).thenReturn(Boolean.TRUE);
         when(reviewer.reviewCreativeFrames(eq(run), eq("shot"), anyString(), any())).thenReturn(PASS);
 
         var e = assertThrows(HeronBusinessException.class, () -> new CreativeScenes(agent, reviewer, render, audio, null)
@@ -288,6 +292,7 @@ class CreativeOpeningTest {
             return true;
         });
         var reviewer = mock(QualityReviewer.class);
+        when(reviewer.arbitrateWithJev(any(), anyString(), anyString(), anyString())).thenReturn(Boolean.TRUE);
         String broken = """
             {"verdict":"REPAIR","dimensions":{"visualEvent":55,"composition":82,"continuity":81,"pacing":76},
             "findings":["主体过小"] "repairTargets":[]}

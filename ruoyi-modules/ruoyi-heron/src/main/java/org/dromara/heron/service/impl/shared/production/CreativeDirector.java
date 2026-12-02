@@ -63,6 +63,9 @@ final class CreativeDirector {
         且必须落在本镜头 [startMs, endMs) 内；引用拍点时复制拍点的 id。字幕每镜一条可独立理解的短句，
         不得增添知识底稿未支持的事实、数字或因果。每镜必须指定 world（所属色彩世界 id，取自 visual.worlds），
         同一世界的镜头要连成段，至少连续两镜同属一个世界。
+        music.barStartsMs 非空时：每个世界的第一次换场（该世界第一个 startMs>0 的镜头）必须正好落在
+        barStartsMs 的某一条小节线上，硬校验逐帧容差，偏差几百毫秒就会整片退回——
+        排镜头时先把每个世界的入场时刻定成 barStartsMs 里的值，再让其它镜头无缝衔接。
         每镜还要指定 motifRefs（本镜出现的母题 id，取自 visual.motifs）：visual 声明的每个母题
         至少被两个镜头引用；同一母题在各镜中画法不变，只按 states 演出不同状态。
         每镜必须声明 visualMethod：亲自试、照着句子画、当场做一遍、并排比、摆到一张图上、只上字、停住、回场、合体之一。

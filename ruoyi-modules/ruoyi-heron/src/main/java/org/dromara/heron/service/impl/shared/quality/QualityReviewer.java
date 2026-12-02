@@ -40,6 +40,7 @@ import java.util.Set;
  * <p>模型失败时仍交付草稿；已启用的视觉审稿记为未定，不替代客观检查。
  */
 @Service
+@lombok.extern.slf4j.Slf4j
 @RequiredArgsConstructor
 public class QualityReviewer {
 
@@ -47,6 +48,24 @@ public class QualityReviewer {
     private static final String SYSTEM = resource("/prompt/review/quality-review.md");
     private static final String STAGE = "quality-review";
     private static final String REFLECT_STAGE = "quality-reflect";
+
+    /** jev 仲裁客户端；未开启 heron.jev.enabled 时为 null，仲裁整体旁路。 */
+    private final org.springframework.beans.factory.ObjectProvider<io.agentscope.extensions.judge.jev.JevClient> jevClient;
+
+    /** 便捷构造：不接 jev 仲裁（ObjectProvider 缺省旁路），测试与既有调用点用。 */
+    public QualityReviewer(OpenAiModelClient model) {
+        this(emptyProvider(), model);
+    }
+
+    private static <T> org.springframework.beans.factory.ObjectProvider<T> emptyProvider() {
+        return new org.springframework.beans.factory.ObjectProvider<>() {
+            @Override public T getObject(Object... args) { return null; }
+            @Override public T getObject() { return null; }
+            @Override public T getIfAvailable() { return null; }
+            @Override public T getIfUnique() { return null; }
+            @Override public java.util.Iterator<T> iterator() { return java.util.List.<T>of().iterator(); }
+        };
+    }
 
     /** 审片四个视觉维度；reflect 的 failedDimensions 只能取自这里。 */
     private static final List<String> REVIEW_DIMENSIONS =
@@ -167,6 +186,50 @@ public class QualityReviewer {
                 """, scope + "\n" + brief, png);
         } catch (IOException e) {
             throw new org.dromara.heron.domain.HeronBusinessException(503, "creative_review_unavailable", scope + "：联络表不可读", e);
+        }
+    }
+
+    /**
+     * jev 对聊天评委的结论做独立仲裁：REPAIR 判得对不对（true）/ 判错了（false）。
+     * jev 只做结构化判断、看不了图，只能核对结论文本的自洽性；配置缺失或调用失败返回 null（旁路，不阻塞）。
+     *
+     * <p>仲裁按三条硬闸同步出题：verdict 与证据是否一致、REPAIR 是否点名了镜头、是否出现空话类意见。
+     * 任一问给出「不一致」即视为聊天评委这次结论不可信，调用方（CreativeScenes.reviewWithRetry）重问评委。
+     *
+     * @param run    生产运行
+     * @param scope  审片范围
+     * @param target 审片对象标识
+     * @param reply  聊天评委的原始 JSON 结论
+     * @return true=结论自洽；false=jev 仲裁否决；null=未配置 jev 或调用失败（不裁决）
+     */
+    public Boolean arbitrateWithJev(ProductionRunVo run, String scope, String target, String reply) {
+        io.agentscope.extensions.judge.jev.JevClient jev = jevClient == null ? null : jevClient.getIfAvailable();
+        if (jev == null) {
+            return null;
+        }
+        try {
+            String state = "审片范围=" + scope + " 审片对象=" + target + "\n视觉评委原始结论：\n" + reply;
+            var request = io.agentscope.extensions.judge.jev.SystemOneRequest.builder()
+                .state(state)
+                .question("verdict_consistent", new io.agentscope.extensions.judge.jev.NoulQuestion(
+                    "评委结论是否自洽：PASS 时 hard/findings/repairTargets 为空或为 []；"
+                        + "REPAIR 时 findings 非空且 shot-group/opening 的 repairTargets 不为空；"
+                        + "REJECT 只用于无证据的事实问题。结论里出现「更高级」「优化一下」这类没有画面的空话也算不自洽。",
+                    new io.agentscope.extensions.judge.jev.NoulQuestion.NoulCriteria("自洽，按结论采信", "不自洽，应重问评委")))
+                .build();
+            io.agentscope.extensions.judge.jev.SystemOneResult result = jev.systemOneBlocking(request);
+            io.agentscope.extensions.judge.jev.Answer answer = result.answers().get("verdict_consistent");
+            if (!(answer instanceof io.agentscope.extensions.judge.jev.NoulAnswer noul) || noul.noul() == null) {
+                log.warn("jev 仲裁 {} {} 未返回有效判断，按旁路处理", scope, target);
+                return null;
+            }
+            boolean consistent = noul.noul() >= 0.5;
+            log.info("jev 仲裁 {} {}：{}（置信度 {}）", scope, target, consistent ? "自洽" : "否决",
+                answer instanceof io.agentscope.extensions.judge.jev.NoulAnswer ? noul.noul() : "?");
+            return consistent;
+        } catch (RuntimeException e) {
+            log.warn("jev 仲裁 {} {} 调用失败，按旁路处理：{}", scope, target, e.toString());
+            return null;
         }
     }
 

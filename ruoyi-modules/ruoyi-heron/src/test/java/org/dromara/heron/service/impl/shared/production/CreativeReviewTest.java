@@ -99,7 +99,7 @@ class CreativeReviewTest {
             {"verdict":"REPAIR","dimensions":{"visualEvent":55,"composition":82,"continuity":81,"pacing":76},
             "hard":[],"findings":["s1｜看到：主体缩在大片空处｜改成：放大到画面一半｜保留：世界色板"]}
             """;
-        var reviewer = org.mockito.Mockito.mock(org.dromara.heron.service.impl.shared.quality.QualityReviewer.class);
+        var reviewer = org.mockito.Mockito.mock(org.dromara.heron.service.impl.shared.quality.QualityReviewer.class); org.mockito.Mockito.when(reviewer.arbitrateWithJev(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString())).thenReturn(Boolean.TRUE);
         org.mockito.Mockito.when(reviewer.reviewCreativeFrames(org.mockito.ArgumentMatchers.any(),
                 org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString(),
                 org.mockito.ArgumentMatchers.any(Path.class)))
@@ -119,7 +119,7 @@ class CreativeReviewTest {
             {"verdict":"REPAIR","dimensions":{"visualEvent":55,"composition":82,"continuity":81,"pacing":76},
             "hard":[],"findings":["主体过小"] "repairTargets":[]}
             """;
-        var reviewer = org.mockito.Mockito.mock(org.dromara.heron.service.impl.shared.quality.QualityReviewer.class);
+        var reviewer = org.mockito.Mockito.mock(org.dromara.heron.service.impl.shared.quality.QualityReviewer.class); org.mockito.Mockito.when(reviewer.arbitrateWithJev(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString())).thenReturn(Boolean.TRUE);
         org.mockito.Mockito.when(reviewer.reviewCreativeFrames(org.mockito.ArgumentMatchers.any(),
                 org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString(),
                 org.mockito.ArgumentMatchers.any(Path.class)))
