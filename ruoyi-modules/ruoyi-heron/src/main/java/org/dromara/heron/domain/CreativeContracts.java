@@ -1,6 +1,7 @@
 package org.dromara.heron.domain;
 
 import cn.hutool.crypto.digest.DigestUtil;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import lombok.extern.slf4j.Slf4j;
 import tools.jackson.databind.MapperFeature;
 import tools.jackson.databind.SerializationFeature;
@@ -89,28 +90,17 @@ public final class CreativeContracts {
     /** 叙事节奏独立于镜头；一个叙事拍可以由多镜共同表达。 */
     public record CreativeBrief(String hook, String misconception, String revelation, String narrativeStrategy,
                                    String visualMetaphor, String endingIdea, int durationMs, List<StoryBeat> storyBeats,
-                                   String narrationReason, String storyGrammarId, String outputProfileId) {
+                                   String narrationReason,
+                                   @JsonInclude(JsonInclude.Include.NON_NULL) String storyGrammarId,
+                                   @JsonInclude(JsonInclude.Include.NON_NULL) String outputProfileId) {
         public CreativeBrief { storyBeats = List.copyOf(storyBeats); }
 
-        /** 旧 9 参写法保留给既有调用点：叙事语法与输出规格取空，按旧件兼容读回。 */
+        /** 兼容已有 Java 调用点；不为旧产物补造叙事语法。 */
         public CreativeBrief(String hook, String misconception, String revelation, String narrativeStrategy,
                              String visualMetaphor, String endingIdea, int durationMs, List<StoryBeat> storyBeats,
                              String narrationReason) {
             this(hook, misconception, revelation, narrativeStrategy, visualMetaphor, endingIdea, durationMs,
                 storyBeats, narrationReason, null, null);
-        }
-
-        /**
-         * 旧冻结产物（无 storyGrammarId / outputProfileId）兼容读回：两维取默认值。
-         * 新片由 {@code CreativeDirector.brief} 在冻结前补全，不依赖这里。
-         */
-        public CreativeBrief withDefaults() {
-            return storyGrammarId == null || outputProfileId == null
-                ? new CreativeBrief(hook, misconception, revelation, narrativeStrategy, visualMetaphor, endingIdea,
-                    durationMs, storyBeats, narrationReason,
-                    storyGrammarId == null ? "mystery" : storyGrammarId,
-                    outputProfileId == null ? OutputProfile.VERTICAL_60_90S.profileId() : outputProfileId)
-                : this;
         }
 
         /** 旁白是例外：必须给出理由才算导演申请。 */
@@ -352,9 +342,10 @@ public final class CreativeContracts {
         validateVisual(visual);
         var worlds = index(visual.worlds(), World::id, "VisualBible.worlds");
         int duration = brief.durationMs();
-        require(duration >= profile.minDurationMs() && duration <= profile.maxDurationMs()
-                && duration == music.durationMs(),
-            "MusicMap: 音乐与成片时长不一致或不在 " + profile.minDurationMs() + "–" + profile.maxDurationMs() + " 秒");
+        require(duration >= profile.minDurationMs() && duration <= profile.maxDurationMs(),
+            "CreativeBrief: durationMs 超出输出规格 " + profile.profileId() + " 的 "
+                + profile.minDurationMs() + "–" + profile.maxDurationMs() + "ms 区间");
+        require(duration == music.durationMs(), "MusicMap: 音乐与成片时长不一致");
         require(text(music.musicAssetId()) && text(music.source()) && text(music.license()) && text(music.useScope())
             && Double.isFinite(music.bpm()) && music.bpm() > 0, "MusicMap: 缺少音乐来源、使用范围或实测节拍");
         require(music.meter() == null || music.meter() == 2 || music.meter() == 3 || music.meter() == 4,

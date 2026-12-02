@@ -292,12 +292,14 @@ class CreativeContractsTest {
     }
 
     @Test
-    void acceptsStoryGrammarFromTheWhitelistAndFillsDefaultsForLegacyBriefs() {
-        // 旧冻结产物没有 storyGrammarId/outputProfileId：withDefaults 读回两维默认值，校验照常通过。
-        validate(KNOWLEDGE, BRIEF.withDefaults(), VISUAL, MUSIC, new Storyboard(VideoSpec.VERTICAL_NO_VOICE,
+    void acceptsStoryGrammarFromTheWhitelistWithoutInventingOneForLegacyBriefs() {
+        var legacy = JSON.readValue(JSON.writeValueAsString(BRIEF), CreativeBrief.class);
+        assertNull(legacy.storyGrammarId());
+        assertNull(legacy.outputProfileId());
+        assertFalse(JSON.readTree(JSON.writeValueAsString(legacy)).has("storyGrammarId"));
+        assertFalse(JSON.readTree(JSON.writeValueAsString(legacy)).has("outputProfileId"));
+        validate(KNOWLEDGE, legacy, VISUAL, MUSIC, new Storyboard(VideoSpec.VERTICAL_NO_VOICE,
             List.of(shot("s1", 0, 22_000, "f1", "a1"), shot("s2", 22_000, 60_000, "f1", null))));
-        assertEquals("mystery", BRIEF.withDefaults().storyGrammarId());
-        assertEquals(OutputProfile.VERTICAL_60_90S.profileId(), BRIEF.withDefaults().outputProfileId());
         var declared = new CreativeBrief("本金会长大吗？", "只看每期利率", "收益也会生利息", "先展示翻倍，再解释机制",
             "滚雪球", "拉远揭示", 60_000, List.of(new StoryBeat("b1", "解释累积", "惊讶")), null, "scale-journey",
             "vertical-60-90s");

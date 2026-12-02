@@ -180,10 +180,10 @@ public class QualityReviewer {
                 镜头组与 opening 的 REPAIR 必须在 repairTargets 里点名要重拍的 shotId，且不得为空；
                 整片与单镜的 REPAIR 也要在 findings 里指认到具体镜头。
                 无证据的事实必须 REJECT。
-                full-film 范围输入带 storyGrammarId（本片叙事语法）时按最小承诺抽查兑现：
-                mystery 应先藏后揭、comparison 应有并排对比、challenge 应看到逐步实验、investigation 应看到证据逐一出现——
-                语法承诺的画面在成片里完全没有发生，就在 findings 里写明语法与缺失表现，并把相关镜头写进 repairTargets；
-                兑现程度是语言判断，不足以单独 REJECT，也不计 dimensions。
+                full-film 范围的 story.storyGrammarId 存在时，按已取样证据检查最小承诺：mystery 先抛反常再揭示，
+                dilemma 先选再看后果，mechanism 逐步拆出因果，story-journey 持续跟随主体变化，
+                challenge 逐步实验，investigation 逐条展示证据，comparison 有可见的并排对比，scale-journey 确实切换尺度。
+                只有证据明确显示承诺没有兑现才指出问题；不要把未取到样当成缺失。沿用 findings 的格式和范围，不单列维度、不单独 REJECT。
                 输入给了 motifs 时按它核对：同一母题在各镜中的画法（形状、材质、相对比例）不一致，
                 要在 findings 里写明哪个母题画法漂了、漂在哪一镜，并把漂移的镜头写进 repairTargets。
                 母题按形状、材质和相对比例判，像素级差异不算漂移；只在明显换了一套画法时点名。

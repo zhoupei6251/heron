@@ -39,6 +39,8 @@
       "required": ["hook", "revelation", "narrativeStrategy", "visualMetaphor", "endingIdea", "durationMs", "storyBeats"],
       "properties": {
         "durationMs": {"$ref": "#/$defs/duration"},
+        "storyGrammarId": {"enum": ["mystery", "dilemma", "mechanism", "story-journey", "challenge", "investigation", "comparison", "scale-journey"]},
+        "outputProfileId": {"const": "vertical-60-90s"},
         "storyBeats": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["id", "purpose", "audienceEmotion"]}}
       }
     },
