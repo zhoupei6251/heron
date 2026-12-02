@@ -39,8 +39,9 @@ final class CreativeScenes {
      * 2026-12-02 Golden：计划本身错误（纯文字卡片开场）时 10 轮也不会收敛，磨轮数只是烧钱；
      * 4 轮足够证明「重拍能不能解决」，不能就失败关闭、改计划重跑。
      * 2026-12-02 Golden 重跑 22：开场返工已累积历轮意见（防打地鼠），多两轮让多镜同时返工有收敛机会。
+     * 2026-12-03 psychology 第 8 跑：每轮重画仍是随机波动（主体时大时小、跨镜尺度断裂），再给两轮覆盖随机性。
      */
-    static final int OPENING_ROUNDS = 6;
+    static final int OPENING_ROUNDS = 8;
     /** 镜头货架 HeronKit：仓库自有的外链脚本，随 gsap 一起复制进每个候选镜头目录（设计见 docs/plans/2026-12-01-shared-drawing-kit-design.md）。 */
     static final String KIT = "vendor/heron-kit.js";
     private static final String KIT_SOURCE = "kit/heron-kit.js";
