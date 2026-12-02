@@ -403,10 +403,17 @@ final class CreativeScenes {
     /** 同世界后续镜头的锚点指令：点名已过审镜头并要求沿用其类名、渐变、阴影与母题画法；无锚点或不同世界返回空串。 */
     static String anchorLine(Map<String, Anchor> anchors, ShotPlan shot) {
         Anchor anchor = anchors.get(shot.world());
-        if (anchor == null || anchor.value().isBlank()) {
+        if (anchor != null && !anchor.value().isBlank()) {
+            return "。同世界已过审镜头 " + anchor.shotId() + " 的样式如下，沿用其类名、渐变、阴影与母题画法，不要另起一套："
+                + anchor.value();
+        }
+        // 新世界还没有锚点：沿用最近已过审镜头的母题几何，只换配色——否则每个新世界都会重新发明一套画法，整片母题漂移。
+        anchor = anchors.values().stream().filter(value -> !value.value().isBlank()).findFirst().orElse(null);
+        if (anchor == null) {
             return "";
         }
-        return "。同世界已过审镜头 " + anchor.shotId() + " 的样式如下，沿用其类名、渐变、阴影与母题画法，不要另起一套："
+        return "。本镜进入新色彩世界：母题几何沿用已过审镜头 " + anchor.shotId()
+            + " 的画法（同一形状、同一比例关系），只把配色换成当前世界的 --bg/--fg/--accent，样式如下："
             + anchor.value();
     }
 

@@ -72,9 +72,14 @@ class CreativeAnchorTest {
     }
 
     @Test
-    void anchorLineIsSilentForDifferentWorld() {
+    void newWorldReusesTheMotifGeometryFromTheLastReviewedShot() {
+        // 第 10 跑：新世界没有锚点时镜头自己发明画法，整片母题漂移（天平/吊盘/材质全变）。
         var anchor = CreativeScenes.anchor("w1", shot("s1", "w1", STYLE, null), html(STYLE));
-        assertTrue(CreativeScenes.anchorLine(Map.of("w1", anchor), shot("s2", "w9", null, null)).isEmpty());
+        String line = CreativeScenes.anchorLine(Map.of("w1", anchor), shot("s2", "w9", null, null));
+        assertTrue(line.contains("新色彩世界"), line);
+        assertTrue(line.contains("s1"), line);
+        assertTrue(line.contains("同一形状"), line);
+        assertTrue(CreativeScenes.anchorLine(Map.of(), shot("s2", "w9", null, null)).isEmpty());
     }
 
     @Test
