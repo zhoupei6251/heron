@@ -196,6 +196,36 @@ class QualityCriteriaTest {
     }
 
     @Test
+    @DisplayName("拍点实测存在时才参与 visual_sync；没有测量维持 unknown")
+    void visualSyncReadsBeatMeasurementOnlyWhenPresent() {
+        var pass = new QualityCriteria.Context(1L, "final", script(), null, JSON.readTree("""
+            [{"gate": "creative_beat", "passed": true, "reason": "卡点",
+              "measured": {"plannedDownbeats": 3, "matchedDownbeats": 3, "maxDriftMs": 40}}]
+            """), null, Map.of());
+        assertEquals("pass", criterion(pass, "visual_sync").verdict());
+
+        var miss = new QualityCriteria.Context(1L, "final", script(), null, JSON.readTree("""
+            [{"gate": "creative_beat", "passed": true, "reason": "卡点",
+              "measured": {"plannedDownbeats": 3, "matchedDownbeats": 1, "maxDriftMs": 420}}]
+            """), null, Map.of());
+        assertEquals("fail", criterion(miss, "visual_sync").verdict());
+
+        var absent = new QualityCriteria.Context(1L, "final", script(), null, JSON.readTree("[]"), null, Map.of());
+        assertEquals("unknown", criterion(absent, "visual_sync").verdict());
+    }
+
+    @Test
+    @DisplayName("有事实集时拍点实测同样参与 visual_sync")
+    void datasetVisualSyncConsidersBeatMeasurement() {
+        var gates = (tools.jackson.databind.node.ArrayNode) checks();
+        gates.add(JSON.readTree("""
+            {"gate": "creative_beat", "passed": true, "reason": "卡点",
+             "measured": {"plannedDownbeats": 3, "matchedDownbeats": 1, "maxDriftMs": 420}}
+            """));
+        assertEquals("fail", criterion(context(script(), dataset(), gates), "visual_sync").verdict());
+    }
+
+    @Test
     @DisplayName("没有事实集时画面判据给不出结论")
     void withoutDatasetVisualSyncIsUnknown() {
         ObjectNode script = (ObjectNode) script();

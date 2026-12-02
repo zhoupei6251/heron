@@ -2,6 +2,7 @@ package org.dromara.heron.service.impl.shared.production;
 
 import org.dromara.heron.service.impl.shared.support.ProductionProcessService;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.dromara.heron.domain.CreativeContracts.BeatAnchor;
 import org.dromara.heron.domain.CreativeContracts.EnergyPoint;
 import org.dromara.heron.domain.CreativeContracts.MusicMap;
@@ -26,8 +27,11 @@ import java.util.List;
  */
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class BeatAnalysis {
 
+    /** 现有 BGM 没有拍号标注；相位可以选，拍号不能可靠推断，按上游缺省用 4/4。 */
+    private static final int DEFAULT_METER = 4;
     /** 峰值判定：窗口能量超过前后 1s 邻域中位数的倍数——局部对比而非全曲均值，
      *  连续噪声（粉噪/白噪）全曲均匀，局部对比检不出峰，正好用来拒绝无节拍素材。 */
     private static final double PEAK_RATIO = 2.2;
@@ -100,8 +104,13 @@ public class BeatAnalysis {
         }
     }
 
-    static MusicMap musicMap(double[] envelope, double step, String assetId, String source, String license,
-                             String useScope, int durationMs) {
+    /**
+     * 把低频能量包络转成拍点与小节网格。纯函数，便于用合成包络单独验证。
+     *
+     * <p>小节线可空：拟合不出两个小节时返回空列表并记日志，下游退回只有拍点的模式。
+     */
+    public static MusicMap musicMap(double[] envelope, double step, String assetId, String source, String license,
+                                    String useScope, int durationMs) {
         int limit = (int) Math.ceil(durationMs / (step * 1000));
         if (limit < 1 || limit > envelope.length + 1) {
             throw new HeronBusinessException(409, "creative_music_short", "实测音乐无法覆盖成片 " + durationMs + "ms");
@@ -147,7 +156,44 @@ public class BeatAnalysis {
         }
         sections.add(new MusicSection(label, start, durationMs));
         return new MusicMap(assetId, source, license, useScope, round3(60 / interval(peaks, step)), durationMs,
-            sections, anchors, points);
+            sections, anchors, points, DEFAULT_METER, barStarts(peaks, envelope, step, durationMs));
+    }
+
+    /**
+     * 按低频能量在 meter 个相位里选最重的那个，取每 meter 个拍点为小节线（downbeat）。
+     *
+     * <p>不足两个小节就不声称有网格：返回空并记日志，绝不因此让整片失败。
+     */
+    private static List<Integer> barStarts(List<Integer> peaks, double[] envelope, double step, int durationMs) {
+        int meter = DEFAULT_METER;
+        if (peaks.size() < meter * 2) {
+            log.warn("BGM 拍点不足以形成两个小节，barStarts 留空（拍点数={}，meter={}）", peaks.size(), meter);
+            return List.of();
+        }
+        int best = 0;
+        double heaviest = -1;
+        for (int offset = 0; offset < meter; offset++) {
+            double energy = 0;
+            for (int i = offset; i < peaks.size(); i += meter) {
+                energy += envelope[peaks.get(i)];
+            }
+            if (energy > heaviest) {
+                heaviest = energy;
+                best = offset;
+            }
+        }
+        List<Integer> bars = new ArrayList<>();
+        for (int i = best; i < peaks.size(); i += meter) {
+            int timeMs = (int) Math.round(peaks.get(i) * step * 1000);
+            if (timeMs > 0 && timeMs < durationMs) {
+                bars.add(timeMs);
+            }
+        }
+        if (bars.size() < 2) {
+            log.warn("BGM 小节不足两条，barStarts 留空（拍点数={}，meter={}，小节数={}）", peaks.size(), meter, bars.size());
+            return List.of();
+        }
+        return List.copyOf(bars);
     }
 
     // shortcut: 可复核的能量段，不声称识别了小节或乐曲结构；有标注音轨后再校准或接入乐句分析。

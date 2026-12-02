@@ -453,7 +453,8 @@ public final class NewsDeliveryOrchestrator {
                 produced.scenes().stream().map(CreativeContracts.Artifact::id).toList());
             creativeRepairs = repairs;
             gates.add(CreativeBeatCheck.gate(processes, run, work, FINAL_FILE,
-                CreativeTimeline.hardCuts(creativePlan.storyboard().body().shots())));
+                CreativeTimeline.hardCuts(creativePlan.storyboard().body().shots()),
+                creativePlan.music().body().barStartsMs()));
             gates.add(new ProductionGate("creative_qa", "creative.json#finalReview", "逐镜、开头及整片联系表审片通过",
                 Map.of("shots", produced.scenes().size(), "score", report.score(), "repairRounds", repairRounds)));
         }

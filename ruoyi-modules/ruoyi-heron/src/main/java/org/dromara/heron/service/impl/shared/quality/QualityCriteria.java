@@ -298,14 +298,31 @@ public final class QualityCriteria {
      * 画面与旁白配不配得上。
      *
      * <p>画面焦点由同一份稿子推出来，比对必然一致——所以这条只判「引用能不能解析」
-     * 与「图表能不能渲染」，不假装能查出画面讲了另一件事。
+     * 与「图表能不能渲染」，不假装能查出画面讲了另一件事。有 {@code creative_beat} 实测时
+     * 再读 downbeat 对齐；没有实测就不猜，维持原结论或 unknown。
      */
     private static Criterion visualSync(Context ctx) {
         List<Evidence> evidence = new ArrayList<>();
+        Double plannedDownbeats = ctx.measured("creative_beat", "plannedDownbeats");
+        Double matchedDownbeats = ctx.measured("creative_beat", "matchedDownbeats");
+        Double maxDriftMs = ctx.measured("creative_beat", "maxDriftMs");
+        // 拍点测量只在成片真的测过时读取；没有测量值就不猜，维持 unknown。
+        boolean beatMeasured = plannedDownbeats != null && matchedDownbeats != null && maxDriftMs != null
+            && plannedDownbeats > 0;
         if (ctx.dataset() == null) {
-            // 解说线没有事实集，画面焦点无从校验：不猜，交给 unknown。
-            return new Criterion("visual_sync", "unknown", "none", false, evidence,
-                "本条没有事实集，无法校验画面焦点与旁白的对应关系。");
+            if (!beatMeasured) {
+                // 解说线没有事实集，画面焦点无从校验：不猜，交给 unknown。
+                return new Criterion("visual_sync", "unknown", "none", false, evidence,
+                    "本条没有事实集，也没有拍点测量，无法校验画面焦点与旁白的对应关系。");
+            }
+            evidence.add(new Evidence("checks[creative_beat].measured.plannedDownbeats",
+                String.valueOf(plannedDownbeats.longValue())));
+            evidence.add(new Evidence("checks[creative_beat].measured.matchedDownbeats",
+                String.valueOf(matchedDownbeats.longValue())));
+            boolean synced = matchedDownbeats >= plannedDownbeats;
+            return new Criterion("visual_sync", synced ? "pass" : "fail", synced ? "none" : "major", false, evidence,
+                "计划落小节线的切点 " + plannedDownbeats.longValue() + " 处，成片对上 "
+                    + matchedDownbeats.longValue() + " 处，最大偏差 " + maxDriftMs.longValue() + " 毫秒。");
         }
         boolean resolvable = true;
         int parsed = 0;
@@ -327,9 +344,17 @@ public final class QualityCriteria {
         } else {
             addOpeningEvidence(evidence, ctx);
         }
-        String verdict = resolvable && renderable ? "pass" : "fail";
+        boolean beatSynced = !beatMeasured || matchedDownbeats >= plannedDownbeats;
+        String beatReason = "";
+        if (beatMeasured) {
+            evidence.add(new Evidence("checks[creative_beat].measured.matchedDownbeats",
+                String.valueOf(matchedDownbeats.longValue())));
+            beatReason = "；计划落小节线的切点 " + plannedDownbeats.longValue() + " 处，成片对上 "
+                + matchedDownbeats.longValue() + " 处，最大偏差 " + maxDriftMs.longValue() + " 毫秒";
+        }
+        String verdict = resolvable && renderable && beatSynced ? "pass" : "fail";
         String reason = "可解析画面焦点的段数=" + parsed + "，焦点引用全部可解析=" + resolvable
-            + "，图表类型=" + (chart.isBlank() ? "（无）" : chart) + "。";
+            + "，图表类型=" + (chart.isBlank() ? "（无）" : chart) + beatReason + "。";
         return new Criterion("visual_sync", verdict, "fail".equals(verdict) ? "major" : "none",
             false, evidence, reason);
     }

@@ -26,6 +26,8 @@ final class CreativeBeatCheck {
 
     private static final Pattern SHOWINFO = Pattern.compile("pts_time:([0-9.]+)");
     private static final double TOLERANCE_SECONDS = 0.12;
+    /** 计划切点与小节线的判定容差：一帧（30fps ≈ 33.3ms，向上取 34ms）。 */
+    private static final long DOWNBEAT_TOLERANCE_MS = 34;
     private static final Duration TIMEOUT = Duration.ofSeconds(180);
 
     private CreativeBeatCheck() { }
@@ -52,6 +54,16 @@ final class CreativeBeatCheck {
      */
     static ProductionGate gate(ProductionProcessService processes, ProductionRunVo run, Path work, String relativeFile,
                                List<Long> plannedStartsMs) {
+        return gate(processes, run, work, relativeFile, plannedStartsMs, List.of());
+    }
+
+    /**
+     * 同上，并记录计划落 downbeat 的切点在成片里对上了多少；没有小节线时三项都记 0。
+     *
+     * <p>这里只记录、不新增判失败：downbeat 测量值由报告层决定怎么用。
+     */
+    static ProductionGate gate(ProductionProcessService processes, ProductionRunVo run, Path work, String relativeFile,
+                               List<Long> plannedStartsMs, List<Integer> barStartsMs) {
         List<Double> measured = cuts(processes, run, work, relativeFile);
         List<Long> planned = plannedStartsMs.stream().filter(ms -> ms > 0).toList();
         List<Double> drift = new ArrayList<>();
@@ -70,11 +82,29 @@ final class CreativeBeatCheck {
                 "成片硬切与分镜不符：计划 " + planned.size() + " 处，仅对上 " + matched + " 处，实测硬切 "
                     + measured.size() + " 处，未对齐偏差（秒）" + drift);
         }
+        List<Long> downbeats = planned.stream()
+            .filter(ms -> barStartsMs.stream().anyMatch(bar -> Math.abs(bar - ms) <= DOWNBEAT_TOLERANCE_MS))
+            .toList();
+        int matchedDownbeats = 0;
+        long maxDriftMs = 0;
+        for (long downbeat : downbeats) {
+            double expected = downbeat / 1000.0;
+            var nearest = measured.stream().mapToDouble(cut -> Math.abs(cut - expected)).min();
+            if (nearest.isPresent()) {
+                maxDriftMs = Math.max(maxDriftMs, Math.round(nearest.getAsDouble() * 1000));
+                if (nearest.getAsDouble() <= TOLERANCE_SECONDS) {
+                    matchedDownbeats++;
+                }
+            }
+        }
         Map<String, Object> measuredMap = new TreeMap<>();
         measuredMap.put("plannedCuts", planned.size());
         measuredMap.put("matchedCuts", matched);
         measuredMap.put("detectedCuts", measured.size());
         measuredMap.put("toleranceMs", (long) (TOLERANCE_SECONDS * 1000));
+        measuredMap.put("plannedDownbeats", downbeats.size());
+        measuredMap.put("matchedDownbeats", matchedDownbeats);
+        measuredMap.put("maxDriftMs", maxDriftMs);
         return new ProductionGate("creative_beat", relativeFile + ":scene", "成片剪辑点与分镜起点在容差内对齐",
             measuredMap);
     }

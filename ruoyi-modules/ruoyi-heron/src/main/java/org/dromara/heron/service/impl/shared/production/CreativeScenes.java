@@ -53,8 +53,12 @@ final class CreativeScenes {
         }
         return previewShots.stream().filter(shot -> result.repairTargets().contains(shot.shotId())).toList();
     }
-    /** 第 1 次走声明式探路，其余全走镜头 Agent 的 HTML：三轮真审片里声明式 31 次一次没过，HTML 兜底 13 次过了 3 次，返工预算该花在 HTML 上。 */
-    private static final int ATTEMPTS = 4;
+    /**
+     * 第 1 次走声明式探路，其余全走镜头 Agent 的 HTML：三轮真审片里声明式 31 次一次没过，HTML 兜底 13 次过了 3 次，返工预算该花在 HTML 上。
+     * 2026-12-02 真审片（三问口径）math s3 连续四轮被判静态配图，预算耗尽；抬到 6 给复杂机制镜两轮收敛机会。
+     * 代价是最坏情况下单镜多花约 2–3 分钟与两次模型调用，仍由审查不通过即停的循环兜底。
+     */
+    private static final int ATTEMPTS = 6;
     /** Chromium 的内存峰值与模型并发分开控制。 */
     private static final java.util.concurrent.Semaphore SHOT_RENDER_SLOT = new java.util.concurrent.Semaphore(1, true);
     /** 整片不合格时允许的镜头组返工轮次：只重拍被指出的镜头，不再从头创作。 */
@@ -73,6 +77,9 @@ final class CreativeScenes {
     private final String kitHash;
     /** 同一任务的外部进程共享监护身份文件，模型生成可并行，媒体工具必须串行。 */
     private final java.util.concurrent.locks.ReentrantLock taskProcess = new java.util.concurrent.locks.ReentrantLock();
+    /** 任一范围审片拿不到有效裁决就置位：整片审片不得以 PASS 收尾，否则会漏审一块画面。 */
+    private final java.util.concurrent.atomic.AtomicReference<String> reviewParseFailure =
+        new java.util.concurrent.atomic.AtomicReference<>();
 
     CreativeScenes(ShotDirectorAgent agent, QualityReviewer reviewer, NewsRenderStage render,
                    NewsAudioStage audio, Path references) {
@@ -186,7 +193,8 @@ final class CreativeScenes {
         var storyboard = plan.storyboard();
         Path dir = composition.resolve("shots");
         compose(composition, previewShots, OPENING_MS);
-        renderCreative(run, work, COMPOSITION_DIR, "opening-raw.mp4");
+        JsonNode check = renderCreative(run, work, COMPOSITION_DIR, "opening-raw.mp4");
+        requireOpeningLayout(check, "opening");
         Path opening = audio.mixOpening(run, work, OPENING_MS, music, sfx, subtitles);
         var samples = previewShots.size() <= GROUP_SIZE ? CreativeReview.samples(previewShots, 0, OPENING_MS, 3)
             : CreativeReview.filmSamples(previewShots, OPENING_MS, 6);
@@ -201,14 +209,16 @@ final class CreativeScenes {
             if (targets.isEmpty()) {
                 break;
             }
+            String diagnosis = reflectFeedback(run, "opening", result, sheet);
             log.warn("开场审片未过（第 {}/{} 轮），重拍镜头 {}：{}", round, OPENING_ROUNDS,
                 targets.stream().map(ShotPlan::shotId).toList(),
                 result.findings().stream().map(QualityFinding::description).toList());
             for (ShotPlan shot : targets) {
-                rerenderShot(run, work, dir, shot, plan, dataset, production, result, reviews);
+                rerenderShot(run, work, dir, shot, plan, dataset, production, result, reviews, diagnosis);
             }
             compose(composition, previewShots, OPENING_MS);
-            renderCreative(run, work, COMPOSITION_DIR, "opening-raw.mp4");
+            check = renderCreative(run, work, COMPOSITION_DIR, "opening-raw.mp4");
+            requireOpeningLayout(check, "opening round " + round);
             opening = audio.mixOpening(run, work, OPENING_MS, music, sfx, subtitles);
             // 只重拍点名镜头，但开场闸必须核对这些镜头与未改镜头的接续。
             sheet = render.contactSheet(run, work, opening, work.resolve("opening-" + round + ".png"), samples, 3,
@@ -218,8 +228,38 @@ final class CreativeScenes {
         }
         log.info("创意开场审片 version={} shots={} verdict={}", run.versionId(),
             previewShots.stream().map(ShotPlan::shotId).toList(), result.verdict());
-        requirePass(result);
+        // 解析失败已经写成失败报告：镜头与成片继续生产，整片审片会失败关闭，不在这里中止整个题材。
+        if (!REVIEW_PARSE_FAILED.equals(result.qualityType())) {
+            requirePass(result);
+        }
         return opening;
+    }
+
+    /**
+     * 开场版式闸：与全片 {@link ProductionGates#visualGate} 同判据，读 node check 的 {@code ok}
+     * 与各段 {@code errorCount}，在混音与审片前拦下裁字、遮挡这类版式错误。
+     *
+     * <p>空白格检查依赖混音后的联络表，开场不在这里判；全片 visualGate 仍会覆盖成片。
+     *
+     * @param check 开场 composition 的 node check JSON
+     * @param scope 失败定位（opening / opening round N）
+     */
+    private static void requireOpeningLayout(JsonNode check, String scope) {
+        int errors = ProductionGates.checkErrors(check);
+        boolean ok = check.path("ok").asBoolean(false);
+        if (ok && errors == 0) {
+            return;
+        }
+        var failing = new ArrayList<String>();
+        for (String section : List.of("lint", "runtime", "layout", "contrast", "craft", "audio")) {
+            int count = check.path(section).path("errorCount").asInt(0);
+            if (count > 0) {
+                failing.add(section + "=" + count);
+            }
+        }
+        throw new HeronBusinessException(409, "creative_layout_invalid",
+            scope + "：版式闸未过（check.ok=" + ok + "，errors=" + errors
+                + (failing.isEmpty() ? "" : "，" + String.join(" ", failing)) + "）");
     }
 
     private record CompletedShot(Artifact<SceneManifest> manifest, String source, List<Artifact<QualityReport>> reviews) {
@@ -628,6 +668,10 @@ final class CreativeScenes {
         log.info("creative-shot version={} shot={} attempt={} implementation={} kit_used={} authorMs={} renderMs={} qaMs={} bytes={} verdict={}",
             run.versionId(), shot.shotId(), attempt, implementation, kitUsed, (authored - started) / 1_000_000,
             (rendered - authored) / 1_000_000, (System.nanoTime() - rendered) / 1_000_000, clip.toFile().length(), reviewed.verdict());
+        if (REVIEW_PARSE_FAILED.equals(reviewed.qualityType())) {
+            // 评委侧技术故障：不消耗镜头返工预算，也不判 PASS；候选照常落盘，整片审片会失败关闭。
+            return manifest;
+        }
         if (reviewed.verdict() == Verdict.PASS) {
             return manifest;
         }
@@ -641,8 +685,17 @@ final class CreativeScenes {
 
     QualityReport finalReview(ProductionRunVo run, CreativeDirector.Plan plan, Path sheet,
                               List<DirectorVisualRework.Sample> samples) {
-        return review(run, "full-film", plan.storyboard().id(), plan, plan.storyboard().body().shots(), sheet, samples,
-            Map.of());
+        QualityReport report = review(run, "full-film", plan.storyboard().id(), plan, plan.storyboard().body().shots(),
+            sheet, samples, Map.of());
+        String failure = reviewParseFailure.get();
+        if (failure != null && report.verdict() == Verdict.PASS) {
+            // 有范围没拿到有效裁决就不能整片放行：保留分数与取样，改判 REJECT，整片闸失败关闭。
+            log.warn("整片审片通过但存在解析失败的审片报告，改为失败关闭：{}", failure);
+            return new QualityReport(report.targetId(), REVIEW_PARSE_FAILED, Verdict.REJECT, report.score(),
+                List.of(new QualityFinding(REVIEW_PARSE_FAILED, "MAJOR", failure, null, "")),
+                List.of(), report.samples(), report.dimensions());
+        }
+        return report;
     }
 
     record RepairBatch(List<Artifact<QualityReport>> reviews, int replaced) { }
@@ -662,13 +715,15 @@ final class CreativeScenes {
                 samples, 3, group.size(), 240);
             var reviewed = review(run, "shot-group", groupId, plan, group, sheet, samples, Map.of());
             extra.add(freeze("QualityReport", reviewed, ProductionGates.sha256(sheet), List.of(plan.storyboard().id())));
-            if (reviewed.verdict() == Verdict.REJECT) {
+            // 解析失败已经写成失败报告：不在这里中止，继续审其余组，整片审片会失败关闭。
+            if (reviewed.verdict() == Verdict.REJECT && !REVIEW_PARSE_FAILED.equals(reviewed.qualityType())) {
                 requirePass(reviewed);
             }
             if (reviewed.verdict() == Verdict.REPAIR) {
+                String diagnosis = reflectFeedback(run, "shot-group", reviewed, sheet);
                 for (ShotPlan shot : group) {
                     if (reviewed.repairTargets().contains(shot.shotId())
-                        && rerenderShot(run, work, shotDir, shot, plan, dataset, production, reviewed, extra)) {
+                        && rerenderShot(run, work, shotDir, shot, plan, dataset, production, reviewed, extra, diagnosis)) {
                         replaced++;
                     }
                 }
@@ -677,18 +732,49 @@ final class CreativeScenes {
         return new RepairBatch(List.copyOf(extra), replaced);
     }
 
+    /**
+     * REPAIR 进返工循环前先要一次诊断（judge 与 reflect 分开）：根因与修法方向拼进返工反馈，
+     * 让镜头 Agent 知道「为什么被判、往哪改」，而不是只看审片意见原文。
+     *
+     * <p>诊断是锦上添花，不是闸：报告不是 REPAIR、没有可定位镜头、模型调用或解析失败时
+     * 返回空串，返工退回只用审片意见——不因诊断侧故障中断或重试消耗返工预算。
+     */
+    private String reflectFeedback(ProductionRunVo run, String scope, QualityReport result, Path sheet) {
+        if (result == null || result.verdict() != Verdict.REPAIR
+            || REVIEW_PARSE_FAILED.equals(result.qualityType())) {
+            return "";
+        }
+        try {
+            QualityReviewer.Reflection diagnosis = reviewer.reflect(run, scope, result, sheet);
+            log.info("返修诊断 version={} scope={} targets={} rootCause={}", run.versionId(), scope,
+                diagnosis.targetShotIds(), diagnosis.rootCause());
+            String dimensions = diagnosis.failedDimensions().entrySet().stream()
+                .map(entry -> entry.getKey() + "：" + String.join("/", entry.getValue()))
+                .collect(java.util.stream.Collectors.joining("；"));
+            return "返修诊断（评委另一次独立分析，只指方向）：根因=" + diagnosis.rootCause()
+                + "；修法方向=" + diagnosis.repairDirection()
+                + (dimensions.isBlank() ? "" : "；失败维度=" + dimensions)
+                + "；允许改动=" + String.join("、", diagnosis.allowedFields()) + "。";
+        } catch (RuntimeException e) {
+            log.warn("返修诊断不可用，退回审片意见 scope={} version={}：{}", scope, run.versionId(), e.getMessage());
+            return "";
+        }
+    }
+
     private boolean rerenderShot(ProductionRunVo run, Path work, Path dir, ShotPlan shot, CreativeDirector.Plan plan,
                                  JsonNode dataset, Result production, QualityReport reviewed,
-                                 List<Artifact<QualityReport>> extra) throws IOException {
+                                 List<Artifact<QualityReport>> extra, String diagnosis) throws IOException {
         int index = plan.storyboard().body().shots().indexOf(shot);
         int attempt = production.scenes().get(index).body().attempt() + 1;
         String tokens = withWorld(Files.readString(dir.resolve("tokens.css")), plan, shot);
         var candidateReviews = new ArrayList<Artifact<QualityReport>>();
         Artifact<SceneManifest> manifest;
         try {
+            String feedback = "；" + ("opening".equals(reviewed.qualityType()) ? "开场" : "镜头组") + "审片意见："
+                + reviewed.findings().stream().map(QualityFinding::description).toList()
+                + (diagnosis == null || diagnosis.isBlank() ? "" : "\n" + diagnosis);
             manifest = attemptShot(run, work, dir, shot, plan, dataset, tokens, Map.of(),
-                "；" + ("opening".equals(reviewed.qualityType()) ? "开场" : "镜头组") + "审片意见："
-                    + reviewed.findings().stream().map(QualityFinding::description).toList(),
+                feedback,
                 production.sources().get(shot.shotId()), attempt, candidateReviews);
         } catch (HeronBusinessException e) {
             if (Thread.currentThread().isInterrupted()) {
@@ -747,7 +833,22 @@ final class CreativeScenes {
         } else if ("opening".equals(scope)) {
             input.put("hook", plan.direction().creative().body().hook());
         }
-        return reviewWithRetry(run, scope, target, shots, sheet, frames, JSON.writeValueAsString(input));
+        try {
+            return reviewWithRetry(run, scope, target, shots, sheet, frames, JSON.writeValueAsString(input));
+        } catch (HeronBusinessException e) {
+            if (!"creative_review_invalid".equals(e.getCode())) {
+                throw e;
+            }
+            // 评委回复解析不了是技术故障，不是镜头质量问题：不判 PASS、不烧镜头返工，
+            // 报告照记审片坐标；生产继续，整片审片按失败关闭（creative_qa 闸不放行）。
+            String detail = e.getMessage();
+            reviewParseFailure.compareAndSet(null, detail);
+            log.warn("审片结论解析失败，按失败关闭继续生产：{}", detail);
+            String evidence = sheet == null ? "" : sheet.getFileName().toString();
+            return new QualityReport(target, REVIEW_PARSE_FAILED, Verdict.REJECT, null,
+                List.of(new QualityFinding(REVIEW_PARSE_FAILED, "MAJOR", detail,
+                    "shot".equals(scope) ? target : null, evidence)), List.of(), frames, Map.of());
+        }
     }
 
     /** 开场取实际已交付的实现，不能用原分镜的 scene 字段猜测。 */
@@ -763,10 +864,13 @@ final class CreativeScenes {
 
     /** 结论解析失败重问评委的预算：三次都不合法才判审片结论无效。 */
     static final int REVIEW_RETRIES = 2;
+    /** 评委结论解析失败时的质量类型：技术类失败，不判 PASS，由整片闸失败关闭。 */
+    static final String REVIEW_PARSE_FAILED = "review_parse_failed";
 
     /**
      * 调用视觉评委并解析结论；解析失败只重问评委，不烧镜头返工预算。
      * 历史上开场审片一次 JSON 缺分隔符就中止整片、单镜一次就烧掉一次返工尝试。
+     * 预算耗尽抛 {@code creative_review_invalid}，由调用方转成 {@code review_parse_failed} 的失败报告，不中止生产。
      *
      * @param run    生产运行
      * @param scope  审片范围（shot / shot-group / opening / full-film）

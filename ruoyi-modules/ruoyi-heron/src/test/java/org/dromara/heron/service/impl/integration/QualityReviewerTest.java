@@ -1,6 +1,10 @@
 package org.dromara.heron.service.impl.integration;
 
 import com.sun.net.httpserver.HttpServer;
+import org.dromara.heron.domain.CreativeContracts.QualityFinding;
+import org.dromara.heron.domain.CreativeContracts.QualityReport;
+import org.dromara.heron.domain.CreativeContracts.ReviewFrame;
+import org.dromara.heron.domain.CreativeContracts.Verdict;
 import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.enums.ProductionBizType;
 import org.dromara.heron.service.impl.dataset.DatasetVisualFocus;
@@ -19,6 +23,7 @@ import tools.jackson.databind.json.JsonMapper;
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.net.InetSocketAddress;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -28,6 +33,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -51,6 +57,59 @@ class QualityReviewerTest {
 
         @Override
         public String chat(ProductionRunVo run, String stage, String systemPrompt, String userPrompt) {
+            return reply;
+        }
+
+        @Override
+        public String modelName() {
+            return "test-model";
+        }
+    }
+
+    /** reflect 桩模型：记录一次调用，用来断言只诊断一次、没看图时不带联络表。 */
+    private static final class ReflectModel extends OpenAiModelClient {
+        private final String reply;
+        private final boolean visionConfigured;
+        String stage;
+        String systemPrompt;
+        String userPrompt;
+        String visualModel;
+        boolean sheetAttached;
+        int calls;
+
+        ReflectModel(String reply) {
+            this(reply, false);
+        }
+
+        ReflectModel(String reply, boolean visionConfigured) {
+            super(null, null, null);
+            this.reply = reply;
+            this.visionConfigured = visionConfigured;
+        }
+
+        @Override
+        public String chat(ProductionRunVo run, String stage, String systemPrompt, String userPrompt) {
+            calls++;
+            this.stage = stage;
+            this.systemPrompt = systemPrompt;
+            this.userPrompt = userPrompt;
+            return reply;
+        }
+
+        @Override
+        public String visionReviewModel() {
+            return visionConfigured ? "vision-test" : null;
+        }
+
+        @Override
+        public String chatWithContactSheet(ProductionRunVo run, String stage, String visualModel,
+                                           String systemPrompt, String userPrompt, byte[] png) {
+            calls++;
+            this.stage = stage;
+            this.systemPrompt = systemPrompt;
+            this.userPrompt = userPrompt;
+            this.visualModel = visualModel;
+            this.sheetAttached = true;
             return reply;
         }
 
@@ -299,6 +358,85 @@ class QualityReviewerTest {
 
         assertFalse(report.path("notes").toString().contains("audio_bgm_dropped"),
             report.path("notes").toString());
+    }
+
+    @Test
+    @DisplayName("reflect 只调用一次模型，返回点名镜头、失败维度与修法方向")
+    void reflectReturnsCompactDiagnosisInOneModelCall() {
+        var model = new ReflectModel(REFLECT_REPLY);
+        var reflection = new QualityReviewer(model).reflect(run(), "shot-group", repairReport(), null);
+
+        assertEquals(List.of("s2"), reflection.targetShotIds());
+        assertEquals(List.of("visualEvent"), reflection.failedDimensions().get("s2"));
+        assertTrue(reflection.rootCause().contains("主体停在原位"), reflection.rootCause());
+        assertTrue(reflection.repairDirection().contains("GROW"), reflection.repairDirection());
+        assertEquals(List.of("actions", "composition"), reflection.allowedFields());
+        assertEquals("quality-reflect", model.stage);
+        assertEquals(1, model.calls, "reflect 只做一次模型调用");
+        assertTrue(model.userPrompt.contains("repairTargets=[s2]"), model.userPrompt);
+        assertTrue(model.userPrompt.contains("允许诊断的镜头"), model.userPrompt);
+    }
+
+    @Test
+    @DisplayName("reflect 不替评委判过：PASS 报告直接拒绝且不调模型")
+    void reflectRefusesPassReportsWithoutCallingTheModel() {
+        var model = new ReflectModel(REFLECT_REPLY);
+        var pass = new QualityReport("g2", "shot-group", Verdict.PASS, 85.0,
+            List.of(), List.of(), List.of(new ReviewFrame("s2", 12_500)),
+            Map.of("visualEvent", 85, "composition", 84, "continuity", 82, "pacing", 83));
+        assertThrows(IllegalArgumentException.class,
+            () -> new QualityReviewer(model).reflect(run(), "shot-group", pass, null));
+        assertNull(model.stage, "PASS 不该触发返修诊断");
+    }
+
+    @Test
+    void reflectRejectsDiagnosisOutsideTheNamedTargetsOrDimensions() {
+        // 点名了报告里没有的镜头。
+        assertThrows(IllegalArgumentException.class, () -> new QualityReviewer(
+            new ReflectModel(REFLECT_REPLY.replace("\"s2\"", "\"s9\"")))
+            .reflect(run(), "shot-group", repairReport(), null));
+        // 某个 target 没有 failedDimensions。
+        assertThrows(IllegalArgumentException.class, () -> new QualityReviewer(new ReflectModel("""
+            {"targetShotIds":["s2"],"failedDimensions":{},"rootCause":"根因",
+             "repairDirection":"改法","allowedFields":[]}
+            """)).reflect(run(), "shot-group", repairReport(), null));
+        // 维度不在四项之内。
+        assertThrows(IllegalArgumentException.class, () -> new QualityReviewer(
+            new ReflectModel(REFLECT_REPLY.replace("[\"visualEvent\"]", "[\"colors\"]")))
+            .reflect(run(), "shot-group", repairReport(), null));
+        // 想改证据引用等不允许动的字段。
+        assertThrows(IllegalArgumentException.class, () -> new QualityReviewer(
+            new ReflectModel(REFLECT_REPLY.replace("[\"actions\",\"composition\"]", "[\"evidenceRefs\"]")))
+            .reflect(run(), "shot-group", repairReport(), null));
+    }
+
+    @Test
+    void reflectUsesTheContactSheetWhenVisionIsConfigured(@TempDir Path work) throws Exception {
+        Path sheet = work.resolve("sheet.png");
+        Files.writeString(sheet, "png");
+        var model = new ReflectModel(REFLECT_REPLY, true);
+        var reflection = new QualityReviewer(model).reflect(run(), "shot-group", repairReport(), sheet);
+
+        assertTrue(model.sheetAttached, "配置视觉模型时应把联络表一起送去诊断");
+        assertEquals("vision-test", model.visualModel);
+        assertEquals("quality-reflect", model.stage);
+        assertEquals(List.of("s2"), reflection.targetShotIds());
+    }
+
+    private static final String REFLECT_REPLY = """
+        {"targetShotIds":["s2"],"failedDimensions":{"s2":["visualEvent"]},
+         "rootCause":"主体停在原位，没有发生能解释知识的变化",
+         "repairDirection":"在刻度推进时让主体 GROW，最后一个变化落在片尾前 1 秒",
+         "allowedFields":["actions","composition"]}
+        """;
+
+    /** 一份已判 REPAIR 的镜头组报告，供 reflect 只吃报告、不重新判。 */
+    private static QualityReport repairReport() {
+        return new QualityReport("g2", "shot-group", Verdict.REPAIR, 72.5,
+            List.of(new QualityFinding("creative_visual", "MAJOR",
+                "s2｜看到：主体停在原位｜改成：让主体发生 GROW｜保留：世界与母题", "s2", "group-2.png")),
+            List.of("s2"), List.of(new ReviewFrame("s2", 12_500)),
+            Map.of("visualEvent", 55, "composition", 82, "continuity", 81, "pacing", 76));
     }
 
     /** 带 audio_mix 闸的上下文：闸里说配乐被去掉，报告就该记一条。 */

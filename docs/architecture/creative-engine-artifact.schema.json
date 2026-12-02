@@ -51,6 +51,8 @@
       "properties": {
         "durationMs": {"$ref": "#/$defs/duration"},
         "bpm": {"type": "number", "exclusiveMinimum": 0},
+        "meter": {"enum": [2, 3, 4, null]},
+        "barStartsMs": {"type": "array", "items": {"type": "integer", "exclusiveMinimum": 0, "maximum": 90000}},
         "sections": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["label", "startMs", "endMs"]}},
         "beatAnchors": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["id", "timeMs", "strength"]}},
         "energyCurve": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["timeMs", "energy"]}}

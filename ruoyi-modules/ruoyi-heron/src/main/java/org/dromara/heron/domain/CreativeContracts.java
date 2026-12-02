@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 
 /** 创意产物的不可变边界；所有时刻均为成片坐标系内的整数毫秒。 */
@@ -23,6 +24,10 @@ public final class CreativeContracts {
     private static final double CAPTION_CHARS_PER_SECOND = 6;
     /** 分镜切点与音乐拍点的容差；超过它就不算卡在拍上。 */
     private static final int CUT_TOLERANCE_MS = 120;
+    /** 换场与小节线的容差：一帧（30fps ≈ 33.3ms，向上取 34ms）。 */
+    private static final int DOWNBEAT_TOLERANCE_MS = 34;
+    /** 字幕里的四位年份；前后不能紧邻数字，避免把更长的数字串截成年份。 */
+    private static final java.util.regex.Pattern YEAR = java.util.regex.Pattern.compile("(?<!\\d)((?:19|20)\\d{2})(?!\\d)");
     private static final java.util.regex.Pattern HEX = java.util.regex.Pattern.compile("#[0-9a-fA-F]{6}\\b");
     private static final JsonMapper JSON = JsonMapper.builder()
         .enable(MapperFeature.SORT_PROPERTIES_ALPHABETICALLY)
@@ -121,11 +126,20 @@ public final class CreativeContracts {
     /** 测量结果与音乐授权同件冻结；授权范围不可从曲名推断。 */
     public record MusicMap(String musicAssetId, String source, String license, String useScope, double bpm,
                               int durationMs, List<MusicSection> sections, List<BeatAnchor> beatAnchors,
-                              List<EnergyPoint> energyCurve) {
+                              List<EnergyPoint> energyCurve, Integer meter, List<Integer> barStartsMs) {
+        /** 旧冻结产物没有小节字段：meter 为 null、barStarts 为空，退回只有拍点的模式。 */
+        public MusicMap(String musicAssetId, String source, String license, String useScope, double bpm,
+                        int durationMs, List<MusicSection> sections, List<BeatAnchor> beatAnchors,
+                        List<EnergyPoint> energyCurve) {
+            this(musicAssetId, source, license, useScope, bpm, durationMs, sections, beatAnchors, energyCurve, null,
+                List.of());
+        }
+
         public MusicMap {
             sections = List.copyOf(sections);
             beatAnchors = List.copyOf(beatAnchors);
             energyCurve = List.copyOf(energyCurve);
+            barStartsMs = barStartsMs == null ? List.of() : List.copyOf(barStartsMs);
         }
     }
 
@@ -148,13 +162,26 @@ public final class CreativeContracts {
                               List<String> storyBeatRefs, String caption, String composition, List<VisualAction> actions,
                               String cameraMove, String transitionOut, List<SoundCuePlan> soundCues,
                               List<String> recipeRefs, List<String> assetRefs, String world, CreativeSceneSpec scene,
-                              List<String> motifRefs) {
+                              List<String> motifRefs, String visualMethod) {
+        /** 本镜画法：六种讲解画法或停住/回场/合体之一；旧冻结产物没有该字段，保持 null 不判死。 */
+        public static final Set<String> VISUAL_METHODS = Set.of(
+            "亲自试", "照着句子画", "当场做一遍", "并排比", "摆到一张图上", "只上字", "停住", "回场", "合体");
+
+        public ShotPlan(String shotId, int startMs, int endMs, String narrativePurpose, List<String> evidenceRefs,
+                        List<String> storyBeatRefs, String caption, String composition, List<VisualAction> actions,
+                        String cameraMove, String transitionOut, List<SoundCuePlan> soundCues,
+                        List<String> recipeRefs, List<String> assetRefs, String world, CreativeSceneSpec scene,
+                        List<String> motifRefs) {
+            this(shotId, startMs, endMs, narrativePurpose, evidenceRefs, storyBeatRefs, caption, composition, actions,
+                cameraMove, transitionOut, soundCues, recipeRefs, assetRefs, world, scene, motifRefs, null);
+        }
+
         public ShotPlan(String shotId, int startMs, int endMs, String narrativePurpose, List<String> evidenceRefs,
                         List<String> storyBeatRefs, String caption, String composition, List<VisualAction> actions,
                         String cameraMove, String transitionOut, List<SoundCuePlan> soundCues,
                         List<String> recipeRefs, List<String> assetRefs, String world) {
             this(shotId, startMs, endMs, narrativePurpose, evidenceRefs, storyBeatRefs, caption, composition, actions,
-                cameraMove, transitionOut, soundCues, recipeRefs, assetRefs, world, null, List.of());
+                cameraMove, transitionOut, soundCues, recipeRefs, assetRefs, world, null, List.of(), null);
         }
 
         /** 旧 16 参写法（末位场景，无母题引用）保留给既有调用点；母题引用取空。 */
@@ -163,7 +190,7 @@ public final class CreativeContracts {
                         String cameraMove, String transitionOut, List<SoundCuePlan> soundCues,
                         List<String> recipeRefs, List<String> assetRefs, String world, CreativeSceneSpec scene) {
             this(shotId, startMs, endMs, narrativePurpose, evidenceRefs, storyBeatRefs, caption, composition, actions,
-                cameraMove, transitionOut, soundCues, recipeRefs, assetRefs, world, scene, List.of());
+                cameraMove, transitionOut, soundCues, recipeRefs, assetRefs, world, scene, List.of(), null);
         }
 
         public ShotPlan {
@@ -176,10 +203,11 @@ public final class CreativeContracts {
             motifRefs = motifRefs == null ? List.of() : List.copyOf(motifRefs);
         }
 
-        /** 只替换声明式场景，其余字段（含母题引用）原样保留。 */
+        /** 只替换声明式场景，其余字段（含母题引用与画法）原样保留。 */
         public ShotPlan withScene(CreativeSceneSpec replaced) {
             return new ShotPlan(shotId, startMs, endMs, narrativePurpose, evidenceRefs, storyBeatRefs, caption, composition,
-                actions, cameraMove, transitionOut, soundCues, recipeRefs, assetRefs, world, replaced, motifRefs);
+                actions, cameraMove, transitionOut, soundCues, recipeRefs, assetRefs, world, replaced, motifRefs,
+                visualMethod);
         }
     }
 
@@ -249,6 +277,14 @@ public final class CreativeContracts {
                                 Storyboard storyboard) {
         validateKnowledge(knowledge);
         var facts = index(knowledge.facts(), Fact::id, "KnowledgeBrief.facts");
+        // 字幕里的年份必须能在冻结知识里找到出处；只查年份，其他数字仍由证据引用和审片负责。
+        List<String> knownTexts = new ArrayList<>(List.of(knowledge.topic(), knowledge.coreQuestion(), knowledge.coreThesis()));
+        knowledge.facts().forEach(fact -> knownTexts.add(fact.statement()));
+        knowledge.evidence().forEach(item -> {
+            knownTexts.add(item.source());
+            knownTexts.add(item.excerpt());
+        });
+        String frozenKnowledge = String.join("\n", knownTexts);
         var story = index(brief.storyBeats(), StoryBeat::id, "CreativeBrief.storyBeats");
         require(text(brief.hook()) && text(brief.revelation()) && text(brief.narrativeStrategy()) && text(brief.visualMetaphor())
             && text(brief.endingIdea()), "CreativeBrief: 缺少开场、揭示、叙事、母题或结尾");
@@ -264,6 +300,15 @@ public final class CreativeContracts {
         require(duration >= 60_000 && duration <= 90_000 && duration == music.durationMs(), "MusicMap: 音乐与成片时长不一致或不在 60–90 秒");
         require(text(music.musicAssetId()) && text(music.source()) && text(music.license()) && text(music.useScope())
             && Double.isFinite(music.bpm()) && music.bpm() > 0, "MusicMap: 缺少音乐来源、使用范围或实测节拍");
+        require(music.meter() == null || music.meter() == 2 || music.meter() == 3 || music.meter() == 4,
+            "MusicMap: meter 必须是 2、3 或 4");
+        // 小节线只声明 downbeat 时刻；间距由分析端保证，契约不设死间距，避免误杀真实音频。
+        int previousBar = 0;
+        for (int barStart : music.barStartsMs()) {
+            require(barStart > previousBar && barStart < duration,
+                "MusicMap: 小节线必须严格升序且落在成片区间内（" + barStart + "ms）");
+            previousBar = barStart;
+        }
         int sectionEnd = 0;
         for (MusicSection section : music.sections()) {
             require(text(section.label()) && section.startMs() == sectionEnd && section.endMs() > sectionEnd
@@ -296,10 +341,18 @@ public final class CreativeContracts {
             require(shot.startMs() == end && shot.endMs() > end && shot.endMs() <= duration, where + ": 镜头时间轴断裂或越界");
             // 逐字段报错：合并成一句「内容不完整」时，模型重试也不知道该补哪个字段。
             require(text(shot.narrativePurpose()), where + ": 缺少叙事目的");
+            // 新分镜要声明画法；旧冻结产物没有该字段（null）不判死，只校验填了的。
+            require(shot.visualMethod() == null || ShotPlan.VISUAL_METHODS.contains(shot.visualMethod()),
+                where + ": visualMethod 不在六种画法或停住/回场/合体之内");
             require(worlds.containsKey(shot.world()), where + ": 引用了未声明的色彩世界 " + shot.world());
             require(text(shot.caption()), where + ": 缺少字幕");
             require(shot.caption().length() <= 80 && shot.caption().chars().noneMatch(Character::isISOControl)
                 && !shot.caption().contains("-->"), where + ": 字幕超长或含非法字符");
+            var year = YEAR.matcher(shot.caption());
+            while (year.find()) {
+                require(frozenKnowledge.contains(year.group(1)),
+                    where + ": 字幕年份 " + year.group(1) + " 未出现在冻结的主题、事实或证据里");
+            }
             require(text(shot.composition()), where + ": 缺少构图");
             require(text(shot.cameraMove()), where + ": 缺少运镜");
             require(text(shot.transitionOut()), where + ": 缺少转场");
@@ -339,6 +392,17 @@ public final class CreativeContracts {
         require(end == duration, "Storyboard: 镜头未覆盖全片，末镜 "
             + storyboard.shots().getLast().shotId() + " 的 endMs=" + end + "，必须等于成片时长 " + duration
             + "（还不足 " + (duration - end) + "ms），请把末镜 endMs 改为 " + duration + " 或补一镜接到 " + duration);
+        // 每个被引用的叙事拍至少一镜要有事实落点：整片有引用不等于每一拍都讲到了。
+        Map<String, List<String>> beatShots = new HashMap<>();
+        Map<String, Boolean> beatAnchored = new HashMap<>();
+        for (ShotPlan shot : storyboard.shots()) {
+            for (String beat : shot.storyBeatRefs()) {
+                beatShots.computeIfAbsent(beat, key -> new ArrayList<>()).add(shot.shotId());
+                beatAnchored.merge(beat, !shot.evidenceRefs().isEmpty(), (left, right) -> left || right);
+            }
+        }
+        beatShots.forEach((beat, shotIds) -> require(beatAnchored.get(beat),
+            "叙事拍 " + beat + " 没有事实落点：引用它的镜头 " + shotIds + " 都没有 evidenceRefs"));
         // 世界要成段：同一世界连续覆盖至少两镜，观众才读到「换场」而不是「换色」。
         // 三镜以下构不成段落，只校验引用合法，不然短片和回归夹具都会被这条卡死。
         if (storyboard.shots().size() >= 4) {
@@ -377,6 +441,27 @@ public final class CreativeContracts {
         }
         require(cuts <= 0 || aligned * 2 >= cuts,
             "Storyboard: 过半镜头切点未落在音乐拍点（" + aligned + "/" + cuts + "）");
+        // 小节线非空时，每个世界第一次换场都要落在 downbeat 一帧以内；旧件没有小节线就跳过。
+        if (!music.barStartsMs().isEmpty()) {
+            Map<String, Boolean> seenWorlds = new HashMap<>();
+            for (ShotPlan shot : storyboard.shots()) {
+                if (seenWorlds.putIfAbsent(shot.world(), Boolean.TRUE) != null || shot.startMs() == 0) {
+                    continue; // 世界已经出现过，或首镜本身就是开场，不算换场
+                }
+                int nearestBar = -1;
+                int nearestDrift = Integer.MAX_VALUE;
+                for (int barStart : music.barStartsMs()) {
+                    int drift = Math.abs(barStart - shot.startMs());
+                    if (drift < nearestDrift) {
+                        nearestDrift = drift;
+                        nearestBar = barStart;
+                    }
+                }
+                require(nearestDrift <= DOWNBEAT_TOLERANCE_MS,
+                    "Storyboard." + shot.shotId() + ": 世界 " + shot.world() + " 的首次换场未落在小节线上（startMs="
+                        + shot.startMs() + "，最近小节线 " + nearestBar + "ms，偏差 " + nearestDrift + "ms）");
+            }
+        }
         require(cited, "Storyboard: 全片没有任何事实引用");
     }
 

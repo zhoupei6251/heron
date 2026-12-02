@@ -17,6 +17,9 @@ final class CreativeReview {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final int FPS = VideoSpec.VERTICAL_NO_VOICE.fps();
     private static final List<String> DIMENSIONS = List.of("visualEvent", "composition", "continuity", "pacing");
+    /** C6 意见行分隔符：提示词要求全角，解析时兼容模型常用的半角竖线。 */
+    private static final java.util.regex.Pattern FINDING_SEPARATOR =
+        java.util.regex.Pattern.compile("[｜|]");
 
     private CreativeReview() { }
 
@@ -91,22 +94,39 @@ final class CreativeReview {
             ? strings(node, "repairTargets").stream().distinct().toList() : List.<String>of();
         var shotIds = shots.stream().map(ShotPlan::shotId).toList();
         if (targets.isEmpty() && verdict == Verdict.REPAIR && "opening".equals(scope) && !issues.isEmpty()) {
-            var mentioned = shotIds.stream()
-                .filter(id -> java.util.regex.Pattern.compile("\\b" + java.util.regex.Pattern.quote(id) + "\\b")
-                    .matcher(String.join("\n", issues)).find())
-                .toList();
-            if (!mentioned.isEmpty()) {
-                targets = mentioned;
+            // C6 行格式的意见直接取行首 shotId；正文里提到的其他镜头（如「按 s1 复刻」）不算返工目标。
+            var leading = issues.stream()
+                .map(finding -> FINDING_SEPARATOR.split(finding, 2)[0].strip())
+                .filter(shotIds::contains).distinct().toList();
+            if (!leading.isEmpty()) {
+                targets = leading;
+            } else {
+                var mentionedText = String.join("\n", issues) + "\n" + String.join("\n", hard);
+                var mentioned = shotIds.stream()
+                    .filter(id -> java.util.regex.Pattern.compile("\\b" + java.util.regex.Pattern.quote(id) + "\\b")
+                        .matcher(mentionedText).find())
+                    .toList();
+                if (!mentioned.isEmpty()) {
+                    targets = mentioned;
+                }
             }
         }
         // 连续性与节奏是整片层面的判断，单镜只反映镜内，门槛放到 60；视觉事件与构图仍要 70。
         int minimum = "shot".equals(scope) ? 60 : 70;
+        // C6：REPAIR 的意见必须能落到镜头，并写清看到/改成。不合格式按解析失败处理，
+        // 交给调用方重问评委，不静默当成 PASS，也不把一条还能返工的结论整份作废。
+        if (verdict == Verdict.REPAIR) {
+            var sampleIds = frames == null ? List.<String>of()
+                : frames.stream().map(ReviewFrame::shotId).distinct().toList();
+            requireRepairFindings(issues, targets, sampleIds, shotIds, scope, target);
+        }
         boolean belowThreshold = score < 80 || dimensions.get("visualEvent") < 70 || dimensions.get("composition") < 70
             || dimensions.values().stream().anyMatch(value -> value < minimum);
         if (!shotIds.containsAll(targets)
             || (verdict == Verdict.PASS && (belowThreshold || !hard.isEmpty() || !targets.isEmpty()))
             || (verdict != Verdict.PASS && hard.isEmpty() && issues.isEmpty())
-            || (verdict == Verdict.REPAIR && "shot-group".equals(scope) && targets.isEmpty())) {
+            || (verdict == Verdict.REPAIR && ("shot-group".equals(scope) || "opening".equals(scope))
+                && targets.isEmpty())) {
             throw new IllegalArgumentException("裁决、维度分数或返工目标不一致");
         }
         String shotId = "shot".equals(scope) ? target : targets.size() == 1 ? targets.getFirst() : null;
@@ -115,6 +135,37 @@ final class CreativeReview {
         addFindings(findings, issues, "creative_visual", verdict == Verdict.PASS ? "MINOR" : "MAJOR", shotId, sheet);
         return new QualityReport(target, scope, verdict, score, findings,
             verdict == Verdict.REPAIR && "shot".equals(scope) ? List.of(target) : targets, frames, dimensions);
+    }
+
+    /**
+     * REPAIR 的每条 finding 必须是 {@code shotId｜看到：…｜改成：…｜保留：…}。
+     *
+     * <p>解析层只校验 findings 里可机器判断的部分：镜头定位、分隔符、看到/改成；保留项由提示词约束。
+     * hard 条目按提示词写同样的行，但解析层不卡 hard：历史硬伤常是整片级判断，卡死会把还能返工的结论整份作废。
+     * 有 samples 时定位必须落在 targets 或 samples 的 shotId 上；没有 samples 时用本范围的 shotIds 兜底，
+     * 仍要求单行 shotId 与看到/改成，避免把缺少取样信息的结论整份作废。
+     */
+    private static void requireRepairFindings(List<String> findings, List<String> targets, List<String> sampleIds,
+                                               List<String> shotIds, String scope, String target) {
+        boolean hasSamples = !sampleIds.isEmpty();
+        List<String> known = new ArrayList<>(targets);
+        known.addAll(hasSamples ? sampleIds : shotIds);
+        if ("shot".equals(scope)) {
+            known.add(target);
+        }
+        for (String finding : findings) {
+            String[] parts = FINDING_SEPARATOR.split(finding, 2);
+            String shotId = parts.length == 2 ? parts[0].strip() : "";
+            if (shotId.isEmpty() || finding.contains("\n")) {
+                throw new IllegalArgumentException("REPAIR 意见不是单行 shotId｜看到｜改成｜保留 格式：" + finding);
+            }
+            if (!known.contains(shotId)) {
+                throw new IllegalArgumentException("REPAIR 意见的镜头不在本范围 targets 或 samples 里：" + finding);
+            }
+            if (!finding.contains("看到") || !finding.contains("改成")) {
+                throw new IllegalArgumentException("REPAIR 意见缺少「看到/改成」：" + finding);
+            }
+        }
     }
 
     private static List<String> strings(JsonNode root, String field) {

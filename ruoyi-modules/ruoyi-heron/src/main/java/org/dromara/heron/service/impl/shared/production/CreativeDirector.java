@@ -44,6 +44,8 @@ final class CreativeDirector {
         drawing 只写形状、材质和相对比例（如「扁长矩形，贴下缘」「圆形，直径约为梁长的八分之一」），
         不写像素、精确数值或数量（如 1px、8:1、5–7 块、2–4°）——镜头按几何绘制，逐像素复现不了。
         states 给 2–4 个简单状态名（如 悬念→机制），镜头间只变状态不变画法；每个母题至少被两个镜头引用。
+        折纸/对折类母题只允许声明「层数与厚度随折次翻倍（1→2→4）、可见长度逐次减半」，
+        禁止写「每次对折后长度翻倍」这类与折叠几何矛盾的画法——真跑里这种母题会让审片器按错规则判漂移，镜头怎么画都过不了。
         视觉隐喻要能被几何图形演出来：用比例、层叠、路径、粒子、光表达关系，
         不要把“手捏纸对折”“人脸”“实物特写”这类写实画面当主视觉，画不出来只会变成静态配图。
         只输出 JSON 对象：artDirection, visualMotifs（字符串数组）, palette（背景、前景、强调三个 #RRGGBB），
@@ -63,10 +65,13 @@ final class CreativeDirector {
         同一世界的镜头要连成段，至少连续两镜同属一个世界。
         每镜还要指定 motifRefs（本镜出现的母题 id，取自 visual.motifs）：visual 声明的每个母题
         至少被两个镜头引用；同一母题在各镜中画法不变，只按 states 演出不同状态。
+        每镜必须声明 visualMethod：亲自试、照着句子画、当场做一遍、并排比、摆到一张图上、只上字、停住、回场、合体之一。
+        六种画法说的是这一句怎么让观众懂：「提问/命名/结论」用只上字或停住，不要另起新主体；
+        讲方法或因果用当场做一遍；比较用并排比。
         只输出 JSON 数组：各镜头含 shotId（s1 等独立标识）、startMs、endMs、
         narrativePurpose、evidenceRefs（Fact.id）、storyBeatRefs（StoryBeat.id）、caption、composition、actions（每项
         timeMs/description/beatAnchorRef，可无 beatAnchorRef）、cameraMove、transitionOut、soundCues（每项
-        timeMs/assetRef）、recipeRefs、assetRefs、world、motifRefs（字符串数组，可为空）。每个镜头以上字段必须给全，缺一个整片退回。
+        timeMs/assetRef）、recipeRefs、assetRefs、world、motifRefs（字符串数组，可为空）、visualMethod（画法名）。每个镜头以上字段必须给全，缺一个整片退回。
         transitionOut 用 cut、wipe、dip 之一：cut 用于节拍冲击或构图匹配，wipe 用于相同方向的空间推进，
         dip 用于情绪或世界的段落转换。至少一半分镜边界用 cut。最后一镜用 cut。
         每镜安排一个可见的视觉事件，写明主体的初始状态、改变它的动作和结果；第一个动作必须在镜头前 40% 内开始，
@@ -74,12 +79,16 @@ final class CreativeDirector {
         幅度至少占主体的 10%；节拍点闪烁、标签换字、纯光效微动只是伴奏，不能算这个动作。
         最后一个动作落在片尾前 1 秒内，避免大段静止。粒子或光线要承担可辨识的作用，
         如显出流向、形状或转折。让相同母题在不同景别、尺度或位置中变化，别连续用同一画面换字。
+        遮住字幕仍要讲得清：composition 写日常能叫出名字的主体，actions 的动词必须是字幕里的那个动作或其直接后果
+        （折、叠、越过、分开），不能只写发光、漂浮或换色。提问、命名、下结论的镜头不要换一套新主体，
+        把上一镜的状态停住即可，但仍要有一处可见的停留或回场，避免整段静止。
         字段名必须逐字一致，示例：
         [{"shotId":"s1","startMs":0,"endMs":4200,"narrativePurpose":"先让观众猜结果",
         "evidenceRefs":["f1"],"storyBeatRefs":["b1"],"caption":"一张纸对折一次，厚度翻倍",
         "composition":"纸张居中，右侧留出对比标尺","actions":[{"timeMs":500,"description":"纸张对折",
         "beatAnchorRef":"a1"}],"cameraMove":"缓慢推近","transitionOut":"cut",
-        "soundCues":[{"timeMs":3200,"assetRef":"whoosh"}],"recipeRefs":[],"assetRefs":[],"world":"w1","motifRefs":["m1"]}]
+        "soundCues":[{"timeMs":3200,"assetRef":"whoosh"}],"recipeRefs":[],"assetRefs":[],"world":"w1","motifRefs":["m1"],
+        "visualMethod":"照着句子画"}]
         只引用输入明确提供的素材和技法标识，不使用的数组给 []。
         """;
 
@@ -124,9 +133,29 @@ final class CreativeDirector {
         validateKnowledge(knowledge);
         var frozen = freeze("KnowledgeBrief", knowledge, run.inputJson(), List.of());
         String input = JSON.writeValueAsString(knowledge);
-        CreativeBrief brief = parse("creative-narrative", model.chat(run, "creative-narrative", NARRATIVE, input), CreativeBrief.class);
-        if (brief.durationMs() < 60_000 || brief.durationMs() > 90_000 || brief.storyBeats().isEmpty()) {
-            throw new HeronBusinessException(409, "creative_contract_invalid", "creative-narrative：时长不在 60–90 秒或缺少叙事拍");
+        // 叙事方案是下游一切冻结产物的起点；真跑里模型偶发漏字段（2026-12-02 数学题材第二次真跑即命中），
+        // 与视觉/分镜一致：带错误回灌重试一次，不让一次 JSON 残缺报废整条题材。
+        CreativeBrief brief = null;
+        for (int attempt = 1; attempt <= 2; attempt++) {
+            try {
+                brief = parse("creative-narrative", model.chat(run, "creative-narrative", NARRATIVE, input), CreativeBrief.class);
+                boolean complete = java.util.stream.Stream.of(brief.hook(), brief.revelation(), brief.narrativeStrategy(),
+                    brief.visualMetaphor(), brief.endingIdea()).allMatch(value -> value != null && !value.isBlank());
+                if (!complete || brief.durationMs() < 60_000 || brief.durationMs() > 90_000 || brief.storyBeats().isEmpty()) {
+                    throw new HeronBusinessException(409, "creative_contract_invalid",
+                        "creative-narrative：缺少开场/揭示/叙事/母题/结尾，或时长不在 60–90 秒、缺叙事拍");
+                }
+                break;
+            } catch (HeronBusinessException e) {
+                if (attempt == 2) {
+                    throw e;
+                }
+                log.warn("叙事方案未过校验，带错误重试一次：{}", e.getMessage());
+                input = JSON.writeValueAsString(knowledge) + "\n上一次叙事方案未过校验，必须修正：" + e.getMessage();
+            }
+        }
+        if (brief == null) {
+            throw new HeronBusinessException(409, "creative_contract_invalid", "creative-narrative：两次尝试都没有产出叙事方案");
         }
         return new Direction(frozen, freeze("CreativeBrief", brief, modelInput(NARRATIVE, input), List.of(frozen.id())));
     }
@@ -386,7 +415,7 @@ final class CreativeDirector {
             sanitized.add(new ShotPlan(shot.shotId(), shot.startMs(), shot.endMs(), shot.narrativePurpose(), shot.evidenceRefs(),
                 shot.storyBeatRefs(), caption, shot.composition(), actions,
                 shot.cameraMove(), shot.transitionOut(), normalizeCues(shot, keptCues), keptRecipes, keptAssets, shot.world(),
-                shot.scene(), shot.motifRefs()));
+                shot.scene(), shot.motifRefs(), shot.visualMethod()));
         }
         return sanitized;
     }

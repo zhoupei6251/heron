@@ -191,6 +191,133 @@ class CreativeContractsTest {
         assertTrue(error.getMessage().contains("s2"), error.getMessage());
     }
 
+    @Test
+    void acceptsDeclaredVisualMethodAndKeepsOldPlansWithoutOneValid() {
+        // 旧冻结产物没有 visualMethod（helper 默认 null），仍然通过；新分镜声明六种画法之一也通过。
+        validate(KNOWLEDGE, BRIEF, VISUAL, MUSIC, new Storyboard(VideoSpec.VERTICAL_NO_VOICE,
+            List.of(shot("s1", 0, 22_000, "f1", "a1"), withVisualMethod(shot("s2", 22_000, 60_000, "f1", null), "当场做一遍"))));
+    }
+
+    @Test
+    void refusesVisualMethodOutsideTheSixDrawingModes() {
+        var error = assertThrows(HeronBusinessException.class,
+            () -> validate(KNOWLEDGE, BRIEF, VISUAL, MUSIC, new Storyboard(VideoSpec.VERTICAL_NO_VOICE,
+                List.of(shot("s1", 0, 22_000, "f1", "a1"), withVisualMethod(shot("s2", 22_000, 60_000, "f1", null), "配图")))));
+        assertTrue(error.getMessage().contains("visualMethod"), error.getMessage());
+    }
+
+    @Test
+    void refusesStoryBeatWithoutAnyEvidenceAnchor() {
+        // 整片有事实引用还不够：被引用的叙事拍至少要有一镜落成事实。
+        // 两镜都引用 b1、都没有 evidenceRefs；5 参 shot() helper 的 storyBeatRefs 固定为 b1，不能用在这里。
+        var shots = List.of(beatShot("s1", 0, 9_000, null, "b1"), beatShot("s2", 9_000, 60_000, null, "b1"));
+        var error = assertThrows(HeronBusinessException.class,
+            () -> validate(KNOWLEDGE, BRIEF, VISUAL, MUSIC, new Storyboard(VideoSpec.VERTICAL_NO_VOICE, shots)));
+        assertTrue(error.getMessage().contains("b1"), error.getMessage());
+        assertTrue(error.getMessage().contains("s1"), error.getMessage());
+    }
+
+    @Test
+    void acceptsStoryBeatWhenOneReferencingShotCitesEvidence() {
+        var shots = List.of(beatShot("s1", 0, 9_000, null, "b1"), beatShot("s2", 9_000, 60_000, "f1", "b1"));
+        validate(KNOWLEDGE, BRIEF, VISUAL, MUSIC, new Storyboard(VideoSpec.VERTICAL_NO_VOICE, shots));
+    }
+
+    @Test
+    void refusesCaptionYearThatIsNotInFrozenKnowledge() {
+        var shots = List.of(shot("s1", 0, 22_000, "f1", "a1", "2026 年收益重新投入"),
+            shot("s2", 22_000, 60_000, "f1", null));
+        var error = assertThrows(HeronBusinessException.class,
+            () -> validate(KNOWLEDGE, BRIEF, VISUAL, MUSIC, new Storyboard(VideoSpec.VERTICAL_NO_VOICE, shots)));
+        assertTrue(error.getMessage().contains("s1"), error.getMessage());
+        assertTrue(error.getMessage().contains("2026"), error.getMessage());
+    }
+
+    @Test
+    void acceptsCaptionYearPresentInFrozenKnowledge() {
+        var knowledge = new KnowledgeBrief("复利", "何为复利？", "收益重新投入",
+            List.of(new Fact("f1", "2026 年收益重新投入本金", List.of("e1"))),
+            List.of(new Evidence("e1", "https://example.org/compound", "2026 年每期收益重新投入本金")), List.of());
+        var shots = List.of(shot("s1", 0, 22_000, "f1", "a1", "2026 年收益重新投入"),
+            shot("s2", 22_000, 60_000, "f1", null));
+        validate(knowledge, BRIEF, VISUAL, MUSIC, new Storyboard(VideoSpec.VERTICAL_NO_VOICE, shots));
+    }
+
+    @Test
+    void acceptsBarGridThatLandsWorldChangesOnDownbeats() {
+        var shots = List.of(inWorld("s1", 0, 9_000, "w1"), inWorld("s2", 9_000, 22_000, "w1"),
+            inWorld("s3", 22_000, 40_000, "w2"), inWorld("s4", 40_000, 60_000, "w2"));
+        validate(KNOWLEDGE, BRIEF, VISUAL, grid(4, List.of(10_000, 22_000)),
+            new Storyboard(VideoSpec.VERTICAL_NO_VOICE, shots));
+    }
+
+    @Test
+    void refusesWorldChangeThatMissesTheBarGrid() {
+        var shots = List.of(inWorld("s1", 0, 9_000, "w1"), inWorld("s2", 9_000, 22_000, "w1"),
+            inWorld("s3", 22_000, 40_000, "w2"), inWorld("s4", 40_000, 60_000, "w2"));
+        var error = assertThrows(HeronBusinessException.class,
+            () -> validate(KNOWLEDGE, BRIEF, VISUAL, grid(4, List.of(9_000, 10_000)),
+                new Storyboard(VideoSpec.VERTICAL_NO_VOICE, shots)));
+        assertTrue(error.getMessage().contains("s3"), error.getMessage());
+        assertTrue(error.getMessage().contains("小节线"), error.getMessage());
+    }
+
+    @Test
+    void refusesMeterOutsideTwoThreeFour() {
+        var error = assertThrows(HeronBusinessException.class,
+            () -> validate(KNOWLEDGE, BRIEF, VISUAL, grid(5, List.of(10_000)),
+                new Storyboard(VideoSpec.VERTICAL_NO_VOICE, List.of(shot("s1", 0, 22_000, "f1", "a1"),
+                    shot("s2", 22_000, 60_000, "f1", null)))));
+        assertTrue(error.getMessage().contains("meter"), error.getMessage());
+    }
+
+    @Test
+    void refusesBarGridThatIsNotStrictlyAscendingOrInsideTheFilm() {
+        invalidMusic(grid(4, List.of(22_000, 10_000)));
+        invalidMusic(grid(4, List.of(0, 10_000)));
+        invalidMusic(grid(4, List.of(10_000, 60_000)));
+    }
+
+    @Test
+    void legacyMusicMapWithoutGridFieldsReadsBackEmpty() {
+        // 旧冻结产物没有 meter/barStartsMs：读回 meter=null、barStarts=[]，校验跳过小节规则。
+        var musicNode = (tools.jackson.databind.node.ObjectNode) JSON.readTree(JSON.writeValueAsString(MUSIC));
+        musicNode.remove("meter");
+        musicNode.remove("barStartsMs");
+        var music = JSON.treeToValue(musicNode, MusicMap.class);
+        assertNull(music.meter());
+        assertTrue(music.barStartsMs().isEmpty());
+        validate(KNOWLEDGE, BRIEF, VISUAL, music, new Storyboard(VideoSpec.VERTICAL_NO_VOICE,
+            List.of(shot("s1", 0, 22_000, "f1", "a1"), shot("s2", 22_000, 60_000, "f1", null))));
+    }
+
+    private static MusicMap grid(Integer meter, List<Integer> barStartsMs) {
+        return new MusicMap("test-track", "local:test-track", "CC0-1.0", "preview+publish", 120, 60_000,
+            List.of(new MusicSection("intro", 0, 10_000), new MusicSection("build", 10_000, 60_000)),
+            List.of(new BeatAnchor("a1", 500, .8), new BeatAnchor("a3", 9_000, .7),
+                new BeatAnchor("a2", 10_500, .9), new BeatAnchor("a4", 22_000, .6)),
+            List.of(new EnergyPoint(0, .4)), meter, barStartsMs);
+    }
+
+    private static void invalidMusic(MusicMap music) {
+        assertThrows(HeronBusinessException.class,
+            () -> validate(KNOWLEDGE, BRIEF, VISUAL, music, new Storyboard(VideoSpec.VERTICAL_NO_VOICE,
+                List.of(shot("s1", 0, 22_000, "f1", "a1"), shot("s2", 22_000, 60_000, "f1", null)))));
+    }
+
+    private static ShotPlan beatShot(String id, int start, int end, String fact, String beat) {
+        return new ShotPlan(id, start, end, "理解累积", fact == null ? List.of() : List.of(fact), List.of(beat),
+            "收益也会生利息", "雪球在坡中间", List.of(new VisualAction(start, "雪球变大", null)), "拉远", "match cut",
+            List.of(), List.of(), List.of(), "w1");
+    }
+
+    private static ShotPlan withVisualMethod(ShotPlan shot, String method) {
+        return new ShotPlan(shot.shotId(), shot.startMs(), shot.endMs(), shot.narrativePurpose(), shot.evidenceRefs(),
+            shot.storyBeatRefs(), shot.caption(), shot.composition(), shot.actions(), shot.cameraMove(),
+            shot.transitionOut(), shot.soundCues(), shot.recipeRefs(), shot.assetRefs(), shot.world(), shot.scene(),
+            shot.motifRefs(), method);
+    }
+
     private static void invalid(List<ShotPlan> shots) {
         assertThrows(HeronBusinessException.class,
             () -> validate(KNOWLEDGE, BRIEF, VISUAL, MUSIC, new Storyboard(VideoSpec.VERTICAL_NO_VOICE, shots)));

@@ -97,7 +97,7 @@ class CreativeReviewTest {
             """;
         String valid = """
             {"verdict":"REPAIR","dimensions":{"visualEvent":55,"composition":82,"continuity":81,"pacing":76},
-            "hard":[],"findings":["主体过小"],"repairTargets":[]}
+            "hard":[],"findings":["s1｜看到：主体缩在大片空处｜改成：放大到画面一半｜保留：世界色板"]}
             """;
         var reviewer = org.mockito.Mockito.mock(org.dromara.heron.service.impl.shared.quality.QualityReviewer.class);
         org.mockito.Mockito.when(reviewer.reviewCreativeFrames(org.mockito.ArgumentMatchers.any(),
@@ -133,18 +133,20 @@ class CreativeReviewTest {
     @Test
     void openingRepairWithoutTargetsDerivesThemFromFindingText() {
         // 10 轮回放实测：评委给 REPAIR 只写意见不点名镜头，返工循环直接中止。
-        // 意见里写了 s10 时不能误匹配成 s1（镜头号是前缀关系）。
+        // 意见里写了 s10 时不能误匹配成 s1（镜头号是前缀关系）；行格式的首个 shotId 直接进 targets。
         var shots = List.of(shot("s1", 0, 4_000), shot("s10", 4_000, 8_000));
         var frames = List.of(new ReviewFrame("s1", 1_000));
         String both = """
             {"verdict":"REPAIR","dimensions":{"visualEvent":60,"composition":82,"continuity":81,"pacing":76},
-            "hard":[],"findings":["s1 沙流几乎不变，s10 轮廓漂移"]}
+            "hard":[],"findings":[
+              "s1｜看到：沙流几乎不变｜改成：让沙流持续推进｜保留：世界与母题",
+              "s10｜看到：轮廓漂移｜改成：按 s1 的母题画法复刻｜保留：世界与动作时序"]}
             """;
         assertEquals(List.of("s1", "s10"), CreativeReview
             .parse("opening", "opening", shots, Path.of("opening.png"), frames, both).repairTargets());
         String onlyTen = """
             {"verdict":"REPAIR","dimensions":{"visualEvent":60,"composition":82,"continuity":81,"pacing":76},
-            "hard":[],"findings":["s10 轮廓漂移"]}
+            "hard":[],"findings":["s10｜看到：轮廓漂移｜改成：按 s1 的母题画法复刻｜保留：世界与动作时序"]}
             """;
         assertEquals(List.of("s10"), CreativeReview
             .parse("opening", "opening", shots, Path.of("opening.png"), frames, onlyTen).repairTargets());
@@ -155,7 +157,7 @@ class CreativeReviewTest {
         var shots = List.of(shot("s2", 6000, 10_000), shot("s3", 10_000, 15_000));
         String response = """
             {"verdict":"REPAIR","dimensions":{"visualEvent":55,"composition":82,"continuity":81,"pacing":76},
-            "hard":[],"findings":["s3 的主体一直在原位，改为分裂动作"],"repairTargets":["s3"]}
+            "hard":[],"findings":["s3｜看到：主体一直在原位｜改成：做分裂动作｜保留：世界与母题"],"repairTargets":["s3"]}
             """;
         var frames = List.of(new ReviewFrame("s2", 8000), new ReviewFrame("s3", 12_500));
         var report = CreativeReview.parse("shot-group", "g2", shots, Path.of("group-2.png"), frames, response);
@@ -166,6 +168,51 @@ class CreativeReviewTest {
             Path.of("group-2.png"), frames, response.replace("[\"s3\"]", "[\"s1\"]")));
         assertThrows(IllegalArgumentException.class, () -> CreativeReview.parse("shot-group", "g2", shots,
             Path.of("group-2.png"), frames, response.replace("REPAIR", "PASS")));
+    }
+
+    @Test
+    void repairFindingMustBeALocatableSingleLineWithSeenAndFix() {
+        var shots = List.of(shot("s2", 6000, 10_000), shot("s3", 10_000, 15_000));
+        var frames = List.of(new ReviewFrame("s2", 8_000), new ReviewFrame("s3", 12_500));
+        String good = """
+            {"verdict":"REPAIR","dimensions":{"visualEvent":55,"composition":82,"continuity":81,"pacing":76},
+            "hard":[],"findings":["s3｜看到：主体停在原位｜改成：做分裂动作｜保留：世界与母题"],"repairTargets":["s3"]}
+            """;
+        var report = CreativeReview.parse("shot-group", "g2", shots, Path.of("group-2.png"), frames, good);
+        assertEquals(List.of("s3"), report.repairTargets());
+
+        // 缺镜头定位：意见无法落到任何一镜。
+        assertThrows(IllegalArgumentException.class, () -> CreativeReview.parse("shot-group", "g2", shots,
+            Path.of("group-2.png"), frames, good.replace("s3｜看到：主体停在原位｜", "看到主体停在原位｜")));
+        // 只写看到、不写改法：返工不知道往哪改。
+        assertThrows(IllegalArgumentException.class, () -> CreativeReview.parse("shot-group", "g2", shots,
+            Path.of("group-2.png"), frames, good.replace("｜改成：做分裂动作", "")));
+        // 定位到本组之外的镜头：重拍目标与意见对不上。
+        assertThrows(IllegalArgumentException.class, () -> CreativeReview.parse("shot-group", "g2", shots,
+            Path.of("group-2.png"), frames, good.replace("s3｜看到", "s9｜看到")));
+    }
+
+    @Test
+    void openingRepairWithoutNamedTargetsIsParseFailureNotPass() {
+        var shots = List.of(shot("s1", 0, 4000), shot("s2", 4000, 8000));
+        var frames = List.of(new ReviewFrame("s1", 1000), new ReviewFrame("s2", 6000));
+        String response = """
+            {"verdict":"REPAIR","dimensions":{"visualEvent":60,"composition":82,"continuity":81,"pacing":76},
+            "hard":[],"findings":["看到：沙流几乎不变｜改成：让沙流持续推进｜保留：世界与母题"]}
+            """;
+        assertThrows(IllegalArgumentException.class,
+            () -> CreativeReview.parse("opening", "opening", shots, Path.of("opening.png"), frames, response));
+    }
+
+    @Test
+    void rejectFindingsAreNotForcedIntoTheRepairFormat() {
+        var shots = List.of(shot("s1", 0, 4000));
+        String response = """
+            {"verdict":"REJECT","dimensions":{"visualEvent":60,"composition":82,"continuity":81,"pacing":76},
+            "hard":["无证据的事实声明"],"findings":[]}
+            """;
+        assertEquals(Verdict.REJECT, CreativeReview.parse("shot", "s1", shots, Path.of("s1.png"),
+            List.of(new ReviewFrame("s1", 1000)), response).verdict());
     }
 
     private static ShotPlan shot(String id, int start, int end) {

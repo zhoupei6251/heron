@@ -11,10 +11,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -75,6 +77,37 @@ class BeatAnalysisTest {
         assertEquals(0, process.exitValue());
         assertThrows(HeronBusinessException.class,
             () -> new BeatAnalysis(processes()).analyze(run, work, work.resolve("flat.wav")));
+    }
+
+    @Test
+    @DisplayName("小节网格按低频能量选相位：每 meter 个拍点取一个 downbeat")
+    void computesBarStartsFromLowFrequencyEnergy() {
+        double[] envelope = new double[6_000];
+        Arrays.fill(envelope, 10);
+        for (int beat = 1; beat * 50 < envelope.length; beat++) {
+            // 第 2、6、10…拍更重；小节相位应落在这一组上。
+            envelope[beat * 50] = beat % 4 == 2 ? 1_000 : 300;
+        }
+        var map = BeatAnalysis.musicMap(envelope, .01, "track", "local:track", "unverified", "preview-only", 60_000);
+        assertEquals(4, map.meter().intValue());
+        assertFalse(map.barStartsMs().isEmpty());
+        assertEquals(1_000, map.barStartsMs().getFirst().intValue());
+        for (int i = 1; i < map.barStartsMs().size(); i++) {
+            assertTrue(map.barStartsMs().get(i) > map.barStartsMs().get(i - 1), map.barStartsMs().toString());
+        }
+        assertTrue(map.barStartsMs().stream().allMatch(ms -> ms > 0 && ms < 60_000), map.barStartsMs().toString());
+    }
+
+    @Test
+    @DisplayName("不足两个小节时 barStarts 返回空，不升级为整片失败")
+    void leavesBarGridEmptyWhenThereAreTooFewBars() {
+        double[] envelope = new double[200];
+        for (int i = 0; i < 4; i++) {
+            envelope[20 + i * 30] = 1_000;
+        }
+        var map = BeatAnalysis.musicMap(envelope, .01, "track", "local:track", "unverified", "preview-only", 2_000);
+        assertEquals(4, map.meter().intValue());
+        assertTrue(map.barStartsMs().isEmpty());
     }
 
     /** 合成打击乐：纯 aevalsrc 表达式——底鼓脉冲直接算在一个流里，不做 amix。 */
