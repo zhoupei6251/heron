@@ -998,6 +998,90 @@ public final class CreativeContracts {
         return caption.substring(0, cut >= 3 ? cut + 1 : budget).strip();
     }
 
+    /**
+     * 镜头装不下字幕时把字幕截到该镜头时长读得完的字数。
+     *
+     * <p>与 {@link #readableCaption} 的差别：那个是「字幕相对镜头偏长」时的标点截短（预算 ≥4 字才截），
+     * 这个是「镜头偏短」时压到预算下限也要装进镜头；时长不足 1000ms 的镜头由调用方合并，不靠截字幕解决。
+     *
+     * @param caption    原字幕
+     * @param durationMs 镜头时长
+     * @return 装得下镜头时长的字幕；镜头 ≥1000ms 时返回原句交由正常预算截短
+     */
+    public static String fitCaptionToShot(String caption, int durationMs) {
+        if (caption == null || durationMs >= 1000) {
+            return caption;
+        }
+        int budget = Math.max(2, (int) Math.floor((durationMs - CAPTION_LEAD_MS) * CAPTION_CHARS_PER_SECOND / 1000.0));
+        if (caption.length() <= budget) {
+            return caption;
+        }
+        return caption.substring(0, budget).strip();
+    }
+
+    /**
+     * 把不足 1000ms 的镜头并进邻居：非首镜并入前一镜（延伸其 endMs），首镜并入后一镜（提前其 startMs）。
+     * 时间轴保持连续；被并入镜的内容以保留镜为准——短镜多为误切片段，留着反而拖垮字幕预算。
+     *
+     * @param shots 已按时间排序、首镜 startMs=0 的镜头序列
+     * @return 不含过短镜头的序列；输入为空时原样返回
+     */
+    public static List<ShotPlan> mergeShortShots(List<ShotPlan> shots) {
+        if (shots == null || shots.isEmpty()) {
+            return shots;
+        }
+        var merged = new ArrayList<ShotPlan>();
+        for (ShotPlan shot : shots) {
+            if (shot.endMs() - shot.startMs() >= 1000) {
+                absorbPlaceholder(merged, shot);
+                continue;
+            }
+            if (merged.isEmpty()) {
+                // 过短首镜没有前镜可并：先占位保留 startMs=0，下一个镜把它吃掉（提前 startMs）。
+                merged.add(shot);
+                continue;
+            }
+            ShotPlan previous = merged.getLast();
+            if (previous.endMs() - previous.startMs() < 1000) {
+                absorbPlaceholder(merged, shot);
+            } else if (previous.endMs() == shot.startMs()) {
+                merged.set(merged.size() - 1, new ShotPlan(previous.shotId(), previous.startMs(), shot.endMs(),
+                    previous.narrativePurpose(), previous.evidenceRefs(), previous.storyBeatRefs(), previous.caption(),
+                    previous.composition(), previous.actions(), previous.cameraMove(), previous.transitionOut(),
+                    previous.soundCues(), previous.recipeRefs(), previous.assetRefs(), previous.world(),
+                    previous.scene(), previous.motifRefs(), previous.visualMethod()));
+            } else {
+                merged.set(merged.size() - 1, new ShotPlan(previous.shotId(), shot.startMs(), previous.endMs(),
+                    previous.narrativePurpose(), previous.evidenceRefs(), previous.storyBeatRefs(), previous.caption(),
+                    previous.composition(), previous.actions(), previous.cameraMove(), previous.transitionOut(),
+                    previous.soundCues(), previous.recipeRefs(), previous.assetRefs(), previous.world(),
+                    previous.scene(), previous.motifRefs(), previous.visualMethod()));
+            }
+        }
+        return List.copyOf(merged);
+    }
+
+    /**
+     * 吸收占位的过短首镜：本镜 startMs 提前到占位镜的 startMs（保住时间轴从 0 开始），其余字段用本镜的。
+     * 末尾无占位时什么也不做。
+     */
+    private static void absorbPlaceholder(ArrayList<ShotPlan> merged, ShotPlan shot) {
+        if (merged.isEmpty()) {
+            merged.add(shot);
+            return;
+        }
+        ShotPlan previous = merged.getLast();
+        if (previous.endMs() - previous.startMs() >= 1000) {
+            merged.add(shot);
+            return;
+        }
+        merged.set(merged.size() - 1, new ShotPlan(shot.shotId(), previous.startMs(), shot.endMs(),
+            shot.narrativePurpose(), shot.evidenceRefs(), shot.storyBeatRefs(), shot.caption(),
+            shot.composition(), shot.actions(), shot.cameraMove(), shot.transitionOut(), shot.soundCues(),
+            shot.recipeRefs(), shot.assetRefs(), shot.world(), shot.scene(), shot.motifRefs(),
+            shot.visualMethod()));
+    }
+
     private static void require(boolean ok, String message) {
         if (!ok) {
             throw new HeronBusinessException(409, "creative_contract_invalid", message);

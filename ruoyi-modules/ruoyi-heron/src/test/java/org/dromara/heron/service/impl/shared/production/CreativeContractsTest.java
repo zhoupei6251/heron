@@ -556,6 +556,23 @@ class CreativeContractsTest {
         validateDisplayClaims(knowledge, board, root);
     }
 
+    @Test
+    void mergesShortShotsIntoTheirNeighbour() {
+        // 真跑里 s16 只有 441ms，任何字幕都装不下；合并进邻居比逼模型全量重排 15 镜便宜得多。
+        var s1 = shot("s1", 0, 9_000, "f1", "a1");
+        var tiny = shot("s16", 9_000, 9_441, "f1", null);
+        var s2 = shot("s2", 9_441, 60_000, "f1", null);
+        var merged = mergeShortShots(List.of(s1, tiny, s2));
+        assertEquals(2, merged.size());
+        assertEquals(9_441, merged.get(0).endMs(), "过短镜并入前镜：endMs 延到后镜起点");
+        assertEquals(9_441, merged.get(1).startMs());
+        assertEquals(60_000, merged.get(1).endMs());
+        // 首镜过短时并入后一镜：startMs 提前到 0，保持时间轴从 0 开始。
+        var tinyFirst = mergeShortShots(List.of(shot("s0", 0, 500, "f1", null), shot("s1", 500, 60_000, "f1", "a1")));
+        assertEquals(1, tinyFirst.size());
+        assertEquals(0, tinyFirst.getFirst().startMs());
+    }
+
     private static ShotPlan shot(String id, int start, int end, String fact, String beat) {
         return shot(id, start, end, fact, beat, "收益也会生利息");
     }

@@ -488,7 +488,7 @@ final class CreativeDirector {
                                            MusicMap music) {
         List<String> recipes = cards.stream().map(RecipeCard::id).toList();
         List<ShotPlan> sanitized = new ArrayList<>();
-        for (ShotPlan shot : shots) {
+        for (ShotPlan shot : mergeShortShots(java.util.Arrays.asList(shots))) {
             List<String> keptRecipes = shot.recipeRefs().stream().filter(recipes::contains).toList();
             List<String> keptAssets = shot.assetRefs().stream().filter(assets::contains).toList();
             List<SoundCuePlan> keptCues = shot.soundCues().stream().filter(cue -> assets.contains(cue.assetRef())).toList();
@@ -498,7 +498,9 @@ final class CreativeDirector {
                 log.warn("分镜 {} 丢弃 {} 个未冻结的技法/素材引用", shot.shotId(), dropped);
             }
             // 一句字幕超长不该毁掉整条产线：按标点截到读得完，截完仍过短才交给硬校验。
-            String caption = readableCaption(shot.caption(), shot.endMs() - shot.startMs());
+            // 镜头本身太短（<1000ms）时先把字幕压到装得下的字数，再走正常预算截短。
+            String caption = fitCaptionToShot(shot.caption(), shot.endMs() - shot.startMs());
+            caption = readableCaption(caption, shot.endMs() - shot.startMs());
             if (!java.util.Objects.equals(caption, shot.caption())) {
                 log.warn("分镜 {} 字幕超出阅读预算，已截短：{} → {}", shot.shotId(), shot.caption(), caption);
             }
