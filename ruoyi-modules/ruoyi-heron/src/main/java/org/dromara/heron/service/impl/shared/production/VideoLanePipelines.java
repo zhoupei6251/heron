@@ -12,13 +12,17 @@ import org.dromara.heron.service.impl.trend.TrendAnalysis;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * 四条视频产线的执行入口：复用同一个新闻管线，差异只在写稿作者、取数快照、评审输入与附加闸。
+ * Vibe 统一队列下的<strong>证据来源适配器</strong>：按冻结快照中的证据类型跑取证、写稿评审与附加闸，
+ * 再进入同一 {@link NewsProductionPipeline} 创意交付。
  *
- * @param video           共享的视频生产管线
- * @param articleAuthor   文稿解说线写稿器
- * @param knowledgeAuthor 知识图解线写稿器
- * @param datasetAuthor   数据看板/趋势调查线写稿器
- * @param properties      生产配置（文稿线开关、知识逐字上限等）
+ * <p>创意引擎开启后新任务只入 {@link ProductionBizType#vibe_video} 队列；本类由
+ * {@link NewsProductionPipeline#vibeVideo()} 调用，不是四条并列产品线。
+ *
+ * @param video           共享视频生产管线
+ * @param articleAuthor   新闻文稿证据写稿
+ * @param knowledgeAuthor 知识包证据写稿
+ * @param datasetAuthor   数据/趋势证据写稿
+ * @param properties      生产配置
  */
 public record VideoLanePipelines(NewsProductionPipeline video, NewsScriptAuthor articleAuthor,
                           KnowledgeScriptAuthor knowledgeAuthor, DatasetScriptAuthor datasetAuthor,

@@ -90,6 +90,7 @@ public class HeronProductionConfiguration {
             beatAnalysis, referenceCards);
     }
 
+    /** 证据来源适配入口；新任务在创意引擎下走 {@link org.dromara.heron.enums.ProductionBizType#vibe_video}，本 Bean 供历史队列排空。 */
     @Bean
     @ConditionalOnProperty(prefix = "heron.news", name = "pipeline-enabled", havingValue = "true")
     public IProductionPipeline newsExplainerPipeline(NewsProductionPipeline delivery) {

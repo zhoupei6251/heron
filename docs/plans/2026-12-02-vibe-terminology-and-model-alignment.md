@@ -109,15 +109,15 @@
 
 ### Phase B — 提交语义：单一产品与来源标签（中等）
 
-- [ ] `ProductionSubmitBo`：**默认** `bizType` 由证据来源推导，UI 只选「来源 + 作品」；`vibe_video` 仅内部 `admissionLane`。
-- [ ] 任务列表 API 增加 **`evidenceSource`**（从 `input_snapshot.kind` 解析）与 **`workerQueue`**（`task.biz_type`），减少前端拼枚举。
-- [ ] `EditorialSelection`：JavaDoc 标明 `line` = evidence source preference；常量 `DATA_BOARD` 等保留。
+- [x] `ProductionSubmitBo`：提交方传**证据来源**枚举，`admissionLane` 映射 `vibe_video`；禁止直提 `vibe_video`（`ProductionServiceImpl.validate`）。UI 仍可选证据来源 + 作品。
+- [x] 任务列表 API 增加 **`evidenceSource`**（`input_snapshot.kind`）；**未加** `workerQueue`（与 `bizType` 同义，避免重复字段）。
+- [x] `EditorialSelection`：`line` = 证据来源偏好（Phase A JavaDoc）。
 
 ### Phase C — 队列与执行器排空（与创意引擎开关联动）
 
-- [ ] `creative-engine-enabled=true` 时新任务 **仅** `vibe_video` 队列；`VideoLanePipelines` 仅作 **Source Adapter**（注释与包内 README）。
-- [ ] 旧队列 `news_explainer` 等：**只完成在途**，新入队拒绝；监控 `queued/running` 清零后删 bean 别名（参见 gpt_2 四阶段）。
-- [ ] **不删** `kind` 四种值；删的是「四条并列产品线」叙事与独立 `*Pipeline` 对外入口。
+- [x] `creative-engine-enabled=true` 时新任务经 `admissionLane` **仅**入 `vibe_video`；`VideoLanePipelines` 作 **Source Adapter**（见类 JavaDoc）。
+- [ ] 旧队列：`ProductionRunner` 仍轮询四条 legacy 队列直至在途清空；新入队已在提交侧阻断。Bean 别名待排空后删除。
+- [x] **不删** `kind` 四值；删的是并列产品线叙事（Phase A/B）。
 
 ### Phase D — 可选物理重命名（仅当 Phase C 稳定后）
 

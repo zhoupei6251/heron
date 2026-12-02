@@ -90,6 +90,7 @@ public class ProductionRunner {
         } catch (RuntimeException e) {
             log.warn("生产恢复扫描失败", e);
         }
+        // creative 开启后新任务只入 vibe_video；legacy 队列仍轮询以排空 queued/running 历史任务。
         for (ProductionBizType type : ProductionBizType.values()) {
             try {
                 poll(type);
