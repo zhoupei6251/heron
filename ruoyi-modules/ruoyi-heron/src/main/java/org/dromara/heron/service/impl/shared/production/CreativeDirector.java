@@ -108,6 +108,14 @@ final class CreativeDirector {
         只引用输入明确提供的素材和技法标识，不使用的数组给 []。
         """;
 
+    private static final String STORYBOARD_REPAIR = """
+        你是分镜修复器，不是重新创作。输入是一份整片分镜中需要修复的连续镜头窗口和一条契约错误。
+        只输出窗口内镜头的 JSON 数组（每项字段与原分镜同名同义、必须给全，visualMethod 沿用原值），不要输出窗口外镜头。
+        按错误修正被点名的镜头；窗口内未被点名的镜头原样返回，不要顺手改写别的字段。
+        窗口镜头必须与窗口外相邻镜头的 startMs/endMs 无缝衔接（前镜 endMs 等于窗口首镜 startMs，
+        窗口末镜 endMs 等于后镜 startMs），时间仍对齐 music 的拍点与全片 durationMs（错误文案里给了目标值）。
+        """;
+
     private static final String SCENE_PLAN = """
         把指定的每个镜头写成可执行视觉事件，保留其时间窗、事实和所属世界。只返回 JSON 数组，每项含 shotId 和 scene。
         scene.light: SIDE、TOP、BACK。scene.entities 一至八项，每项 {id,shape,x,y,width,height,tone,material}。
@@ -240,6 +248,7 @@ final class CreativeDirector {
         // 字幕阅读时间和切点卡拍是硬校验；模型第一次算错时把具体原因回灌重排一次，不整片直接报废。
         String input = storyboardInput;
         Storyboard storyboard = null;
+        List<ShotPlan> lastShots = null;
         // 整片结构闸给四次机会：分镜字段多，一次重试常只修好一个错又冒出新错（真跑里 3 次用尽于画法→并排比→音效连环）。
         for (int attempt = 1; attempt <= 4; attempt++) {
             try {
@@ -248,6 +257,7 @@ final class CreativeDirector {
                 log.info("分镜模型输出：{}", response.length() > 4000 ? response.substring(0, 4000) + "…" : response);
                 ShotPlan[] shots = parse("creative-storyboard", response, ShotPlan[].class);
                 List<ShotPlan> cleaned = sanitize(shots, recipes, assets, music);
+                lastShots = cleaned;
                 List<DisplayClaim> claims = displayClaimsForKnowledge(knowledge.body(), cleaned);
                 storyboard = new Storyboard(spec, cleaned, claims);
                 validate(knowledge.body(), creative.body(), visual, music, storyboard);
@@ -257,6 +267,22 @@ final class CreativeDirector {
                     throw e;
                 }
                 log.warn("分镜未过契约校验，带错误重试：{}", e.getMessage());
+                // 最小修复面：只让模型重写被点名镜头及其相邻镜头，其余镜头冻结，合并后整体再校验。
+                // 全量重排时模型会顺手改坏没被点名的镜头（真跑里四次重试次次新错）。
+                if (lastShots != null) {
+                    try {
+                        List<ShotPlan> repaired = repairWindow(run, lastShots, e.getMessage(), recipes, assets, music);
+                        if (repaired != null) {
+                            storyboard = new Storyboard(spec, repaired,
+                                displayClaimsForKnowledge(knowledge.body(), repaired));
+                            validate(knowledge.body(), creative.body(), visual, music, storyboard);
+                            break;
+                        }
+                    } catch (RuntimeException retryFailure) {
+                        log.warn("最小修复面未过校验，退回全量重排：{}", retryFailure.getMessage());
+                        storyboard = null;
+                    }
+                }
                 input = storyboardInput + "\n上一次分镜未过校验，必须修正：" + e.getMessage();
             }
         }
@@ -275,6 +301,50 @@ final class CreativeDirector {
 
     private record ScenePlan(Storyboard storyboard, String input) { }
     record SceneDraft(String shotId, org.dromara.heron.domain.CreativeSceneSpec scene) { }
+
+    /**
+     * 最小修复面：契约错误按 {@code Storyboard.<shotId>: ...} 定位镜头，取该镜及其前后邻居组成窗口，
+     * 只让模型重写窗口内镜头；返回合并后的完整分镜（窗口外镜头逐字冻结）。
+     *
+     * @return 合并后的分镜镜头；错误没有点名镜头、模型没返回窗口内任何镜头时为 null（退回全量重排）
+     */
+    private List<ShotPlan> repairWindow(ProductionRunVo run, List<ShotPlan> current, String error,
+                                        List<RecipeCard> cards, List<String> assets, MusicMap music) {
+        var matcher = java.util.regex.Pattern.compile("Storyboard\\.([A-Za-z0-9_-]+):").matcher(error);
+        var named = new java.util.HashSet<String>();
+        while (matcher.find()) {
+            named.add(matcher.group(1));
+        }
+        if (named.isEmpty()) {
+            return null;
+        }
+        var indexes = new java.util.TreeSet<Integer>();
+        for (int i = 0; i < current.size(); i++) {
+            if (named.contains(current.get(i).shotId())) {
+                indexes.add(Math.max(0, i - 1));
+                indexes.add(i);
+                indexes.add(Math.min(current.size() - 1, i + 1));
+            }
+        }
+        String query = JSON.writeValueAsString(Map.of(
+            "error", error,
+            "shots", indexes.stream().map(current::get).toList()));
+        ShotPlan[] repaired = parse("creative-storyboard-repair",
+            model.chat(run, "creative-storyboard-repair", STORYBOARD_REPAIR, query), ShotPlan[].class);
+        var byId = new java.util.LinkedHashMap<String, ShotPlan>();
+        for (ShotPlan shot : sanitize(repaired, cards, assets, music)) {
+            byId.put(shot.shotId(), shot);
+        }
+        if (byId.isEmpty()) {
+            return null;
+        }
+        var merged = new java.util.ArrayList<ShotPlan>();
+        for (ShotPlan shot : current) {
+            merged.add(byId.getOrDefault(shot.shotId(), shot));
+        }
+        log.info("分镜最小修复面：重写 {}，冻结其余 {} 镜", byId.keySet(), current.size() - byId.size());
+        return List.copyOf(merged);
+    }
 
     /**
      * 以独立结构化调用生成镜头，避免长分镜在同一回复里省略场景字段。
@@ -433,8 +503,15 @@ final class CreativeDirector {
                 log.warn("分镜 {} 字幕超出阅读预算，已截短：{} → {}", shot.shotId(), shot.caption(), caption);
             }
             List<VisualAction> actions = normalizeActions(shot, music);
+            // 并排比漏写左右对照：自动补前缀而不是退回整片重排——真跑里模型每次都在同一处犯同一个错。
+            String compositionText = shot.composition();
+            if ("并排比".equals(shot.visualMethod()) && !describesSideBySide(compositionText)) {
+                compositionText = "左右并排对照：" + (compositionText == null || compositionText.isBlank()
+                    ? "两个可比较主体" : compositionText);
+                log.warn("分镜 {} 并排比构图缺少对照词，已补写左右对照前缀", shot.shotId());
+            }
             ShotPlan trimmed = new ShotPlan(shot.shotId(), shot.startMs(), shot.endMs(), shot.narrativePurpose(),
-                shot.evidenceRefs(), shot.storyBeatRefs(), caption, shot.composition(), actions,
+                shot.evidenceRefs(), shot.storyBeatRefs(), caption, compositionText, actions,
                 shot.cameraMove(), shot.transitionOut(), normalizeCues(shot, keptCues, music, actions),
                 keptRecipes, keptAssets, shot.world(), shot.scene(), shot.motifRefs(), shot.visualMethod());
             int duration = shot.endMs() - shot.startMs();

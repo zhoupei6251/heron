@@ -159,6 +159,36 @@ class CreativeDirectorTest {
         verifyNoInteractions(model);
     }
 
+    @Test
+    void prefixesSideBySideCompositionInsteadOfRejectingTheWholeStoryboard() {
+        // 模型把并排比的构图写成单一主体：自动补「左右并排对照」前缀，不整片重排。
+        var model = model();
+        ShotPlan s1 = new ShotPlan("s1", 0, 16_000, "理解倍增", List.of("f1"), List.of("b1"), "两种方案并排比较",
+            "木块居中", List.of(new VisualAction(500, "木块变多", null)), "定", "cut", List.of(), List.of(), List.of(),
+            "w1", null, List.of("m1"), "并排比");
+        when(model.chat(eq(RUN), eq("creative-storyboard"), anyString(), anyString()))
+            .thenReturn(JSON.writeValueAsString(List.of(s1, shot("s2", 16_000, 60_000, "翻倍继续"))));
+        var plan = new CreativeDirector(model).plan(RUN, new CreativeDirector(model).brief(RUN, KNOWLEDGE), MUSIC, List.of());
+        assertTrue(plan.storyboard().body().shots().getFirst().composition().startsWith("左右并排对照"),
+            "构图应被补写为并排对照：" + plan.storyboard().body().shots().getFirst().composition());
+    }
+
+    @Test
+    void repairsOnlyTheNamedShotWindowInsteadOfReRequestingTheWholeStoryboard() {
+        // 时间轴断裂只点名 s2：修复面应是 s1+s2 窗口，全量重排的第一次调用只发生一次。
+        var model = model();
+        when(model.chat(eq(RUN), eq("creative-storyboard"), anyString(), anyString()))
+            .thenReturn(JSON.writeValueAsString(List.of(shot("s1", 0, 16_000, "从一到二"),
+                shot("s2", 16_500, 60_000, "翻倍继续"))));
+        when(model.chat(eq(RUN), eq("creative-storyboard-repair"), anyString(), anyString()))
+            .thenReturn(JSON.writeValueAsString(List.of(shot("s1", 0, 16_000, "从一到二"),
+                shot("s2", 16_000, 60_000, "翻倍继续"))));
+        var plan = new CreativeDirector(model).plan(RUN, new CreativeDirector(model).brief(RUN, KNOWLEDGE), MUSIC, List.of());
+        assertEquals(16_000, plan.storyboard().body().shots().get(1).startMs());
+        verify(model, times(1)).chat(eq(RUN), eq("creative-storyboard"), anyString(), anyString());
+        verify(model).chat(eq(RUN), eq("creative-storyboard-repair"), anyString(), contains("时间轴断裂"));
+    }
+
     private static OpenAiModelClient model() {
         var model = mock(OpenAiModelClient.class);
         when(model.modelName()).thenReturn("fixture-model");

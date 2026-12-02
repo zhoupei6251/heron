@@ -465,7 +465,8 @@ public final class CreativeContracts {
             }
             require(text(shot.composition()), where + ": 缺少构图");
             // 并排比是本镜画法：composition 必须写明左右/并排两个可比较的主体，否则画面只会画出同一样东西重复三次。
-            require(!"并排比".equals(shot.visualMethod()) || SIDE_BY_SIDE.matcher(shot.composition()).find(),
+            // 判据由导演侧 sanitize 共用：模型漏写时先自动补写前缀，补不上的才在这里退回。
+            require(!"并排比".equals(shot.visualMethod()) || describesSideBySide(shot.composition()),
                 where + ": visualMethod 并排比要求 composition 写明左右（并排/对照/两侧）两个可比较的主体");
             require(text(shot.cameraMove()), where + ": 缺少运镜");
             require(text(shot.transitionOut()), where + ": 缺少转场");
@@ -845,6 +846,16 @@ public final class CreativeContracts {
             warnings.add("情绪曲线[振幅]：最高 " + max + "、最低 " + min + "，起伏不足 0.4，整片强度一个样");
         }
         return List.copyOf(warnings);
+    }
+
+    /**
+     * 并排比构图判据：文字里能读出左右/并排/对照/两侧之类的对照关系。
+     *
+     * @param composition 构图文字，可为 null
+     * @return true 表示能读出两个可比较主体
+     */
+    public static boolean describesSideBySide(String composition) {
+        return composition != null && SIDE_BY_SIDE.matcher(composition).find();
     }
 
     /**
