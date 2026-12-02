@@ -60,6 +60,7 @@ Java 混音目标为 −16 ±1 LUFS，而 `measure.mjs` 的 gate 要求 −14 ±
 | 2026-12-03 | math（重跑 26） | mystery | vertical-60-90s | 未产出成片（镜头齐，开场 6 轮未过） | 未跑 | 12/12 镜过，开场 s2-s4 高度差/层缝/世界过渡未收敛 | 待重跑（意见为常规多镜收敛，无系统性口径冲突） |
 | 2026-12-03 | math（重跑 27） | mystery | vertical-60-90s | 未产出成片（s4 八轮返工耗尽） | 未跑 | 3/4（s4 层数翻倍成立但母题「长度减半」未画成阶梯） | 待修→已修（减半=层层收进阶梯，审片按新增层比下层短判，`32c4306`） |
 | 2026-12-03 | math（重跑 28） | mystery | vertical-60-90s | `a1-e08d8d99-7ef2-4c4a-bcf6-67170acb68f2` | 帧间差 1.015 / 最长静止 0.43s / LUFS −16.2（gate exit 1，仅响度） | 15/15（全镜 + 开场 + 整片审片 PASS，score 84.25） | **验收通过**（BUILD SUCCESS，REAL_VIDEO[math] 产出 23.9MB/75s；measure gate 仅响度未过，已知 −16 vs −14 口径冲突） |
+| 2026-12-03 | psychology（psychology 首跑） | mystery | vertical-60-90s | 未产出成片（分镜结构闸即拒） | 未跑 | 0/0（s2 evidenceRefs 重试间摇摆，末次为空） | 待修→已修（缺事实引用继承前镜，`9e9a0df`） |
 
 ## 复现命令
 
