@@ -189,6 +189,9 @@ public class QualityReviewer {
                 REPAIR 的每条 finding（hard 条目同样）必须是单行：
                 shotId｜看到：<画面事实>｜改成：<动作或数值>｜保留：<母题/世界/未点名的部分>。
                 findings 里的 shotId 必须出现在本范围 samples 或 repairTargets 里，不写「更高级」「优化一下」这类空话。
+                finding 只写真实缺陷：画面确实没做到、与声明不符、三问答不出、或维度确实低。
+                只是「可以更好」「建议对齐得更漂亮」这类可选优化不写 findings，直接在 dimensions 里体现；
+                REPAIR 至少要有一条真实缺陷，不得仅凭可选优化判 REPAIR——画面已达成知识变化且无硬伤时必须 PASS。
                 镜头组与 opening 的 REPAIR 必须在 repairTargets 里点名要重拍的 shotId，且不得为空；
                 整片与单镜的 REPAIR 也要在 findings 里指认到具体镜头。
                 无证据的事实必须 REJECT。
