@@ -5,6 +5,7 @@ import lombok.extern.slf4j.Slf4j;
 import io.agentscope.core.tool.ToolParam;
 import org.dromara.heron.agentscope.research.ResearchBudget;
 import org.dromara.heron.domain.HeronBusinessException;
+import org.dromara.heron.service.impl.shared.production.ReferenceCardService.Card;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -45,6 +46,7 @@ public class ShotRenderTools {
     private final ResearchBudget budget;
     private final String shotId;
     private final Path referenceRoot;
+    private final Map<String, Card> databaseShelf;
     /** 每镜最多精读两张配方卡、两张货架卡：配方卡定风格与动作，货架卡定用法；再多会把迭代与工具预算耗在读卡上。 */
     private static final int CARD_READS = 2;
     /** 货架卡目录前缀（reference-cards/heron-kit/）：单独计数，不与配方卡抢名额。 */
@@ -76,6 +78,14 @@ public class ShotRenderTools {
     public ShotRenderTools(Path shotDir, JsonNode dataset, Map<String, Object> profile,
                            String profileTokens, String narrative, String shotId, ResearchBudget budget,
                            Path creativeKnowledgeRoot) {
+        this(shotDir, dataset, profile, profileTokens, narrative, shotId, budget, creativeKnowledgeRoot, null);
+    }
+
+    /** 非空的数据库货架（即使零张）完全取代文件目录；文件路径仅供本地验收装配。 */
+    public ShotRenderTools(Path shotDir, JsonNode dataset, Map<String, Object> profile,
+                           String profileTokens, String narrative, String shotId, ResearchBudget budget,
+                           Path creativeKnowledgeRoot, Map<String, Card> databaseShelf) {
+        this.databaseShelf = databaseShelf;
         this.shotDir = shotDir;
         this.dataset = dataset;
         this.profile = profile;
@@ -172,9 +182,7 @@ public class ShotRenderTools {
     }
 
     /**
-     * 弹药库索引：镜头配方（camera/effects/opening…十二类）与画派风格配方、解说语法。
-     * 索引现算 frontmatter / 标题行，无预生成清单——卡片增删即刻生效，不存在两份真源漂移。
-     * 只收 <库>/<集>/<卡>.md 三级路径下的卡；散在库根的 ATTRIBUTION/LICENSE 等说明文件不进索引。
+     * 弹药库索引：当前任务的数据库货架，或本地文件验收装配。两者沿用同一套摘要格式。
      *
      * @return {@code count} 与按类别分组的 {@code cards}，每张卡带 id 与一句话摘要；
      *         弹药库未配置时返回 count=0 与提示
@@ -182,6 +190,18 @@ public class ShotRenderTools {
     @Tool(name = "list_reference_cards", description = "列出弹药库参考卡索引：镜头配方（camera/effects/opening 等类别）与画派风格、解说语法，每张带一句话摘要。先查此表再选要精读的卡", readOnly = true)
     public Map<String, Object> listReferenceCards() {
         acquire();
+        if (databaseShelf != null) {
+            Map<String, List<Map<String, String>>> groups = new java.util.TreeMap<>();
+            databaseShelf.entrySet().stream().sorted(Map.Entry.comparingByKey()).forEach(entry -> {
+                String id = entry.getKey();
+                Card card = entry.getValue();
+                var parsed = cardSummary(id, card.body());
+                var summary = parsed == null ? Map.of("id", id, "一句话", card.title()) : parsed;
+                String group = id.substring(0, id.lastIndexOf('/'));
+                groups.computeIfAbsent(group, key -> new java.util.ArrayList<>()).add(summary);
+            });
+            return Map.of("count", databaseShelf.size(), "cards", groups);
+        }
         if (referenceRoot == null || !Files.isDirectory(referenceRoot)) {
             return Map.of("count", 0, "cards", Map.of(), "note", "弹药库未配置，直接按任务卡创作");
         }
@@ -217,7 +237,15 @@ public class ShotRenderTools {
     @Tool(name = "read_reference_card", description = "精读一张参考卡全文（意图、动作阶段、参数表、已知坑）。cardId 必须来自 list_reference_cards", readOnly = true)
     public String readReferenceCard(
         @ToolParam(name = "cardId", description = "list_reference_cards 返回的 id（如 camera/crash-zoom-punch）", required = true) String cardId) {
-        Path file = resolveCard(cardId);
+        Path file = databaseShelf == null ? resolveCard(cardId) : null;
+        Card databaseCard = null;
+        if (databaseShelf != null) {
+            validateCardId(cardId);
+            databaseCard = databaseShelf.get(cardId);
+            if (databaseCard == null) {
+                throw new HeronBusinessException(404, "reference_card_missing", "参考卡不存在或未上架：" + cardId);
+            }
+        }
         boolean kitCard = cardId.startsWith(KIT_CARD_PREFIX);
         // 名额检查在 acquire 之前：被拒的读取不占工具预算。否则读卡越多越早耗尽预算，真正的 write_shot_html 反被拒（第 9 轮 math 的死法）。
         var reads = kitCard ? kitCardRead : cardRead;
@@ -228,7 +256,7 @@ public class ShotRenderTools {
         acquire();
         log.info("镜头读卡 shot={} card={} kit={}", shotId, cardId, kitCard);
         try {
-            String text = Files.readString(file, StandardCharsets.UTF_8);
+            String text = databaseCard == null ? Files.readString(file, StandardCharsets.UTF_8) : databaseCard.body();
             return text.length() <= MAX_CARD_CHARS ? text : text.substring(0, MAX_CARD_CHARS) + "\n…[已截断]";
         } catch (IOException e) {
             throw new HeronBusinessException(503, "reference_card_unreadable", "参考卡无法读取：" + cardId, e);
@@ -248,8 +276,16 @@ public class ShotRenderTools {
         if (creativeKnowledgeRoot == null) {
             return List.of();
         }
-        var index = JSON.valueToTree(new ShotRenderTools(null, null, Map.of(), "", "", "", null, creativeKnowledgeRoot)
-            .listReferenceCards());
+        return new ShotRenderTools(null, null, Map.of(), "", "", "", null, creativeKnowledgeRoot).recipeCandidates();
+    }
+
+    /** 生产分镜使用与列卡、读卡相同的数据库货架。 */
+    public static List<org.dromara.heron.domain.CreativeContracts.RecipeCard> databaseCandidates(Map<String, Card> shelf) {
+        return new ShotRenderTools(null, null, Map.of(), "", "", "", null, null, shelf).recipeCandidates();
+    }
+
+    private List<org.dromara.heron.domain.CreativeContracts.RecipeCard> recipeCandidates() {
+        var index = JSON.valueToTree(listReferenceCards());
         List<org.dromara.heron.domain.CreativeContracts.RecipeCard> cards = new java.util.ArrayList<>();
         for (JsonNode group : index.path("cards")) {
             for (JsonNode card : group) {
@@ -262,10 +298,10 @@ public class ShotRenderTools {
 
     /** 卡片路径只允许库内一~三级目录，拒绝越界引用。 */
     private Path resolveCard(String cardId) {
-        if (referenceRoot == null || cardId == null
-            || !cardId.matches("[\\w\\u4e00-\\u9fa5-]{1,80}(/[\\w\\u4e00-\\u9fa5-]{1,80}){1,2}")) {
-            throw new HeronBusinessException(400, "reference_card_invalid", "参考卡 id 不合法：" + cardId);
+        if (referenceRoot == null) {
+            throw new HeronBusinessException(400, "reference_card_invalid", "弹药库未配置");
         }
+        validateCardId(cardId);
         Path file = referenceRoot.resolve(cardId + ".md").toAbsolutePath().normalize();
         if (!file.startsWith(referenceRoot) || !Files.isRegularFile(file)) {
             throw new HeronBusinessException(404, "reference_card_missing", "参考卡不存在：" + cardId);
@@ -273,42 +309,48 @@ public class ShotRenderTools {
         return file;
     }
 
-    /**
-     * 卡片摘要：优先 frontmatter（一句话/适用/时长/能量），无 frontmatter 的画派风格卡回退首行标题。
-     * 两种格式都进索引——frontmatter 是 shotcraft 的约定，标题行是 huashu 的约定，不强行统一卡片格式。
-     */
+    private static void validateCardId(String cardId) {
+        if (cardId == null || !cardId.matches("[\\w\\u4e00-\\u9fa5-]{1,80}(/[\\w\\u4e00-\\u9fa5-]{1,80}){1,2}")) {
+            throw new HeronBusinessException(400, "reference_card_invalid", "参考卡 id 不合法：" + cardId);
+        }
+    }
+
     private Map<String, String> cardSummary(Path file, Path relative) {
+        String id = relative.toString().replace('\\', '/').replaceFirst("\\.md$", "");
         try {
-            String text = Files.readString(file, StandardCharsets.UTF_8);
-            Map<String, String> summary = new LinkedHashMap<>();
-            summary.put("id", relative.getParent().toString().replace('\\', '/') + "/"
-                + file.getFileName().toString().replaceFirst("\\.md$", ""));
-            String[] parts = text.split("---");
-            if (parts.length >= 3 && parts[0].isBlank()) {
-                Map<String, String> fields = new LinkedHashMap<>();
-                java.util.regex.Matcher matcher = CARD_FIELD.matcher(parts[1]);
-                while (matcher.find()) {
-                    fields.putIfAbsent(matcher.group(1), matcher.group(2).trim());
-                }
-                if (!fields.containsKey("一句话")) {
-                    return null;
-                }
-                fields.forEach((key, value) -> {
-                    if (List.of("一句话", "适用", "时长", "能量").contains(key)) {
-                        summary.put(key, value);
-                    }
-                });
-                return summary;
-            }
-            String firstLine = text.lines().findFirst().orElse("");
-            if (firstLine.startsWith("# ") && firstLine.length() > 3) {
-                summary.put("一句话", firstLine.substring(2).strip().replaceFirst("^\\S+\\s*·\\s*", ""));
-                return summary;
-            }
-            return null;
+            return cardSummary(id, Files.readString(file, StandardCharsets.UTF_8));
         } catch (IOException e) {
             return null;
         }
+    }
+
+    /** 两种既有卡格式沿用同一口径：frontmatter 或首行标题。 */
+    private static Map<String, String> cardSummary(String id, String text) {
+        Map<String, String> summary = new LinkedHashMap<>();
+        summary.put("id", id);
+        String[] parts = text.split("---", 3);
+        if (parts.length >= 3 && parts[0].isBlank()) {
+            Map<String, String> fields = new LinkedHashMap<>();
+            java.util.regex.Matcher matcher = CARD_FIELD.matcher(parts[1]);
+            while (matcher.find()) {
+                fields.putIfAbsent(matcher.group(1), matcher.group(2).trim());
+            }
+            if (!fields.containsKey("一句话")) {
+                return null;
+            }
+            fields.forEach((key, value) -> {
+                if (List.of("一句话", "适用", "时长", "能量").contains(key)) {
+                    summary.put(key, value);
+                }
+            });
+            return summary;
+        }
+        String firstLine = text.lines().findFirst().orElse("");
+        if (firstLine.startsWith("# ") && firstLine.length() > 3) {
+            summary.put("一句话", firstLine.substring(2).strip().replaceFirst("^\\S+\\s*·\\s*", ""));
+            return summary;
+        }
+        return null;
     }
 
     /** 预算到点让本次调用失败，模型会转去输出当前最佳版本。 */

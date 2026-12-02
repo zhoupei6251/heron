@@ -98,12 +98,14 @@ application-ga.yml
 /data/benchmark/**/audio/
 /data/benchmark/**/shots/
 /data/benchmark/**/.hyperframes/
-# data/tools 只放行 node 依赖清单；node_modules 与第三方工具靠 npm ci / 单独安装还原
+# data/tools 只放行依赖清单与自有脚本；node_modules 与第三方工具靠 npm ci / 单独安装还原
 !/data/tools/
 /data/tools/*
 !/data/tools/package.json
 !/data/tools/package-lock.json
 !/data/tools/model-stub.mjs
+!/data/tools/import_reference_cards.py
+!/data/tools/test_import_reference_cards.py
 # 抖音热点采集脚本是生产依赖：Java 侧 TrendCollectService 直接调它，漏了它自动采集就起不来
 !/data/tools/douyin-trend/
 !/data/tools/douyin-trend/trend.py

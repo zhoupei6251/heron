@@ -12,7 +12,19 @@
 | `behaviors/` | 已过闸的动效手法实现（chart/race/compare/globe/focus/headline/mood/fill + skeleton.js，配 mood.card.md、race.card.md 卡片）。旧 `data/templates/_gen/behaviors/` 原样迁入。生成代码可适配复用，须适配 `data/profiles/<id>/tokens.css` 令牌 | heron 自研（仓库自有） |
 | `reference-cards/` | 参考配方母本：`hyperframes-registry/`（31 件官方组件，镜头组件弹药库，优先 `components/`）、`video-shotcraft/`（125 张镜头配方卡）、`huashu-art-motion/`（57 张风格配方 + 9 份解说语法）。旧 `data/reference-cards/` 整目录迁入 | Apache-2.0（hyperframes、video-shotcraft）与 MIT（huashu-art-motion），每目录随附 LICENSE，收录义务见其 `ATTRIBUTION.md` |
 | `styles/` | 风格归属与叙事词汇：`template-styles.json` 为旧 `data/templates/_shared/styles.json` 原样收录——五套风格的 name/label/role 与 narratives 归属（`DatasetStoryContract.NARRATIVES` 六项词汇的模板侧登记）。叙事词汇正演进并入 `NarrativeTreatment`/`Storyboard` 契约语义层，`sceneType` 退役 | heron 自研（仓库自有） |
-| `kit/` | 镜头货架 HeronKit：`heron-kit.js` 单文件 ES5（≤ 25 KB），`CreativeScenes` 把它复制进每个候选镜头的 `vendor/` 外链加载，不经 Agent 转抄。内容哈希并入续跑缓存键。配套卡片在 `reference-cards/heron-kit/`（必须在 `reference-cards/` 下才会被 `list_reference_cards` 索引）。方案与契约见 `docs/plans/2026-12-01-shared-drawing-kit-design.md` | heron 自研（仓库自有），全部自写，参考仓库只借方法 |
+| `kit/` | 镜头货架 HeronKit：`heron-kit.js` 单文件 ES5（≤ 25 KB），`CreativeScenes` 把它复制进每个候选镜头的 `vendor/` 外链加载，不经 Agent 转抄。内容哈希并入续跑缓存键。配套卡片在 `reference-cards/heron-kit/`，部署时随旧货架导入，保留 `heron-kit/` 开头的工具 ID。方案与契约见 `docs/plans/2026-12-01-shared-drawing-kit-design.md` | heron 自研（仓库自有），全部自写，参考仓库只借方法 |
+
+## 导演读卡与部署
+
+生产分镜、`list_reference_cards` 与 `read_reference_card` 共用一份任务内的数据库快照。表 `heron_reference_card` 里有旧货架 ID 的卡继续可用；新导入的 `raw` 卡不进快照，调和卡需设为 `adapted` 且有正文才会出现。下架和软删在后续任务生效。HeronKit 脚本仍走 `kit/` 文件目录。
+
+新库或部署切换前，先用 Flyway 应用参考卡迁移，再从仓库根目录导入旧货架：
+
+```powershell
+python -I data/tools/import_reference_cards.py --legacy-root data/creative-knowledge/reference-cards
+```
+
+命令默认目标为本地 `heron_dev`。允许显式选择 `--database heron_prod` 供授权部署使用，默认不触碰生产。命令可重跑：只补缺失记录和旧卡 ID，保留卡片现有正文、调和状态。`--dry-run` 可核对 199 张切换基线，无需连接数据库。
 
 ## 使用约束
 

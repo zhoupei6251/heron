@@ -1,0 +1,23 @@
+CREATE TABLE heron_reference_card (
+    id              BIGINT        NOT NULL COMMENT '主键',
+    card_key        VARCHAR(680)  COLLATE utf8mb4_0900_bin NOT NULL COMMENT '来源仓库与路径组成的稳定卡键',
+    source_repo     VARCHAR(160)  NOT NULL COMMENT '来源仓库或 heron',
+    source_path     VARCHAR(512)  NOT NULL COMMENT '来源路径或作品标识',
+    source_revision VARCHAR(64)   NULL COMMENT '来源提交 SHA 或版本',
+    source_url      VARCHAR(2048) NULL COMMENT '原文或原片链接',
+    title           VARCHAR(255)  NOT NULL COMMENT '卡片标题',
+    status          VARCHAR(16)   NOT NULL DEFAULT 'raw' COMMENT 'raw/adapted/retired',
+    raw_body        MEDIUMTEXT    NOT NULL COMMENT '原始卡片或参考素材正文',
+    adapted_body    MEDIUMTEXT    NULL COMMENT 'Heron 调和后的正文',
+    adapted_fields  JSON          NULL COMMENT '适用叙事、观众初见、关键变化、误用、原片时间码与关联配方',
+    del_flag        CHAR(1)       NOT NULL DEFAULT '0',
+    create_dept     BIGINT        NULL,
+    create_by       BIGINT        NULL,
+    create_time     DATETIME(3)   NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    update_by       BIGINT        NULL,
+    update_time     DATETIME(3)   NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_reference_card_key (card_key),
+    KEY ix_reference_card_source (source_repo),
+    CONSTRAINT ck_reference_card_status CHECK (status IN ('raw', 'adapted', 'retired'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='导演参考卡片';

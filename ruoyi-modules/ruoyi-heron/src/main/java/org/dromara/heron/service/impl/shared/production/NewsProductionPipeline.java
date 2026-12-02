@@ -137,6 +137,7 @@ public class NewsProductionPipeline {
     private final ShotDirectorAgent shotDirector;
     private final TreatmentDirector treatmentDirector;
     private final BeatAnalysis beatAnalysis;
+    private final ReferenceCardService referenceCards;
     private final NewsSourceFetcher fetcher;
     private final FrozenContextService contexts;
     private final IMediaAssetService mediaAssets;
@@ -174,7 +175,7 @@ public class NewsProductionPipeline {
                                   NewsSourceFetcher fetcher, FrozenContextService contexts,
                                   IMediaAssetService mediaAssets, HeronNewsProperties newsProperties) {
         this(author, knowledgeAuthor, processes, artifacts, properties, stages, router, datasets, datasetAuthor,
-            reviewer, qualityReviewer, fetcher, contexts, mediaAssets, newsProperties, null, null, null, null);
+            reviewer, qualityReviewer, fetcher, contexts, mediaAssets, newsProperties, null, null, null, null, null);
     }
 
     public NewsProductionPipeline(NewsScriptAuthor author, KnowledgeScriptAuthor knowledgeAuthor,
@@ -186,7 +187,8 @@ public class NewsProductionPipeline {
                                   NewsSourceFetcher fetcher, FrozenContextService contexts,
                                   IMediaAssetService mediaAssets, HeronNewsProperties newsProperties,
                                   DirectorRepairAgent repairAgent, ShotDirectorAgent shotDirector,
-                                  TreatmentDirector treatmentDirector, BeatAnalysis beatAnalysis) {
+                                  TreatmentDirector treatmentDirector, BeatAnalysis beatAnalysis,
+                                  ReferenceCardService referenceCards) {
         this.lanes = new VideoLanePipelines(this, author, knowledgeAuthor, datasetAuthor, properties);
         this.processes = processes;
         this.artifacts = artifacts;
@@ -202,6 +204,7 @@ public class NewsProductionPipeline {
         this.shotDirector = shotDirector;
         this.treatmentDirector = treatmentDirector;
         this.beatAnalysis = beatAnalysis;
+        this.referenceCards = referenceCards;
         this.fetcher = fetcher;
         this.contexts = contexts;
         this.mediaAssets = mediaAssets;
@@ -223,7 +226,7 @@ public class NewsProductionPipeline {
 
     private NewsDirectorExecutionStage directorExecutionStage() {
         return new NewsDirectorExecutionStage(shotDirector, qualityReviewer, processes, artifacts,
-            properties, renderStage());
+            properties, renderStage(), referenceCards);
     }
 
     private NewsQualityStage qualityStage() {

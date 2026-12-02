@@ -23,6 +23,7 @@ import org.dromara.heron.service.impl.shared.support.ProductionArtifactService;
 import org.dromara.heron.service.impl.shared.support.ProductionProcessService;
 import org.dromara.heron.service.impl.shared.production.ProductionRecoveryService;
 import org.dromara.heron.service.impl.shared.production.ProductionRunner;
+import org.dromara.heron.service.impl.shared.production.ReferenceCardService;
 import org.dromara.heron.service.impl.shared.support.ProductionUsageService;
 import org.dromara.heron.service.impl.shared.quality.QualityReviewer;
 import org.dromara.system.api.ConfigService;
@@ -81,11 +82,12 @@ public class HeronProductionConfiguration {
                                                          DirectorRepairAgent repairAgent,
                                                          ShotDirectorAgent shotDirector,
                                                          org.dromara.heron.service.impl.shared.production.TreatmentDirector treatmentDirector,
-                                                         org.dromara.heron.service.impl.shared.production.BeatAnalysis beatAnalysis) {
+                                                         org.dromara.heron.service.impl.shared.production.BeatAnalysis beatAnalysis,
+                                                         ReferenceCardService referenceCards) {
         return new NewsProductionPipeline(author, knowledgeAuthor, processes, artifacts, properties,
             execution::beginStage, datasetRouter, datasetFetch, datasetAuthor, reviewer, qualityReviewer,
             newsSourceFetcher, frozenContexts, mediaAssets, newsProperties, repairAgent, shotDirector, treatmentDirector,
-            beatAnalysis);
+            beatAnalysis, referenceCards);
     }
 
     @Bean

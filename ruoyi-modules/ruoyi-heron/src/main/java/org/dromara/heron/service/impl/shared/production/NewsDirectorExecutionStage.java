@@ -41,16 +41,21 @@ public final class NewsDirectorExecutionStage {
     private final ProductionArtifactService artifacts;
     private final HeronProductionProperties properties;
     private final NewsRenderStage renderStage;
+    private final ReferenceCardService referenceCards;
+    private Map<String, ReferenceCardService.Card> databaseShelf;
 
+    /** 装配本任务的执行阶段；本地测试可不绑定数据库货架。 */
     public NewsDirectorExecutionStage(ShotDirectorAgent shotDirector, QualityReviewer qualityReviewer,
                                       ProductionProcessService processes, ProductionArtifactService artifacts,
-                                      HeronProductionProperties properties, NewsRenderStage renderStage) {
+                                      HeronProductionProperties properties, NewsRenderStage renderStage,
+                                      ReferenceCardService referenceCards) {
         this.shotDirector = shotDirector;
         this.qualityReviewer = qualityReviewer;
         this.processes = processes;
         this.artifacts = artifacts;
         this.properties = properties;
         this.renderStage = renderStage;
+        this.referenceCards = referenceCards;
     }
 
     private Path work(ProductionRunVo run) {
@@ -86,7 +91,7 @@ public final class NewsDirectorExecutionStage {
                     "profileId", profile.id(), "canvas", profile.width() + "x" + profile.height(),
                     "mode", profile.mode(), "line", profile.line()),
                     read(composition.resolve("tokens.css")), DirectorPipeline.shotBrief(script, shot), shot.id(),
-                    shotBudget, creativeKnowledgeRoot());
+                    shotBudget, creativeKnowledgeRoot(), databaseShelf());
                 String goal = shotGoal(shot, script, treatment, beats);
                 shotDirector.direct(run, tools, goal, shotDir.resolve(shot.id() + ".html"), shotBudget);
                 // 单镜渲染反馈闭环：Agent 写完就渲这一个镜头、抽帧给视觉审稿，
@@ -161,12 +166,22 @@ public final class NewsDirectorExecutionStage {
     }
 
     CreativeScenes creativeScenes(NewsAudioStage audio) {
-        return new CreativeScenes(shotDirector, qualityReviewer, renderStage, audio, creativeKnowledgeRoot(), false);
+        return new CreativeScenes(shotDirector, qualityReviewer, renderStage, audio, creativeKnowledgeRoot(), false,
+            databaseShelf());
     }
 
     /** 导演选卡的候选清单：id + 一句话摘要，让「本片该用哪几张」这步真的发生。 */
     List<org.dromara.heron.domain.CreativeContracts.RecipeCard> recipeCards() {
-        return ShotRenderTools.candidates(creativeKnowledgeRoot());
+        var shelf = databaseShelf();
+        return shelf == null ? ShotRenderTools.candidates(creativeKnowledgeRoot()) : ShotRenderTools.databaseCandidates(shelf);
+    }
+
+    /** 每个任务只读库一次，保证分镜挑出的卡与后面的逐镜读卡、返工使用同一版本。 */
+    private Map<String, ReferenceCardService.Card> databaseShelf() {
+        if (referenceCards != null && databaseShelf == null) {
+            databaseShelf = referenceCards.loadShelf();
+        }
+        return databaseShelf;
     }
 
     private Path creativeKnowledgeRoot() {
