@@ -85,10 +85,20 @@ final class CreativeReview {
         // 三个列表缺省即空：模型在不写的时候通常是“没有”，不是“没想清楚”。
         var hard = node.has("hard") ? strings(node, "hard") : List.<String>of();
         var issues = node.has("findings") ? strings(node, "findings") : List.<String>of();
-        // repairTargets 只在镜头组返工时用得上；模型常省略，缺省即空，不因此判整份结论作废。
+        // repairTargets 模型常省略，缺省即空，不因此判整份结论作废；开场返工依赖它点名，
+        // 评委只写意见不点名时按词边界从意见文本反查（s1 不能误匹配 s10），否则返工循环直接中止。
         var targets = node.has("repairTargets")
             ? strings(node, "repairTargets").stream().distinct().toList() : List.<String>of();
         var shotIds = shots.stream().map(ShotPlan::shotId).toList();
+        if (targets.isEmpty() && verdict == Verdict.REPAIR && "opening".equals(scope) && !issues.isEmpty()) {
+            var mentioned = shotIds.stream()
+                .filter(id -> java.util.regex.Pattern.compile("\\b" + java.util.regex.Pattern.quote(id) + "\\b")
+                    .matcher(String.join("\n", issues)).find())
+                .toList();
+            if (!mentioned.isEmpty()) {
+                targets = mentioned;
+            }
+        }
         // 连续性与节奏是整片层面的判断，单镜只反映镜内，门槛放到 60；视觉事件与构图仍要 70。
         int minimum = "shot".equals(scope) ? 60 : 70;
         boolean belowThreshold = score < 80 || dimensions.get("visualEvent") < 70 || dimensions.get("composition") < 70

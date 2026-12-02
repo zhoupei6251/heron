@@ -131,6 +131,26 @@ class CreativeReviewTest {
     }
 
     @Test
+    void openingRepairWithoutTargetsDerivesThemFromFindingText() {
+        // 10 轮回放实测：评委给 REPAIR 只写意见不点名镜头，返工循环直接中止。
+        // 意见里写了 s10 时不能误匹配成 s1（镜头号是前缀关系）。
+        var shots = List.of(shot("s1", 0, 4_000), shot("s10", 4_000, 8_000));
+        var frames = List.of(new ReviewFrame("s1", 1_000));
+        String both = """
+            {"verdict":"REPAIR","dimensions":{"visualEvent":60,"composition":82,"continuity":81,"pacing":76},
+            "hard":[],"findings":["s1 沙流几乎不变，s10 轮廓漂移"]}
+            """;
+        assertEquals(List.of("s1", "s10"), CreativeReview
+            .parse("opening", "opening", shots, Path.of("opening.png"), frames, both).repairTargets());
+        String onlyTen = """
+            {"verdict":"REPAIR","dimensions":{"visualEvent":60,"composition":82,"continuity":81,"pacing":76},
+            "hard":[],"findings":["s10 轮廓漂移"]}
+            """;
+        assertEquals(List.of("s10"), CreativeReview
+            .parse("opening", "opening", shots, Path.of("opening.png"), frames, onlyTen).repairTargets());
+    }
+
+    @Test
     void groupRepairTargetsMustBelongToTheSampledGroup() {
         var shots = List.of(shot("s2", 6000, 10_000), shot("s3", 10_000, 15_000));
         String response = """

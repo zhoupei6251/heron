@@ -6,7 +6,9 @@ import org.dromara.heron.config.properties.HeronProductionProperties;
 import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.enums.ProductionBizType;
 import org.dromara.heron.mapper.HeronUsageRecordMapper;
-import org.dromara.heron.service.impl.shared.media.BgmCatalog;import org.dromara.heron.service.impl.shared.support.ProductionArtifactService;
+import org.dromara.heron.service.impl.shared.media.BgmCatalog;
+import org.dromara.heron.service.impl.shared.media.SubtitleBurn;
+import org.dromara.heron.service.impl.shared.support.ProductionArtifactService;
 import org.dromara.heron.service.impl.shared.support.ProductionProcessService;
 import org.dromara.heron.service.impl.shared.support.ProductionUsageService;
 import org.junit.jupiter.api.BeforeAll;
@@ -50,6 +52,10 @@ class CreativeFourGenresRealTest {
     @Test
     void producesMathPsychologyHistoryEconomics() throws Exception {
         String key = System.getenv("HERON_REAL_MODEL_KEY");
+        String openingReplay = System.getenv("HERON_OPENING_REPLAY_SOURCE");
+        if (openingReplay != null) {
+            assertTrue(key != null && !key.isBlank(), "固定开场回放要求真实模型凭据");
+        }
         assumeTrue(key != null && !key.isBlank(), "缺少 HERON_REAL_MODEL_KEY，跳过四题材真链路");
 
         // 验收只验证创作与渲染能力，不让镜头 Agent 在推理上耗尽时间预算。
@@ -111,11 +117,15 @@ class CreativeFourGenresRealTest {
         var director = new CreativeDirector(client);
         var scenes = new CreativeScenes(agent, reviewer, render, audio,
             repo.resolve("data/creative-knowledge"), true);
+        Path bgmDir = repo.resolve("data/audio/bgm");
+        if (openingReplay != null) {
+            assertFalse(vision.isBlank(), "固定开场回放不能用替身审片");
+            replayOpening(Path.of(openingReplay).toRealPath(), bgmDir, artifacts, scenes, vision);
+            return;
+        }
         var beats = new BeatAnalysis(processes);
-
         String filter = System.getenv().getOrDefault("HERON_GENRE_FILTER", "");
         boolean fresh = "1".equals(System.getenv("HERON_ACCEPTANCE_FRESH"));
-        Path bgmDir = repo.resolve("data/audio/bgm");
         var selected = GENRES.stream().filter(item -> filter.isBlank() || List.of(filter.split("[, ]+")).contains(item.name())).toList();
         assertFalse(selected.isEmpty(), "未命中验收题材：" + filter);
         assertAll("真实题材验收", selected.stream().map(genre -> (org.junit.jupiter.api.function.Executable) () -> {
@@ -190,6 +200,59 @@ class CreativeFourGenresRealTest {
                 + " shots=" + produced.scenes().size() + " bpm=" + plan.music().body().bpm()
                 + " elapsedMs=" + (System.nanoTime() - started) / 1_000_000 + " score=" + finalReview.score());
         }));
+    }
+
+    /** 固定逐镜过审产物，只验证生产开场闸；不经过续跑缓存，也不碰原始工作目录。 */
+    private static void replayOpening(Path source, Path bgmDir, ProductionArtifactService artifacts, CreativeScenes scenes,
+                                      String vision) throws IOException {
+        var plan = loadPlan(source);
+        assertNotNull(plan, "开场回放需要完整的冻结计划");
+        var genre = GENRES.stream().filter(g -> g.topic().equals(plan.direction().knowledge().body().topic()))
+            .findFirst().orElseThrow();
+        var run = run(genre, true);
+        Path work = artifacts.prepareWorkDirectory(run);
+        System.out.println("OPENING_REPLAY_WORK=" + work);
+        Path original = source.resolve("composition");
+        Path composition = Files.createDirectory(work.resolve("composition"));
+        for (String file : List.of("tokens.css", "caption.css", "profile.json", "skeleton-rules.json", "narration.mp3")) {
+            Files.copy(original.resolve(file), composition.resolve(file));
+        }
+        for (String dir : List.of("fonts", "vendor", "shots")) {
+            NewsRenderStage.copyDirectory(original.resolve(dir), composition.resolve(dir));
+        }
+        var previewShots = plan.storyboard().body().shots().stream().filter(s -> s.startMs() < CreativeScenes.OPENING_MS).toList();
+        var manifests = new java.util.ArrayList<Artifact<SceneManifest>>();
+        var reviews = new java.util.ArrayList<Artifact<QualityReport>>();
+        var sources = new java.util.LinkedHashMap<String, String>();
+        for (var shot : previewShots) {
+            String id = shot.shotId();
+            Path dir = composition.resolve("shots");
+            var manifest = readArtifact(dir.resolve(id + ".manifest.json"), SceneManifest.class);
+            var review = readArtifact(dir.resolve(id + ".review.json"), QualityReport.class);
+            assertEquals(id, manifest.body().shotId());
+            assertEquals(List.of(plan.storyboard().id()), manifest.parentArtifactIds());
+            assertEquals(List.of(manifest.id()), review.parentArtifactIds());
+            assertEquals(Verdict.PASS, review.body().verdict());
+            assertEquals(manifest.body().codeHash(), ProductionGates.sha256(dir.resolve(id + ".html")));
+            assertEquals(-1L, Files.mismatch(original.resolve("shots/" + id + ".mp4"), dir.resolve(id + ".mp4")));
+            manifests.add(manifest);
+            sources.put(id, Files.readString(dir.resolve(id + ".html")));
+            System.out.println("OPENING_REPLAY_SEED[" + id + "]=" + manifest.body().implementationType()
+                + " attempt=" + manifest.body().attempt() + " verdict=" + review.body().verdict());
+        }
+        var initialManifests = List.copyOf(manifests);
+        var bgm = resumePick(bgmDir, plan.music().body().musicAssetId());
+        var subtitles = SubtitleBurn.prepare(work, composition, CreativeTimeline.vtt(plan.storyboard().body()));
+        try {
+            Path opening = scenes.reviewOpening(run, work, composition, plan, null, bgm.file(), null, subtitles,
+                previewShots, manifests, reviews, sources);
+            System.out.println("OPENING_REPLAY_VIDEO=" + opening);
+        } finally {
+            Path report = work.resolve("opening-replay-qa.json");
+            Files.writeString(report, JSON.writeValueAsString(Map.of("vision", vision,
+                "initialManifests", initialManifests, "finalManifests", manifests, "reviews", reviews)));
+            System.out.println("OPENING_REPLAY_REPORT=" + report);
+        }
     }
 
     private static org.springframework.beans.factory.ObjectProvider<io.agentscope.core.model.Model> modelProvider(
