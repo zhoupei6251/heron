@@ -40,6 +40,7 @@ Java 混音目标为 −16 ±1 LUFS，而 `measure.mjs` 的 gate 要求 −14 ±
 | 2026-12-02 | psychology | mystery | vertical-60-90s | `a1-603d2755-95a5-4e4d-8c4c-1ad83fff9d76` | 未跑（未产出成片） | 0/1（s1 六轮全 REPAIR） | 待重跑（同上；失败时：天平先静后动与材质厚度多轮不收敛） |
 | 2026-12-02 | math（重跑 7） | scale-journey | vertical-60-90s | `a1-`（见 rerun7 日志） | 未跑（未产出成片） | 2/3（s1/s2 过审；s3 八轮全 REPAIR） | 待修→已修（s3 类 composition/actions 缺口，coverage 契约） |
 | 2026-12-02 | math（重跑 8） | scale-journey | vertical-60-90s | `a1-7c081d93-7460-4c6c-aa87-904dc334e2e3` | 未跑（未产出成片） | 0/1（s1 八轮：视觉↔版式闸打地鼠） | 待修→已修（任务卡补「accent 禁用于小字，WCAG 4.5:1」；失败时：SVG 小字用 accent 对比 4.05:1） |
+| 2026-12-02 | math（重跑 9） | mystery | vertical-60-90s | 未产出成片（分镜结构闸即拒） | 未跑（未产出成片） | 0/0（coverage 契约误伤） | 待修→已修（composition 否定式「纸柱尚未堆叠」不算动作承诺，`5c06299`） |
 
 ## 复现命令
 
