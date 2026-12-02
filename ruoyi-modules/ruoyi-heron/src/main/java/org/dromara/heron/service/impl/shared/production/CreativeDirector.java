@@ -525,6 +525,13 @@ final class CreativeDirector {
                     ? "两个可比较主体" : compositionText);
                 log.warn("分镜 {} 并排比构图缺少对照词，已补写左右对照前缀", shot.shotId());
             }
+            // composition 承诺了 actions 没兑现的动作：删掉那个分句，而不是让整片退回重排。
+            String withoutUncovered = stripUncoveredMotion(compositionText, actions);
+            if (!java.util.Objects.equals(withoutUncovered, compositionText)) {
+                log.warn("分镜 {} composition 有 actions 未兑现的动作分句，已删除：{} → {}",
+                    shot.shotId(), compositionText, withoutUncovered);
+                compositionText = withoutUncovered;
+            }
             ShotPlan trimmed = new ShotPlan(shot.shotId(), shot.startMs(), shot.endMs(), shot.narrativePurpose(),
                 shot.evidenceRefs(), shot.storyBeatRefs(), caption, compositionText, actions,
                 shot.cameraMove(), shot.transitionOut(), normalizeCues(shot, keptCues, music, actions),

@@ -598,12 +598,32 @@ class CreativeContractsTest {
     }
 
     @Test
+    void stripsCompositionClauseThatActionsDoNotDeliver() {
+        // 重跑 12：composition 写了 actions 没兑现的动作分句。sanitize 直接删该分句，不让整片退回重排。
+        var actions = List.of(new VisualAction(23_000, "台阶升高一档", null));
+        String stripped = stripUncoveredMotion("米白纸面，刻度环亮点加速前进", actions);
+        assertEquals("米白纸面", stripped);
+        assertEquals("刻度环亮点加速前进", stripUncoveredMotion("刻度环亮点加速前进", actions),
+            "全被删时保留原文");
+        assertEquals("米白纸面，台阶升高一档", stripUncoveredMotion("米白纸面，台阶升高一档", actions),
+            "全部兑现时原样返回");
+        // 剥离后的构图要通过 coverage 契约。
+        var mystery = new CreativeBrief("猜纸厚", "错觉", "揭示", "叙事", "母题", "结尾", 60_000,
+            List.of(new StoryBeat("b1", "提问", "好奇")), null, "mystery", "vertical-60-90s");
+        var cleaned = new ShotPlan("s2", 22_000, 60_000, "理解", List.of("f1"), List.of("b1"), "标题写猜想",
+            stripped, actions, "推", "cut", List.of(), List.of(), List.of(), "w1");
+        validate(KNOWLEDGE, mystery, VISUAL, MUSIC, new Storyboard(VideoSpec.VERTICAL_NO_VOICE,
+            List.of(shot("s1", 0, 22_000, "f1", "a1"), cleaned)));
+    }
+
+    @Test
     void allowsCompositionNegationBeforeMotionVerb() {
         // 重跑 9：composition「纸柱尚未堆叠」是否定式静态描述，不是动作承诺，不应被 coverage 契约打回。
         var mystery = new CreativeBrief("猜纸厚", "错觉", "揭示", "叙事", "母题", "结尾", 60_000,
             List.of(new StoryBeat("b1", "提问", "好奇")), null, "mystery", "vertical-60-90s");
         var negated = new ShotPlan("s2", 22_000, 60_000, "理解", List.of("f1"), List.of("b1"), "标题写猜想",
-            "米白纸面，纸柱尚未堆叠，仅一页平铺", List.of(new VisualAction(23_000, "标题浮现", null)),
+            "米白纸面，纸柱尚未堆叠，读数带停住不再增长，刻度停止生长，仅一页平铺",
+            List.of(new VisualAction(23_000, "标题浮现", null)),
             "推", "cut", List.of(), List.of(), List.of(), "w1");
         validate(KNOWLEDGE, mystery, VISUAL, MUSIC, new Storyboard(VideoSpec.VERTICAL_NO_VOICE,
             List.of(shot("s1", 0, 22_000, "f1", "a1"), negated)));
