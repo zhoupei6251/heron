@@ -238,8 +238,8 @@ final class CreativeDirector {
         // 字幕阅读时间和切点卡拍是硬校验；模型第一次算错时把具体原因回灌重排一次，不整片直接报废。
         String input = storyboardInput;
         Storyboard storyboard = null;
-        // 整片结构闸只有三次机会：时间轴断裂是真的不可用，但一次写错不该让整个题材报废。
-        for (int attempt = 1; attempt <= 3; attempt++) {
+        // 整片结构闸给四次机会：分镜字段多，一次重试常只修好一个错又冒出新错（真跑里 3 次用尽于画法→并排比→音效连环）。
+        for (int attempt = 1; attempt <= 4; attempt++) {
             try {
                 String response = model.chat(run, "creative-storyboard", STORYBOARD, input);
                 // 分镜是整条片的第一道结构闸；保留原文才能在字段漂移时定位是模型写法还是契约问题。
@@ -251,7 +251,7 @@ final class CreativeDirector {
                 validate(knowledge.body(), creative.body(), visual, music, storyboard);
                 break;
             } catch (HeronBusinessException e) {
-                if (attempt == 3) {
+                if (attempt == 4) {
                     throw e;
                 }
                 log.warn("分镜未过契约校验，带错误重试：{}", e.getMessage());

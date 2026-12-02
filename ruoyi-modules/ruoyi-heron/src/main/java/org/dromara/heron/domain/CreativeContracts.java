@@ -470,7 +470,11 @@ public final class CreativeContracts {
             require(text(shot.cameraMove()), where + ": 缺少运镜");
             require(text(shot.transitionOut()), where + ": 缺少转场");
             require(!shot.actions().isEmpty(), where + ": 缺少动作");
-            require(shot.endMs() - shot.startMs() >= 1000 && shot.soundCues().size() <= 2, where + ": 镜头过短或音效超限");
+            // 模型重试只看得到这句话：分开报时长与音效，别让模型猜是哪个超限。
+            require(shot.endMs() - shot.startMs() >= 1000, where + ": 镜头时长 "
+                + (shot.endMs() - shot.startMs()) + "ms 不足 1000ms，请把 endMs 延后或拆分内容");
+            require(shot.soundCues().size() <= 2, where + ": 音效 " + shot.soundCues().size()
+                + " 条超过上限 2，请删减 soundCues");
             // 无旁白时字幕是唯一叙事通道：读不完的字幕等于没有信息。
             int readMs = CAPTION_LEAD_MS + (int) Math.ceil(shot.caption().length() * 1000.0 / CAPTION_CHARS_PER_SECOND);
             require(shot.endMs() - shot.startMs() >= readMs,
