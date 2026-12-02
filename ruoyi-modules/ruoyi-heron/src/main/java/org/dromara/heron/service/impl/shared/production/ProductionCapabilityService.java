@@ -27,7 +27,7 @@ public class ProductionCapabilityService {
     }
 
     /**
-     * 返回两条能力声明：当前第一个可用的视频线，以及音乐视频线。
+     * 返回 Vibe 与音乐视频的能力声明。
      *
      * <p>只检查本地条件（worker 开关、流水线 Bean、工具可执行、Profile 资产、数据目录），
      * 不调用模型或 TTS。

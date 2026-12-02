@@ -1,11 +1,12 @@
 package org.dromara.heron.domain;
 
 /**
- * 线内编辑的最终选择：总编辑定了走哪条线，线内编辑定具体素材。
+ * 线内编辑的最终选择：总编辑定了证据来源偏好，线内编辑定具体素材。
  * 这些值必须在认领时一次性定下来，之后生产只读冻结快照，不再重新选择。
  *
- * <p>线的必填项不同，故意不统一成同一组可空字段：
- * 数据看板线与趋势洞察线要 dataSourceKey 和 templateId；解说线要 candidateId 和至少一条证据。
+ * <p>字段 {@code line} 为历史键名，语义为<strong>证据来源偏好</strong>（非并列产品线）。
+ * 各证据来源的必填项不同，故意不统一成同一组可空字段：
+ * 数据与趋势证据来源要 dataSourceKey 和 templateId；新闻文稿证据来源要 candidateId 和至少一条证据。
  */
 public record EditorialSelection(
     String line,
@@ -29,9 +30,9 @@ public record EditorialSelection(
 
     public static final String DATA_BOARD = "DATA_BOARD";
     public static final String NEWS_EXPLAINER = "NEWS_EXPLAINER";
-    /** 趋势洞察线：与数据看板共用取数口径，但结论由 trend/1 的机器判定驱动。 */
+    /** 趋势证据来源：与数据证据共用取数口径，但结论由 trend/1 的机器判定驱动。 */
     public static final String TREND_INSIGHT = "TREND_INSIGHT";
-    /** 知识解释线：不抓正文，正文来自固定版本的知识包；sourceEvidenceIds 是 entryId 列表。 */
+    /** 知识包证据来源：不抓正文，正文来自固定版本的知识包；sourceEvidenceIds 是 entryId 列表。 */
     public static final String KNOWLEDGE_EXPLAINER = "KNOWLEDGE_EXPLAINER";
 
     /**
@@ -72,7 +73,7 @@ public record EditorialSelection(
                               int windowPoints, String expectedDataSha256,
                               String shape, String cadence, String metricKey) { }
 
-    /** 老入口：不是从数据机会来的（解说线、以及数据看板的旧选源路径）。 */
+    /** 老入口：不是从数据机会来的（新闻文稿证据，以及数据证据的旧选源路径）。 */
     public EditorialSelection(String line, Long candidateId, String dataSourceKey, boolean digest,
                               String templateId, String storyAngle, java.util.List<String> sourceEvidenceIds) {
         this(line, candidateId, dataSourceKey, digest, templateId, storyAngle, sourceEvidenceIds, null, null, null,

@@ -6,25 +6,22 @@
 
 Heron 业务管理系统，基座 RuoYi-Vue-Plus 6.1.0（Spring Boot 4.1.2 / JDK 21 / MyBatis-Plus / Sa-Token / Jetty）。
 业务模块 `ruoyi-modules/ruoyi-heron`，包 `org.dromara.heron`，由 `ruoyi-admin` 统一启动。
-业务规格（唯一有效版）：`docs/plans/2026-10-29-heron-business-spec.md`。单租户自部署，两条业务线：新闻视频生产线、原型工坊。
+业务规格（闸与角色）：`docs/plans/2026-10-29-heron-business-spec.md`。**Vibe 单线**：[业务设计](docs/plans/2026-12-02-vibe-single-line-business-design.md)、[术语对齐](docs/plans/2026-12-02-vibe-terminology-and-model-alignment.md)。单租户：**Vibe 知识视频** + 原型工坊。
 前端在 `../heron-ui`（plus-ui）。
 设计工具 `hallmark`（做新落地页/官网页用，`Skill: hallmark`）已挂到 `.claude/skills/hallmark`，指向 `D:\zhoupei\hallmark`。
 
-### 新闻视频生产线下面还有两条子线，别混
+### Vibe：一条产品线，多种证据来源
 
-两条子线共用 `ProductionBizType.news_video`，只能靠版本冻结输入里的 `kind` 区分；差别是**画面由什么驱动**，不是"是不是视频"——两条都出视频。
+对外只有 **Vibe 知识视频**。`kind` / `sourceType` 表示**证据来源与取证闸**；看板、动画等是**表达方式**（导演选）。`task.biz_type` 多为**执行队列**（如 `vibe_video`）。
 
-| | 文稿解说线 | 数据看板线 |
-| --- | --- | --- |
-| `kind` | `article` | `data_board` |
-| 模板前缀 | `news-*` | `news-data-*` |
-| 画面主体 | 文字排版 | 图表 |
-| 链路 | 热点 → 写稿 → 套版 | 热点 → 选源 → `dataset/1` 快照 → 写稿 → 出图 |
-| 现状 | `article-enabled: true`，article 分支已启用；分镜首期只开 `news-minimal-9x16` | 当前在跑的产品形态 |
+| `kind` | 含义 |
+| --- | --- |
+| `article` | 文稿证据（不是「写文章」） |
+| `data_board` | 数据证据 |
+| `trend` | 趋势证据 |
+| `knowledge_explainer` | 知识包证据 |
 
-命名坑：`kind="article"` 指的是**文稿驱动的那条视频线**，它不产出文章。看到 `article` 不要理解成"写文章"。
-
-栏目（全球数据图鉴、科技竞争力、商业观察室、全球市场、趋势解码）是**数据看板线内部**的选题分类，由 `Column` 和 `prompt/data-board/columns/*.md` 承载，和上面两条子线不是一个层级，不要并列。
+栏目（全球数据图鉴等）是**选题分类**，不是与 Vibe 并列的产线。
 
 ## 写代码前必读（不得凭记忆）
 

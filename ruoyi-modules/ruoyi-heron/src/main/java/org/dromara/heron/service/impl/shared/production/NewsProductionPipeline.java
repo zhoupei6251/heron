@@ -242,27 +242,27 @@ public class NewsProductionPipeline {
         return JSON.readTree(run.inputJson());
     }
 
-    /** 文稿解说线（kind=article）执行器；是否可用由 {@code news.article-enabled} 决定。 */
+    /** Vibe 下新闻文稿证据（kind=article）取证与执行分支；是否可用由 {@code news.article-enabled} 决定。 */
     public IProductionPipeline newsExplainer() {
         return lanes::newsExplainer;
     }
 
-    /** 数据看板线执行器：先取数快照，再写稿、评审与出片。 */
+    /** 数据证据（kind=data_board）取证与执行分支：先取数快照，再写稿、评审与出片。 */
     public IProductionPipeline dataBoard() {
         return lanes::dataBoard;
     }
 
-    /** 趋势调查线执行器：在看板链路上增加趋势分析与 trend 闸。 */
+    /** 趋势证据（kind=trend）取证与执行分支：在看板链路上增加趋势分析与 trend 闸。 */
     public IProductionPipeline trendInsight() {
         return lanes::trendInsight;
     }
 
-    /** 知识图解线执行器：按知识包写稿，并追加引用闸。 */
+    /** 知识包证据（kind=knowledge_explainer）取证与执行分支：按知识包写稿，并追加引用闸。 */
     public IProductionPipeline knowledgeExplainer() {
         return lanes::knowledgeExplainer;
     }
 
-    /** 统一入口按冻结来源选择取证和内容校验，然后进入同一创意交付。 */
+    /** Vibe 创意队列（{@code vibe_video}）统一入口：按冻结 kind 选择证据来源适配器，进入同一创意交付。 */
     public IProductionPipeline vibeVideo() {
         return run -> {
             JsonNode snapshot = frozenInput(run);
@@ -281,6 +281,12 @@ public class NewsProductionPipeline {
 
     record DataInput(DatasetFetchService.Result fetched, JsonNode dataset, boolean digest, EditorialStory story) { }
 
+    /**
+     * 核对冻结快照与任务绑定的证据来源（{@code ProductionBizType}）及 kind，通过后再进入取证步骤。
+     *
+     * @param run      当前运行
+     * @param expected 与冻结 kind 对应的证据来源枚举
+     */
     LaneInput begin(ProductionRunVo run, ProductionBizType expected) {
         JsonNode input = frozenInput(run);
         if (run.bizType() != expected || !expected.kind().equals(input.path("kind").asString(""))) {
@@ -514,7 +520,7 @@ public class NewsProductionPipeline {
             what + "（coreFacts=" + facts + "）：" + String.join("；", verdict.blockingNotes()));
     }
 
-    /** 解说线审稿依据：只给抓到的证据片段与出处，不给模型自述。 */
+    /** 新闻文稿证据审稿依据：只给抓到的证据片段与出处，不给模型自述。 */
     static String evidenceQuotes(JsonNode input) {
         ArrayNode quotes = JsonNodeFactory.instance.arrayNode();
         for (JsonNode item : input.path("evidence").path("items")) {
@@ -558,7 +564,7 @@ public class NewsProductionPipeline {
 
 
 
-    /** 知识包按 sourceKey 从 data/knowledge 读取；selection.dataSourceKey 在知识线里存的是它。 */
+    /** 知识包按 sourceKey 从 data/knowledge 读取；selection.dataSourceKey 在知识证据来源里存的是它。 */
     KnowledgePack knowledgePack(JsonNode input) {
         return KnowledgePack.load(properties.knowledgeDir(),
             input.path("selection").path("dataSourceKey").asString(""));

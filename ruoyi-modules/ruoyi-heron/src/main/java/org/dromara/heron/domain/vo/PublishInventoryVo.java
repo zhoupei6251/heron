@@ -15,7 +15,7 @@ public class PublishInventoryVo implements Serializable {
     private Long versionId;
     private Long workId;
     private Long candidateId;
-    /** 产出该成片的业务线。 */
+    /** 产出该成片时的执行队列（{@code task.biz_type}）；证据来源见版本冻结快照 kind。 */
     private String bizLine;
     private Long durationMs;
     /** 评估状态：pending 待评估 / eligible 合格 / hold 暂缓 / rejected 淘汰 / expired 过期。 */

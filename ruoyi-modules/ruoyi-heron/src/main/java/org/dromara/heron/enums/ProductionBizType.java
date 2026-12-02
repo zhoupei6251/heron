@@ -8,15 +8,15 @@ import java.util.List;
  * <p>每条产线有独立执行入口；冻结快照里的 {@code kind} 仍决定产物清单与闸门。
  */
 public enum ProductionBizType {
-    /** 文稿解说线：{@code kind=article}。 */
+    /** 新闻文稿证据（{@code kind=article}）；枚举名 legacy，非产品线。 */
     news_explainer,
-    /** 数据看板线：{@code kind=data_board}。 */
+    /** 数据证据（{@code kind=data_board}）。 */
     data_board,
-    /** 趋势洞察线：{@code kind=trend}。 */
+    /** 趋势证据（{@code kind=trend}）。 */
     trend_insight,
-    /** 知识解释线：{@code kind=knowledge_explainer}。 */
+    /** 知识包证据（{@code kind=knowledge_explainer}）。 */
     knowledge_explainer,
-    /** 统一视频调度类型，内容来源保存在冻结快照。 */
+    /** Vibe 创意引擎默认执行队列；证据来源在冻结快照 kind/sourceType。 */
     vibe_video,
     /**
      * 音乐视频线：当前只有枚举值与容量锁行，没有 domain / pipeline bean。
@@ -27,9 +27,9 @@ public enum ProductionBizType {
     music_video;
 
     /**
-     * 共用新闻流水线的四条线。
+     * 共用新闻/Vibe 流水线的证据来源与执行队列枚举（legacy 名保留）。
      *
-     * @return 不含 {@link #music_video} 的固定线列表
+     * @return 不含 {@link #music_video}
      */
     public static List<ProductionBizType> videoLanes() {
         return List.of(news_explainer, data_board, trend_insight, knowledge_explainer, vibe_video);
@@ -52,9 +52,9 @@ public enum ProductionBizType {
     }
 
     /**
-     * 冻结快照 kind → 业务线。唯一映射点，别处不许再写 if。
+     * 冻结快照 {@code kind} → 证据来源枚举。唯一映射点，别处不许再写 if。
      *
-     * <p>取不到就按解说线：解说线是唯一不依赖数据源的线，猜错也比按数据线取空数据强。
+     * <p>缺省按新闻文稿证据：唯一不依赖数据集，猜错也比按数据证据取空数据强。
      */
     public static ProductionBizType fromKind(String kind) {
         return switch (kind == null ? "" : kind) {

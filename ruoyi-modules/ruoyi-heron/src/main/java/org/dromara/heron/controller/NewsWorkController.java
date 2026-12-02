@@ -28,7 +28,7 @@ import java.util.regex.Pattern;
  * 新闻作品、版本、审核和受保护文件；按 ID 的权限由业务层统一返回真实 404。
  *
  * <p>列表、审片队列与发布记录在方法上挂按钮权限；按 ID 的查询、草稿、生成、预览与下载
- * 依赖服务层的对象级判定（本人或产线全量权限 + 具体动作权限），不满足时统一按 404 隐藏。
+ * 依赖服务层的对象级判定（本人或 Vibe 全量权限 + 具体动作权限），不满足时统一按 404 隐藏。
  */
 @Validated
 @RestController
@@ -55,7 +55,7 @@ public class NewsWorkController extends BaseController {
     /**
      * 作品详情。
      *
-     * <p>对象级权限：本人或拥有该产线全量权限，且具备 {@code heron:newsWork:query}。
+     * <p>对象级权限：本人或拥有 Vibe 全量权限，且具备 {@code heron:newsWork:query}。
      *
      * @param id 作品 ID
      * @return 作品详情
@@ -89,7 +89,7 @@ public class NewsWorkController extends BaseController {
      *
      * @param id 作品 ID
      * @param bo 幂等键与预期修订号，不携带可变草稿内容
-     * @return 任务回执（任务 ID、业务线、版本与初始状态）
+     * @return 任务回执（任务 ID、执行队列 bizType、版本与初始状态）
      * @throws org.dromara.heron.domain.HeronAccessException 作品不存在或无权操作（统一 404）
      * @throws org.dromara.heron.domain.HeronBusinessException 请求不合法（400）、
      *         同一请求键对应不同输入（409 {@code production_request_conflict}）等提交准入失败
@@ -99,15 +99,15 @@ public class NewsWorkController extends BaseController {
     public R<ProductionReceiptVo> generate(@PathVariable long id, @RequestBody NewsGenerateBo bo) { return R.ok(news.generate(id, bo)); }
 
     /**
-     * 当前版本的策划结论与可编辑范围：只有数据看板线与趋势洞察线带策划结论。
+     * 当前版本的策划结论与可编辑范围：只有数据证据与趋势证据来源带策划结论。
      *
      * <p>权限 {@code heron:newsWork:query}（方法注解 + 服务层对象判定）。
      *
      * @param id 作品 ID
-     * @return 策划结论、当前版本与该线允许的叙事/张力等枚举
+     * @return 策划结论、当前版本与该证据来源允许的叙事/张力等枚举
      * @throws org.dromara.heron.domain.HeronAccessException 作品不存在或无权查看（统一 404）
      * @throws org.dromara.heron.domain.HeronBusinessException 还没有版本（404 {@code news_story_not_found}）、
-     *         这条线没有策划结论（400 {@code news_story_not_found}）
+     *         该证据来源没有策划结论（400 {@code news_story_not_found}）
      */
     @SaCheckPermission("heron:newsWork:query")
     @GetMapping("/{id}/story")

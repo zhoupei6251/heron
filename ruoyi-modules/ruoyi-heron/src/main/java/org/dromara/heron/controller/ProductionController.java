@@ -32,7 +32,7 @@ import java.util.List;
 /**
  * 任务中心：列表走按钮权限，按 ID 的查询、取消与证据下载先做对象判定。
  *
- * <p>对象级语义：超管直接放行，其余用户必须是任务所有者或拥有该产线全量权限，
+ * <p>对象级语义：超管直接放行，其余用户必须是任务所有者或拥有该执行队列全量权限，
  * 且具备对应动作权限；不满足时统一 404，不暴露任务是否存在。
  */
 @RestController
@@ -48,7 +48,7 @@ public class ProductionController {
      * 构造任务中心入口；依赖由 Spring 注入。
      *
      * @param productionService 生产任务服务
-     * @param capabilities      产线能力探测
+     * @param capabilities      执行队列能力探测
      * @param artifacts         产物与证据存取
      * @param access            对象级权限判定
      */
@@ -63,9 +63,9 @@ public class ProductionController {
     }
 
     /**
-     * 分页查询生产任务，支持业务线、状态与业务对象 ID 过滤。
+     * 分页查询生产任务，支持执行队列、状态与业务对象 ID 过滤。
      *
-     * <p>非超管只能看到本人任务与拥有全量权限的业务线；权限 {@code heron:production:list}。
+     * <p>非超管只能看到本人任务与拥有全量权限的执行队列；权限 {@code heron:production:list}。
      *
      * @param query     查询条件
      * @param pageQuery 分页参数
@@ -78,12 +78,12 @@ public class ProductionController {
     }
 
     /**
-     * 两条固定业务线的本地执行条件（是否配置、可用、原因与并发容量），内容脱敏。
+     * Vibe（新闻）与音乐视频两条执行队列的本地执行条件（是否配置、可用、原因与并发容量），内容脱敏。
      *
      * <p>要求 {@code heron:newsWork:query} 或 {@code heron:musicVideo:query} 任一权限（服务层检查），
-     * 这里不挂 {@code @SaCheckPermission}，是为了让两条产线各自的人都能看。
+     * 这里不挂 {@code @SaCheckPermission}，是为了让两条队列各自的人都能看。
      *
-     * @return 新闻线与音乐视频线的能力状态
+     * @return Vibe 新闻队列与音乐视频队列的能力状态
      * @throws org.dromara.heron.domain.HeronAccessException 未登录或两个权限都没有（统一 404）
      */
     @GetMapping("/capabilities")
@@ -109,7 +109,7 @@ public class ProductionController {
     /**
      * 取消生产任务：排队中直接置为已取消，执行中转 cancelling 由执行方收口，重复取消幂等。
      *
-     * <p>对象级权限要求 {@code heron:production:cancel}；非任务发起人还需该产线全量权限。
+     * <p>对象级权限要求 {@code heron:production:cancel}；非任务发起人还需该执行队列全量权限。
      *
      * @param taskId 生产任务 ID
      * @return 取消后的任务快照

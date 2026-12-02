@@ -15,13 +15,13 @@ public interface IProductionService {
     /**
      * 提交生产请求。
      *
-     * <p>同一 actor + 业务线 + 业务对象 + requestKey 视为同一请求：已存在时直接返回原回执；
+     * <p>同一 actor + 执行队列 + 业务对象 + requestKey 视为同一请求：已存在时直接返回原回执；
      * 请求键相同但输入摘要不同则拒绝，防止误复用请求键。
      *
-     * @param command 生产命令（业务线、业务对象 ID、幂等键与预期版本）
+     * @param command 生产命令（执行队列 bizType、业务对象 ID、幂等键与预期版本）
      * @return 任务回执（任务 ID、版本与初始状态）
      * @throws org.dromara.heron.domain.HeronBusinessException 参数非法（400）、请求键冲突（409）、
-     *         无权操作或无可用产线（403/503）
+     *         无权操作或无可用执行队列（403/503）
      */
     ProductionReceiptVo submit(ProductionSubmitBo command);
 
@@ -37,7 +37,7 @@ public interface IProductionService {
     /**
      * 分页查询生产任务。
      *
-     * <p>支持按业务线、状态、业务对象 ID 过滤；非超管只能看到本人任务与拥有 all 权限的业务线。
+     * <p>支持按执行队列、状态、业务对象 ID 过滤；非超管只能看到本人任务与拥有 all 权限的执行队列。
      *
      * @param query     查询条件
      * @param pageQuery 分页参数
