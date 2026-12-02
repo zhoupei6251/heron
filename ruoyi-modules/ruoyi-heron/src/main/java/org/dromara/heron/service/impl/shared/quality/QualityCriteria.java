@@ -377,13 +377,43 @@ public final class QualityCriteria {
         }
         evidence.add(new Evidence("checks[video_signal].measured.longestBlackSeconds", String.valueOf(black)));
         evidence.add(new Evidence("checks[video_signal].measured.longestFreezeSeconds", String.valueOf(freeze)));
+        JsonNode gate = ctx.gateNode("video_signal");
+        String freezeLocate = firstFreezeLocate(gate == null ? null : gate.path("measured").path("freezeSpans"));
+        if (freezeLocate != null) {
+            evidence.add(new Evidence("checks[video_signal].measured.freezeSpans[0]", freezeLocate));
+        }
         boolean blackOk = black <= BLACK_MAX_SECONDS;
         boolean freezeOk = freeze <= FREEZE_MAX_SECONDS;
         String verdict = blackOk && freezeOk ? "pass" : "fail";
         String reason = "最长黑场 " + black + " 秒（上限 " + BLACK_MAX_SECONDS + " 秒），最长静止段 "
-            + freeze + " 秒（上限 " + FREEZE_MAX_SECONDS + " 秒）。";
+            + freeze + " 秒（上限 " + FREEZE_MAX_SECONDS + " 秒）"
+            + (freezeLocate == null ? "。" : "；" + freezeLocate + "。");
         return new Criterion("picture_motion", verdict, "fail".equals(verdict) ? "major" : "none",
             false, evidence, reason);
+    }
+
+    /**
+     * 首段冻结的可读定位：起止秒与涉及镜头，供审片不翻原始 gate JSON。
+     */
+    static String firstFreezeLocate(JsonNode freezeSpans) {
+        if (freezeSpans == null || !freezeSpans.isArray() || freezeSpans.isEmpty()) {
+            return null;
+        }
+        JsonNode first = freezeSpans.get(0);
+        double start = first.path("startSec").asDouble(Double.NaN);
+        double end = first.path("endSec").asDouble(Double.NaN);
+        if (Double.isNaN(start) || Double.isNaN(end)) {
+            return null;
+        }
+        List<String> shotIds = new ArrayList<>();
+        for (JsonNode id : first.path("shotIds")) {
+            String text = id.asString("").trim();
+            if (!text.isEmpty()) {
+                shotIds.add(text);
+            }
+        }
+        String shots = shotIds.isEmpty() ? "（未映射到分镜）" : String.join("、", shotIds);
+        return "静止段 " + start + "–" + end + "s 涉及 " + shots;
     }
 
     /**

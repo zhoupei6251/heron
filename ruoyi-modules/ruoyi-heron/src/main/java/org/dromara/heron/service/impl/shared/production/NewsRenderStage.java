@@ -295,7 +295,7 @@ void writeSilentAudio(ProductionRunVo run, Path work, Path voice, double seconds
         Map<String, Object> measured = new TreeMap<>();
         measured.put("blackSpans", signal.black().size());
         measured.put("longestBlackSeconds", round2(signal.longestBlack()));
-        measured.put("freezeSpans", signal.freeze().size());
+        measured.put("freezeSpanCount", signal.freeze().size());
         measured.put("longestFreezeSeconds", round2(signal.longestFreeze()));
         measured.put("videoSeconds", round2(seconds));
         List<Map<String, Object>> freezeDetail = new ArrayList<>();
@@ -306,7 +306,7 @@ void writeSilentAudio(ProductionRunVo run, Path work, Path voice, double seconds
             item.put("shotIds", span.shotIds());
             freezeDetail.add(item);
         }
-        measured.put("freezeSegments", freezeDetail);
+        measured.put("freezeSpans", freezeDetail);
         VideoSignalCheck.Span black = VideoSignalCheck.blockingBlack(signal);
         if (black != null) {
             throw new HeronBusinessException(409, "news_video_black_frame",

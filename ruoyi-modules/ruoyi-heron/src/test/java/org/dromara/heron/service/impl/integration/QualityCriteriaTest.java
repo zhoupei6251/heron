@@ -67,7 +67,8 @@ class QualityCriteriaTest {
                "measured": {"blankFrames": 0, "checkErrors": 0, "checkWarnings": 0}},
               {"gate": "video_signal", "passed": true, "reason": "画面在动",
                "measured": {"blackSpans": 0, "longestBlackSeconds": 0,
-                 "freezeSpans": 0, "longestFreezeSeconds": 1.2, "videoSeconds": 38.1}}
+                 "freezeSpanCount": 0, "longestFreezeSeconds": 1.2, "videoSeconds": 38.1,
+                 "freezeSpans": []}}
             ]
             """);
     }
@@ -175,6 +176,19 @@ class QualityCriteriaTest {
               "measured": {"longestBlackSeconds": 0, "longestFreezeSeconds": 5.4}}]
             """));
         assertEquals("fail", criterion(ctx, "picture_motion").verdict());
+    }
+
+    @Test
+    @DisplayName("有冻结定位时 picture_motion 证据带上首段镜头")
+    void pictureMotionEvidenceIncludesFirstFreezeLocate() {
+        var ctx = context(script(), dataset(), JSON.readTree("""
+            [{"gate": "video_signal", "passed": true, "reason": "有静止段",
+              "measured": {"longestBlackSeconds": 0, "longestFreezeSeconds": 5.4,
+                "freezeSpans": [{"startSec": 12.0, "endSec": 15.2, "shotIds": ["s3", "s4"]}]}}]
+            """));
+        var motion = criterion(ctx, "picture_motion");
+        assertEquals("fail", motion.verdict());
+        assertTrue(motion.reason().contains("静止段 12.0–15.2s 涉及 s3、s4"), motion.reason());
     }
 
     @Test
