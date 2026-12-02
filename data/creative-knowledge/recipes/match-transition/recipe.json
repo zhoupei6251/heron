@@ -1,0 +1,15 @@
+{
+  "recipeId": "match-transition",
+  "version": 1,
+  "category": "transition",
+  "summary": "匹配硬切：从钟面切到环形轨道，圆心、半径和运动中的标记相位在切点一致。",
+  "supportedWorlds": ["*"],
+  "inputSchema": {
+    "fromLabel": "string(1-9)",
+    "toLabel": "string(1-9)",
+    "cutMs": "int(1500-2400)"
+  },
+  "runtime": "hyperframes",
+  "deterministic": true,
+  "qualityChecks": ["subject_visibility", "motion_continuity", "timed_hard_cut", "anchor_geometry_matches"]
+}

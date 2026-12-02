@@ -132,11 +132,14 @@ class ShotRenderToolsReferenceCardTest {
             ":root{}", "narrative", "scene-1", null, repo.resolve("data/creative-knowledge"));
         Map<String, Object> index = tools.listReferenceCards();
         int count = (int) index.get("count");
-        assertEquals(199, count, "124 镜头配方 + 57 画派风格 + 9 解说语法 + 5 货架卡（heron-kit）+ 4 视觉上限配方卡（heron-recipes）");
+        // 下限而不是精确值：mg-styles-15/vibe-knowledge 收录与配方增删都会变总数，精确值只会让每次扩充都改测试。
+        assertTrue(count >= 199, "弹药库规模异常偏小：" + count);
         @SuppressWarnings("unchecked")
         Map<String, List<Map<String, String>>> groups = (Map<String, List<Map<String, String>>>) index.get("cards");
         assertTrue(groups.containsKey("video-shotcraft/camera"));
         assertTrue(groups.containsKey("heron-kit"), "货架卡必须在 reference-cards/heron-kit 下才会被索引");
+        assertTrue(groups.containsKey("recipes"), "仓库自有可执行配方必须出现在导演候选里");
+        assertTrue(groups.get("recipes").size() >= 8, "可执行配方至少 8 张");
         String vox = tools.readReferenceCard("huashu-art-motion/animation-grammar/y2_vox");
         assertNotNull(vox);
         assertTrue(vox.contains("Vox"));
@@ -155,6 +158,22 @@ class ShotRenderToolsReferenceCardTest {
         assertEquals(1, tools.listReferenceCards().get("count"));
         assertTrue(tools.readReferenceCard("camera/legacy").contains("数据库正文"));
         assertThrows(HeronBusinessException.class, () -> tools.readReferenceCard("camera/file-only"));
+    }
+
+    @Test
+    void productionCanListAndReadPackAlongsidePublishedCards() {
+        Path pack = work.resolve("recipes/number-counter");
+        write(pack.resolve("recipe.json"), """
+            {"recipeId":"number-counter","version":1,"summary":"数字滚动","runtime":"hyperframes","deterministic":true}
+            """);
+        write(pack.resolve("index.html"), "<html>计数器骨架</html>");
+        write(pack.resolve("NOTES.md"), "读数终点必须来自事实");
+        var tools = new ShotRenderTools(work, null, Map.of(), "", "", "s1", null, work, Map.of());
+        assertEquals(1, tools.listReferenceCards().get("count"));
+        String card = tools.readReferenceCard("recipes/number-counter");
+        assertTrue(card.contains("计数器骨架"));
+        assertTrue(card.contains("读数终点必须来自事实"));
+        assertTrue(ShotRenderTools.candidates(work, Map.of()).stream().anyMatch(c -> c.id().equals("recipes/number-counter")));
     }
 
     private static void write(Path file, String text) {

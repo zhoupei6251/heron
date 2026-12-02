@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-composition-variables='[
+  {"id":"firstWord","type":"string","label":"首拍短语","default":"看见变化","maxLength":4},
+  {"id":"secondWord","type":"string","label":"次拍短语","default":"找到原因","maxLength":4},
+  {"id":"finalWord","type":"string","label":"末拍短语","default":"记住结论","maxLength":4},
+  {"id":"beatMs","type":"number","label":"拍距（毫秒）","default":960,"min":820,"max":1080,"step":1}
+]'>
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="tokens.css">
+  <script src="vendor/gsap.min.js"></script>
+  <script src="vendor/heron-kit.js"></script>
+  <style>
+    html, body { margin: 0; width: 100%; height: 100%; }
+    #root { position: relative; width: 100%; height: 100%; overflow: hidden; background: var(--bg); color: var(--fg); font-family: var(--font-body); }
+    .type-stack { display: grid; gap: 16px; width: 94%; }
+    .type-row { display: block; box-sizing: border-box; padding: 10px 30px 16px; font-size: 120px; font-weight: 900; line-height: 1.28; white-space: nowrap; }
+    .type-window { overflow: hidden; }
+    .type-final { background: var(--fg); color: var(--bg); clip-path: inset(0 100% 0 0); }
+  </style>
+</head>
+<body>
+  <div id="root" data-composition-id="shot" data-width="1080" data-height="1920" data-duration="4.2"></div>
+  <script>
+    (function () {
+      var input = window.__hyperframes && window.__hyperframes.getVariables ? window.__hyperframes.getVariables() : {};
+      var beat = input.beatMs >= 820 && input.beatMs <= 1080 ? Math.round(input.beatMs) / 1000 : 0.96;
+      var tl = gsap.timeline({ paused: true });
+      var k = HeronKit.begin({ root: "#root", durationMs: 4200 });
+      k.backdrop();
+      var host = k.subject();
+      host.innerHTML = '<div class="type-stack"><div class="type-row"></div><div class="type-window" data-layout-allow-occlusion><div class="type-row" data-layout-allow-overflow></div></div><div class="type-row type-final" data-layout-allow-occlusion></div></div>';
+      var rows = host.querySelectorAll(".type-row");
+      var words = [input.firstWord, input.secondWord, input.finalWord];
+      var defaults = ["看见变化", "找到原因", "记住结论"];
+      words.forEach(function (word, i) {
+        var text = typeof word === "string" ? word.trim() : "";
+        rows[i].textContent = text.length >= 1 && text.length <= 4 ? text : defaults[i];
+      });
+
+      tl.fromTo(rows[0], { x: -28 }, { x: 0, duration: 0.92, ease: "power3.out" }, 0.12);
+      tl.fromTo(rows[1], { y: 142, autoAlpha: 0 }, { y: 0, autoAlpha: 1, duration: 0.96, ease: "power3.out" }, 0.12 + beat);
+      // 沿用 reveal 的遮罩揭示，遮罩边界和末拍字形一起进入画面。
+      tl.to(rows[2], { clipPath: "inset(0 0% 0 0)", duration: 1.3, ease: "power2.inOut" }, 0.12 + 2 * beat);
+      k.mount(tl);
+      window.__timelines = window.__timelines || {};
+      window.__timelines["shot"] = tl;
+    }());
+  </script>
+</body>
+</html>

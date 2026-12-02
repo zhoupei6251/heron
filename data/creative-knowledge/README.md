@@ -13,6 +13,7 @@
 | `reference-cards/` | 参考配方母本：`hyperframes-registry/`（31 件官方组件，镜头组件弹药库，优先 `components/`）、`video-shotcraft/`（125 张镜头配方卡）、`huashu-art-motion/`（57 张风格配方 + 9 份解说语法）、`mg-styles-15/`（15 套 MG 风格完整源码 + 提示词 + cues.json 帧级 cue 表）、`vibe-knowledge/`（know.js 组件、qa.py 冻结/响度质检、fit_bgm.py 节拍表、facts/sources schema）。旧 `data/reference-cards/` 整目录迁入 | Apache-2.0（hyperframes、video-shotcraft）与 MIT（huashu-art-motion、mg-styles-15、vibe-knowledge），每目录随附 LICENSE，收录义务见其 `ATTRIBUTION.md`；hypit 为修改版 Apache-2.0 不收录，仅方法笔记 |
 | `styles/` | 风格归属与叙事词汇：`template-styles.json` 为旧 `data/templates/_shared/styles.json` 原样收录——五套风格的 name/label/role 与 narratives 归属（`DatasetStoryContract.NARRATIVES` 六项词汇的模板侧登记）。叙事词汇正演进并入 `NarrativeTreatment`/`Storyboard` 契约语义层，`sceneType` 退役 | heron 自研（仓库自有） |
 | `kit/` | 镜头货架 HeronKit：`heron-kit.js` 单文件 ES5（≤ 25 KB），`CreativeScenes` 把它复制进每个候选镜头的 `vendor/` 外链加载，不经 Agent 转抄。内容哈希并入续跑缓存键。配套卡片在 `reference-cards/heron-kit/`，部署时随旧货架导入，保留 `heron-kit/` 开头的工具 ID。方案与契约见 `docs/plans/2026-12-01-shared-drawing-kit-design.md` | heron 自研（仓库自有），全部自写，参考仓库只借方法 |
+| `recipes/` | 目录式可执行配方（五件套）：每张 `recipes/<id>/` 含 `recipe.json`（元数据与输入参数）、`index.html`（HeronKit 骨架）、`preview.png`（verify 自动抽帧）、可选 `assert.mjs`（本卡断言）、`NOTES.md`（适用与坑）。生产经 `ShotRenderTools` 以 `recipes/<id>` 工具 ID 列卡、读卡；不依赖数据库上架。改 kit 或加卡后必须跑 `node data/tools/benchmark/verify-recipes.mjs` 全绿 | heron 自研（仓库自有） |
 
 ## 导演读卡与部署
 

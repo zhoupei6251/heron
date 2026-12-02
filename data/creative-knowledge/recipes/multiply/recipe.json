@@ -1,0 +1,14 @@
+{
+  "recipeId": "multiply",
+  "version": 1,
+  "category": "object-animation",
+  "summary": "成倍复制：每轮从各个现有样本处生出一份副本，最后排成可逐个数清的阵列。",
+  "supportedWorlds": ["*"],
+  "inputSchema": {
+    "rounds": "int(2-3)",
+    "caption": "string(1-10)"
+  },
+  "runtime": "hyperframes",
+  "deterministic": true,
+  "qualityChecks": ["subject_visibility", "motion_continuity", "each_copy_starts_at_parent", "visible_count_doubles"]
+}

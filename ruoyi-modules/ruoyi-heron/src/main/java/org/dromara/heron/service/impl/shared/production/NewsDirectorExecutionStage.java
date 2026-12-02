@@ -172,8 +172,7 @@ public final class NewsDirectorExecutionStage {
 
     /** 导演选卡的候选清单：id + 一句话摘要，让「本片该用哪几张」这步真的发生。 */
     List<org.dromara.heron.domain.CreativeContracts.RecipeCard> recipeCards() {
-        var shelf = databaseShelf();
-        return shelf == null ? ShotRenderTools.candidates(creativeKnowledgeRoot()) : ShotRenderTools.databaseCandidates(shelf);
+        return ShotRenderTools.candidates(creativeKnowledgeRoot(), databaseShelf());
     }
 
     /** 每个任务只读库一次，保证分镜挑出的卡与后面的逐镜读卡、返工使用同一版本。 */

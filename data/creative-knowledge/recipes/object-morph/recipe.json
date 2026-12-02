@@ -1,0 +1,15 @@
+{
+  "recipeId": "object-morph",
+  "version": 1,
+  "category": "object-animation",
+  "summary": "物体变形：一条连续轮廓由方片变成箭头，保留主体身份，不靠淡入淡出换图。",
+  "supportedWorlds": ["*"],
+  "inputSchema": {
+    "caption": "string(1-10)",
+    "morphMs": "int(2400-3050)",
+    "reverse": "boolean"
+  },
+  "runtime": "hyperframes",
+  "deterministic": true,
+  "qualityChecks": ["subject_visibility", "motion_continuity", "single_continuous_outline", "target_silhouette_reached"]
+}

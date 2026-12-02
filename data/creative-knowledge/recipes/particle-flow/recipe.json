@@ -1,0 +1,14 @@
+{
+  "recipeId": "particle-flow",
+  "version": 1,
+  "category": "object-animation",
+  "summary": "粒子流：定量粒子分批穿过收窄的通道，再从窄口展开成规则队列。",
+  "supportedWorlds": ["*"],
+  "inputSchema": {
+    "particleCount": "int(24-40)",
+    "caption": "string(1-10)"
+  },
+  "runtime": "hyperframes",
+  "deterministic": true,
+  "qualityChecks": ["subject_visibility", "motion_continuity", "particle_count_preserved", "ordered_flow_through_channel"]
+}

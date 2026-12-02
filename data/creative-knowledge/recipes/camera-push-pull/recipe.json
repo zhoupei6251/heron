@@ -1,0 +1,14 @@
+{
+  "recipeId": "camera-push-pull",
+  "version": 1,
+  "category": "camera-motion",
+  "summary": "镜头推拉：在固定取景窗内推近河湾检查细节，再拉回全图保留地点关系。",
+  "supportedWorlds": ["*"],
+  "inputSchema": {
+    "focusLabel": "string(1-10)",
+    "zoomScale": "number(1.35-1.85)"
+  },
+  "runtime": "hyperframes",
+  "deterministic": true,
+  "qualityChecks": ["subject_visibility", "motion_continuity", "push_then_pull", "off_center_focus_locked"]
+}

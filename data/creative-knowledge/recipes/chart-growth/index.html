@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-composition-variables='[
+  {"id":"title","type":"string","label":"图表标题","default":"样本完成率","maxLength":10},
+  {"id":"labelA","type":"string","label":"第一列标签","default":"一月","maxLength":4},
+  {"id":"labelB","type":"string","label":"第二列标签","default":"二月","maxLength":4},
+  {"id":"labelC","type":"string","label":"第三列标签","default":"三月","maxLength":4},
+  {"id":"valueA","type":"number","label":"第一列（%）","default":24,"min":0,"max":100,"step":1},
+  {"id":"valueB","type":"number","label":"第二列（%）","default":58,"min":0,"max":100,"step":1},
+  {"id":"valueC","type":"number","label":"第三列（%）","default":86,"min":0,"max":100,"step":1}
+]'>
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="tokens.css">
+  <script src="vendor/gsap.min.js"></script>
+  <script src="vendor/heron-kit.js"></script>
+  <style>
+    html, body { margin: 0; width: 100%; height: 100%; }
+    #root { position: relative; width: 100%; height: 100%; overflow: hidden; background: var(--bg); color: var(--fg); font-family: var(--font-body); }
+    .chart { width: 94%; }
+    .chart h1 { margin: 0 0 32px; font-size: 54px; font-weight: 900; line-height: 1.25; }
+    .grid { position: relative; height: 552px; }
+    .tick { position: absolute; left: 0; right: 0; display: flex; align-items: center; gap: 12px; height: 32px; font-size: 27px; line-height: 1; font-variant-numeric: tabular-nums; }
+    .tick::after { content: ""; flex: 1; height: 2px; background: var(--fg); opacity: 0.23; }
+    .tick:first-child::after { opacity: 0.68; }
+    .tick span { width: 80px; text-align: right; }
+    .columns { position: absolute; inset: 68px 0 68px 92px; display: grid; grid-template-columns: repeat(3, 1fr); }
+    .column { position: relative; text-align: center; }
+    .bar { position: absolute; bottom: 0; left: 16%; width: 68%; border-radius: 4px 4px 0 0; background: var(--accent, var(--fg)); box-shadow: inset 0 0 0 2px var(--fg); transform-origin: center bottom; }
+    .value, .label { position: absolute; left: 0; width: 100%; font-variant-numeric: tabular-nums; }
+    .value { font-size: 34px; line-height: 1.2; font-weight: 800; }
+    .label { top: calc(100% + 20px); font-size: 31px; line-height: 1.3; font-weight: 700; }
+  </style>
+</head>
+<body>
+  <div id="root" data-composition-id="shot" data-width="1080" data-height="1920" data-duration="4.2"></div>
+  <script>
+    (function () {
+      var input = window.__hyperframes && window.__hyperframes.getVariables ? window.__hyperframes.getVariables() : {};
+      function text(value, fallback, limit) {
+        var trimmed = typeof value === "string" ? value.trim() : "";
+        return trimmed.length && trimmed.length <= limit ? trimmed : fallback;
+      }
+      var tl = gsap.timeline({ paused: true });
+      var k = HeronKit.begin({ root: "#root", durationMs: 4200 });
+      k.backdrop();
+      var host = k.subject();
+      host.innerHTML = '<section class="chart"><h1></h1><div class="grid">'
+        + '<div class="tick" style="bottom:52px"><span>0</span></div>'
+        + '<div class="tick" style="bottom:260px"><span>50</span></div>'
+        + '<div class="tick" style="bottom:468px"><span>100%</span></div>'
+        + '<div class="columns"></div></div></section>';
+      host.querySelector("h1").textContent = text(input.title, "样本完成率", 10);
+      var columns = host.querySelector(".columns");
+      var defaults = [{ label: "一月", value: 24 }, { label: "二月", value: 58 }, { label: "三月", value: 86 }];
+      var chart = host.querySelector(".chart");
+      tl.fromTo(chart, { y: 36, autoAlpha: 0.35 }, { y: 0, autoAlpha: 1, duration: 0.72, ease: "power2.out" }, 0.08);
+      host.querySelectorAll(".tick").forEach(function (tick, i) {
+        tl.fromTo(tick, { x: -18, autoAlpha: 0.2 }, { x: 0, autoAlpha: 1, duration: 0.55, ease: "power2.out" }, 0.12 + i * 0.08);
+      });
+      k.sweep({ atMs: 600, durMs: 1100 });
+      ["A", "B", "C"].forEach(function (key, i) {
+        var raw = input["value" + key];
+        var value = Number.isInteger(raw) && raw >= 0 && raw <= 100 ? raw : defaults[i].value;
+        var height = 416 * value / 100;
+        var col = document.createElement("div");
+        col.className = "column";
+        col.innerHTML = '<div class="bar" aria-hidden="true"></div><div class="value"></div><div class="label"></div>';
+        columns.appendChild(col);
+        var bar = col.querySelector(".bar");
+        var readout = col.querySelector(".value");
+        bar.style.height = height + "px";
+        readout.style.bottom = (height + 10) + "px";
+        readout.textContent = value + "%";
+        col.querySelector(".label").textContent = text(input["label" + key], defaults[i].label, 4);
+        var start = 0.28 + i * 0.22;
+        // 柱体底边生长 + 列轻微推入，拉开帧间差。
+        tl.fromTo(col, { x: 28, autoAlpha: 0.15 }, { x: 0, autoAlpha: 1, duration: 0.42, ease: "power2.out" }, start - 0.06);
+        if (value > 0) tl.fromTo(bar, { scaleY: 0 }, { scaleY: 1, duration: 1.35, ease: "power2.out" }, start);
+        tl.fromTo(readout, { y: 16, autoAlpha: 0 }, { y: 0, autoAlpha: 1, duration: 0.36, ease: "power2.out" }, value > 0 ? start + 1.05 : start);
+      });
+      k.mount(tl);
+      window.__timelines = window.__timelines || {};
+      window.__timelines["shot"] = tl;
+    }());
+  </script>
+</body>
+</html>

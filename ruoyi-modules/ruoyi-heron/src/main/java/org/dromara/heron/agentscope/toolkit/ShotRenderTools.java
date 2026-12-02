@@ -37,6 +37,8 @@ public class ShotRenderTools {
     private static final int MAX_CARD_CHARS = 16_000;
     /** 弹药库里的说明文件：有标题行但不是参照卡，不进索引。 */
     private static final java.util.Set<String> NON_CARDS = java.util.Set.of("ATTRIBUTION.md", "aesthetic-rules.md");
+    /** 本地配方命名空间；精确到该前缀才读 recipes 目录，防止误读任意文件。 */
+    private static final String RECIPE_PREFIX = "recipes/";
 
     private final Path shotDir;
     private final JsonNode dataset;
@@ -47,6 +49,7 @@ public class ShotRenderTools {
     private final String shotId;
     private final Path referenceRoot;
     private final Map<String, Card> databaseShelf;
+    private final Map<String, Card> recipes;
     /** 每镜最多精读两张配方卡、两张货架卡：配方卡定风格与动作，货架卡定用法；再多会把迭代与工具预算耗在读卡上。 */
     private static final int CARD_READS = 2;
     /** 货架卡目录前缀（reference-cards/heron-kit/）：单独计数，不与配方卡抢名额。 */
@@ -81,7 +84,7 @@ public class ShotRenderTools {
         this(shotDir, dataset, profile, profileTokens, narrative, shotId, budget, creativeKnowledgeRoot, null);
     }
 
-    /** 非空的数据库货架（即使零张）完全取代文件目录；文件路径仅供本地验收装配。 */
+    /** 数据库替代旧 Markdown 货架；仓库自有的可执行配方独立于数据库上架状态。 */
     public ShotRenderTools(Path shotDir, JsonNode dataset, Map<String, Object> profile,
                            String profileTokens, String narrative, String shotId, ResearchBudget budget,
                            Path creativeKnowledgeRoot, Map<String, Card> databaseShelf) {
@@ -96,6 +99,7 @@ public class ShotRenderTools {
         // 弹药库：reference-cards 下的镜头配方/风格配方/官方组件，参照资产不是可渲染模板
         this.referenceRoot = creativeKnowledgeRoot == null ? null
             : creativeKnowledgeRoot.resolve("reference-cards").toAbsolutePath().normalize();
+        this.recipes = loadRecipes(creativeKnowledgeRoot);
     }
 
     /**
@@ -190,28 +194,39 @@ public class ShotRenderTools {
     @Tool(name = "list_reference_cards", description = "列出弹药库参考卡索引：镜头配方（camera/effects/opening 等类别）与画派风格、解说语法，每张带一句话摘要。先查此表再选要精读的卡", readOnly = true)
     public Map<String, Object> listReferenceCards() {
         acquire();
-        if (databaseShelf != null) {
-            Map<String, List<Map<String, String>>> groups = new java.util.TreeMap<>();
-            databaseShelf.entrySet().stream().sorted(Map.Entry.comparingByKey()).forEach(entry -> {
-                String id = entry.getKey();
-                Card card = entry.getValue();
-                var parsed = cardSummary(id, card.body());
-                var summary = parsed == null ? Map.of("id", id, "一句话", card.title()) : parsed;
-                String group = id.substring(0, id.lastIndexOf('/'));
-                groups.computeIfAbsent(group, key -> new java.util.ArrayList<>()).add(summary);
-            });
-            return Map.of("count", databaseShelf.size(), "cards", groups);
+        Map<String, List<Map<String, String>>> cards = new java.util.TreeMap<>();
+        if (!recipes.isEmpty()) {
+            cards.put("recipes", recipes.entrySet().stream().sorted(Map.Entry.comparingByKey())
+                .map(entry -> Map.of("id", entry.getKey(), "一句话", entry.getValue().title())).toList());
         }
-        if (referenceRoot == null || !Files.isDirectory(referenceRoot)) {
+        if (databaseShelf != null) {
+            databaseShelf.entrySet().stream().filter(entry -> !entry.getKey().startsWith(RECIPE_PREFIX))
+                .sorted(Map.Entry.comparingByKey()).forEach(entry -> {
+                    String id = entry.getKey();
+                    Card card = entry.getValue();
+                    var parsed = cardSummary(id, card.body());
+                    var summary = parsed == null ? Map.of("id", id, "一句话", card.title()) : parsed;
+                    String group = id.substring(0, id.lastIndexOf('/'));
+                    cards.computeIfAbsent(group, key -> new java.util.ArrayList<>()).add(summary);
+                });
+        } else if (referenceRoot != null && Files.isDirectory(referenceRoot)) {
+            addLegacyCards(cards);
+        } else if (recipes.isEmpty()) {
             return Map.of("count", 0, "cards", Map.of(), "note", "弹药库未配置，直接按任务卡创作");
         }
-        Map<String, List<Map<String, String>>> cards = new java.util.TreeMap<>();
+        int count = cards.values().stream().mapToInt(List::size).sum();
+        return Map.of("count", count, "cards", cards);
+    }
+
+    /** 合并本地 Markdown 装配；recipes 命名空间专供目录式配方。 */
+    private void addLegacyCards(Map<String, List<Map<String, String>>> cards) {
         try (var walk = Files.walk(referenceRoot, 3)) {
             for (Path file : walk.filter(Files::isRegularFile)
                 .filter(path -> path.getFileName().toString().endsWith(".md")).sorted().toList()) {
                 Path relative = referenceRoot.relativize(file);
                 // 卡必须是 <集>/<卡>.md 两级以上且不在说明文件黑名单里；LICENSE/ATTRIBUTION/审美准则不是参照卡
-                if (relative.getNameCount() < 2 || NON_CARDS.contains(file.getFileName().toString())) {
+                if (relative.getNameCount() < 2 || relative.getName(0).toString().equals("recipes")
+                    || NON_CARDS.contains(file.getFileName().toString())) {
                     continue;
                 }
                 Map<String, String> summary = cardSummary(file, relative);
@@ -224,26 +239,28 @@ public class ShotRenderTools {
         } catch (IOException e) {
             throw new HeronBusinessException(503, "reference_cards_unavailable", "弹药库参考卡无法扫描", e);
         }
-        int count = cards.values().stream().mapToInt(List::size).sum();
-        return Map.of("count", count, "cards", cards);
     }
 
     /**
-     * 精读一张参考卡全文。
+     * 精读一张参考卡或本地可执行配方。
      *
-     * @param cardId 必须来自 list_reference_cards，形如 camera/crash-zoom-punch
+     * @param cardId 必须来自 list_reference_cards，形如 camera/crash-zoom-punch 或 recipes/number-counter
      * @return 卡片文本，超过 16000 字符截断
      */
     @Tool(name = "read_reference_card", description = "精读一张参考卡全文（意图、动作阶段、参数表、已知坑）。cardId 必须来自 list_reference_cards", readOnly = true)
     public String readReferenceCard(
         @ToolParam(name = "cardId", description = "list_reference_cards 返回的 id（如 camera/crash-zoom-punch）", required = true) String cardId) {
-        Path file = databaseShelf == null ? resolveCard(cardId) : null;
-        Card databaseCard = null;
-        if (databaseShelf != null) {
-            validateCardId(cardId);
-            databaseCard = databaseShelf.get(cardId);
-            if (databaseCard == null) {
-                throw new HeronBusinessException(404, "reference_card_missing", "参考卡不存在或未上架：" + cardId);
+        validateCardId(cardId);
+        Path file = null;
+        Card card = recipes.get(cardId);
+        if (card == null) {
+            if (databaseShelf == null && !cardId.startsWith(RECIPE_PREFIX)) {
+                file = resolveCard(cardId);
+            } else {
+                card = cardId.startsWith(RECIPE_PREFIX) ? null : databaseShelf.get(cardId);
+                if (card == null) {
+                    throw new HeronBusinessException(404, "reference_card_missing", "参考卡不存在或未上架：" + cardId);
+                }
             }
         }
         boolean kitCard = cardId.startsWith(KIT_CARD_PREFIX);
@@ -256,7 +273,7 @@ public class ShotRenderTools {
         acquire();
         log.info("镜头读卡 shot={} card={} kit={}", shotId, cardId, kitCard);
         try {
-            String text = databaseCard == null ? Files.readString(file, StandardCharsets.UTF_8) : databaseCard.body();
+            String text = card == null ? Files.readString(file, StandardCharsets.UTF_8) : card.body();
             return text.length() <= MAX_CARD_CHARS ? text : text.substring(0, MAX_CARD_CHARS) + "\n…[已截断]";
         } catch (IOException e) {
             throw new HeronBusinessException(503, "reference_card_unreadable", "参考卡无法读取：" + cardId, e);
@@ -273,15 +290,18 @@ public class ShotRenderTools {
      * @return 候选卡；弹药库未配置时返回空列表
      */
     public static List<org.dromara.heron.domain.CreativeContracts.RecipeCard> candidates(Path creativeKnowledgeRoot) {
-        if (creativeKnowledgeRoot == null) {
-            return List.of();
-        }
-        return new ShotRenderTools(null, null, Map.of(), "", "", "", null, creativeKnowledgeRoot).recipeCandidates();
+        return candidates(creativeKnowledgeRoot, null);
     }
 
-    /** 生产分镜使用与列卡、读卡相同的数据库货架。 */
+    /** 即使生产使用数据库货架，也从同一根目录读取仓库自有配方。 */
+    public static List<org.dromara.heron.domain.CreativeContracts.RecipeCard> candidates(
+            Path creativeKnowledgeRoot, Map<String, Card> shelf) {
+        return new ShotRenderTools(null, null, Map.of(), "", "", "", null, creativeKnowledgeRoot, shelf).recipeCandidates();
+    }
+
+    /** 只配置数据库、不配置仓库自有配方时的候选。 */
     public static List<org.dromara.heron.domain.CreativeContracts.RecipeCard> databaseCandidates(Map<String, Card> shelf) {
-        return new ShotRenderTools(null, null, Map.of(), "", "", "", null, null, shelf).recipeCandidates();
+        return candidates(null, shelf);
     }
 
     private List<org.dromara.heron.domain.CreativeContracts.RecipeCard> recipeCandidates() {
@@ -294,6 +314,54 @@ public class ShotRenderTools {
             }
         }
         return List.copyOf(cards);
+    }
+
+    /** 仓库配方按目录装配为卡；只通过受控工具交付文本，不从工具执行目录内的代码。 */
+    private static Map<String, Card> loadRecipes(Path root) {
+        if (root == null || !Files.exists(root.resolve("recipes"))) {
+            return Map.of();
+        }
+        Path directory = root.resolve("recipes").toAbsolutePath().normalize();
+        Map<String, Card> cards = new LinkedHashMap<>();
+        try (var files = Files.list(directory)) {
+            Path realDirectory = directory.toRealPath();
+            if (!realDirectory.startsWith(root.toRealPath())) {
+                throw new IOException("recipes 目录越界");
+            }
+            for (Path pack : files.filter(Files::isDirectory).sorted().toList()) {
+                String name = pack.getFileName().toString();
+                if (!name.matches("[a-z][a-z0-9-]{0,79}") || !pack.toRealPath().startsWith(realDirectory)) {
+                    throw new IOException("配方目录非法：" + name);
+                }
+                String metadata = recipeText(realDirectory, pack.resolve("recipe.json"));
+                JsonNode meta = JSON.readTree(metadata);
+                String summary = meta.path("summary").asString("");
+                if (!name.equals(meta.path("recipeId").asString()) || summary.isBlank()
+                    || meta.path("version").asInt(0) < 1 || !"hyperframes".equals(meta.path("runtime").asString())
+                    || !meta.path("deterministic").asBoolean(false)) {
+                    throw new IOException("配方 recipe.json 非法：" + name);
+                }
+                String body = "```json\n" + metadata.strip() + "\n```\n\n"
+                    + recipeText(realDirectory, pack.resolve("NOTES.md")).strip() + "\n\n```html\n"
+                    + recipeText(realDirectory, pack.resolve("index.html")).strip() + "\n```";
+                if (body.length() > MAX_CARD_CHARS) {
+                    throw new IOException("配方超出读卡上限：" + name);
+                }
+                cards.put(RECIPE_PREFIX + name, new Card(summary, body));
+            }
+        } catch (IOException | RuntimeException e) {
+            log.warn("可执行配方装载失败 path={}", directory, e);
+            throw new HeronBusinessException(503, "reference_cards_unavailable", "可执行配方无法装载：" + e.getMessage(), e);
+        }
+        return Map.copyOf(cards);
+    }
+
+    private static String recipeText(Path root, Path path) throws IOException {
+        Path realPath = path.toRealPath();
+        if (!realPath.startsWith(root) || !Files.isRegularFile(realPath) || Files.size(realPath) > MAX_CARD_CHARS * 4L) {
+            throw new IOException("配方文件越界或超限：" + path.getFileName());
+        }
+        return Files.readString(realPath, StandardCharsets.UTF_8);
     }
 
     /** 卡片路径只允许库内一~三级目录，拒绝越界引用。 */

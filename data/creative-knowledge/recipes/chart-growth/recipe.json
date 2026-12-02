@@ -1,0 +1,19 @@
+{
+  "recipeId": "chart-growth",
+  "version": 1,
+  "category": "data-animation",
+  "summary": "图表生长：同一零基线上的三根柱依次长到真实百分比，并在柱顶标注各自终值。",
+  "supportedWorlds": ["*"],
+  "inputSchema": {
+    "title": "string(1-10)",
+    "labelA": "string(1-4)",
+    "labelB": "string(1-4)",
+    "labelC": "string(1-4)",
+    "valueA": "int(0-100)",
+    "valueB": "int(0-100)",
+    "valueC": "int(0-100)"
+  },
+  "runtime": "hyperframes",
+  "deterministic": true,
+  "qualityChecks": ["subject_visibility", "motion_continuity", "shared_zero_baseline", "heights_match_values"]
+}

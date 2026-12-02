@@ -1,0 +1,16 @@
+{
+  "recipeId": "kinetic-typography",
+  "version": 1,
+  "category": "text-animation",
+  "summary": "动能排字：短语横入、跃升、横向揭开，三个不同的动势依次落成一句结论。",
+  "supportedWorlds": ["*"],
+  "inputSchema": {
+    "firstWord": "string(1-4)",
+    "secondWord": "string(1-4)",
+    "finalWord": "string(1-4)",
+    "beatMs": "int(820-1080)"
+  },
+  "runtime": "hyperframes",
+  "deterministic": true,
+  "qualityChecks": ["subject_visibility", "motion_continuity", "ordered_glyph_entrances", "final_text_legible"]
+}

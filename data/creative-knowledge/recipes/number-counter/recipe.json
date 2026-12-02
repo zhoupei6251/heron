@@ -1,0 +1,18 @@
+{
+  "recipeId": "number-counter",
+  "version": 1,
+  "category": "data-animation",
+  "summary": "数字滚动：大读数从起点滚到结论值，到达后一次脉冲强调，治「结论拍画面静止」",
+  "supportedWorlds": ["*"],
+  "inputSchema": {
+    "from": "number",
+    "to": "number",
+    "decimals": "int(0-2)",
+    "prefix": "string?",
+    "suffix": "string?",
+    "durationMs": "number"
+  },
+  "runtime": "hyperframes",
+  "deterministic": true,
+  "qualityChecks": ["subject_visibility", "motion_continuity", "count_reaches_target"]
+}

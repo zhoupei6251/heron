@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><link rel="stylesheet" href="tokens.css">
+<script src="vendor/gsap.min.js"></script><script src="vendor/heron-kit.js"></script></head><body>
+<div id="root" data-composition-id="shot" data-width="1080" data-height="1920" data-duration="4.2"></div>
+<style>
+html,body{margin:0;width:100%;height:100%}
+#root{position:relative;width:100%;height:100%;background:var(--bg);color:var(--fg);font-family:var(--font-body);overflow:hidden}
+#stage{position:relative;width:100%;height:100%;overflow:hidden;border-radius:16px}
+#readout{position:absolute;left:0;top:0;right:0;bottom:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+#num{font-size:230px;font-weight:900;line-height:1;color:var(--accent);white-space:nowrap;font-variant-numeric:tabular-nums}
+#cap{margin-top:30px;font-size:48px;font-weight:700;color:var(--fg);white-space:nowrap}
+</style>
+<script>
+var tl = gsap.timeline({ paused: true });
+var k = HeronKit.begin({ root: "#root", durationMs: 4200 });
+k.backdrop();
+var host = k.subject();
+host.innerHTML = '<div id="stage" data-layout-allow-occlusion><div id="readout"><div id="num">0</div><div id="cap">结论读数</div></div></div>';
+var num = host.querySelector("#num");
+var readout = host.querySelector("#readout");
+// 读数从起点滚到结论值，滚动本身承载变化；到达后一次脉冲强调。
+k.count(num, { from: 0, to: 47, atMs: 400, durMs: 2200, suffix: "%" });
+k.motion(readout, "PULSE", { atMs: 2700, durMs: 600, amount: 0.08 });
+k.motion(readout, "GROW", { atMs: 400, durMs: 800, amount: 0.12 });
+k.sweep({ atMs: 2800, durMs: 900 });
+k.mount(tl);
+window.__timelines["shot"] = tl;
+</script></body></html>
