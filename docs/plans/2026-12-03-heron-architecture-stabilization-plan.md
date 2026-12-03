@@ -522,5 +522,5 @@ ruoyi-admin (single Spring Boot process)
 | 日期 | 动作 | 提交 |
 |---|---|---|
 | 2026-12-03 | 计划创建，待评审 | — |
-| 2026-12-03 | P0-1~P0-5 落地：唯一恢复扫描、阶段状态入库、Run/Task 终态同事务、dev 发布出口守卫、明文库口令改环境变量；P1-4 后端错误契约同步落地。全量 `mvn -pl ruoyi-modules/ruoyi-heron test`：1268 通过、0 失败、8 跳过。 | 未提交；工作树保留用户原有 163 项未提交改动，P0 新增/修改在其上叠加 |
-| 2026-12-03 | P0-0 未执行：未建 `feature/arch-stabilization` 分支、未打 `arch-baseline` tag、未提交。原因：仓库规则要求提交/推送由用户明确授权，且工作树有 163 项归属未确认。 | — |
+| 2026-12-03 | P0-1~P0-5 落地：唯一恢复扫描、阶段状态入库、Run/Task 终态同事务、dev 发布出口守卫、明文库口令改环境变量；P1-4 后端错误契约同步落地。全量 `mvn -pl ruoyi-modules/ruoyi-heron test`：1268 通过、0 失败、8 跳过。 | 已提交 `471da94df`（`dev`）；提交包含 M2 DAG、热点图文线与 P0，未推送 |
+| 2026-12-03 | P0-0 部分执行：未单独建 `feature/arch-stabilization` 分支、未打 `arch-baseline` tag；已在 `dev` 上创建 checkpoint 提交 `471da94df`，未推送。 | `471da94df` |
