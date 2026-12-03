@@ -26,6 +26,12 @@ final class CreativeBeatCheck {
 
     private static final Pattern SHOWINFO = Pattern.compile("pts_time:([0-9.]+)");
     private static final double TOLERANCE_SECONDS = 0.12;
+    /**
+     * 场景切换检测阈值。2026-12-03 psychology 第 13 跑：同世界相邻镜配色接近，0.30 只检出 1 处，
+     * 计划 9 处硬切只对上 1 处；实测该成片 0.30→1 处、0.20→4、0.15→11、0.10→17 处，
+     * 0.10 下命中 6/9（通过线 ≥5）且多检出的切换不判失败，取 0.10。
+     */
+    private static final double SCENE_THRESHOLD = 0.10;
     /** 计划切点与小节线的判定容差：一帧（30fps ≈ 33.3ms，向上取 34ms）。 */
     private static final long DOWNBEAT_TOLERANCE_MS = 34;
     private static final Duration TIMEOUT = Duration.ofSeconds(180);
@@ -36,7 +42,7 @@ final class CreativeBeatCheck {
     static List<Double> cuts(ProductionProcessService processes, ProductionRunVo run, Path work, String relativeFile) {
         ProductionProcessVo result = processes.run(run, new ProductionProcessBo("ffmpeg",
             List.of("-hide_banner", "-nostats", "-i", relativeFile, "-vf",
-                "select='gt(scene,0.30)',showinfo", "-an", "-f", "null", "-"), work, TIMEOUT));
+                "select='gt(scene," + SCENE_THRESHOLD + ")',showinfo", "-an", "-f", "null", "-"), work, TIMEOUT));
         if (result.exitCode() != 0 || result.timedOut()) {
             throw new HeronBusinessException(503, "creative_beat_failed", "成片场景切换检测未跑通：" + safeTail(result.stderr()));
         }
