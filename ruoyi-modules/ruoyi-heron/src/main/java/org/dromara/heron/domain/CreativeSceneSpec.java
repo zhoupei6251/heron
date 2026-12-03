@@ -77,6 +77,8 @@ public record CreativeSceneSpec(Light light, List<Entity> entities, List<Action>
                 text.append('\n').append(component.guidance());
             }
         }
+        text.append("\n选型速查：对比/构成优先 PROPORTION，进程/节点优先 TIMELINE，取舍/失衡优先 BALANCE；"
+            + "都表达不了再用通用图元组合。");
         return text.toString();
     }
 

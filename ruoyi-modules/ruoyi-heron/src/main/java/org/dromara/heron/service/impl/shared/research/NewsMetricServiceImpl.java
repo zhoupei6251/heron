@@ -179,7 +179,7 @@ public class NewsMetricServiceImpl implements INewsMetricService {
             text(snapshot, "editorial", "storyAngle"),
             text(snapshot, "kind"),
             text(script, "chart"),
-            text(snapshot, "selection", "dataSourceKey"),
+            dataSourceKey(snapshot),
             row.sourceKind(),
             row.candidateId(),
             signalType(snapshot),
@@ -189,6 +189,15 @@ public class NewsMetricServiceImpl implements INewsMetricService {
             text(profile, "opening", "shape"),
             text(profile, "musicKey"),
             number(profile, "shotCount"));
+    }
+
+    /**
+     * 数据源键：新冻结快照写在 {@code selection.datasetWindow.sourceKey}，老快照还有
+     * {@code selection.dataSourceKey}。两种都读，归因才不会因为一次冻结结构升级而静默归到未记录。
+     */
+    private static String dataSourceKey(JsonNode snapshot) {
+        String window = text(snapshot, "selection", "datasetWindow", "sourceKey");
+        return window != null ? window : text(snapshot, "selection", "dataSourceKey");
     }
 
     /**

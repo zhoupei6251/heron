@@ -238,9 +238,9 @@ class CreativeSceneCompilerTest {
             assertTrue(runtime.contains("case '" + shape.name() + "'"), "场景运行时缺少绘制：" + shape);
             assertTrue(componentPrompt().contains(shape.name()), "提示词缺少形状：" + shape);
         }
+        assertTrue(componentPrompt().contains("选型速查"), "提示词缺少组件选型速查");
         for (var component : components().values()) {
-            assertFalse(component.guidance().isBlank(), "组件缺少提示词说明：" + component.shape());
-            for (Motion motion : component.motions()) {
+            assertFalse(component.guidance().isBlank(), "组件缺少提示词说明：" + component.shape());            for (Motion motion : component.motions()) {
                 assertTrue(componentPrompt().contains(motion.name()), "提示词缺少组件动作：" + motion);
             }
             // 一个组件的说明不能教模型把别的组件动作挂到它身上。

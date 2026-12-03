@@ -12,6 +12,21 @@
 
 未登记的形状只接受通用动作（`SHIFT_X` `PUSH` `GROW` `FOLD` 等）；组件动作挂到普通形状、或通用动作挂到组件上，都会在契约层被拒。
 
+`componentPrompt()` 末尾带选型速查：对比/构成优先 `PROPORTION`，进程/节点优先 `TIMELINE`，取舍/失衡优先 `BALANCE`；都表达不了才退回通用图元组合。
+
+## 候选队列
+
+按 `shot-decisions.json` 的回落归因排序，登记即排队，不提前实现。
+
+| 母题 | 证据（哪支队 / 哪几镜 / 审片原话） | 频次 | 状态 |
+| --- | --- | --- | --- |
+| 层级 / 金字塔 | 待首份报告 | — | observed |
+| 漏斗 / 逐级筛除 | 待首份报告 | — | observed |
+| 循环 / 闭环 | 待首份报告 | — | observed |
+| 刻度环 / 仪表 | 待首份报告 | — | observed |
+
+准入：需要专属动作或专属参数、且跨镜画法必须一致；同一母题至少跨两支片或三镜出现才实现。
+
 ## 约束
 
 - 组件必须用满声明盒子：天平横梁约 `0.8 × width`，整体高度约 `0.95 × height`。画得比声明小会被审片判「主体过小」，而这是组件的问题，不是镜头的问题。
@@ -29,5 +44,8 @@
 
 ## 现有测试
 
-- `CreativeSceneCompilerTest`：归一化、时长裁剪、组件动作配对、空盘卸载、组件几何。
+- `CreativeSceneCompilerTest`：归一化、时长裁剪、组件动作配对、空盘卸载、组件几何、注册表守护（每个形状都有绘制 `case` 且进入提示词）。
 - `data/tools/benchmark/creative-scene-balance.test.mjs`：天平落盘接触、抽离、倾斜联动，以及反向 seek 的确定性。
+- `data/tools/benchmark/creative-scene-proportion.test.mjs`：比例条段级增减与反向 seek。
+- `data/tools/benchmark/creative-scene-timeline.test.mjs`：时间线节点推进、末节点对称与高亮脉冲。
+- `data/tools/benchmark/collect-decisions.test.mjs`：镜头决策审计的回落归因与缺文件降级。
