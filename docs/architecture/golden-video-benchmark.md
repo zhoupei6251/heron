@@ -73,6 +73,7 @@ Java 混音目标为 −16 ±1 LUFS，而 `measure.mjs` 的 gate 要求 −14 ±
 | 2026-12-03 | psychology（第 11 跑） | mystery | vertical-60-90s | 未产出成片（s1 八轮返工耗尽） | 未跑 | 0/1（s1 天平被画歪、钞票过小） | 待修→已修（单镜尝试 8→12 覆盖随机波动，`5dc7b6e`） |
 | 2026-12-03 | psychology（第 12 跑） | mystery | vertical-60-90s | 未产出成片（全镜+开场过，full-film 仅 2 条） | 未跑 | 全镜过；s13 结尾回正抹掉结论、s1 钩子缺可见反常 | 待修→已修（开场抛反常、结尾不回正核心状态，`9269b26`） |
 | 2026-12-03 | psychology（第 13 跑） | mystery | vertical-60-90s | 未产出成片（开场 PASS、全镜过，倒在硬切一致性） | 未跑 | 全镜+开场过；成片硬切 1/9（同世界低差切点未被 0.30 检出） | 待修→已修（场景阈值按实测校准 0.10，命中 6/9，`ffd7beb`） |
+| 2026-12-03 | psychology（第 14 跑） | mystery | vertical-60-90s | 未产出成片（全镜+开场过，整片意见被判不合法） | 未跑 | 全镜过；full-film 点名 s4 但 s4 不在稀疏 samples → review_parse_failed | 待修→已修（full-film 按全片镜头校验意见定位，`5a42aef`） |
 
 ## 复现命令
 
