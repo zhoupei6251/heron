@@ -50,6 +50,8 @@ final class CreativeDirector {
         drawing 只写形状、材质和相对比例（如「扁长矩形，贴下缘」「圆形，直径约为梁长的八分之一」），
         不写像素、精确数值或数量（如 1px、8:1、5–7 块、2–4°）——镜头按几何绘制，逐像素复现不了。
         states 给 2–4 个简单状态名（如 悬念→机制），镜头间只变状态不变画法；每个母题至少被两个镜头引用。
+        continuityRules 写跨镜稳定的几何结构和画法。物件的有无、站位或倾角如果承载叙事，要留给分镜 actions 定时，
+        不要在视觉设定里再写「某物始终不出现或不移动」这类覆盖动作的命令。
         折纸/对折类母题只允许声明「层数与厚度随折次翻倍（1→2→4）、可见长度逐次减半」，
         禁止写「每次对折后长度翻倍」这类与折叠几何矛盾的画法——真跑里这种母题会让审片器按错规则判漂移，镜头怎么画都过不了。
         「可见长度减半」要写成渲染可执行的画法：每叠一层让该层横向宽度约为下一层的一半、层层收进呈阶梯；
@@ -93,10 +95,13 @@ final class CreativeDirector {
         timeMs/assetRef）、recipeRefs、assetRefs、world、motifRefs（字符串数组，可为空）、visualMethod（画法名）。每个镜头以上字段必须给全，缺一个整片退回。
         transitionOut 用 cut、wipe、dip 之一：cut 用于节拍冲击或构图匹配，wipe 用于相同方向的空间推进，
         dip 用于情绪或世界的段落转换。至少一半分镜边界用 cut。最后一镜用 cut。
-        每镜安排一个可见的视觉事件，写明主体的初始状态、改变它的动作和结果；第一个动作必须在镜头前 40% 内开始，
-        拖到后半段会被契约打回。每镜至少要有一个改变主体本身（尺寸、位置、数量或倾角）的动作，
-        幅度至少占主体的 10%；节拍点闪烁、标签换字、纯光效微动只是伴奏，不能算这个动作。
-        最后一个动作落在片尾前 1 秒内，避免大段静止。粒子或光线要承担可辨识的作用，
+        每镜安排一个可见的视觉事件，写明主体的初始状态、动作和结果；第一个动作必须在本镜前 40%% 内开始。
+        可见动作的 timeMs 是开始时刻。startMs 早于 %dms 的开场镜必须在 min(本镜 endMs, %dms) 前演出结果，
+        所有可见动作至少提前 %dms 开始，最后一次悬置可在此之后。要在开场之后才揭示的动作，另外放到 %dms 之后开始的镜头。
+        每镜至少一处可辨识的主体变化；主体确实要发生显著增量或位移时，变化幅度至少占主体的 10%%。
+        开场的落入、微沉、回弹或等待按本镜计划演，不要为了凑幅度把微动改成明显失衡。
+        节拍点闪烁、标签换字、纯光效微动只是伴奏，不能算主体动作。
+        末段可以短暂停留在最后一个可见结果上。粒子或光线要承担可辨识的作用，
         如显出流向、形状或转折。让相同母题在不同景别、尺度或位置中变化，别连续用同一画面换字。
         遮住字幕仍要讲得清：composition 写日常能叫出名字的主体，actions 的动词必须是字幕里的那个动作或其直接后果
         （折、叠、越过、分开），不能只写发光、漂浮或换色。提问、命名、下结论的镜头不要换一套新主体，
@@ -138,7 +143,7 @@ final class CreativeDirector {
         "soundCues":[{"timeMs":3200,"assetRef":"whoosh"}],"recipeRefs":[],"assetRefs":[],"world":"w1","motifRefs":["m1"],
         "visualMethod":"照着句子画"}]
         只引用输入明确提供的素材和技法标识，不使用的数组给 []。
-        """;
+        """.formatted(OPENING_MS, OPENING_MS, ACTION_EVIDENCE_MS, OPENING_MS);
 
     private static final String STORYBOARD_REPAIR = """
         你是分镜修复器，不是重新创作。输入是一份整片分镜中需要修复的连续镜头窗口和一条契约错误。
@@ -153,7 +158,10 @@ final class CreativeDirector {
         scene.light: SIDE、TOP、BACK。scene.entities 一至八项，每项 {id,shape,x,y,width,height,tone,material}。
         id 用小写字母开头，只用小写字母、数字和连字符，例如 growth-seed。x/y 为中心百分比整数 0–100，
         width/height 为画面百分比整数 5–140。竖屏 y≈70–95 是字幕安全带，主体中心放在 y 20–62。
-        shape: SPHERE、PLANE、RING、BEAM、PARTICLES、FIGURE、ROUTE、SKYLINE。
+        """;
+
+    /** 组件段落之后的固定规则：形状清单与组件专属参数、动作由 CreativeSceneSpec.componentPrompt() 生成。 */
+    private static final String SCENE_RULES = """
         tone: INK、ACCENT、GLOW、SURFACE。纸、桌面、卡面这类中性主体用 SURFACE 或 INK，
         ACCENT 只做箭头、刻度、高亮等强调，整块涂强调色会被判世界不符。
         material: MATTE、GLASS、METAL、PAPER。这是图形化表达，不追求写实解剖：
@@ -162,17 +170,27 @@ final class CreativeDirector {
         不要选写实的手、人脸、实物照片这类画不出来的主体；写实题材让视觉导演换隐喻。
         用大主体和光照建立场景：至少一个实体的一边 ≥50，
         否则整镜退回自由创作；小物件放大会失去比例感时，改成剖面、局部或放大镜视角。
+        装饰、选项卡、标签等非主体实体的声明盒子不要与主体盒子相交：主体会填满自己的盒子，
+        叠在一起会互相遮挡；需要贴在主体旁时，留出可见间隙。
         例：ROUTE 配 PARTICLES 表现流动，FIGURE 与不同路线表现代价与选择，PLANE 折转或 SPHERE 复制表现增长。
         scene.actions 一至十二项，每项 {motion,target,event,durationMs,amount}。event 为该镜头 actions 的零基下标。
         动作从引用的 timeMs 开始，durationMs 至少 100，且 timeMs + durationMs 不超过镜头 endMs。
         amount 1–100，target 是该场景实体 id 或 camera。motion: SHIFT_X、SHIFT_Y、PUSH、PULL、GROW、ROTATE、REVEAL、FADE、
         FLIP、PULSE、SCAN、SCATTER、GATHER、REPLICATE、DRAW、FLOW、ORBIT、FOLD。camera 仅用 PUSH、PULL、SHIFT_X、SHIFT_Y、ROTATE。
+        组件专属动作只能挂在对应组件上，用法见上面的组件说明；普通形状只用通用动作。
         FOLD 用在 PLANE，明确表现纸张折起及叠厚；FLOW 用在 PARTICLES，REPLICATE 用在 SPHERE、PLANE 或 FIGURE。
         可数的量变（厚度翻倍、倍数、增长、比例、层数）用 FOLD（PLANE/PAPER）或 GROW 表达，
         不要用 FADE、SHIFT_X 这类只做隐现或位移的动作；FOLD 的纸面短边 ≥26、长边 ≥60，
         否则折痕和叠厚看不出；GROW 的 amount ≥60，放大才读得出倍数。
         避免同一状态跨镜头重复，安排镜头后段仍可见的变化。
+        输入里有 feedback 时，按它修改同一镜的场景：保持组件与母题的画法、连接方式和比例不变，
+        只调整被点名的实体、动作时刻、幅度或构图。
         """;
+
+    /** 完整场景提示词：固定规则 + 由注册表生成的组件段落，登记即对模型可见。 */
+    private static String scenePlan() {
+        return SCENE_PLAN + org.dromara.heron.domain.CreativeSceneSpec.componentPrompt() + "\n" + SCENE_RULES;
+    }
 
     private final OpenAiModelClient model;
 
@@ -295,6 +313,7 @@ final class CreativeDirector {
                 List<DisplayClaim> claims = displayClaimsForKnowledge(knowledge.body(), cleaned);
                 storyboard = new Storyboard(spec, cleaned, claims);
                 validate(knowledge.body(), creative.body(), visual, music, storyboard);
+                validateOpeningActions(storyboard);
                 break;
             } catch (HeronBusinessException e) {
                 if (attempt == 4) {
@@ -312,6 +331,7 @@ final class CreativeDirector {
                             storyboard = new Storyboard(spec, repaired,
                                 displayClaimsForKnowledge(knowledge.body(), repaired));
                             validate(knowledge.body(), creative.body(), visual, music, storyboard);
+                            validateOpeningActions(storyboard);
                             break;
                         }
                     } catch (RuntimeException retryFailure) {
@@ -401,9 +421,9 @@ final class CreativeDirector {
             String query = original;
             for (int attempt = 1; attempt <= 2; attempt++) {
                 try {
-                    var drafts = parseScenes(model.chat(run, "creative-scene-plan", SCENE_PLAN, query));
+                    var drafts = parseScenes(model.chat(run, "creative-scene-plan", scenePlan(), query));
                     compiled.putAll(bindScenes(batch, drafts));
-                    inputs.append(modelInput(SCENE_PLAN, query));
+                    inputs.append(modelInput(scenePlan(), query));
                     break;
                 } catch (HeronBusinessException error) {
                     if (attempt == 2) {
@@ -419,6 +439,27 @@ final class CreativeDirector {
         log.info("声明式场景分镜 version={} drafted={} total={}", run.versionId(), compiled.size(), storyboard.shots().size());
         return new ScenePlan(new Storyboard(storyboard.videoSpec(), storyboard.shots().stream()
             .map(shot -> compiled.getOrDefault(shot.shotId(), shot)).toList(), storyboard.displayClaims()), inputs.toString());
+    }
+
+    /**
+     * 返工声明式镜头时重新出场景，而不是回落手写 HTML：组件（天平）只有留在同一套声明里，
+     * 梁、吊臂、盘和砝码的画法才跨镜一致。返工失败才退回镜头 Agent。
+     */
+    ShotPlan repairScene(ProductionRunVo run, VisualBible visual, ShotPlan shot, String feedback) {
+        String query = JSON.writeValueAsString(Map.of("worlds", visual.worlds(), "shots", List.of(shot),
+            "feedback", feedback));
+        try {
+            var drafts = parseScenes(model.chat(run, "creative-scene-plan", scenePlan(), query));
+            var bound = bindScenes(List.of(shot), drafts).get(shot.shotId());
+            if (bound != null) {
+                log.info("声明式场景返工 version={} shot={}", run.versionId(), shot.shotId());
+            }
+            return bound;
+        } catch (HeronBusinessException e) {
+            log.warn("声明式场景返工未成立，改走镜头 Agent version={} shot={}：{}", run.versionId(), shot.shotId(),
+                e.getMessage());
+            return null;
+        }
     }
 
     /**
@@ -773,7 +814,27 @@ final class CreativeDirector {
                 value.put("light", light.isEmpty() ? "SIDE" : light.toUpperCase(java.util.Locale.ROOT));
                 var entities = JSON.createArrayNode();
                 for (JsonNode entity : scene.path("entities")) {
-                    entities.add(fields(entity, ENTITY_FIELDS, "shape", "tone", "material"));
+                    var normalized = fields(entity, ENTITY_FIELDS, "shape", "tone", "material");
+                    var balance = entity.path("balance");
+                    if (balance.isObject()) {
+                        normalized.putObject("balance")
+                            .put("leftLoaded", balance.path("leftLoaded").asBoolean(false))
+                            .put("rightLoaded", balance.path("rightLoaded").asBoolean(false))
+                            .put("tiltDegrees", balance.path("tiltDegrees").asInt(0));
+                    }
+                    var proportion = entity.path("proportion");
+                    if (proportion.isObject()) {
+                        normalized.putObject("proportion")
+                            .put("segments", proportion.path("segments").asInt(0))
+                            .put("filled", proportion.path("filled").asInt(0));
+                    }
+                    var timeline = entity.path("timeline");
+                    if (timeline.isObject()) {
+                        normalized.putObject("timeline")
+                            .put("nodes", timeline.path("nodes").asInt(0))
+                            .put("current", timeline.path("current").asInt(0));
+                    }
+                    entities.add(normalized);
                 }
                 value.set("entities", entities);
                 var actions = JSON.createArrayNode();
@@ -795,7 +856,7 @@ final class CreativeDirector {
     }
 
     /** 只保留已知字段；枚举统一大写，空枚举直接省略交给校验跳过，而不是让整批解析失败。 */
-    private static JsonNode fields(JsonNode source, java.util.Set<String> known, String... enums) {
+    private static tools.jackson.databind.node.ObjectNode fields(JsonNode source, java.util.Set<String> known, String... enums) {
         var node = JSON.createObjectNode();
         for (String field : known) {
             JsonNode value = source.path(field);

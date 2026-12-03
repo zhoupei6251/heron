@@ -117,6 +117,74 @@ class CreativeSceneCompilerTest {
     }
 
     @Test
+    void comparisonBarsKeepTheirRelativeLengthWhenBothAreSubjects() {
+        // 两倍长条对照：两条都被放大时若各自拉到 55，会变成等长，比例本身消失。
+        var spec = new org.dromara.heron.domain.CreativeSceneSpec(
+            Light.TOP,
+            List.of(new Entity("scale", Shape.BALANCE, 50, 29, 57, 44, Tone.INK, Material.METAL,
+                    new org.dromara.heron.domain.CreativeSceneSpec.Balance(true, false, 21)),
+                new Entity("gain-bar", Shape.PLANE, 41, 57, 14, 5, Tone.INK, Material.MATTE),
+                new Entity("loss-bar", Shape.PLANE, 48, 64, 28, 5, Tone.ACCENT, Material.MATTE)),
+            List.of(new Action(Motion.REVEAL, "gain-bar", 0, 800, 50),
+                new Action(Motion.REVEAL, "loss-bar", 1, 800, 50)));
+        var normalized = spec.normalized();
+        int gain = normalized.entities().get(1).width();
+        int loss = normalized.entities().get(2).width();
+        assertTrue(gain >= 18, "短条也要可辨：" + gain);
+        assertEquals(2.0, (double) loss / gain, 0.15, "长条要保持约两倍：" + gain + " / " + loss);
+        assertTrue(normalized.entities().get(2).y() > normalized.entities().get(1).y(),
+            "两条对照不能压到同一高度：" + normalized.entities().get(1).y() + " / " + normalized.entities().get(2).y());
+        int gainLeft = normalized.entities().get(1).x() - normalized.entities().get(1).width() / 2;
+        int lossLeft = normalized.entities().get(2).x() - normalized.entities().get(2).width() / 2;
+        assertTrue(Math.abs(gainLeft - lossLeft) <= 1, "共左端不能错位：" + gainLeft + " / " + lossLeft);
+    }
+
+    @Test
+    void revealOnlyLabelsKeepTheirDeclaredSize() {
+        // 选项卡只被 REVEAL 点名：它是标签，不是承载变化的主体，不能拉到 55% 出画。
+        var spec = new org.dromara.heron.domain.CreativeSceneSpec(
+            Light.SIDE,
+            List.of(new Entity("scale", Shape.BALANCE, 50, 39, 70, 49, Tone.INK, Material.METAL,
+                    new org.dromara.heron.domain.CreativeSceneSpec.Balance(false, false, 0)),
+                new Entity("choice-card", Shape.PLANE, 84, 11, 16, 9, Tone.ACCENT, Material.MATTE)),
+            List.of(new Action(Motion.LOAD_RIGHT, "scale", 0, 400, 60),
+                new Action(Motion.REVEAL, "choice-card", 1, 300, 50)));
+        var normalized = spec.normalized();
+        assertEquals(16, normalized.entities().get(1).width(), "选项卡保持声明尺寸");
+        assertEquals(84, normalized.entities().get(1).x(), "选项卡保持声明位置");
+    }
+
+    @Test
+    void componentsOnlyAcceptTheirOwnMotionSet() {
+        assertTrue(org.dromara.heron.domain.CreativeSceneSpec.components()
+            .containsKey(org.dromara.heron.domain.CreativeSceneSpec.Shape.BALANCE));
+        // 普通形状不接受组件动作。
+        var sphere = new org.dromara.heron.domain.CreativeSceneSpec(
+            Light.SIDE,
+            List.of(new Entity("seed", Shape.SPHERE, 50, 40, 70, 45, Tone.ACCENT, Material.GLASS)),
+            List.of(new Action(Motion.LOAD_RIGHT, "seed", 0, 400, 50)));
+        assertThrows(HeronBusinessException.class, () -> sphere.validate(shot(sphere)));
+        // 组件不接受通用动作。
+        var scale = new org.dromara.heron.domain.CreativeSceneSpec(
+            Light.SIDE,
+            List.of(new Entity("scale", Shape.BALANCE, 50, 40, 70, 45, Tone.INK, Material.METAL,
+                new org.dromara.heron.domain.CreativeSceneSpec.Balance(false, false, 0))),
+            List.of(new Action(Motion.GROW, "scale", 0, 400, 50)));
+        assertThrows(HeronBusinessException.class, () -> scale.validate(shot(scale)));
+    }
+
+    @Test
+    void unloadingAnEmptyPanFailsInsteadOfRenderingAStillFrame() {
+        var scene = new org.dromara.heron.domain.CreativeSceneSpec(
+            Light.SIDE,
+            List.of(new Entity("scale", Shape.BALANCE, 50, 40, 70, 45, Tone.INK, Material.METAL,
+                new org.dromara.heron.domain.CreativeSceneSpec.Balance(false, false, 0))),
+            List.of(new Action(Motion.UNLOAD_RIGHT, "scale", 0, 400, 60)));
+        var error = assertThrows(HeronBusinessException.class, () -> scene.validate(shot(scene)));
+        assertTrue(error.getMessage().contains("卸载与盘内状态矛盾"), error.getMessage());
+    }
+
+    @Test
     void fittingClampsAnOverlongActionInsteadOfDroppingTheScene() {
         var shot = shot(new Action(Motion.PUSH, "camera", 0, 5_000, 60));
         var fitted = shot.scene().fitted(shot);
@@ -128,6 +196,109 @@ class CreativeSceneCompilerTest {
             List.of(new VisualAction(9_000, "已过镜尾", null)), "固定", "cut", List.of(), List.of(), List.of(), "w1",
             shot.scene());
         assertTrue(late.scene().fitted(late).actions().isEmpty());
+    }
+
+    @Test
+    void fittingCompletesAnOpeningActionBeforeThePreviewCutoff() {
+        var scene = shot(new Action(Motion.PUSH, "camera", 0, 2_000, 60)).scene();
+        var opening = new ShotPlan("s4", 9_334, 12_794, "看见变化", List.of(), List.of(), "字幕", "构图",
+            List.of(new VisualAction(10_670, "砝码抽离", null)), "固定", "cut", List.of(), List.of(), List.of(), "w1", scene);
+
+        assertEquals(1_330, scene.fitted(opening).actions().getFirst().durationMs());
+    }
+
+    @Test
+    void balanceRigKeepsItsInitialStateAndCompilesTimedMechanics() {
+        var response = """
+            [{"shotId":"s1","scene":{"light":"SIDE","entities":[
+              {"id":"Scale","shape":"BALANCE","x":50,"y":40,"width":70,"height":45,
+               "tone":"INK","material":"METAL","balance":{"rightLoaded":true,"tiltDegrees":0}}],
+              "actions":[{"motion":"TILT_RIGHT","target":"Scale","event":1,"durationMs":400,"amount":30},
+                         {"motion":"UNLOAD_RIGHT","target":"Scale","event":0,"durationMs":400,"amount":75}]}}]
+            """;
+        var original = new ShotPlan("s1", 0, 3_000, "看见失衡", List.of(), List.of(), "砝码移开，右盘却下沉", "天平",
+            List.of(new VisualAction(700, "取下右侧砝码", null), new VisualAction(1_300, "右盘下沉", null)),
+            "固定", "cut", List.of(), List.of(), List.of(), "w1");
+        var drafts = CreativeDirector.parseScenes(response);
+        assertTrue(drafts[0].scene().entities().getFirst().balance().rightLoaded(), "解析保留初始装载");
+        assertTrue(drafts[0].scene().normalized().entities().getFirst().balance().rightLoaded(), "归一化保留初始装载");
+        var bound = CreativeDirector.bindScenes(List.of(original), drafts);
+        var compiled = CreativeSceneCompiler.compile(bound.get("s1"));
+        assertEquals(List.of("balance", "unload_right", "tilt_right"), compiled.components());
+        assertTrue(compiled.html().contains("\"rightLoaded\":true"));
+        assertTrue(compiled.html().contains("\"startMs\":700"));
+        assertTrue(compiled.html().contains("\"startMs\":1300"));
+    }
+
+    @Test
+    void everyRegisteredShapeIsDrawnAndVisibleToTheModel() throws Exception {
+        String runtime = new org.springframework.core.io.ClassPathResource("director/creative-scene.js")
+            .getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        for (Shape shape : Shape.values()) {
+            assertTrue(runtime.contains("case '" + shape.name() + "'"), "场景运行时缺少绘制：" + shape);
+            assertTrue(componentPrompt().contains(shape.name()), "提示词缺少形状：" + shape);
+        }
+        for (var component : components().values()) {
+            assertFalse(component.guidance().isBlank(), "组件缺少提示词说明：" + component.shape());
+            for (Motion motion : component.motions()) {
+                assertTrue(componentPrompt().contains(motion.name()), "提示词缺少组件动作：" + motion);
+            }
+            // 一个组件的说明不能教模型把别的组件动作挂到它身上。
+            for (var other : components().values()) {
+                for (Motion motion : other.motions()) {
+                    if (!component.motions().contains(motion)) {
+                        assertFalse(component.guidance().contains(motion.name()),
+                            component.shape() + " 的说明提到了别的组件动作 " + motion);
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    void proportionBarFillsAndEmptiesByWholeSegments() {
+        var scene = new org.dromara.heron.domain.CreativeSceneSpec(Light.SIDE,
+            List.of(new Entity("bar", Shape.PROPORTION, 50, 40, 80, 30, Tone.INK, Material.MATTE,
+                null, new Proportion(4, 1), null)),
+            List.of(new Action(Motion.PART_GROW, "bar", 0, 500, 50),
+                new Action(Motion.PART_SHRINK, "bar", 1, 500, 25)));
+        var shot = new ShotPlan("s1", 0, 3_000, "看见比例", List.of(), List.of(), "四段里点亮三段", "比例条",
+            List.of(new VisualAction(400, "增加两段", null), new VisualAction(1_200, "减少一段", null)),
+            "固定", "cut", List.of(), List.of(), List.of(), "w1", scene);
+        var compiled = CreativeSceneCompiler.compile(shot);
+        assertEquals(List.of("proportion", "part_grow", "part_shrink"), compiled.components());
+        assertTrue(compiled.html().contains("\"segments\":4"));
+        // 1 + round(0.5×4)=3，再减 round(0.25×4)=1 段：越界增减是静默无效动作，直接拒。
+        var beyond = new org.dromara.heron.domain.CreativeSceneSpec(Light.SIDE,
+            List.of(new Entity("bar", Shape.PROPORTION, 50, 40, 80, 30, Tone.INK, Material.MATTE,
+                null, new Proportion(4, 3), null)),
+            List.of(new Action(Motion.PART_GROW, "bar", 0, 500, 50)));
+        var error = assertThrows(HeronBusinessException.class, () -> beyond.validate(shot(beyond)));
+        assertTrue(error.getMessage().contains("比例条越界增减"), error.getMessage());
+    }
+
+    @Test
+    void timelineAdvancesOnlyWithinItsNodes() {
+        var scene = new org.dromara.heron.domain.CreativeSceneSpec(Light.TOP,
+            List.of(new Entity("story", Shape.TIMELINE, 50, 45, 85, 26, Tone.INK, Material.MATTE,
+                null, null, new Timeline(5, 0))),
+            List.of(new Action(Motion.ADVANCE, "story", 0, 600, 50),
+                new Action(Motion.MARK, "story", 1, 600, 100),
+                new Action(Motion.HIGHLIGHT, "story", 2, 400, 50)));
+        var shot = new ShotPlan("s1", 0, 3_000, "看见进程", List.of(), List.of(), "推进到最后一个节点", "时间线",
+            List.of(new VisualAction(300, "前进两个节点", null), new VisualAction(900, "跳到末节点", null),
+                new VisualAction(1_500, "闪一下第三节点", null)),
+            "固定", "cut", List.of(), List.of(), List.of(), "w1", scene);
+        var compiled = CreativeSceneCompiler.compile(shot);
+        assertEquals(List.of("timeline", "advance", "mark", "highlight"), compiled.components());
+        assertTrue(compiled.html().contains("\"nodes\":5"));
+        // 0 + round(0.5×4)=2 后已在末节点，再前进越界：静默夹紧会被拒。
+        var beyond = new org.dromara.heron.domain.CreativeSceneSpec(Light.TOP,
+            List.of(new Entity("story", Shape.TIMELINE, 50, 45, 85, 26, Tone.INK, Material.MATTE,
+                null, null, new Timeline(5, 4))),
+            List.of(new Action(Motion.ADVANCE, "story", 0, 600, 50)));
+        var error = assertThrows(HeronBusinessException.class, () -> beyond.validate(shot(beyond)));
+        assertTrue(error.getMessage().contains("时间线前进越过末节点"), error.getMessage());
     }
 
     @Test

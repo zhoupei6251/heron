@@ -45,6 +45,14 @@
         }
     }
 
+    function progress(action, ms) {
+        return Math.max(0, Math.min(1, (ms - action.startMs) / action.durationMs));
+    }
+
+    function smooth(t) {
+        return t * t * (3 - 2 * t);
+    }
+
     function at(target, ms) {
         var pose = { x: 0, y: 0, scale: 1, grow: 1, rotate: 0, alpha: 1, flip: 1,
             reveal: 1, travel: 0, spread: 1, copies: 0, glow: 0, fold: 0 };
@@ -53,8 +61,7 @@
             if (action.target !== target) {
                 continue;
             }
-            var time = Math.max(0, Math.min(1, (ms - action.startMs) / action.durationMs));
-            var t = time * time * (3 - 2 * time);
+            var t = smooth(progress(action, ms));
             var amount = action.amount / 100;
             var p = amount * t;
             switch (action.motion) {
@@ -117,6 +124,284 @@
         ctx.ellipse(x, y, rx, ry, 0, 0, tau);
     }
 
+    function tiltAt(tilt, ms) {
+        return tilt.action ? tilt.from + (tilt.to - tilt.from) * smooth(progress(tilt.action, ms)) : tilt.from;
+    }
+
+    function panAt(pan, ms) {
+        var t = pan.action ? progress(pan.action, ms) : 1;
+        if (t === 1) {
+            return { lift: pan.loaded ? 0 : null, bounce: 0 };
+        }
+        var bounce = pan.from.bounce * (1 - smooth(t));
+        if (!pan.loaded) {
+            return { lift: pan.from.lift + (1 - pan.from.lift) * smooth(t), bounce: bounce };
+        }
+        var drop = Math.min(1, t / 0.68);
+        var settle = Math.max(0, (t - 0.68) / 0.32);
+        return { lift: pan.from.lift * (1 - drop * drop),
+            bounce: bounce + pan.from.lift * 4 * settle * (1 - settle) };
+    }
+
+    function balanceAt(entity, ms) {
+        var initial = entity.balance || {};
+        var tilt = { from: initial.tiltDegrees || 0 };
+        var pans = [{ loaded: initial.leftLoaded === true }, { loaded: initial.rightLoaded === true }];
+        for (var i = 0; i < spec.actions.length; i++) {
+            var action = spec.actions[i];
+            if (action.startMs > ms) {
+                break;
+            }
+            if (action.target !== entity.id) {
+                continue;
+            }
+            var side;
+            switch (action.motion) {
+                case 'TILT_LEFT':
+                case 'TILT_RIGHT':
+                case 'LEVEL':
+                    var degrees = action.motion === 'LEVEL' ? 0 : action.amount * 0.25;
+                    tilt = { action: action, from: tiltAt(tilt, action.startMs),
+                        to: action.motion === 'TILT_LEFT' ? -degrees : degrees };
+                    continue;
+                case 'LOAD_LEFT':
+                case 'UNLOAD_LEFT':
+                    side = 0;
+                    break;
+                case 'LOAD_RIGHT':
+                case 'UNLOAD_RIGHT':
+                    side = 1;
+                    break;
+                default:
+                    continue;
+            }
+            var loaded = action.motion === 'LOAD_LEFT' || action.motion === 'LOAD_RIGHT';
+            if (pans[side].loaded !== loaded) {
+                // Overlapping commands start from the pose at their own start time, even when seeking backwards.
+                var from = panAt(pans[side], action.startMs);
+                if (from.lift === null) {
+                    from.lift = 1;
+                }
+                pans[side] = { action: action, loaded: loaded, from: from };
+            }
+        }
+        return { angle: tiltAt(tilt, ms) * Math.PI / 180, left: panAt(pans[0], ms), right: panAt(pans[1], ms) };
+    }
+
+    function drawBalancePan(x, y, radius, w, h, color, fill, highlight, pan) {
+        var surface = y + h * (0.205 + 0.014 * pan.bounce);
+        var rim = radius * 0.21;
+        ctx.strokeStyle = mix(color, highlight, 0.35);
+        ctx.lineWidth = Math.max(2, Math.min(w, h) * 0.005);
+        ctx.beginPath();
+        ctx.moveTo(x - radius * 0.88, surface);
+        ctx.lineTo(x, y + h * 0.045);
+        ctx.lineTo(x, y);
+        ctx.moveTo(x, y + h * 0.045);
+        ctx.lineTo(x + radius * 0.88, surface);
+        ctx.stroke();
+        ctx.fillStyle = fill;
+        ellipse(x, surface + rim * 0.65, radius, rim);
+        ctx.fill();
+        ctx.fillStyle = mix(bg, color, 0.58);
+        ellipse(x, surface, radius, rim);
+        ctx.fill();
+        ctx.stroke();
+        if (pan.lift === null) {
+            return;
+        }
+
+        var weightRadius = radius * 0.48;
+        var cap = weightRadius * 0.27;
+        var bottom = surface - h * 0.19 * pan.lift - cap;
+        var top = bottom - Math.min(w, h) * 0.105;
+        var cylinder = ctx.createLinearGradient(x - weightRadius, top, x + weightRadius, top);
+        cylinder.addColorStop(0, mix(bg, accent, 0.68));
+        cylinder.addColorStop(0.35, mix(accent, '#ffffff', 0.38));
+        cylinder.addColorStop(1, mix(bg, accent, 0.72));
+        ctx.fillStyle = cylinder;
+        ellipse(x, bottom, weightRadius, cap);
+        ctx.fill();
+        ctx.fillRect(x - weightRadius, top, weightRadius * 2, bottom - top);
+        ctx.fillStyle = mix(accent, '#ffffff', 0.55);
+        ellipse(x, top, weightRadius, cap);
+        ctx.fill();
+    }
+
+    function drawBalance(w, h, color, fill, highlight, balance) {
+        h = Math.min(h, w * 1.6);
+        var unit = Math.min(w, h);
+        // 组件必须用满声明的盒子：梁跨约 0.8w、总高约 0.95h，否则审片按「主体占画面一半」直接判过小。
+        var pivot = -h * 0.3;
+        var arm = w * 0.4;
+        var x = arm * Math.cos(balance.angle);
+        var dy = arm * Math.sin(balance.angle);
+        var radius = Math.min(w * 0.1, arm * 0.42);
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = fill;
+        ctx.beginPath();
+        ctx.moveTo(-arm * 0.065, pivot);
+        ctx.lineTo(arm * 0.065, pivot);
+        ctx.lineTo(arm * 0.14, h * 0.46);
+        ctx.lineTo(-arm * 0.14, h * 0.46);
+        ctx.closePath();
+        ctx.fill();
+        ctx.beginPath();
+        ctx.roundRect(-arm * 0.43, h * 0.43, arm * 0.86, h * 0.055, unit * 0.028);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(-x, pivot - dy);
+        ctx.lineTo(x, pivot + dy);
+        ctx.strokeStyle = fill;
+        ctx.lineWidth = Math.max(3, unit * 0.018);
+        ctx.stroke();
+        ctx.fillStyle = highlight;
+        ellipse(0, pivot, unit * 0.024, unit * 0.024);
+        ctx.fill();
+        drawBalancePan(-x, pivot - dy, radius, w, h, color, fill, highlight, balance.left);
+        drawBalancePan(x, pivot + dy, radius, w, h, color, fill, highlight, balance.right);
+    }
+
+    // 比例条与时间线的状态都按事件顺序推演；任意时刻的 seek 结果只取决于 ms 之前的动作。
+    function proportionAt(entity, ms) {
+        var initial = entity.proportion || {};
+        var segments = Math.max(1, initial.segments || 1);
+        var state = { action: null, from: 0, to: Math.max(0, Math.min(segments, initial.filled || 0)) };
+        function valueAt(localMs) {
+            return state.action
+                ? state.from + (state.to - state.from) * smooth(progress(state.action, localMs))
+                : state.to;
+        }
+        for (var i = 0; i < spec.actions.length; i++) {
+            var action = spec.actions[i];
+            if (action.startMs > ms) {
+                break;
+            }
+            if (action.target !== entity.id) {
+                continue;
+            }
+            var base = valueAt(action.startMs);
+            var step = Math.max(1, Math.round(action.amount / 100 * segments));
+            var to;
+            if (action.motion === 'SET') {
+                to = action.amount / 100 * segments;
+            } else if (action.motion === 'PART_GROW') {
+                to = Math.min(segments, Math.round(base) + step);
+            } else if (action.motion === 'PART_SHRINK') {
+                to = Math.max(0, Math.round(base) - step);
+            } else {
+                continue;
+            }
+            state = { action: action, from: base, to: to };
+        }
+        return valueAt(ms);
+    }
+
+    function timelineAt(entity, ms) {
+        var initial = entity.timeline || {};
+        var nodes = Math.max(2, initial.nodes || 2);
+        var span = nodes - 1;
+        var move = { action: null, from: 0, to: Math.max(0, Math.min(span, initial.current || 0)) };
+        var pulse = { action: null, node: -1 };
+        function currentAt(localMs) {
+            return move.action
+                ? move.from + (move.to - move.from) * smooth(progress(move.action, localMs))
+                : move.to;
+        }
+        for (var i = 0; i < spec.actions.length; i++) {
+            var action = spec.actions[i];
+            if (action.startMs > ms) {
+                break;
+            }
+            if (action.target !== entity.id) {
+                continue;
+            }
+            var step = Math.max(1, Math.round(action.amount / 100 * span));
+            if (action.motion === 'MARK') {
+                move = { action: action, from: currentAt(action.startMs),
+                    to: Math.round(action.amount / 100 * span) };
+            } else if (action.motion === 'ADVANCE') {
+                var from = currentAt(action.startMs);
+                move = { action: action, from: from, to: Math.min(span, Math.round(from) + step) };
+            } else if (action.motion === 'HIGHLIGHT') {
+                pulse = { action: action, node: Math.round(action.amount / 100 * span) };
+            }
+        }
+        var strength = pulse.action ? Math.sin(Math.PI * progress(pulse.action, ms)) : 0;
+        return { nodes: nodes, current: currentAt(ms), pulseNode: strength > 0 ? pulse.node : -1, pulse: strength };
+    }
+
+    function drawProportion(entity, w, h, color, fill, highlight, filled) {
+        var initial = entity.proportion || {};
+        var segments = Math.max(1, initial.segments || 1);
+        var total = w * 0.96;
+        var gap = Math.min(w * 0.012, 10);
+        var cell = (total - gap * (segments - 1)) / segments;
+        var barH = h * 0.5;
+        var left = -total / 2;
+        var top = -barH / 2;
+        for (var i = 0; i < segments; i++) {
+            var x = left + i * (cell + gap);
+            ctx.beginPath();
+            ctx.roundRect(x, top, cell, barH, Math.min(cell, barH) * 0.12);
+            ctx.fillStyle = mix(bg, color, 0.16);
+            ctx.fill();
+            ctx.strokeStyle = mix(bg, color, 0.55);
+            ctx.lineWidth = 2;
+            ctx.stroke();
+            var part = Math.max(0, Math.min(1, filled - i));
+            if (part > 0) {
+                ctx.fillStyle = fill;
+                ctx.fillRect(x, top, cell * part, barH);
+            }
+        }
+    }
+
+    function drawTimeline(w, h, color, fill, highlight, state) {
+        var span = state.nodes - 1;
+        var left = -w * 0.46;
+        var step = w * 0.92 / span;
+        var radius = Math.min(h * 0.16, step * 0.34);
+        var currentX = left + step * state.current;
+        ctx.strokeStyle = mix(bg, color, 0.4);
+        ctx.lineWidth = Math.max(3, h * 0.035);
+        ctx.beginPath();
+        ctx.moveTo(left, 0);
+        ctx.lineTo(left + step * span, 0);
+        ctx.stroke();
+        ctx.strokeStyle = color;
+        ctx.beginPath();
+        ctx.moveTo(left, 0);
+        ctx.lineTo(currentX, 0);
+        ctx.stroke();
+        for (var i = 0; i <= span; i++) {
+            var x = left + step * i;
+            var reached = i <= state.current + 0.001;
+            ctx.beginPath();
+            ellipse(x, 0, radius, radius);
+            ctx.fillStyle = reached ? fill : mix(bg, color, 0.18);
+            ctx.fill();
+            ctx.strokeStyle = reached ? highlight : mix(bg, color, 0.5);
+            ctx.lineWidth = 3;
+            ctx.stroke();
+            if (i === state.pulseNode && state.pulse > 0) {
+                ctx.save();
+                ctx.globalAlpha *= state.pulse;
+                ctx.beginPath();
+                ellipse(x, 0, radius * (1.4 + state.pulse * 0.7), radius * (1.4 + state.pulse * 0.7));
+                ctx.strokeStyle = highlight;
+                ctx.lineWidth = Math.max(2, radius * 0.16);
+                ctx.stroke();
+                ctx.restore();
+            }
+        }
+        ctx.beginPath();
+        ellipse(currentX, 0, radius * 1.16, radius * 1.16);
+        ctx.strokeStyle = highlight;
+        ctx.lineWidth = Math.max(2, radius * 0.12);
+        ctx.stroke();
+    }
+
     var MATERIAL_LIGHT = { GLASS: 0.73, METAL: 0.59, PAPER: 0.32, MATTE: 0.24 };
 
     function shape(entity, w, h, color, pose, ms) {
@@ -130,6 +415,15 @@
         ctx.strokeStyle = highlight;
         ctx.lineCap = 'round';
         switch (entity.shape) {
+            case 'BALANCE':
+                drawBalance(w, h, color, fill, highlight, balanceAt(entity, ms));
+                break;
+            case 'PROPORTION':
+                drawProportion(entity, w, h, color, fill, highlight, proportionAt(entity, ms));
+                break;
+            case 'TIMELINE':
+                drawTimeline(w, h, color, fill, highlight, timelineAt(entity, ms));
+                break;
             case 'SPHERE': {
                 var ball = ctx.createRadialGradient(-w * 0.16, -h * 0.14, 0, 0, 0, Math.max(w, h) * 0.54);
                 ball.addColorStop(0, highlight);
