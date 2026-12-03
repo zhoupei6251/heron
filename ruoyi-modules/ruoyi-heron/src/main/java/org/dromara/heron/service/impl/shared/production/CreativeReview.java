@@ -149,7 +149,8 @@ final class CreativeReview {
                                                List<String> shotIds, String scope, String target) {
         boolean hasSamples = !sampleIds.isEmpty();
         List<String> known = new ArrayList<>(targets);
-        known.addAll(hasSamples ? sampleIds : shotIds);
+        // 整片范围覆盖所有镜头，取样是稀疏的：意见点名未取样的镜头也是合法意见。
+        known.addAll("full-film".equals(scope) ? shotIds : hasSamples ? sampleIds : shotIds);
         if ("shot".equals(scope)) {
             known.add(target);
         }

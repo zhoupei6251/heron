@@ -205,6 +205,22 @@ class CreativeReviewTest {
     }
 
     @Test
+    void fullFilmReviewMayNameAShotOutsideTheSparseSamples() {
+        // 第 14 跑：整片取样稀疏，意见点名 s2 但 s2 不在 samples，整份结论被判不合法、失败关闭。
+        var shots = List.of(shot("s1", 0, 4_000), shot("s2", 4_000, 8_000), shot("s3", 8_000, 12_000));
+        var frames = List.of(new ReviewFrame("s1", 1_000), new ReviewFrame("s3", 9_000));
+        String response = """
+            {"verdict":"REPAIR","dimensions":{"visualEvent":60,"composition":82,"continuity":81,"pacing":76},
+            "hard":[],"findings":["s2｜看到：右盘沉入暗部不可辨｜改成：抬高轮廓光｜保留：暗场对比"]}
+            """;
+        var report = CreativeReview.parse("full-film", "film", shots, Path.of("film.png"), frames, response);
+        assertEquals(Verdict.REPAIR, report.verdict());
+        // 不存在的镜头仍然拒绝。
+        assertThrows(IllegalArgumentException.class, () -> CreativeReview.parse("full-film", "film", shots,
+            Path.of("film.png"), frames, response.replace("s2｜看到", "s9｜看到")));
+    }
+
+    @Test
     void rejectFindingsAreNotForcedIntoTheRepairFormat() {
         var shots = List.of(shot("s1", 0, 4000));
         String response = """
