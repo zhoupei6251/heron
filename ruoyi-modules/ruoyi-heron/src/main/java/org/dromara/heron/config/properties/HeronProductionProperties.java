@@ -19,6 +19,9 @@ public class HeronProductionProperties {
 
     private boolean workerEnabled;
 
+    /** M2 DAG 调度开关：开启后 vibe_video 由 DagRunWorker 接管，旧 Runner 跳过该队列。 */
+    private boolean dagEnabled;
+
     /** 统一创意产线准入开关。只影响新任务，历史任务按各自冻结的调度类型执行。 */
     private boolean creativeEngineEnabled;
 

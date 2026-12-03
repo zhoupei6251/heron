@@ -32,6 +32,13 @@ test('summarize 算最长近静止段，且忽略第一帧的假帧间差', () =
   assert.equal(summary.frames, 10);
 });
 
+test('gate 的响度目标可以覆盖：Java 混音按 −16±1 交付，平台基准仍是 −14±1', () => {
+  const report = { meanFrameDiff: 3, longestStillSeconds: 0.5, lufs: -16.2 };
+  assert.equal(gate(report).length, 1, '默认 −14 口径下 −16.2 仍偏离');
+  assert.deepEqual(gate(report, -16, 1), [], '按交付口径 −16±1 达标');
+  assert.equal(gate({ ...report, lufs: -14.2 }).length, 0);
+});
+
 test('gate 对静、长静止、响度偏离、无音频各给原因', () => {
   const good = { meanFrameDiff: BENCHMARK.minFrameDiff + 0.1, longestStillSeconds: 1, lufs: BENCHMARK.lufs };
   assert.deepEqual(gate(good), []);

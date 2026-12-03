@@ -9,6 +9,7 @@ import org.dromara.heron.service.NewsScriptAuthor;
 import org.dromara.heron.service.impl.dataset.DatasetScriptAuthor;
 import org.dromara.heron.service.impl.knowledge.KnowledgeScriptAuthor;
 import org.dromara.heron.service.impl.trend.TrendAnalysis;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -32,6 +33,24 @@ public record VideoLanePipelines(NewsProductionPipeline video, NewsScriptAuthor 
 
     /** 同一内容处理供统一队列及排空期间的旧执行器复用。 */
     ProductionResultVo execute(ProductionRunVo run, ProductionBizType source, NewsProductionPipeline.LaneInput input) {
+        Prepared prepared = prepare(run, source, input);
+        Validated validated = validate(run, prepared);
+        return video.deliver(run, prepared.lane(), prepared.review(), validated.script(),
+            prepared.data(), prepared.trend(), validated.citations());
+    }
+
+    /**
+     * 写稿与审稿：只产出候选稿与审稿记录，证据/引用闸延迟到 evidence.check。
+     *
+     * @param run    当前 Run
+     * @param source 冻结证据来源
+     * @return 可持久化的阶段结果
+     */
+    Prepared prepare(ProductionRunVo run, ProductionBizType source) {
+        return prepare(run, source, video.beginStage(run, source));
+    }
+
+    private Prepared prepare(ProductionRunVo run, ProductionBizType source, NewsProductionPipeline.LaneInput input) {
         return switch (source) {
             case news_explainer -> newsExplainer(run, input);
             case data_board -> dataBoard(run, input);
@@ -41,60 +60,84 @@ public record VideoLanePipelines(NewsProductionPipeline video, NewsScriptAuthor 
         };
     }
 
-    ProductionResultVo newsExplainer(ProductionRunVo run) {
-        return newsExplainer(run, video.begin(run, ProductionBizType.news_explainer));
+    /**
+     * 证据与引用闸：校验候选稿、落闸并生成引用清单；可重复执行，不改写稿件。
+     *
+     * @param run      当前 Run
+     * @param prepared 写稿阶段结果
+     * @return 校验后的稿件与引用清单
+     */
+    Validated validate(ProductionRunVo run, Prepared prepared) {
+        var lane = prepared.lane();
+        var data = prepared.data();
+        var script = NewsProductionPipeline.validateDraft(lane, prepared.review(), data);
+        String citations = null;
+        if (prepared.source() == ProductionBizType.trend_insight) {
+            lane.gates().add(ProductionGates.trendGate(prepared.trend(), script, data.dataset()));
+        }
+        if (prepared.source() == ProductionBizType.knowledge_explainer) {
+            var pack = video.knowledgePack(lane.snapshot());
+            citations = pack.citationsJson(NewsProductionPipeline.sceneRefs(script));
+            lane.gates().add(NewsProductionPipeline.citationGate(script, citations, pack,
+                properties.getKnowledgeVerbatimMaxChars()));
+        }
+        return new Validated(script, citations);
     }
 
-    private ProductionResultVo newsExplainer(ProductionRunVo run, NewsProductionPipeline.LaneInput input) {
+    private Prepared newsExplainer(ProductionRunVo run, NewsProductionPipeline.LaneInput input) {
         if (!properties.isArticleEnabled()) {
             throw new HeronBusinessException(409, "article_disabled", "文稿解说线未启用");
         }
         var review = video.reviewScript(run, articleAuthor.author(run), NewsProductionPipeline.evidenceQuotes(input.snapshot()),
             null, null, null, null, articleAuthor, "evidence-review");
-        var script = NewsProductionPipeline.validateDraft(input, review, null);
-        return video.deliver(run, input, review, script, null, null, null);
+        return new Prepared(ProductionBizType.news_explainer, input, review, null, null);
     }
 
-    ProductionResultVo dataBoard(ProductionRunVo run) {
-        return dataBoard(run, video.begin(run, ProductionBizType.data_board));
-    }
-
-    private ProductionResultVo dataBoard(ProductionRunVo run, NewsProductionPipeline.LaneInput input) {
+    private Prepared dataBoard(ProductionRunVo run, NewsProductionPipeline.LaneInput input) {
         var data = video.fetchData(run, input);
         var draft = datasetAuthor.author(run, data.fetched().json(), data.digest(), data.story());
         var review = video.reviewScript(run, draft.script(), data.dataset().path("facts").toString(), data.fetched(),
             draft.hookType(), null, data.story(), null, "editorial-review");
-        var script = NewsProductionPipeline.validateDraft(input, review, data);
-        return video.deliver(run, input, review, script, data, null, null);
+        return new Prepared(ProductionBizType.data_board, input, review, data, null);
     }
 
-    ProductionResultVo trendInsight(ProductionRunVo run) {
-        return trendInsight(run, video.begin(run, ProductionBizType.trend_insight));
-    }
-
-    private ProductionResultVo trendInsight(ProductionRunVo run, NewsProductionPipeline.LaneInput input) {
+    private Prepared trendInsight(ProductionRunVo run, NewsProductionPipeline.LaneInput input) {
         var data = video.fetchData(run, input);
         var trend = TrendAnalysis.analyze(data.dataset());
         var draft = datasetAuthor.authorTrend(run, data.fetched().json(), JSON.writeValueAsString(trend), data.digest());
         var review = video.reviewScript(run, draft.script(), data.dataset().path("facts").toString(), data.fetched(),
             draft.hookType(), trend, data.story(), null, "editorial-review");
-        var script = NewsProductionPipeline.validateDraft(input, review, data);
-        input.gates().add(ProductionGates.trendGate(trend, script, data.dataset()));
-        return video.deliver(run, input, review, script, data, trend, null);
+        return new Prepared(ProductionBizType.trend_insight, input, review, data, trend);
     }
 
-    ProductionResultVo knowledgeExplainer(ProductionRunVo run) {
-        return knowledgeExplainer(run, video.begin(run, ProductionBizType.knowledge_explainer));
-    }
-
-    private ProductionResultVo knowledgeExplainer(ProductionRunVo run, NewsProductionPipeline.LaneInput input) {
+    private Prepared knowledgeExplainer(ProductionRunVo run, NewsProductionPipeline.LaneInput input) {
         var pack = video.knowledgePack(input.snapshot());
         var entries = pack.require(NewsProductionPipeline.selecteds(input.snapshot()));
         var review = video.reviewScript(run, knowledgeAuthor.author(run), pack.evidenceJson(entries),
             null, null, null, null, knowledgeAuthor, "knowledge-review");
-        var script = NewsProductionPipeline.validateDraft(input, review, null);
-        String citations = pack.citationsJson(NewsProductionPipeline.sceneRefs(script));
-        input.gates().add(NewsProductionPipeline.citationGate(script, citations, pack, properties.getKnowledgeVerbatimMaxChars()));
-        return video.deliver(run, input, review, script, null, null, citations);
+        return new Prepared(ProductionBizType.knowledge_explainer, input, review, null, null);
+    }
+
+    /** 写稿阶段结果：稿件在 {@code review.script} 里，大文件仍由后续阶段落盘。 */
+    record Prepared(ProductionBizType source, NewsProductionPipeline.LaneInput lane,
+                    NewsProductionPipeline.ReviewOutcome review, NewsProductionPipeline.DataInput data, JsonNode trend) { }
+
+    /** 证据闸结果：校验后的稿件与引用清单。 */
+    record Validated(JsonNode script, String citations) { }
+
+    ProductionResultVo newsExplainer(ProductionRunVo run) {
+        return execute(run, ProductionBizType.news_explainer, video.begin(run, ProductionBizType.news_explainer));
+    }
+
+    ProductionResultVo dataBoard(ProductionRunVo run) {
+        return execute(run, ProductionBizType.data_board, video.begin(run, ProductionBizType.data_board));
+    }
+
+    ProductionResultVo trendInsight(ProductionRunVo run) {
+        return execute(run, ProductionBizType.trend_insight, video.begin(run, ProductionBizType.trend_insight));
+    }
+
+    ProductionResultVo knowledgeExplainer(ProductionRunVo run) {
+        return execute(run, ProductionBizType.knowledge_explainer, video.begin(run, ProductionBizType.knowledge_explainer));
     }
 }

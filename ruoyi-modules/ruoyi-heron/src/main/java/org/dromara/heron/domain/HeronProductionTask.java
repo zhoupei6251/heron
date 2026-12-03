@@ -24,6 +24,27 @@ public class HeronProductionTask extends BaseEntity {
 
     private Long bizId;
 
+    /** 所属视频项目；M1 之后的新 Run 都应非空。 */
+    private Long projectId;
+
+    /** 项目内运行序号。 */
+    private Integer runNo;
+
+    /** initial / rerun / repair / variation。 */
+    private String runKind;
+
+    /** 派生自哪一轮 Run。 */
+    private Long parentRunId;
+
+    /** 冻结上下文 heron_production_context.id。 */
+    private Long contextId;
+
+    /** DAG schema / planner 版本；M1 固定为 m1-legacy。 */
+    private String graphVersion;
+
+    /** 本轮计划摘要。 */
+    private String planHash;
+
     private Long versionId;
 
     private Long ownerId;

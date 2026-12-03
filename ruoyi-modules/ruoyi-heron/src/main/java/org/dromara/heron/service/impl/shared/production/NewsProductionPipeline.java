@@ -142,6 +142,8 @@ public class NewsProductionPipeline {
     private final FrozenContextService contexts;
     private final IMediaAssetService mediaAssets;
     private final HttpClient assetHttp;
+    /** 阶段执行时读取 Run 绑定资产；测试或未接 Spring 时为空，等价于没有绑定。 */
+    private RunAssetResolver runAssets;
 
     public NewsProductionPipeline(NewsScriptAuthor author, KnowledgeScriptAuthor knowledgeAuthor,
                                   ProductionProcessService processes,
@@ -216,20 +218,53 @@ public class NewsProductionPipeline {
      * 冻结输入的读取口径：有上下文行的任务必须与冻结 hash 吻合，没有的是迁移前的老任务。
      * 校验失败在这里就抛，不会走到任何取数/写稿步骤。
      */
-    private NewsRenderStage renderStage() {
+    NewsRenderStage renderStage() {
         return new NewsRenderStage(processes, properties, artifacts);
+    }
+
+    /** 分阶段执行复用的共享入口。 */
+    VideoLanePipelines lanes() {
+        return lanes;
+    }
+
+    NewsAudioStage audioStage() {
+        return new NewsAudioStage(processes, properties);
+    }
+
+    TreatmentDirector treatmentDirector() {
+        return treatmentDirector;
+    }
+
+    BeatAnalysis beatAnalysis() {
+        return beatAnalysis;
+    }
+
+    ProductionArtifactService artifacts() {
+        return artifacts;
+    }
+
+    ProductionProcessService processes() {
+        return processes;
+    }
+
+    HeronProductionProperties properties() {
+        return properties;
+    }
+
+    HeronNewsProperties newsProperties() {
+        return newsProperties;
     }
 
     private NewsRepairStage repairStage() {
         return new NewsRepairStage(processes, newsProperties, renderStage(), qualityStage());
     }
 
-    private NewsDirectorExecutionStage directorExecutionStage() {
+    NewsDirectorExecutionStage directorExecutionStage() {
         return new NewsDirectorExecutionStage(shotDirector, qualityReviewer, processes, artifacts,
             properties, renderStage(), referenceCards);
     }
 
-    private NewsQualityStage qualityStage() {
+    NewsQualityStage qualityStage() {
         return new NewsQualityStage(qualityReviewer);
     }
 
@@ -287,6 +322,11 @@ public class NewsProductionPipeline {
      * @param run      当前运行
      * @param expected 与冻结 kind 对应的证据来源枚举
      */
+    /** 阶段执行入口：只核对冻结快照，不再拿 evidence source 去比 Run 的队列类型。 */
+    LaneInput beginStage(ProductionRunVo run, ProductionBizType source) {
+        return begin(run, source, frozenInput(run));
+    }
+
     LaneInput begin(ProductionRunVo run, ProductionBizType expected) {
         JsonNode input = frozenInput(run);
         if (run.bizType() != expected || !expected.kind().equals(input.path("kind").asString(""))) {
@@ -996,7 +1036,24 @@ public class NewsProductionPipeline {
         return orchestrator().deliver(run, lane, review, script, evidence, trendDoc, citations, pack);
     }
 
-    private NewsDeliveryOrchestrator orchestrator() {
+    /** 由配置注入 Run 绑定资产读取器；为空时阶段执行按“未绑定资产”处理。 */
+    public void setRunAssets(RunAssetResolver runAssets) {
+        this.runAssets = runAssets;
+    }
+
+    /** DAG 阶段执行入口：每个节点只跑自己的阶段，状态从数据库快照恢复。 */
+    public org.dromara.heron.domain.vo.ProductionResultVo executeStage(
+        org.dromara.heron.domain.vo.ProductionRunVo run, String nodeKey) {
+        return executeStage(run, nodeKey, null);
+    }
+
+    /** 带上游状态快照的阶段执行入口；{@code priorStateJson} 为空时回退到工作目录缓存。 */
+    public org.dromara.heron.domain.vo.ProductionResultVo executeStage(
+        org.dromara.heron.domain.vo.ProductionRunVo run, String nodeKey, String priorStateJson) {
+        return new VibeStageOrchestrator(this, runAssets).execute(run, nodeKey, priorStateJson);
+    }
+
+    NewsDeliveryOrchestrator orchestrator() {
         return new NewsDeliveryOrchestrator(artifacts, processes, properties, newsProperties, stages, shotDirector,
             repairAgent, treatmentDirector, beatAnalysis, renderStage(), new NewsAudioStage(processes, properties),
             assetStage(), directorExecutionStage(), qualityStage(), repairStage());

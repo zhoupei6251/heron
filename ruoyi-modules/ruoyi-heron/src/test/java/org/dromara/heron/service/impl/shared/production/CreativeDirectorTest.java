@@ -204,6 +204,31 @@ class CreativeDirectorTest {
     }
 
     @Test
+    void repairsAnOpeningActionThatHasNoTimeToShowItsResult() {
+        var model = model();
+        var tail = shot("s2", 16_000, 60_000, "翻倍继续");
+        var late = new ShotPlan("s1", 0, 16_000, "理解倍增", List.of("f1"), List.of("b1"), "从一到二",
+            "木块居中", List.of(new VisualAction(500, "木块入场", null),
+                new VisualAction(12_793, "木块变多", null)), "固定", "cut", List.of(), List.of(), List.of(),
+            "w1", null, List.of("m1"));
+        var fixed = new ShotPlan("s1", 0, 16_000, "理解倍增", List.of("f1"), List.of("b1"), "从一到二",
+            "木块居中", List.of(new VisualAction(500, "木块入场", null),
+                new VisualAction(11_600, "木块变多", null)), "固定", "cut", List.of(), List.of(), List.of(),
+            "w1", null, List.of("m1"));
+        when(model.chat(eq(RUN), eq("creative-storyboard"), anyString(), anyString()))
+            .thenReturn(JSON.writeValueAsString(List.of(late, tail)));
+        when(model.chat(eq(RUN), eq("creative-storyboard-repair"), anyString(), anyString()))
+            .thenReturn(JSON.writeValueAsString(List.of(fixed, tail)));
+
+        var director = new CreativeDirector(model);
+        var plan = director.plan(RUN, director.brief(RUN, KNOWLEDGE), MUSIC, List.of());
+
+        assertEquals(11_600, plan.storyboard().body().shots().getFirst().actions().getLast().timeMs());
+        verify(model).chat(eq(RUN), eq("creative-storyboard"), anyString(), anyString());
+        verify(model).chat(eq(RUN), eq("creative-storyboard-repair"), anyString(), contains("11600"));
+    }
+
+    @Test
     void closesModelTimelineGapAutomaticallyInsteadOfRetryingTheStoryboard() {
         // 模型给的 500ms 间隙应在 sanitize 里接齐（并进前镜），不消耗分镜重排。
         var music = new MusicMap("test", "local:test", "CC0-1.0", "preview+publish", 120, 60_000,
@@ -218,6 +243,61 @@ class CreativeDirectorTest {
         assertEquals(16_500, plan.storyboard().body().shots().get(1).startMs());
         assertEquals(16_500, plan.storyboard().body().shots().getFirst().endMs(), "间隙并进前镜");
         verify(model, never()).chat(eq(RUN), eq("creative-storyboard-repair"), anyString(), anyString());
+    }
+
+    @Test
+    void repairsATypedSceneSoTheComponentSurvivesRework() {
+        var model = model();
+        when(model.chat(eq(RUN), eq("creative-scene-plan"), anyString(), anyString())).thenReturn("""
+            [{"shotId":"s1","scene":{"light":"SIDE","entities":[
+              {"id":"scale","shape":"BALANCE","x":50,"y":40,"width":70,"height":48,
+               "tone":"INK","material":"METAL","balance":{"leftLoaded":true,"rightLoaded":false,"tiltDegrees":18}}],
+              "actions":[{"motion":"TILT_RIGHT","target":"scale","event":1,"durationMs":600,"amount":70}]}}]
+            """);
+        var visual = new VisualBible("测试", List.of("天平"), "#12161f / #f4efe6 / #e07a3f", "黑体", "哑光",
+            "冷光", "固定", "缓慢", "居中", "同一空间",
+            List.of(new World("w1", "冷灰", "#12161f / #f4efe6 / #e07a3f", "侧光", "金属", "冷")), List.of(), List.of());
+        var scene = new org.dromara.heron.domain.CreativeSceneSpec(
+            org.dromara.heron.domain.CreativeSceneSpec.Light.SIDE,
+            List.of(new org.dromara.heron.domain.CreativeSceneSpec.Entity("scale",
+                org.dromara.heron.domain.CreativeSceneSpec.Shape.BALANCE, 50, 40, 70, 48,
+                org.dromara.heron.domain.CreativeSceneSpec.Tone.INK,
+                org.dromara.heron.domain.CreativeSceneSpec.Material.METAL,
+                new org.dromara.heron.domain.CreativeSceneSpec.Balance(true, false, 6))),
+            List.of(new org.dromara.heron.domain.CreativeSceneSpec.Action(
+                org.dromara.heron.domain.CreativeSceneSpec.Motion.TILT_RIGHT, "scale", 1, 600, 60)));
+        var typed = new ShotPlan("s1", 0, 4_000, "理解倍增", List.of("f1"), List.of("b1"), "右盘下沉", "天平居中",
+            List.of(new VisualAction(500, "就位", null), new VisualAction(1_500, "右盘下沉", null)),
+            "固定", "cut", List.of(), List.of(), List.of(), "w1", scene, List.of());
+
+        var repaired = new CreativeDirector(model).repairScene(RUN, visual, typed, "右盘下沉看不见");
+
+        assertNotNull(repaired, "返工应给出新的声明式场景，而不是回落手写 HTML");
+        assertEquals(18, repaired.scene().entities().getFirst().balance().tiltDegrees());
+        verify(model).chat(eq(RUN), eq("creative-scene-plan"), anyString(), contains("右盘下沉看不见"));
+    }
+
+    @Test
+    void typedRepairFallsBackWhenTheModelReturnsNothingUsable() {
+        var model = model();
+        when(model.chat(eq(RUN), eq("creative-scene-plan"), anyString(), anyString())).thenReturn("[]");
+        var visual = new VisualBible("测试", List.of("天平"), "#12161f / #f4efe6 / #e07a3f", "黑体", "哑光",
+            "冷光", "固定", "缓慢", "居中", "同一空间",
+            List.of(new World("w1", "冷灰", "#12161f / #f4efe6 / #e07a3f", "侧光", "金属", "冷")), List.of(), List.of());
+        var scene = new org.dromara.heron.domain.CreativeSceneSpec(
+            org.dromara.heron.domain.CreativeSceneSpec.Light.SIDE,
+            List.of(new org.dromara.heron.domain.CreativeSceneSpec.Entity("scale",
+                org.dromara.heron.domain.CreativeSceneSpec.Shape.BALANCE, 50, 40, 70, 48,
+                org.dromara.heron.domain.CreativeSceneSpec.Tone.INK,
+                org.dromara.heron.domain.CreativeSceneSpec.Material.METAL,
+                new org.dromara.heron.domain.CreativeSceneSpec.Balance(true, false, 6))),
+            List.of(new org.dromara.heron.domain.CreativeSceneSpec.Action(
+                org.dromara.heron.domain.CreativeSceneSpec.Motion.TILT_RIGHT, "scale", 1, 600, 60)));
+        var typed = new ShotPlan("s1", 0, 4_000, "理解倍增", List.of("f1"), List.of("b1"), "右盘下沉", "天平居中",
+            List.of(new VisualAction(500, "就位", null), new VisualAction(1_500, "右盘下沉", null)),
+            "固定", "cut", List.of(), List.of(), List.of(), "w1", scene, List.of());
+
+        assertNull(new CreativeDirector(model).repairScene(RUN, visual, typed, "右盘下沉看不见"));
     }
 
     private static OpenAiModelClient model() {

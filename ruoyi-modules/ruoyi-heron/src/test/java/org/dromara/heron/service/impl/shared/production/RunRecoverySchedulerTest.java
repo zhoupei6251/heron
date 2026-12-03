@@ -1,0 +1,28 @@
+package org.dromara.heron.service.impl.shared.production;
+
+import org.dromara.heron.service.IProductionExecutionService;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+import java.util.concurrent.ScheduledExecutorService;
+
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+
+@DisplayName("唯一恢复扫描器")
+class RunRecoverySchedulerTest {
+
+    @Test
+    @DisplayName("一次 tick 同时处理过期租约与 cancelling 收尾")
+    void tickRunsBothRecoveries() {
+        IProductionExecutionService execution = mock(IProductionExecutionService.class);
+        ProductionRecoveryService recovery = mock(ProductionRecoveryService.class);
+        ScheduledExecutorService scheduler = mock(ScheduledExecutorService.class);
+        RunRecoveryScheduler scanner = new RunRecoveryScheduler(execution, recovery, scheduler);
+
+        scanner.tick();
+
+        verify(execution).recoverExpired();
+        verify(recovery).recoverCancelling();
+    }
+}

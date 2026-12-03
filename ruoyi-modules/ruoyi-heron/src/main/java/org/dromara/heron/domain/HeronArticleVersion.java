@@ -1,0 +1,30 @@
+package org.dromara.heron.domain;
+
+import com.baomidou.mybatisplus.annotation.TableId;
+import com.baomidou.mybatisplus.annotation.TableName;
+import lombok.Data;
+import lombok.EqualsAndHashCode;
+import org.dromara.common.mybatis.core.domain.BaseEntity;
+
+import java.time.LocalDateTime;
+
+/** 内容不可变的稿件版本；审稿只写审核字段。 */
+@Data
+@EqualsAndHashCode(callSuper = true)
+@TableName("heron_article_version")
+public class HeronArticleVersion extends BaseEntity {
+
+    @TableId
+    private Long id;
+    private Long workId;
+    private Integer versionNo;
+    /** 精确保留计算内容指纹时使用的 JSON 文本。 */
+    private String contentSnapshot;
+    private String contentSha256;
+    /** pending / sandbox_approved / sandbox_rejected；不是发布准入状态。 */
+    private String reviewStatus;
+    private String reviewSha256;
+    private Long reviewBy;
+    private LocalDateTime reviewAt;
+    private String reviewReason;
+}

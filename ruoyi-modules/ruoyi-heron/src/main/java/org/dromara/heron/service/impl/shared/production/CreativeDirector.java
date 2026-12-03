@@ -68,6 +68,8 @@ final class CreativeDirector {
         worlds（数组，每项 id, name, palette（三个 #RRGGBB）, lighting, material, mood）,
         motifs（数组，每项 id, name, drawing, states（字符串数组））,
         recipeRefs（3–5 个候选卡 id）。
+        输入里的 boundAssets（若有）是本片绑定的视觉资产：PINNED 必须按其 prompt 设定融入画面，不得另起炉灶；
+        PREFERRED 优先采用；AUTO 仅供参考。
         """;
     private static final String STORYBOARD = """
         你是时间轴分镜导演。给定冻结知识、叙事、视觉、音乐和参考资料标识，编排 1080×1920/30FPS 的无旁白短片。
@@ -246,19 +248,25 @@ final class CreativeDirector {
         return new Direction(frozen, freeze("CreativeBrief", brief, modelInput(NARRATIVE, input), List.of(frozen.id())));
     }
 
-    /** 分镜只消费冻结的世界设定和实测音乐，不改变它们。 */
-    Plan plan(ProductionRunVo run, Direction direction, MusicMap music, List<RecipeCard> recipes) {
-        return plan(run, direction, music, music.musicAssetId(), recipes, List.of());
+    /** 叙事之后只生成视觉圣经；单独成阶段，便于 DAG 在视觉失败时只重跑这一节点。 */
+    Artifact<VisualBible> visual(ProductionRunVo run, Direction direction, List<RecipeCard> recipes) {
+        return visual(run, direction, recipes, null);
     }
 
-    /** 音乐输入指纹必须来自物化后同一首曲目；可用资产列表由 Java 提供。 */
-    Plan plan(ProductionRunVo run, Direction direction, MusicMap music, String musicFingerprint,
-              List<RecipeCard> recipes, List<String> assets) {
+    /** 视觉圣经；Run 绑定的角色/场景/道具/风格资产随输入交给视觉导演。 */
+    Artifact<VisualBible> visual(ProductionRunVo run, Direction direction, List<RecipeCard> recipes,
+                                 JsonNode boundAssets) {
         var knowledge = direction.knowledge();
         var creative = direction.creative();
         // 候选卡带摘要一起给导演：192 张卡只给 id，等于让它猜哪张和题材有关。
-        String visualInput = JSON.writeValueAsString(Map.of("knowledge", knowledge.body(), "creative", creative.body(),
-            "recipeCards", recipes));
+        Map<String, Object> input = new java.util.LinkedHashMap<>();
+        input.put("knowledge", knowledge.body());
+        input.put("creative", creative.body());
+        input.put("recipeCards", recipes);
+        if (boundAssets != null && !boundAssets.isEmpty()) {
+            input.put("boundAssets", boundAssets);
+        }
+        String visualInput = JSON.writeValueAsString(input);
         // 世界色板由模型自由给，深底配深色前景这类组合在渲染期才发现，要烧掉六个镜头的返工预算；
         // 计划阶段就按对比度判掉，带错误重试一次即可改回来。
         VisualBible visual = null;
@@ -285,8 +293,21 @@ final class CreativeDirector {
         if (visual == null) {
             throw new HeronBusinessException(409, "creative_contract_invalid", "creative-visual：两次尝试都没有产出视觉圣经");
         }
-        var visualArtifact = freeze("VisualBible", visual, modelInput(VISUAL, visualQuery), List.of(creative.id()));
-        var musicArtifact = freeze("MusicMap", music, musicFingerprint, List.of(creative.id()));
+        return freeze("VisualBible", visual, modelInput(VISUAL, visualQuery), List.of(creative.id()));
+    }
+
+    /** 音乐输入指纹必须来自物化后同一首曲目；可用资产列表由 Java 提供。 */
+    Artifact<MusicMap> music(ProductionRunVo run, Direction direction, MusicMap music, String musicFingerprint) {
+        return freeze("MusicMap", music, musicFingerprint, List.of(direction.creative().id()));
+    }
+
+    /** 分镜只消费冻结的世界设定和实测音乐，不改变它们。 */
+    Artifact<Storyboard> storyboard(ProductionRunVo run, Direction direction, Artifact<VisualBible> visualArtifact,
+                                    Artifact<MusicMap> musicArtifact, List<RecipeCard> recipes, List<String> assets) {
+        var knowledge = direction.knowledge();
+        var creative = direction.creative();
+        var visual = visualArtifact.body();
+        var music = musicArtifact.body();
         // 分镜只能引用本片选定的那几张卡，引用面从 192 张收敛成 3–5 张。
         String storyboardInput = JSON.writeValueAsString(Map.of("knowledge", knowledge.body(), "creative", creative.body(),
             "visual", visual, "music", music, "recipeRefs", visual.recipeRefs(), "assetRefs", assets));
@@ -351,8 +372,22 @@ final class CreativeDirector {
             storyboard = planned.storyboard();
             sceneInputs = planned.input();
         }
-        return new Plan(direction, visualArtifact, musicArtifact, freeze("Storyboard", storyboard,
-            modelInput(STORYBOARD, input) + sceneInputs, List.of(creative.id(), visualArtifact.id(), musicArtifact.id())));
+        return freeze("Storyboard", storyboard,
+            modelInput(STORYBOARD, input) + sceneInputs, List.of(creative.id(), visualArtifact.id(), musicArtifact.id()));
+    }
+
+    /** 兼容旧调用：按叙事 → 视觉 → 音乐 → 分镜顺序合成一份 Plan。 */
+    Plan plan(ProductionRunVo run, Direction direction, MusicMap music, List<RecipeCard> recipes) {
+        return plan(run, direction, music, music.musicAssetId(), recipes, List.of());
+    }
+
+    /** 兼容旧调用：按叙事 → 视觉 → 音乐 → 分镜顺序合成一份 Plan。 */
+    Plan plan(ProductionRunVo run, Direction direction, MusicMap music, String musicFingerprint,
+              List<RecipeCard> recipes, List<String> assets) {
+        var visualArtifact = visual(run, direction, recipes);
+        var musicArtifact = music(run, direction, music, musicFingerprint);
+        var storyboardArtifact = storyboard(run, direction, visualArtifact, musicArtifact, recipes, assets);
+        return new Plan(direction, visualArtifact, musicArtifact, storyboardArtifact);
     }
 
     private record ScenePlan(Storyboard storyboard, String input) { }

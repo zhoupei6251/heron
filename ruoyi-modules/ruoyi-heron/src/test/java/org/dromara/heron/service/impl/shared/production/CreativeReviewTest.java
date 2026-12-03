@@ -35,6 +35,17 @@ class CreativeReviewTest {
     }
 
     @Test
+    void shotSamplingShowsEarlyLandingAndLaterChoiceEvenWhenItEndsInAHold() {
+        var shot = new ShotPlan("s1", 0, 3_762, "让观众选择", List.of(), List.of(), "选哪一个", "双盘天平",
+            List.of(new VisualAction(848, "砝码落盘并回弹", null), new VisualAction(2_438, "弹出选项", null),
+                new VisualAction(3_400, "停住等待选择", null)), "固定", "cut", List.of(), List.of(), List.of(), "w1");
+
+        var times = CreativeReview.shotSamples(shot).stream().map(DirectorVisualRework.Sample::atMs).toList();
+        assertTrue(times.stream().anyMatch(at -> Math.abs(at - 1_248) <= 34), "缺落盘后帧：" + times);
+        assertTrue(times.stream().anyMatch(at -> Math.abs(at - 2_838) <= 34), "缺选项出现后帧：" + times);
+    }
+
+    @Test
     void reviewParsingTakesTheFirstValueWhenTheModelAppendsAnotherObject() {
         var shot = shot("s1", 0, 4000);
         var frames = List.of(new ReviewFrame("s1", 1000));
@@ -215,6 +226,7 @@ class CreativeReviewTest {
             """;
         var report = CreativeReview.parse("full-film", "film", shots, Path.of("film.png"), frames, response);
         assertEquals(Verdict.REPAIR, report.verdict());
+        assertEquals("s2", report.findings().getFirst().affectedShotId());
         // 不存在的镜头仍然拒绝。
         assertThrows(IllegalArgumentException.class, () -> CreativeReview.parse("full-film", "film", shots,
             Path.of("film.png"), frames, response.replace("s2｜看到", "s9｜看到")));

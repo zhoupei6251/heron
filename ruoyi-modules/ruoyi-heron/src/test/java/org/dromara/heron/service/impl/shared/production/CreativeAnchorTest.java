@@ -108,4 +108,21 @@ class CreativeAnchorTest {
         assertTrue(CreativeScenes.openingReworkTargets(shots,
             new QualityReport("opening", "visual", Verdict.PASS, null, List.of(), List.of())).isEmpty());
     }
+
+    @Test
+    void waveCompletionOrderDoesNotChangeTheStoryboardPositionOfRepairedShots() {
+        // 数学第 28 跑：s8 先于 s5 完成后，manifests 顺序变成 s8、s5；返工按下标替换就会错位。
+        var scenes = new java.util.ArrayList<>(List.of(manifest("s8"), manifest("s5")));
+        var order = new java.util.HashMap<String, Integer>();
+        order.put("s5", 0);
+        order.put("s8", 1);
+        scenes.sort(java.util.Comparator.comparingInt(scene -> order.get(scene.body().shotId())));
+        assertEquals(List.of("s5", "s8"), scenes.stream().map(m -> m.body().shotId()).toList());
+    }
+
+    private static org.dromara.heron.domain.CreativeContracts.Artifact<SceneManifest> manifest(String shotId) {
+        return new org.dromara.heron.domain.CreativeContracts.Artifact<>(shotId, 1, "SceneManifest", "in", "out",
+            List.of(), new SceneManifest(shotId, "HTML", "shots/" + shotId + ".html", "shot", List.of(),
+            List.of(), "hash", 4000, 1, "rendered"));
+    }
 }

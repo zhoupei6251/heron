@@ -104,7 +104,7 @@ spring:
           # rewriteBatchedStatements=true 批处理优化 大幅提升批量插入更新删除性能(对数据库有性能损耗 使用批量操作应考虑性能问题)
           url: jdbc:mysql://localhost:3307/heron_test?useUnicode=true&characterEncoding=utf8&zeroDateTimeBehavior=convertToNull&useSSL=true&serverTimezone=GMT%2B8&autoReconnect=true&rewriteBatchedStatements=true&allowPublicKeyRetrieval=true&nullCatalogMeansCurrent=true
           username: root
-          password: heron!2026
+          password: ${HERON_DB_PASSWORD}
 #        # 从库数据源
 #        slave:
 #          lazy: true
@@ -398,7 +398,8 @@ heron:
     # 发布出口：douyin-cli 调 social-auto-upload 的 sau（浏览器自动化，不用开放平台凭据）。
     # 首次使用先跑一次登录，cookie 存在仓库的 accounts 目录里：
     #   data/tools/social-auto-upload/.venv/Scripts/sau.exe douyin login --account heron
-    publish-adapter: douyin-cli
+    # 测试固定 sandbox，禁止真实发布
+    publish-adapter: sandbox
     publish-command: ${HERON_PUBLISH_COMMAND:./data/tools/social-auto-upload/.venv/Scripts/sau.exe}
     publish-account: heron
     publish-timeout-seconds: 240

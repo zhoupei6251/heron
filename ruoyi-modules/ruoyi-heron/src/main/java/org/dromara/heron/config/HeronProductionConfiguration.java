@@ -23,6 +23,8 @@ import org.dromara.heron.service.impl.shared.support.ProductionArtifactService;
 import org.dromara.heron.service.impl.shared.support.ProductionProcessService;
 import org.dromara.heron.service.impl.shared.production.ProductionRecoveryService;
 import org.dromara.heron.service.impl.shared.production.ProductionRunner;
+import org.dromara.heron.service.impl.shared.production.DagRunWorker;
+import org.dromara.heron.service.IRunTaskService;
 import org.dromara.heron.service.impl.shared.production.ReferenceCardService;
 import org.dromara.heron.service.impl.shared.support.ProductionUsageService;
 import org.dromara.heron.service.impl.shared.quality.QualityReviewer;
@@ -83,11 +85,14 @@ public class HeronProductionConfiguration {
                                                          ShotDirectorAgent shotDirector,
                                                          org.dromara.heron.service.impl.shared.production.TreatmentDirector treatmentDirector,
                                                          org.dromara.heron.service.impl.shared.production.BeatAnalysis beatAnalysis,
-                                                         ReferenceCardService referenceCards) {
-        return new NewsProductionPipeline(author, knowledgeAuthor, processes, artifacts, properties,
-            execution::beginStage, datasetRouter, datasetFetch, datasetAuthor, reviewer, qualityReviewer,
+                                                         ReferenceCardService referenceCards,
+                                                         org.dromara.heron.service.impl.shared.production.RunAssetResolver runAssetResolver) {
+        NewsProductionPipeline pipeline = new NewsProductionPipeline(author, knowledgeAuthor, processes, artifacts,
+            properties, execution::beginStage, datasetRouter, datasetFetch, datasetAuthor, reviewer, qualityReviewer,
             newsSourceFetcher, frozenContexts, mediaAssets, newsProperties, repairAgent, shotDirector, treatmentDirector,
             beatAnalysis, referenceCards);
+        pipeline.setRunAssets(runAssetResolver);
+        return pipeline;
     }
 
     /** 证据来源适配入口；新任务在创意引擎下走 {@link org.dromara.heron.enums.ProductionBizType#vibe_video}，本 Bean 供历史队列排空。 */
@@ -129,8 +134,27 @@ public class HeronProductionConfiguration {
                                              ProductionRecoveryService recovery,
                                              ProductionUsageService usage,
                                              ProductionArtifactService artifacts,
+                                             HeronProductionProperties properties,
                                              @Qualifier("scheduledExecutorService")
                                              ScheduledExecutorService scheduler) {
-        return new ProductionRunner(pipelines, execution, processes, recovery, usage, artifacts, scheduler);
+        return new ProductionRunner(pipelines, execution, processes, recovery, usage, artifacts, scheduler,
+            properties.isDagEnabled());
+    }
+
+    @Bean
+    @ConditionalOnProperty(prefix = "heron.production", name = {"worker-enabled", "dag-enabled"}, havingValue = "true")
+    public DagRunWorker dagRunWorker(ApplicationContext pipelines,
+                                     IProductionExecutionService execution,
+                                     ProductionProcessService processes,
+                                     ProductionRecoveryService recovery,
+                                     ProductionUsageService usage,
+                                     ProductionArtifactService artifacts,
+                                     IRunTaskService runTasks,
+                                     org.dromara.heron.service.impl.shared.production.RunCompletionService completion,
+                                     org.dromara.heron.service.impl.shared.production.RunFailureService failure,
+                                     @Qualifier("scheduledExecutorService")
+                                     ScheduledExecutorService scheduler) {
+        return new DagRunWorker(pipelines, execution, processes, recovery, usage, artifacts, runTasks,
+            completion, failure, scheduler);
     }
 }

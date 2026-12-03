@@ -136,9 +136,17 @@ public class OpenAiModelClient {
      * 用量台账只记成片生产，不记运维时的选择动作。
      */
     public String chatWithoutUsage(String systemPrompt, String userPrompt) {
+        return chatWithoutUsage(systemPrompt, userPrompt, null);
+    }
+
+    /** 在实际请求处限制模型，避免配置切换后自动任务请求未准入模型。 */
+    public String chatWithoutUsage(String systemPrompt, String userPrompt, String requiredModel) {
         String baseUrl = setting("heron.model.base-url");
         String model = setting("heron.model.name");
         String apiKey = setting("heron.model.api-key");
+        if (requiredModel != null && !requiredModel.equals(model)) {
+            throw new HeronBusinessException(503, "model_not_approved", "本任务的写作模型不在准入范围内");
+        }
         if (baseUrl == null || model == null || apiKey == null) {
             throw new HeronBusinessException(503, "model_not_configured", "模型配置不完整");
         }

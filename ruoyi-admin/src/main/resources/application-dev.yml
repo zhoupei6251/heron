@@ -104,7 +104,7 @@ spring:
           # rewriteBatchedStatements=true 批处理优化 大幅提升批量插入更新删除性能(对数据库有性能损耗 使用批量操作应考虑性能问题)
           url: jdbc:mysql://localhost:3307/heron_dev?useUnicode=true&characterEncoding=utf8&zeroDateTimeBehavior=convertToNull&useSSL=true&serverTimezone=GMT%2B8&autoReconnect=true&rewriteBatchedStatements=true&allowPublicKeyRetrieval=true&nullCatalogMeansCurrent=true
           username: root
-          password: heron!2026
+          password: ${HERON_DB_PASSWORD}
 #        # 从库数据源
 #        slave:
 #          lazy: true
@@ -146,6 +146,12 @@ spring:
         maxLifetime: 1800000
         # 多久检查一次连接的活性
         keepaliveTime: 30000
+
+--- # dev 库：允许补跑已解析但未按序执行的 Flyway 版本（生产勿开）
+spring:
+  flyway:
+    out-of-order: true
+    validate-on-migrate: false
 
 --- # redis 单机配置(单机与集群只能开启一个另一个需要注释掉)
 spring.data:
@@ -340,6 +346,11 @@ heron:
     hyperframes: ${HERON_HYPERFRAMES:./data/tools/node_modules/hyperframes/bin/hyperframes.mjs}
     news-template: ${HERON_NEWS_TEMPLATE:./data/templates}
     worker-enabled: true
+    # 单租户只有 Vibe 一条产品线：开发环境把新提交准入到 vibe_video，DAG 阶段才会真正执行。
+    # 生产仍保持默认 false，等四题材验收与灰度准入后再开。
+    creative-engine-enabled: true
+    # M2 DAG worker 接管 vibe_video；旧 Runner 跳过该队列
+    dag-enabled: true
     # 定稿产物落七牛 Kodo（S3 兼容）；桶名与密钥在 sys_oss_config 的 qiniu 行里，不进 Git
     oss-config-key: qiniu
   news:
@@ -399,10 +410,8 @@ heron:
     # 关掉（enabled: false）即回到接入前的行为；权重与 top-n 不写就用 HeronNewsProperties 的默认值。
     opportunity-scoring:
       enabled: true
-    # 发布出口：douyin-cli 调 social-auto-upload 的 sau（浏览器自动化，不用开放平台凭据）。
-    # 首次使用先跑一次登录，cookie 存在仓库的 accounts 目录里：
-    #   data/tools/social-auto-upload/.venv/Scripts/sau.exe douyin login --account heron
-    publish-adapter: douyin-cli
+    # 发布出口：开发环境固定 sandbox，避免误发真实平台；真实出口在 application-publish-local.yml 显式开启。
+    publish-adapter: sandbox
     publish-command: ${HERON_PUBLISH_COMMAND:./data/tools/social-auto-upload/.venv/Scripts/sau.exe}
     publish-account: heron
     # 抖音自主声明选项原文（以发布页为准，如 AI 生成内容相关选项）；留空不声明

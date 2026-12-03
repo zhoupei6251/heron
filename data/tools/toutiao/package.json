@@ -1,0 +1,8 @@
+{
+  "name": "heron-toutiao-worker",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": { "test": "node --test publish.test.mjs" },
+  "dependencies": { "playwright": "1.65.2" }
+}

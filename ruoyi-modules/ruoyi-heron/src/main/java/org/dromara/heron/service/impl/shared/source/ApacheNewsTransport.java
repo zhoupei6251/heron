@@ -65,12 +65,27 @@ public final class ApacheNewsTransport implements NewsTransport, NewsTransport.R
 
     @Override
     public NewsTransport.Response get(NewsTransport.Request request) throws IOException {
+        return get(request, Map.of(), NewsSourceFetcher.MAX_RAW_BYTES, false);
+    }
+
+    /** 图源客户端可指定凭据和字节上限；仍然禁用自动重定向与解压。 */
+    public NewsTransport.Response get(NewsTransport.Request request, Map<String, String> headers, int maxBytes) throws IOException {
+        return get(request, headers, maxBytes, true);
+    }
+
+    private NewsTransport.Response get(NewsTransport.Request request, Map<String, String> headers,
+                                       int maxBytes, boolean mediaRequest) throws IOException {
         String host = NewsUrlPolicy.hostOf(request.url());
         PINS.get().put(host, request.pinned());
         HttpGet get = new HttpGet(request.url());
         // 热榜站点按 UA + 同源 Referer 做基础风控；RSS 源多这两个头无副作用。
-        get.setHeader("User-Agent", "Mozilla/5.0");
-        get.setHeader("Referer", "https://" + host + "/");
+        if (mediaRequest) {
+            get.setHeader("User-Agent", "ArticleAssetClient/1.0");
+            headers.forEach(get::setHeader);
+        } else {
+            get.setHeader("User-Agent", "Mozilla/5.0");
+            get.setHeader("Referer", "https://" + host + "/");
+        }
         try {
             return client.execute(get, response -> {
                 Header location = response.getFirstHeader("Location");
@@ -80,9 +95,12 @@ public final class ApacheNewsTransport implements NewsTransport, NewsTransport.R
                     return new NewsTransport.Response(response.getCode(),
                         location == null ? null : location.getValue(),
                         encoding == null ? null : encoding.getValue(),
-                        contentType == null ? null : contentType.getValue(), read(response.getEntity()));
+                        contentType == null ? null : contentType.getValue(), read(response.getEntity(), maxBytes, mediaRequest));
+                } catch (IOException | RuntimeException e) {
+                    if (mediaRequest) get.cancel();
+                    throw e;
                 } finally {
-                    EntityUtils.consume(response.getEntity());
+                    if (!mediaRequest) EntityUtils.consume(response.getEntity());
                 }
             });
         } finally {
@@ -90,23 +108,23 @@ public final class ApacheNewsTransport implements NewsTransport, NewsTransport.R
         }
     }
 
-    private byte[] read(HttpEntity entity) throws IOException {
+    private byte[] read(HttpEntity entity, int maxBytes, boolean mediaRequest) throws IOException {
         if (entity == null) return new byte[0];
-        if (entity.getContentLength() > NewsSourceFetcher.MAX_RAW_BYTES) throw tooLarge();
+        if (entity.getContentLength() > maxBytes) throw tooLarge(maxBytes, mediaRequest);
         ByteArrayOutputStream buffer = new ByteArrayOutputStream();
-        try (var content = entity.getContent()) {
-            byte[] chunk = new byte[8192];
-            int read;
-            while ((read = content.read(chunk)) > 0) {
-                if (buffer.size() + read > NewsSourceFetcher.MAX_RAW_BYTES) throw tooLarge();
-                buffer.write(chunk, 0, read);
-            }
+        var content = entity.getContent();
+        byte[] chunk = new byte[8192];
+        int read;
+        while ((read = content.read(chunk)) != -1) {
+            if (buffer.size() + read > maxBytes) throw tooLarge(maxBytes, mediaRequest);
+            buffer.write(chunk, 0, read);
         }
         return buffer.toByteArray();
     }
 
-    private static HeronBusinessException tooLarge() {
-        return new HeronBusinessException(502, "news_source_too_large", "来源响应体超过 1 MiB 上限");
+    private static HeronBusinessException tooLarge(int maxBytes, boolean mediaRequest) {
+        return mediaRequest ? new HeronBusinessException(502, "article_image_response_too_large", "图源响应超过 " + maxBytes + " 字节")
+            : new HeronBusinessException(502, "news_source_too_large", "来源响应体超过 1 MiB 上限");
     }
 
     @Override

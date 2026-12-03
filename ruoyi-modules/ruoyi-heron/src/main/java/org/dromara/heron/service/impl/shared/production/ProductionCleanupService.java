@@ -53,8 +53,8 @@ public class ProductionCleanupService {
     /**
      * 列出超过保留期、已取消任务的尝试目录，只读不删除。
      *
-     * <p>只扫描 {@code data/work/<产线>/<taskId>/a*}，跳过带 {@code .keep} 的目录；
-     * 结果按路径排序，最多返回 200 条。
+     * <p>扫描 {@code data/work/<产线>/<taskId>/a*} 与阶段 DAG 的 {@code stages}，跳过带
+     * {@code .keep} 的目录；结果按路径排序，最多返回 200 条。
      *
      * @param retention 距今超过多久视为过期
      */
@@ -88,7 +88,8 @@ public class ProductionCleanupService {
         }
         try (Stream<Path> attempts = Files.list(taskDirectory)) {
             attempts
-                .filter(path -> path.getFileName().toString().startsWith("a"))
+                .filter(path -> path.getFileName().toString().startsWith("a")
+                    || "stages".equals(path.getFileName().toString()))
                 .filter(path -> Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS))
                 .filter(path -> !Files.exists(path.resolve(".keep"), LinkOption.NOFOLLOW_LINKS))
                 .filter(path -> lastModifiedBefore(path, threshold))

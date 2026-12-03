@@ -162,14 +162,152 @@ final class CreativeScenes {
 
     record Result(List<Artifact<SceneManifest>> scenes, List<Artifact<QualityReport>> reviews, Map<String, String> sources,
                   Path opening) { }
+
+    /** 跨阶段续跑时保留「审片解析失败」：任何范围没拿到有效裁决，整片都不能以 PASS 收尾。 */
+    String reviewParseFailure() {
+        return reviewParseFailure.get();
+    }
+
+    void restoreReviewParseFailure(String reason) {
+        if (reason != null && !reason.isBlank()) {
+            reviewParseFailure.compareAndSet(null, reason);
+        }
+    }
+
+    /** 开场阶段结果：已过审镜头、世界锚点与开场试片；后段阶段接着用同一份状态。 */
+    record OpeningState(List<ShotPlan> shots, List<ShotPlan> previewShots, List<ShotPlan> tail,
+                        List<Artifact<SceneManifest>> scenes, List<Artifact<QualityReport>> reviews,
+                        Map<String, String> sources, Map<String, Anchor> anchors, Path opening,
+                        OpeningCandidate candidate, String tokens, HeronBusinessException failure) { }
+
     /** 首段至少 12 秒经审核通过后才投资剩余镜头。 */
     Result produce(ProductionRunVo run, Path work, Path composition, CreativeDirector.Plan plan,
                    CreativeDirector director, JsonNode dataset,
                    Path music, Path sfx, SubtitleBurn.Prepared subtitles) throws IOException {
+        OpeningState opening = produceOpening(run, work, composition, plan, director, dataset, music, sfx, subtitles, true);
+        return produceScenes(run, work, composition, plan, director, dataset, opening, true);
+    }
+
+    /**
+     * 开场段：渲染开场镜头、混开场试片并跑开场审片/返工循环。
+     *
+     * @param keepGoing true 时开场失败也返回状态供后段续跑；false 时直接抛出
+     */
+    OpeningState produceOpening(ProductionRunVo run, Path work, Path composition, CreativeDirector.Plan plan,
+                                CreativeDirector director, JsonNode dataset, Path music, Path sfx,
+                                SubtitleBurn.Prepared subtitles, boolean keepGoing) throws IOException {
+        OpeningState rendered = renderOpening(run, work, composition, plan, director, dataset, music, sfx, subtitles);
+        return reviewOpeningStage(run, work, composition, plan, director, dataset, music, sfx, subtitles,
+            rendered, keepGoing);
+    }
+
+    /** 开场渲染：拍开场镜头并合成候选，不跑审片；可由 DAG 的 opening.render 单独调用。 */
+    OpeningState renderOpening(ProductionRunVo run, Path work, Path composition, CreativeDirector.Plan plan,
+                               CreativeDirector director, JsonNode dataset, Path music, Path sfx,
+                               SubtitleBurn.Prepared subtitles) throws IOException {
         if (agent == null || !agent.enabled() || reviewer == null) {
             throw new HeronBusinessException(503, "creative_scene_unavailable", "创意镜头阶段要求镜头 Agent 与视觉审稿均可用");
         }
         Path dir = composition.resolve("shots");
+        String tokens = prepareWorkspace(composition, dir, plan);
+        // 候选镜头在 composition 外独立渲染，通过技术与视觉审片后才进入整片时间轴。
+        var storyboard = plan.storyboard();
+        List<ShotPlan> shots = storyboard.body().shots();
+        List<Artifact<SceneManifest>> scenes = new ArrayList<>();
+        List<Artifact<QualityReport>> reviews = new ArrayList<>();
+        Map<String, String> sources = new LinkedHashMap<>();
+        var previewShots = shots.stream().filter(shot -> shot.startMs() < OPENING_MS).toList();
+        // 世界锚点：每个世界第一个过审镜头的样式块与场景，后续同世界镜头沿用其画法。
+        var anchors = new java.util.concurrent.ConcurrentHashMap<String, Anchor>();
+        for (ShotPlan shot : previewShots) {
+            completeShot(run, work, dir, shot, plan, director, dataset, withWorld(tokens, plan, shot), anchors)
+                .collect(scenes, reviews, sources);
+            rememberAnchor(anchors, shot, sources.get(shot.shotId()));
+        }
+        var candidate = renderOpeningCandidate(run, work, composition, plan, music, sfx, subtitles, previewShots);
+        List<ShotPlan> tail = shots.subList(previewShots.size(), shots.size());
+        return new OpeningState(shots, previewShots, tail, scenes, reviews, sources, anchors, candidate.opening(),
+            candidate, tokens, null);
+    }
+
+    /** 开场审片：消费 {@link #renderOpening} 的候选，跑审片与定点返工。 */
+    OpeningState reviewOpeningStage(ProductionRunVo run, Path work, Path composition, CreativeDirector.Plan plan,
+                                    CreativeDirector director, JsonNode dataset, Path music, Path sfx,
+                                    SubtitleBurn.Prepared subtitles, OpeningState rendered,
+                                    boolean keepGoing) throws IOException {
+        HeronBusinessException openingFailure = null;
+        Path opening;
+        try {
+            opening = reviewOpeningCandidate(run, work, composition, plan, director, dataset, music, sfx, subtitles,
+                rendered.previewShots(), rendered.candidate(), rendered.scenes(), rendered.reviews(), rendered.sources());
+        } catch (HeronBusinessException e) {
+            if (!keepGoing || Thread.currentThread().isInterrupted()) {
+                throw e;
+            }
+            // 开场没过先别中止：后段镜头照常拍完落盘，下次续跑只重拍开场，不整条重付。
+            log.warn("开场审片未通过，继续拍摄后段以便续跑复用：{}", e.getMessage());
+            openingFailure = e;
+            opening = work.resolve("opening.mp4");
+        }
+        return new OpeningState(rendered.shots(), rendered.previewShots(), rendered.tail(), rendered.scenes(),
+            rendered.reviews(), rendered.sources(), rendered.anchors(), opening, rendered.candidate(),
+            rendered.tokens(), openingFailure);
+    }
+
+    /**
+     * 后段镜头：只拍开场之外的镜头，再合成整片时间轴并落分镜。
+     *
+     * @param keepGoing true 时开场失败仍先拍完后段再抛出；false 时直接抛出开场失败
+     */
+    Result produceScenes(ProductionRunVo run, Path work, Path composition, CreativeDirector.Plan plan,
+                         CreativeDirector director, JsonNode dataset, OpeningState opening,
+                         boolean keepGoing) throws IOException {
+        if (opening.failure() != null && !keepGoing) {
+            throw opening.failure();
+        }
+        Path dir = composition.resolve("shots");
+        List<ShotPlan> shots = opening.shots();
+        List<Artifact<SceneManifest>> scenes = opening.scenes();
+        List<Artifact<QualityReport>> reviews = opening.reviews();
+        Map<String, String> sources = opening.sources();
+        Map<String, Anchor> anchors = opening.anchors();
+        List<ShotPlan> tail = opening.tail();
+        // tokens 在开场阶段按片级色板和字体拼接过，不是 effectively final；并行任务要用拼接后的那一份。
+        String filmTokens = opening.tokens();
+        if (!tail.isEmpty()) {
+            try (var pool = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+                try {
+                    // 两波调度：首波给尚无锚点的世界各拍一镜，第二波等锚点齐了再并行跑其余镜头。
+                    var first = firstWave(tail, anchors);
+                    var firstIds = first.stream().map(ShotPlan::shotId).collect(java.util.stream.Collectors.toSet());
+                    var rest = tail.stream().filter(shot -> !firstIds.contains(shot.shotId())).toList();
+                    runWave(pool, first, run, work, dir, plan, director, dataset, filmTokens, anchors, scenes, reviews, sources);
+                    runWave(pool, rest, run, work, dir, plan, director, dataset, filmTokens, anchors, scenes, reviews, sources);
+                    // 两波完成时间不同，manifests 可能乱序；返工按分镜下标替换，先恢复原序避免错位。
+                    var order = new java.util.HashMap<String, Integer>();
+                    for (int i = 0; i < shots.size(); i++) {
+                        order.put(shots.get(i).shotId(), i);
+                    }
+                    scenes.sort(java.util.Comparator.comparingInt(scene -> order.get(scene.body().shotId())));
+                } finally {
+                    pool.shutdownNow();
+                }
+            }
+        }
+        if (opening.failure() != null) {
+            // 后段已落盘可续跑；开场仍是失败状态，整条片不进入合成与交付。
+            writeSceneGaps(work, composition);
+            throw opening.failure();
+        }
+        compose(composition, shots, plan.music().body().durationMs());
+        Files.writeString(composition.resolve("storyboard.json"), JSON.writeValueAsString(plan.storyboard()));
+        writeSceneGaps(work, composition);
+        // 整片与镜头组审片延后到成片混音后（finalReview / repairGroups），这里只交付镜头。
+        return new Result(scenes, List.copyOf(reviews), sources, opening.opening());
+    }
+
+    /** 镜头工作目录、字体与片级色板一次装配好，开场/后段阶段重复调用保持幂等。 */
+    private String prepareWorkspace(Path composition, Path dir, CreativeDirector.Plan plan) throws IOException {
         Files.createDirectories(dir.resolve("fonts"));
         Files.createDirectories(dir.resolve("vendor"));
         Files.copy(composition.resolve(ProfileRegistry.FONT), dir.resolve(ProfileRegistry.FONT),
@@ -191,78 +329,27 @@ final class CreativeScenes {
             tokens += "\n:root{--bg:" + colors.get(0) + ";--fg:" + colors.get(1) + ";--accent:" + colors.get(2) + ";}\n";
         }
         Files.writeString(dir.resolve("tokens.css"), tokens);
-        // 候选镜头在 composition 外独立渲染，通过技术与视觉审片后才进入整片时间轴。
-        var storyboard = plan.storyboard();
-        List<ShotPlan> shots = storyboard.body().shots();
-        List<Artifact<SceneManifest>> scenes = new ArrayList<>();
-        List<Artifact<QualityReport>> reviews = new ArrayList<>();
-        Map<String, String> sources = new LinkedHashMap<>();
-        var previewShots = shots.stream().filter(shot -> shot.startMs() < OPENING_MS).toList();
-        // 世界锚点：每个世界第一个过审镜头的样式块与场景，后续同世界镜头沿用其画法。
-        var anchors = new java.util.concurrent.ConcurrentHashMap<String, Anchor>();
-        for (ShotPlan shot : previewShots) {
-            completeShot(run, work, dir, shot, plan, director, dataset, withWorld(tokens, plan, shot), anchors)
-                .collect(scenes, reviews, sources);
-            rememberAnchor(anchors, shot, sources.get(shot.shotId()));
-        }
-        HeronBusinessException openingFailure = null;
-        Path opening;
-        try {
-            opening = reviewOpening(run, work, composition, plan, director, dataset, music, sfx, subtitles,
-                previewShots, scenes, reviews, sources);
-        } catch (HeronBusinessException e) {
-            if (Thread.currentThread().isInterrupted()) {
-                throw e;
-            }
-            // 开场没过先别中止：后段镜头照常拍完落盘，下次续跑只重拍开场，不整条重付。
-            log.warn("开场审片未通过，继续拍摄后段以便续跑复用：{}", e.getMessage());
-            openingFailure = e;
-            opening = work.resolve("opening.mp4");
-        }
-
-        List<ShotPlan> tail = shots.subList(previewShots.size(), shots.size());
-        // tokens 在上面按片级色板和字体拼接过，不是 effectively final；并行任务要用拼接后的那一份。
-        String filmTokens = tokens;
-        if (!tail.isEmpty()) {
-            try (var pool = java.util.concurrent.Executors.newFixedThreadPool(2)) {
-                try {
-                    // 两波调度：首波给尚无锚点的世界各拍一镜，第二波等锚点齐了再并行跑其余镜头。
-                    var first = firstWave(tail, anchors);
-                    var firstIds = first.stream().map(ShotPlan::shotId).collect(java.util.stream.Collectors.toSet());
-                    var rest = tail.stream().filter(shot -> !firstIds.contains(shot.shotId())).toList();
-                    runWave(pool, first, run, work, dir, plan, director, dataset, filmTokens, anchors, scenes, reviews, sources);
-                    runWave(pool, rest, run, work, dir, plan, director, dataset, filmTokens, anchors, scenes, reviews, sources);
-                    // 两波完成时间不同，manifests 可能乱序；返工按分镜下标替换，先恢复原序避免错位。
-                    var order = new java.util.HashMap<String, Integer>();
-                    for (int i = 0; i < shots.size(); i++) {
-                        order.put(shots.get(i).shotId(), i);
-                    }
-                    scenes.sort(java.util.Comparator.comparingInt(scene -> order.get(scene.body().shotId())));
-                } finally {
-                    pool.shutdownNow();
-                }
-            }
-        }
-        if (openingFailure != null) {
-            // 后段已落盘可续跑；开场仍是失败状态，整条片不进入合成与交付。
-            writeSceneGaps(work, composition);
-            throw openingFailure;
-        }
-        compose(composition, shots, plan.music().body().durationMs());
-        Files.writeString(composition.resolve("storyboard.json"), JSON.writeValueAsString(storyboard));
-        writeSceneGaps(work, composition);
-        // 整片与镜头组审片延后到成片混音后（finalReview / repairGroups），这里只交付镜头。
-        return new Result(scenes, List.copyOf(reviews), sources, opening);
+        return tokens;
     }
 
-    /** 合成已逐镜过审的候选，执行开场闸与定点返工；失败时保留已记录的审片报告。 */
+    /** 开场候选：合成试片、版式闸与联络表；审片阶段只消费这份状态。 */
+    record OpeningCandidate(Path opening, Path sheet, int columns, int rows, int tileWidth, JsonNode check) { }
+
+    /** 兼容旧调用：渲染开场候选并立刻审片。 */
     Path reviewOpening(ProductionRunVo run, Path work, Path composition, CreativeDirector.Plan plan,
                        CreativeDirector director, JsonNode dataset,
                        Path music, Path sfx, SubtitleBurn.Prepared subtitles, List<ShotPlan> previewShots,
                        List<Artifact<SceneManifest>> scenes, List<Artifact<QualityReport>> reviews,
                        Map<String, String> sources) throws IOException {
-        var storyboard = plan.storyboard();
-        Path dir = composition.resolve("shots");
+        var candidate = renderOpeningCandidate(run, work, composition, plan, music, sfx, subtitles, previewShots);
+        return reviewOpeningCandidate(run, work, composition, plan, director, dataset, music, sfx, subtitles,
+            previewShots, candidate, scenes, reviews, sources);
+    }
+
+    /** 合成已逐镜过审的开场候选并混音，返回联络表；失败时保留已记录的审片报告。 */
+    OpeningCandidate renderOpeningCandidate(ProductionRunVo run, Path work, Path composition,
+                                            CreativeDirector.Plan plan, Path music, Path sfx,
+                                            SubtitleBurn.Prepared subtitles, List<ShotPlan> previewShots) throws IOException {
         compose(composition, previewShots, OPENING_MS);
         JsonNode check = renderCreative(run, work, COMPOSITION_DIR, "opening-raw.mp4");
         requireOpeningLayout(check, "opening");
@@ -272,6 +359,20 @@ final class CreativeScenes {
         int rows = Math.max(1, Math.ceilDiv(samples.size(), columns));
         int tileWidth = samples.size() > 24 ? 200 : 280;
         Path sheet = render.contactSheet(run, work, opening, work.resolve("opening.png"), samples, columns, rows, tileWidth);
+        return new OpeningCandidate(opening, sheet, columns, rows, tileWidth, check);
+    }
+
+    /** 开场审片与定点返工；只消费 {@link OpeningCandidate}，不改分镜与镜头产物。 */
+    Path reviewOpeningCandidate(ProductionRunVo run, Path work, Path composition, CreativeDirector.Plan plan,
+                                CreativeDirector director, JsonNode dataset,
+                                Path music, Path sfx, SubtitleBurn.Prepared subtitles, List<ShotPlan> previewShots,
+                                OpeningCandidate candidate, List<Artifact<SceneManifest>> scenes,
+                                List<Artifact<QualityReport>> reviews, Map<String, String> sources) throws IOException {
+        var storyboard = plan.storyboard();
+        Path dir = composition.resolve("shots");
+        Path opening = candidate.opening();
+        Path sheet = candidate.sheet();
+        var samples = CreativeReview.openingSamples(previewShots);
         var result = review(run, "opening", storyboard.id(), plan, previewShots, sheet, samples, renderedImplementations(scenes));
         reviews.add(freeze("QualityReport", result, ProductionGates.sha256(sheet), scenes.stream().map(Artifact::id).toList()));
         // 开场不再一票否决：REPAIR 且点名了镜头时只重拍被点名的，重混再审；REJECT 或没点名才中止。
@@ -300,11 +401,12 @@ final class CreativeScenes {
                 break;
             }
             compose(composition, previewShots, OPENING_MS);
-            check = renderCreative(run, work, COMPOSITION_DIR, "opening-raw.mp4");
+            JsonNode check = renderCreative(run, work, COMPOSITION_DIR, "opening-raw.mp4");
             requireOpeningLayout(check, "opening round " + round);
             opening = audio.mixOpening(run, work, OPENING_MS, music, sfx, subtitles);
             // 只重拍点名镜头，但开场闸必须核对这些镜头与未改镜头的接续。
-            sheet = render.contactSheet(run, work, opening, work.resolve("opening-" + round + ".png"), samples, columns, rows, tileWidth);
+            sheet = render.contactSheet(run, work, opening, work.resolve("opening-" + round + ".png"), samples,
+                candidate.columns(), candidate.rows(), candidate.tileWidth());
             result = review(run, "opening", storyboard.id(), plan, previewShots, sheet, samples, renderedImplementations(scenes));
             reviews.add(freeze("QualityReport", result, ProductionGates.sha256(sheet), scenes.stream().map(Artifact::id).toList()));
             // 熔断：同一镜连续两轮被同一句「看到」点名 = 重拍没有改变审片看到的事实，计划与口径在打架，再拍无益。

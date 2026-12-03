@@ -78,26 +78,35 @@ export function measure(file) {
   return { ...result, lufs };
 }
 
-/** 基准判定：返回未达标的中文原因，空数组即达标。缺音频也算不达标。 */
-export function gate(report) {
+/**
+ * 基准判定：返回未达标的中文原因，空数组即达标。缺音频也算不达标。
+ * lufs 可覆盖：Java 混音按 −16±1 交付，平台基准是 −14±1；两套口径都要能单独判定。
+ */
+export function gate(report, lufs = BENCHMARK.lufs, lufsTolerance = BENCHMARK.lufsTolerance) {
   const failures = [];
   if (report.meanFrameDiff < BENCHMARK.minFrameDiff) failures.push(`帧间差 ${report.meanFrameDiff} 低于 ${BENCHMARK.minFrameDiff}，画面太静`);
   if (report.longestStillSeconds > BENCHMARK.maxStillSeconds) failures.push(`最长近静止 ${report.longestStillSeconds} 秒，超过 ${BENCHMARK.maxStillSeconds} 秒`);
   if (report.lufs === null) failures.push('没有音频轨或响度读不出');
-  else if (Math.abs(report.lufs - BENCHMARK.lufs) > BENCHMARK.lufsTolerance) failures.push(`响度 ${report.lufs} LUFS，偏离 ${BENCHMARK.lufs}±${BENCHMARK.lufsTolerance}`);
+  else if (Math.abs(report.lufs - lufs) > lufsTolerance) failures.push(`响度 ${report.lufs} LUFS，偏离 ${lufs}±${lufsTolerance}`);
   return failures;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const [file, flag] = process.argv.slice(2);
+  const args = process.argv.slice(2);
+  const lufsArg = args.find((arg) => arg.startsWith('--lufs='));
+  const file = args.find((arg) => !arg.startsWith('--'));
+  const flag = args.find((arg) => arg === '--gate');
   if (!file) {
-    console.error('用法：node measure.mjs <视频> [--gate]');
+    console.error('用法：node measure.mjs <视频> [--gate] [--lufs=-16] [--lufs-tolerance=1]');
     process.exit(2);
   }
+  const lufs = lufsArg ? Number(lufsArg.slice('--lufs='.length)) : BENCHMARK.lufs;
+  const toleranceArg = args.find((arg) => arg.startsWith('--lufs-tolerance='));
+  const lufsTolerance = toleranceArg ? Number(toleranceArg.slice('--lufs-tolerance='.length)) : BENCHMARK.lufsTolerance;
   const report = measure(file);
   console.log(JSON.stringify(report, null, 2));
-  if (flag === '--gate') {
-    const failures = gate(report);
+  if (flag) {
+    const failures = gate(report, lufs, lufsTolerance);
     failures.forEach((reason) => console.error(`未达标：${reason}`));
     process.exit(failures.length ? 1 : 0);
   }

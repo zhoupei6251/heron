@@ -29,7 +29,8 @@ final class CreativeSceneCompiler {
         var scene = shot.scene();
         scene.validate(shot);
         var actions = scene.actions().stream().map(action -> new TimedAction(action.motion(), action.target(),
-            shot.actions().get(action.event()).timeMs() - shot.startMs(), action.durationMs(), action.amount())).toList();
+                shot.actions().get(action.event()).timeMs() - shot.startMs(), action.durationMs(), action.amount()))
+            .sorted(java.util.Comparator.comparingInt(TimedAction::startMs)).toList();
         int durationMs = shot.endMs() - shot.startMs();
         String input = JSON.writeValueAsString(new RuntimeScene(durationMs, scene.light(), scene.entities(), actions));
         String runtime;

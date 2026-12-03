@@ -33,6 +33,9 @@ class CreativeOpeningTest {
     @TempDir
     Path work;
 
+    /** 这些用例验手写 HTML 的返工路径：声明式返工交给 director，mock 返回 null 即回落 HTML。 */
+    private final CreativeDirector director = mock(CreativeDirector.class);
+
     @Test
     void fusesWhenTheSameShotIsNamedWithTheSameSeenFactTwiceInARow() {
         // 熔断只看「看到」段：同一镜连续两轮看到同一事实 = 重拍没有改变画面，再拍只是烧预算。
@@ -54,7 +57,7 @@ class CreativeOpeningTest {
     void oneShotRepairRetainsTheWholeOpeningAndReviewsThePublishedImplementations() throws Exception {
         var run = new ProductionRunVo(1, ProductionBizType.vibe_video, 2, 3, 1, "test", "{}");
         var first = shot("s1", 0, 6000);
-        var second = shot("s2", 6000, 12_000);
+        var second = shot("s2", 6000, 12_794, new VisualAction(12_793, "另一侧沙漏翻转", null));
         var plan = plan(first, second);
         Path composition = Files.createDirectory(work.resolve("composition"));
         Files.writeString(composition.resolve("tokens.css"), ":root{}");
@@ -67,7 +70,7 @@ class CreativeOpeningTest {
         when(processes.run(eq(run), any())).thenReturn(new ProductionProcessVo(0, false, false, "", ""));
         var render = mock(NewsRenderStage.class, withSettings().useConstructor(processes, null, null));
         when(render.checkComposition(eq(run), eq(work), anyString())).thenReturn(JSON.readTree("{\"ok\":true}"));
-        when(render.probeDuration(eq(run), any())).thenReturn(6.0);
+        when(render.probeDuration(eq(run), any())).thenReturn(6.0, 6.8);
         doAnswer(call -> {
             Files.writeString(work.resolve(call.<String>getArgument(4)), "video");
             return null;
@@ -87,14 +90,15 @@ class CreativeOpeningTest {
         when(reviewer.reviewCreativeFrames(eq(run), eq("shot"), anyString(), any())).thenReturn(PASS);
         when(reviewer.reviewCreativeFrames(eq(run), eq("opening"), anyString(), any())).thenReturn("""
             {"verdict":"REPAIR","dimensions":{"visualEvent":69,"composition":85,"continuity":70,"pacing":80},
-            "findings":["s2｜看到：沙流偏弱｜改成：加强沙流的可见推进｜保留：世界与母题"],"repairTargets":["s2"]}
+            "findings":["s1｜看到：前镜世界偏暖｜改成：核对底色｜保留：暖光",
+                "s2｜看到：沙流偏弱｜改成：加强沙流的可见推进｜保留：世界与母题"],"repairTargets":["s2"]}
             """, PASS);
         when(reviewer.reflect(eq(run), eq("opening"), any(), any())).thenReturn(new QualityReviewer.Reflection(
             List.of("s2"), Map.of("s2", List.of("visualEvent")), "沙流几乎没有位移", "把 GROW 幅度提到 30% 以上",
             List.of("scene", "actions", "composition")));
 
         var result = new CreativeScenes(agent, reviewer, render, audio, null)
-            .produce(run, work, composition, plan, null, null, null, null);
+            .produce(run, work, composition, plan, director, null, null, null, null);
 
         var input = ArgumentCaptor.forClass(String.class);
         verify(reviewer, times(2)).reviewCreativeFrames(eq(run), eq("opening"), input.capture(), any());
@@ -103,12 +107,24 @@ class CreativeOpeningTest {
         assertEquals(initial.path("samples"), rechecked.path("samples"), "复审整个开场，不能漏掉未重拍镜头");
         assertEquals("s1", rechecked.path("shots").get(0).path("shotId").asString());
         assertEquals("SCENE_SPEC", rechecked.path("shots").get(0).path("implementation").asString());
-        assertEquals("s2", rechecked.path("shots").get(1).path("shotId").asString());
-        assertEquals("HTML", rechecked.path("shots").get(1).path("implementation").asString());
+        var openingShot = rechecked.path("shots").get(1);
+        assertEquals("s2", openingShot.path("shotId").asString());
+        assertEquals("HTML", openingShot.path("implementation").asString());
+        assertEquals(12_000, openingShot.path("endMs").asInt());
+        assertEquals("cut", openingShot.path("transitionOut").asString());
+        assertEquals("同一沙漏", rechecked.path("continuityRules").asString());
+        assertEquals(1, openingShot.path("actions").size(), "开场评委只能看到窗口内的动作");
+        var openingFrames = rechecked.path("samples");
+        assertTrue(openingFrames.valueStream().allMatch(frame -> frame.path("atMs").asInt() < 12_000));
+        assertTrue(openingFrames.valueStream().anyMatch(frame -> "s2".equals(frame.path("shotId").asString())
+            && Math.abs(frame.path("atMs").asInt() - 6800) <= 34), "沙流动作进行中应有取样");
+        assertTrue(openingFrames.valueStream().anyMatch(frame -> "s2".equals(frame.path("shotId").asString())
+            && Math.abs(frame.path("atMs").asInt() - 7000) <= 34), "沙流动作后应有取样");
         assertEquals(result.scenes().stream().map(Artifact::id).toList(), result.reviews().getLast().parentArtifactIds());
         var goal = ArgumentCaptor.forClass(String.class);
         verify(agent).direct(eq(run), any(), goal.capture(), any(), any());
         assertTrue(goal.getValue().contains("s2｜看到：沙流偏弱"), "开场意见回灌到返工任务卡");
+        assertFalse(goal.getValue().contains("前镜世界偏暖"), "仅将返工目标自身的意见送给该镜导演");
         assertTrue(goal.getValue().contains("返修诊断"), "reflect 诊断随意见一起进返工任务卡");
         assertTrue(goal.getValue().contains("沙流几乎没有位移"), "诊断的根因可见");
         assertTrue(goal.getValue().contains("把 GROW 幅度提到 30% 以上"), "诊断的修法方向可见");
@@ -165,7 +181,7 @@ class CreativeOpeningTest {
             List.of("s2"), Map.of("s2", List.of("visualEvent")), "根因", "修法方向", List.of("scene")));
 
         new CreativeScenes(agent, reviewer, render, audio, null)
-            .produce(run, work, composition, plan, null, null, null, null);
+            .produce(run, work, composition, plan, director, null, null, null, null);
 
         var goals = ArgumentCaptor.forClass(String.class);
         verify(agent, times(2)).direct(eq(run), any(), goals.capture(), any(), any());
@@ -221,7 +237,7 @@ class CreativeOpeningTest {
             .thenThrow(new org.dromara.heron.domain.HeronBusinessException(503, "quality_reflect_unavailable", "模型不可用"));
 
         var result = new CreativeScenes(agent, reviewer, render, audio, null)
-            .produce(run, work, composition, plan, null, null, null, null);
+            .produce(run, work, composition, plan, director, null, null, null, null);
 
         var goal = ArgumentCaptor.forClass(String.class);
         verify(agent).direct(eq(run), any(), goal.capture(), any(), any());
@@ -279,7 +295,7 @@ class CreativeOpeningTest {
         when(reviewer.reviewCreativeFrames(eq(run), eq("opening"), anyString(), any())).thenReturn(PASS);
 
         new CreativeScenes(agent, reviewer, render, audio, null)
-            .produce(run, work, composition, plan, null, null, null, null);
+            .produce(run, work, composition, plan, director, null, null, null, null);
 
         var goals = ArgumentCaptor.forClass(String.class);
         verify(agent, times(3)).direct(eq(run), any(), goals.capture(), any(), any());
@@ -333,10 +349,57 @@ class CreativeOpeningTest {
         when(reviewer.reviewCreativeFrames(eq(run), eq("shot"), anyString(), any())).thenReturn(PASS);
 
         var e = assertThrows(HeronBusinessException.class, () -> new CreativeScenes(agent, reviewer, render, audio, null)
-            .produce(run, work, composition, plan, null, null, null, null));
+            .produce(run, work, composition, plan, director, null, null, null, null));
         assertEquals("creative_layout_invalid", e.getCode());
         assertTrue(e.getMessage().contains("errors=2"), e.getMessage());
         verifyNoInteractions(audio);
+    }
+
+    @Test
+    void failedOpeningStillShootsTheTailSoTheNextRunCanReuseIt() throws Exception {
+        // 开场没过就把后段丢掉，下一轮要从头重拍；先拍完落盘，续跑只重拍开场。
+        var run = new ProductionRunVo(1, ProductionBizType.vibe_video, 2, 3, 1, "test", "{}");
+        var first = shot("s1", 0, 6000);
+        var second = shot("s2", 12_000, 18_000);
+        var plan = plan(first, second);
+        Path composition = Files.createDirectory(work.resolve("composition"));
+        Files.writeString(composition.resolve("tokens.css"), ":root{}");
+        for (String asset : List.of(ProfileRegistry.FONT, ProfileRegistry.GSAP)) {
+            var file = composition.resolve(asset);
+            Files.createDirectories(file.getParent());
+            Files.writeString(file, "fixture");
+        }
+        var processes = mock(ProductionProcessService.class);
+        when(processes.run(eq(run), any())).thenReturn(new ProductionProcessVo(0, false, false, "", ""));
+        var render = mock(NewsRenderStage.class, withSettings().useConstructor(processes, null, null));
+        when(render.checkComposition(eq(run), eq(work), anyString())).thenReturn(JSON.readTree("{\"ok\":true}"));
+        when(render.probeDuration(eq(run), any())).thenReturn(6.0);
+        doAnswer(call -> {
+            Files.writeString(work.resolve(call.<String>getArgument(4)), "video");
+            return null;
+        }).when(render).render(eq(run), eq(work), eq(false), anyString(), anyString());
+        when(render.contactSheet(eq(run), eq(work), any(), any(), anyList(), anyInt(), anyInt(), anyInt())).thenAnswer(call ->
+            Files.writeString(call.<Path>getArgument(3), "sheet"));
+        var audio = mock(NewsAudioStage.class);
+        var agent = mock(ShotDirectorAgent.class);
+        when(agent.enabled()).thenReturn(true);
+        when(agent.direct(eq(run), any(), anyString(), any(), any())).thenAnswer(call -> {
+            Files.writeString(call.<Path>getArgument(3), "<html>镜头</html>");
+            return true;
+        });
+        var reviewer = mock(QualityReviewer.class);
+        when(reviewer.arbitrateWithJev(any(), anyString(), anyString(), anyString())).thenReturn(Boolean.TRUE);
+        when(reviewer.reviewCreativeFrames(eq(run), eq("shot"), anyString(), any())).thenReturn(PASS);
+        when(reviewer.reviewCreativeFrames(eq(run), eq("opening"), anyString(), any())).thenReturn("""
+            {"verdict":"REJECT","dimensions":{"visualEvent":40,"composition":80,"continuity":80,"pacing":75},
+            "hard":["开场主体过小"],"findings":[]}
+            """);
+
+        var error = assertThrows(HeronBusinessException.class, () -> new CreativeScenes(agent, reviewer, render, audio, null)
+            .produce(run, work, composition, plan, director, null, null, null, null));
+        assertEquals("failed_quality", error.getCode());
+        // 后段 s2 仍被拍摄并过单镜审片：开场失败不再让已经拍过的部分白费。
+        verify(reviewer, times(2)).reviewCreativeFrames(eq(run), eq("shot"), anyString(), any());
     }
 
     @Test
@@ -381,7 +444,7 @@ class CreativeOpeningTest {
         when(reviewer.reviewCreativeFrames(eq(run), eq("full-film"), anyString(), any())).thenReturn(PASS);
 
         var scenes = new CreativeScenes(agent, reviewer, render, audio, null);
-        var produced = scenes.produce(run, work, composition, plan, null, null, null, null);
+        var produced = scenes.produce(run, work, composition, plan, director, null, null, null, null);
 
         // 解析失败只重问评委三次；镜头带声明式场景，第一次尝试即编译渲染，
         // 解析失败不消耗 attempt、agent 不该被调用。
@@ -400,13 +463,15 @@ class CreativeOpeningTest {
         assertEquals(CreativeScenes.REVIEW_PARSE_FAILED, finalReport.qualityType());
     }
 
-    private static ShotPlan shot(String id, int start, int end) {
+    private static ShotPlan shot(String id, int start, int end, VisualAction... laterActions) {
         var scene = new CreativeSceneSpec(CreativeSceneSpec.Light.SIDE,
             List.of(new CreativeSceneSpec.Entity("sand", CreativeSceneSpec.Shape.RING, 50, 40, 80, 60,
                 CreativeSceneSpec.Tone.INK, CreativeSceneSpec.Material.MATTE)),
             List.of(new CreativeSceneSpec.Action(CreativeSceneSpec.Motion.GROW, "sand", 0, 1200, 60)));
+        var actions = new java.util.ArrayList<>(List.of(new VisualAction(start + 600, "沙子流失", null)));
+        actions.addAll(List.of(laterActions));
         return new ShotPlan(id, start, end, "显示流失", List.of(), List.of(), "沙在流", "沙漏",
-            List.of(new VisualAction(start + 600, "沙子流失", null)), "固定", "cut", List.of(), List.of(), List.of(), "w1", scene);
+            actions, "固定", "cut", List.of(), List.of(), List.of(), "w1", scene);
     }
 
     private static CreativeDirector.Plan plan(ShotPlan... shots) {

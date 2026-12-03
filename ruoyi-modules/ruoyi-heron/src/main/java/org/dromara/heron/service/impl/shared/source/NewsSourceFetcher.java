@@ -94,8 +94,13 @@ public class NewsSourceFetcher {
 
     /** 正文抓取沿用采集的白名单、逐跳解析与地址闸：失败就是失败，不换源、不退回标题、不猜正文。 */
     public NewsArticleBody fetchArticle(URI url) {
+        return fetchArticle(url, false);
+    }
+
+    /** 逐源准入的图文自动任务要求正文不能跳到另一域名。 */
+    public NewsArticleBody fetchArticle(URI url, boolean sameHost) {
         URI target = NewsUrlPolicy.normalize(url.toString());
-        byte[] body = decode(request(target));
+        byte[] body = decode(request(target, sameHost));
         String html = new String(body, StandardCharsets.UTF_8);
         int cut = html.length() <= ARTICLE_CODE_POINTS ? html.length() : html.offsetByCodePoints(0, ARTICLE_CODE_POINTS);
         // shortcut: 哈希取整篇、喂模型的是截断前缀；正文噪声大到影响出稿时再引正文抽取库
@@ -139,7 +144,9 @@ public class NewsSourceFetcher {
         return Optional.of(body);
     }
 
-    private NewsTransport.Response request(URI start) {
+    private NewsTransport.Response request(URI start) { return request(start, false); }
+
+    private NewsTransport.Response request(URI start, boolean sameHost) {
         URI current = start;
         String previousScheme = null;
         for (int followed = 0; ; followed++) {
@@ -164,6 +171,9 @@ public class NewsSourceFetcher {
                     throw new HeronBusinessException(502, "news_source_status", "来源重定向缺少目标地址");
                 }
                 current = NewsUrlPolicy.normalize(current.resolve(response.location()).toString());
+                if (sameHost && !NewsUrlPolicy.hostOf(start).equalsIgnoreCase(NewsUrlPolicy.hostOf(current))) {
+                    throw new HeronBusinessException(409, "article_source_cross_host", "图文取证闸：正文跳转到未准入的另一域名");
+                }
                 continue;
             }
             // 401/403 是登录或风控拒绝，429 是限流；单独归因，别混进「上游没数据」。

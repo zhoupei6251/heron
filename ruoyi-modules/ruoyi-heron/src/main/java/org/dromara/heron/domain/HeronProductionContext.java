@@ -17,6 +17,7 @@ import org.dromara.common.mybatis.core.domain.BaseEntity;
 @TableName("heron_production_context")
 public class HeronProductionContext extends BaseEntity {
     @TableId private Long id;
+    private Long projectId;
     private Long workId;
     private Long versionId;
     private Long taskId;

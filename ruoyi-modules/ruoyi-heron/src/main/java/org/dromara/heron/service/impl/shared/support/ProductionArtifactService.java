@@ -99,6 +99,29 @@ public class ProductionArtifactService {
         return directory;
     }
 
+    /** 阶段 Run 成功落库后清理稳定工作目录；失败时保留，供当前节点重试。 */
+    public void clearStageWorkDirectory(ProductionRunVo run) {
+        if (!run.staged()) {
+            return;
+        }
+        Path directory = workDirectory(run);
+        Path root = dataRoot();
+        if (!directory.toAbsolutePath().normalize().startsWith(root)) {
+            throw new HeronBusinessException(400, "production_workdir_invalid", "阶段工作目录越界");
+        }
+        try (var paths = Files.walk(directory)) {
+            paths.sorted(java.util.Comparator.reverseOrder()).forEach(path -> {
+                try {
+                    Files.deleteIfExists(path);
+                } catch (IOException e) {
+                    throw new java.io.UncheckedIOException(e);
+                }
+            });
+        } catch (IOException | java.io.UncheckedIOException e) {
+            throw new IllegalStateException("清理阶段工作目录失败", e);
+        }
+    }
+
     /**
      * 把尝试目录内的临时产物原子定稿到版本目录，计算大小与 SHA-256，并登记（可选上传）到 sys_oss。
      *
@@ -112,6 +135,14 @@ public class ProductionArtifactService {
      * @throws HeronBusinessException 路径越界、空文件、超限、目标已存在或对象存储上传失败
      */
     public ProductionArtifactVo finalizeFile(ProductionRunVo run, String kind, Path file, String mediaType) {
+        return finalizeFile(run, kind, file, mediaType, false);
+    }
+
+    /**
+     * 定稿文件；{@code keepSource} 供阶段 DAG 使用——定稿失败重试时源文件仍要留在稳定工作目录里。
+     */
+    public ProductionArtifactVo finalizeFile(ProductionRunVo run, String kind, Path file, String mediaType,
+                                             boolean keepSource) {
         if (kind == null || !SAFE_KIND.matcher(kind).matches()
             || mediaType == null || !SAFE_MEDIA_TYPE.matcher(mediaType).matches()) {
             throw new HeronBusinessException(400, "production_invalid_artifact", "产物类型或媒体类型不合法");
@@ -139,7 +170,11 @@ public class ProductionArtifactService {
             if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
                 throw new HeronBusinessException(409, "production_file_invalid", "产物已存在");
             }
-            Files.move(source, target, StandardCopyOption.ATOMIC_MOVE);
+            if (keepSource) {
+                Files.copy(source, target, StandardCopyOption.COPY_ATTRIBUTES);
+            } else {
+                Files.move(source, target, StandardCopyOption.ATOMIC_MOVE);
+            }
             ProductionArtifactVo artifact = new ProductionArtifactVo(artifactId, kind, storageKey(target), size, sha256, mediaType);
             record(artifact, run);
             uploadIfConfigured(run, target, mediaType, sha256, size);
@@ -467,11 +502,13 @@ public class ProductionArtifactService {
     }
 
     private Path workDirectory(ProductionRunVo run) {
-        return dataRoot()
+        Path base = dataRoot()
             .resolve("work")
             .resolve(run.bizType().name())
-            .resolve(Long.toString(run.taskId()))
-            .resolve("a" + run.attemptNo() + "-" + UUID.fromString(run.runToken()));
+            .resolve(Long.toString(run.taskId()));
+        // 阶段 DAG 的每个节点可能在不同 attempt 里重试，工作目录必须跨 attempt 稳定。
+        return run.staged() ? base.resolve("stages")
+            : base.resolve("a" + run.attemptNo() + "-" + UUID.fromString(run.runToken()));
     }
 
     /**

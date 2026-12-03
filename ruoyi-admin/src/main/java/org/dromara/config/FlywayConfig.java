@@ -34,7 +34,8 @@ public class FlywayConfig {
                          @Value("${spring.flyway.baseline-on-migrate:true}") boolean baselineOnMigrate,
                          @Value("${spring.flyway.baseline-version:45}") String baselineVersion,
                          @Value("${spring.flyway.baseline-description:baseline}") String baselineDescription,
-                         @Value("${spring.flyway.validate-on-migrate:true}") boolean validateOnMigrate) {
+                         @Value("${spring.flyway.validate-on-migrate:true}") boolean validateOnMigrate,
+                         @Value("${spring.flyway.out-of-order:false}") boolean outOfOrder) {
         return Flyway.configure()
             .dataSource(dataSource)
             .locations(locations.split(","))
@@ -43,6 +44,7 @@ public class FlywayConfig {
             .baselineVersion(baselineVersion)
             .baselineDescription(baselineDescription)
             .validateOnMigrate(validateOnMigrate)
+            .outOfOrder(outOfOrder)
             .load();
     }
 }

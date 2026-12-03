@@ -56,7 +56,7 @@ public class MediaAssetStorage {
             throw new HeronBusinessException(400, "media_asset_unreadable", "素材文件无法读取", e);
         }
         String sha256 = DigestUtil.sha256Hex(bytes);
-        ImageInfo image = imageInfo(bytes);
+        ImageInfo image = inspectImage(bytes);
         String suffix = "PNG".equals(image.format()) ? ".png" : ".jpg";
         String key = "heron/media/" + assetId + "/" + sha256 + suffix;
         String configKey = configKey();
@@ -110,8 +110,8 @@ public class MediaAssetStorage {
         ossService.unregisterUploaded(stored.configKey(), stored.key());
     }
 
-    /** 读取格式、媒体类型与像素尺寸；要求头信息与首帧完整解码一致，拒绝截断或超限图片。 */
-    private ImageInfo imageInfo(byte[] bytes) {
+    /** 完整解码并校验 PNG/JPEG；也供无 OSS 写入的图文组装复用。 */
+    public static ImageInfo inspectImage(byte[] bytes) {
         try (ImageInputStream input = ImageIO.createImageInputStream(new ByteArrayInputStream(bytes))) {
             if (input == null) {
                 throw new HeronBusinessException(400, "media_asset_image_invalid", "素材不是可读取的图像");
@@ -138,9 +138,10 @@ public class MediaAssetStorage {
                 if (decoded == null || decoded.getWidth() != width || decoded.getHeight() != height) {
                     throw new HeronBusinessException(400, "media_asset_image_invalid", "素材首帧像素无法完整解码或尺寸不符");
                 }
+                long differenceHash = differenceHash(decoded);
                 decoded.flush();
                 String mediaType = "PNG".equals(format) ? "image/png" : "image/jpeg";
-                return new ImageInfo(format, mediaType, width, height);
+                return new ImageInfo(format, mediaType, width, height, differenceHash);
             } finally {
                 reader.dispose();
             }
@@ -203,7 +204,27 @@ public class MediaAssetStorage {
         return key;
     }
 
-    private record ImageInfo(String format, String mediaType, int width, int height) { }
+    // shortcut: 原图同构缩放用 dHash 去重；若需检测裁剪或加框版本，再用更强的相似度算法。
+    private static long differenceHash(BufferedImage image) {
+        long hash = 0;
+        for (int y = 0; y < 8; y++) {
+            int row = (2 * y + 1) * image.getHeight() / 16;
+            int previous = luminance(image.getRGB(image.getWidth() / 18, row));
+            for (int x = 1; x <= 8; x++) {
+                int current = luminance(image.getRGB((2 * x + 1) * image.getWidth() / 18, row));
+                hash = (hash << 1) | (previous > current ? 1 : 0);
+                previous = current;
+            }
+        }
+        return hash;
+    }
+
+    private static int luminance(int rgb) {
+        return 299 * ((rgb >>> 16) & 255) + 587 * ((rgb >>> 8) & 255) + 114 * (rgb & 255);
+    }
+
+    /** 已完整解码的图像事实，不信任远端声明的 MIME 或尺寸。 */
+    public record ImageInfo(String format, String mediaType, int width, int height, long differenceHash) { }
 
     public record Stored(String configKey, String key, String url, long size, String sha256,
                         String mediaType, int width, int height) { }

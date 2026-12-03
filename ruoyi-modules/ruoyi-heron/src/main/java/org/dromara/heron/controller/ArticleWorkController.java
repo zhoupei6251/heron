@@ -1,0 +1,78 @@
+package org.dromara.heron.controller;
+
+import cn.dev33.satoken.annotation.SaCheckPermission;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Positive;
+import lombok.RequiredArgsConstructor;
+import org.dromara.common.core.domain.PageResult;
+import org.dromara.common.core.domain.R;
+import org.dromara.common.log.annotation.Log;
+import org.dromara.common.log.enums.BusinessType;
+import org.dromara.common.mybatis.core.page.PageQuery;
+import org.dromara.common.redis.annotation.RepeatSubmit;
+import org.dromara.common.web.core.BaseController;
+import org.dromara.heron.domain.bo.ArticleReviewBo;
+import org.dromara.heron.domain.bo.ArticleVersionBo;
+import org.dromara.heron.domain.vo.ArticleVersionVo;
+import org.dromara.heron.domain.vo.ArticleWorkVo;
+import org.dromara.heron.service.IArticleWorkService;
+import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.*;
+
+/** 热点图文工作单、版本和沙箱审稿接口；不暴露发布动作。 */
+@Validated
+@RestController
+@RequiredArgsConstructor
+@RequestMapping("/heron/articleWork")
+public class ArticleWorkController extends BaseController {
+
+    private final IArticleWorkService articles;
+
+    /** 从热点候选建单，重复提交返回同一工作单。 */
+    @SaCheckPermission("heron:articleWork:add")
+    @Log(title = "图文工作单", businessType = BusinessType.INSERT, isSaveRequestData = false, isSaveResponseData = false)
+    @PostMapping("/from-candidate/{candidateId}")
+    public R<ArticleWorkVo> create(@Positive @PathVariable long candidateId) {
+        return R.ok(articles.create(candidateId));
+    }
+
+    /** 查询工作单及最新稿件版本 ID。 */
+    @SaCheckPermission("heron:articleWork:query")
+    @GetMapping("/{id}")
+    public R<ArticleWorkVo> get(@Positive @PathVariable long id) {
+        return R.ok(articles.get(id));
+    }
+
+    /** 查询版本历史。 */
+    @SaCheckPermission("heron:articleWork:query")
+    @GetMapping("/{id}/versions")
+    public R<PageResult<ArticleVersionVo>> history(@Positive @PathVariable long id, PageQuery pageQuery) {
+        return R.ok(articles.history(id, pageQuery));
+    }
+
+    /** 查询指定版本的冻结稿件和审稿指纹。 */
+    @SaCheckPermission("heron:articleWork:query")
+    @GetMapping("/{id}/versions/{versionId}")
+    public R<ArticleVersionVo> version(@Positive @PathVariable long id, @Positive @PathVariable long versionId) {
+        return R.ok(articles.version(id, versionId));
+    }
+
+    /** 把当前编辑保存为新版本；请求携带编辑时的最新版本 ID。 */
+    @SaCheckPermission("heron:articleWork:edit")
+    @RepeatSubmit
+    @Log(title = "图文稿件新版本", businessType = BusinessType.INSERT, isSaveRequestData = false, isSaveResponseData = false)
+    @PostMapping("/{id}/versions")
+    public R<ArticleVersionVo> save(@Positive @PathVariable long id, @Valid @RequestBody ArticleVersionBo bo) {
+        return R.ok(articles.saveVersion(id, bo));
+    }
+
+    /** 在沙箱记录针对当前版本 SHA-256 的人工结论，不会发布。 */
+    @SaCheckPermission("heron:articleWork:review")
+    @RepeatSubmit
+    @Log(title = "图文沙箱审稿", businessType = BusinessType.UPDATE, isSaveRequestData = false, isSaveResponseData = false)
+    @PostMapping("/{id}/versions/{versionId}/sandbox-review")
+    public R<ArticleVersionVo> review(@Positive @PathVariable long id, @Positive @PathVariable long versionId,
+                                      @Valid @RequestBody ArticleReviewBo bo) {
+        return R.ok(articles.review(id, versionId, bo));
+    }
+}

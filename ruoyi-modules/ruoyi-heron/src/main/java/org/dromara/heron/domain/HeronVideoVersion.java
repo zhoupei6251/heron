@@ -13,6 +13,8 @@ import java.time.LocalDateTime;
 @TableName("heron_video_version")
 public class HeronVideoVersion extends BaseEntity {
     @TableId private Long id;
+    private Long projectId;
+    private Long contextId;
     private Long workId;
     private Long ownerId;
     private Integer versionNo;

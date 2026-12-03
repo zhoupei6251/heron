@@ -41,23 +41,69 @@ final class CreativeReview {
     /** 事件帧是刻意挑选的审片点：均匀取样撞进它周围 5 帧（约 1/6 秒，同一画面）时让位。 */
     private static final int EVENT_CLEARANCE = 5;
 
-    /**
-     * 单镜保留均匀取样，并在最后一个计划动作前后增加取样；
-     * 均匀取样与事件帧撞车时撤掉均匀帧，同一画面不送评委两次（数学 s2 曾以 2 帧之差重复送审收束段）。
-     */
+    /** 单镜保留均匀取样，同时优先保留首个关键动作与最后一次非悬置动作的前后帧。 */
     static List<DirectorVisualRework.Sample> shotSamples(ShotPlan shot) {
         var frames = new java.util.TreeMap<Integer, DirectorVisualRework.Sample>();
         samples(List.of(shot), shot.startMs(), shot.endMs(), 3).forEach(frame -> frames.put(frame.frame(), frame));
         if (!shot.actions().isEmpty()) {
-            int eventMs = shot.actions().getLast().timeMs() - shot.startMs();
-            int lastFrame = Math.ceilDiv((shot.endMs() - shot.startMs()) * FPS, 1000) - 1;
-            for (int delta : List.of(-200, 400)) {
-                int frame = Math.clamp((eventMs + delta) * FPS / 1000, 0, lastFrame);
-                frames.keySet().removeIf(near -> Math.abs(near - frame) <= EVENT_CLEARANCE && near != frame);
-                frames.put(frame, new DirectorVisualRework.Sample(frame, shot.startMs() + frame * 1000L / FPS, shot.shotId()));
+            VisualAction first = shot.actions().getFirst();
+            VisualAction last = shot.actions().getLast();
+            if (shot.actions().size() > 1 && isHoldAction(last)) {
+                last = shot.actions().get(shot.actions().size() - 2);
+            }
+            // 入场即起动时没有可取的动作前帧，均匀帧已覆盖这一段。
+            if (first != last && first.timeMs() > shot.startMs()) {
+                addShotEventSamples(frames, shot, first);
+            }
+            addShotEventSamples(frames, shot, last);
+        }
+        return List.copyOf(frames.values());
+    }
+
+    private static void addShotEventSamples(java.util.TreeMap<Integer, DirectorVisualRework.Sample> frames,
+                                            ShotPlan shot, VisualAction event) {
+        int eventMs = event.timeMs() - shot.startMs();
+        int lastFrame = Math.ceilDiv((shot.endMs() - shot.startMs()) * FPS, 1000) - 1;
+        for (int delta : List.of(-200, ACTION_EVIDENCE_MS)) {
+            int frame = Math.clamp((eventMs + delta) * FPS / 1000, 0, lastFrame);
+            frames.keySet().removeIf(near -> Math.abs(near - frame) <= EVENT_CLEARANCE && near != frame);
+            frames.put(frame, new DirectorVisualRework.Sample(frame, shot.startMs() + frame * 1000L / FPS, shot.shotId()));
+        }
+    }
+
+    /** 开场每镜保留初态及最多三个动作结果，整个联系表只取开场截止点前的实际帧。 */
+    static List<DirectorVisualRework.Sample> openingSamples(List<ShotPlan> shots) {
+        var frames = new java.util.TreeMap<Integer, DirectorVisualRework.Sample>();
+        for (ShotPlan shot : shots) {
+            int endMs = Math.min(shot.endMs(), OPENING_MS);
+            int from = Math.ceilDiv(shot.startMs() * FPS, 1000);
+            int last = Math.ceilDiv(endMs * FPS, 1000) - 1;
+            if (last < from) {
+                continue;
+            }
+            addOpeningSample(frames, shot, Math.min(from + 1, last));
+            var actions = shot.actions().stream()
+                .filter(action -> action.timeMs() < endMs && !isHoldAction(action)).toList();
+            int count = Math.min(actions.size(), 3);
+            for (int i = 0; i < count; i++) {
+                int index = count == 1 ? 0 : i * (actions.size() - 1) / (count - 1);
+                int start = actions.get(index).timeMs();
+                int at = start + ACTION_EVIDENCE_MS;
+                if (index + 1 < actions.size()) {
+                    at = Math.min(at, actions.get(index + 1).timeMs() - 1);
+                }
+                if (i == 0) {
+                    int during = Math.min(at, start + ACTION_EVIDENCE_MS / 2);
+                    addOpeningSample(frames, shot, Math.clamp(during * FPS / 1000, from, last));
+                }
+                addOpeningSample(frames, shot, Math.clamp(at * FPS / 1000, from, last));
             }
         }
         return List.copyOf(frames.values());
+    }
+
+    private static void addOpeningSample(java.util.Map<Integer, DirectorVisualRework.Sample> frames, ShotPlan shot, int frame) {
+        frames.put(frame, new DirectorVisualRework.Sample(frame, frame * 1000L / FPS, shot.shotId()));
     }
 
     /** 保留完整覆盖范围，在整片联络表内均匀选取镜头代表帧。 */
@@ -131,8 +177,8 @@ final class CreativeReview {
         }
         String shotId = "shot".equals(scope) ? target : targets.size() == 1 ? targets.getFirst() : null;
         List<QualityFinding> findings = new ArrayList<>();
-        addFindings(findings, hard, "creative_visual_hard", "MAJOR", shotId, sheet);
-        addFindings(findings, issues, "creative_visual", verdict == Verdict.PASS ? "MINOR" : "MAJOR", shotId, sheet);
+        addFindings(findings, hard, "creative_visual_hard", "MAJOR", shotId, shotIds, sheet);
+        addFindings(findings, issues, "creative_visual", verdict == Verdict.PASS ? "MINOR" : "MAJOR", shotId, shotIds, sheet);
         return new QualityReport(target, scope, verdict, score, findings,
             verdict == Verdict.REPAIR && "shot".equals(scope) ? List.of(target) : targets, frames, dimensions);
     }
@@ -185,8 +231,11 @@ final class CreativeReview {
     }
 
     private static void addFindings(List<QualityFinding> findings, List<String> items, String code, String severity,
-                                    String shotId, Path sheet) {
+                                    String defaultShot, List<String> shotIds, Path sheet) {
         for (String item : items) {
+            String[] parts = FINDING_SEPARATOR.split(item, 2);
+            String named = parts.length == 2 ? parts[0].strip() : "";
+            String shotId = shotIds.contains(named) ? named : defaultShot;
             findings.add(new QualityFinding(code, severity, item.substring(0, Math.min(300, item.length())), shotId,
                 sheet.getFileName().toString()));
         }

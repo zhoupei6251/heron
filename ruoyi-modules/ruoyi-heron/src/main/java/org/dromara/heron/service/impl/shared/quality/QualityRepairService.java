@@ -98,7 +98,8 @@ public class QualityRepairService {
 
     public QualityRepairService(HeronVideoVersionMapper versionMapper, HeronNewsWorkMapper workMapper,
                                 IProductionService production, IProductionDomainView domain,
-                                NewsScriptAuthor author, KnowledgeScriptAuthor knowledgeAuthor,
+                                @Qualifier("newsModelScriptAuthor") NewsScriptAuthor author,
+                                KnowledgeScriptAuthor knowledgeAuthor,
                                 DatasetScriptAuthor datasetAuthor, Environment environment,
                                 @Qualifier("scheduledExecutorService") ScheduledExecutorService scheduler) {
         this.versionMapper = versionMapper;

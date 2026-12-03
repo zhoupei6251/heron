@@ -9,6 +9,7 @@ import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.service.impl.dataset.DatasetFacts;
 import org.dromara.heron.service.impl.shared.support.ModelJson;
 import org.dromara.heron.service.impl.shared.support.OpenAiModelClient;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -41,7 +42,7 @@ import java.util.Set;
  */
 @Service
 @lombok.extern.slf4j.Slf4j
-@RequiredArgsConstructor
+@RequiredArgsConstructor(onConstructor_ = @Autowired)
 public class QualityReviewer {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -153,6 +154,9 @@ public class QualityReviewer {
                 范围审过并通过，整片不因同一理由再次点名。整片取样帧更稀疏，也不得据单帧推断镜内动作缺失。
                 full-film 要点名某镜时，理由必须是「该镜破坏了整片叙事或呼应」，而非该镜自身的画面细节。
                 在能从图上确认的范围内裁决，不假装听到音轨，也不要因抽帧之间可能遗漏的单次动作推断全段静止。
+                opening 的镜头 endMs 和 actions 已按实际预览截取。只核对这个窗口，不能要求画面补演窗口外的动作。
+                以冻结 actions 声明的因果顺序、运动幅度和结束状态为准；盘面微沉回弹和秤梁明显倾斜是两种表现，
+                不得把微沉改判为必须明显倾斜；也不得将保持水平判成没兑现落盘动作。只有样本能证明的偏差才返工。
                 镜头与镜头组范围的画面由流水线在合成后统一烧字幕，镜头帧没有字幕属正常，不据此扣分；
                 判断知识变化以主体和图形的可见变化为准，字幕内容只作参照。
                 数值、单位、年号由合成阶段烧录的字幕承担；镜头画面只需呈现与读数一致的可见变化
@@ -172,6 +176,8 @@ public class QualityReviewer {
                    即算可辨主体，不要求高度——表达「厚度几乎看不出变化」的镜头本来就矮，不得因此判过小；
                    只判「宽度也缩成一小段、剖面完全看不到」为过小。
                 2) 世界不符：画面颜色与本镜色彩世界的 palette 对不上，或同一世界的相邻镜头看起来不是同一部片。
+                   world 改变且符合各自 palette 时，允许按 transitionOut 换色。只在母题形状、比例或故事接续有实际断裂时扣分；
+                   某世界在本窗口只采到一镜不能据此认定漂色，也不能用前一世界的色板检查下一镜。
                    palette 是可执行真值，lighting/material/mood 只是意图说明；文字描述与色板不一致不算画面硬伤。
                    palette 是底色、前景、强调三色，画面不必三色等量：底色与前景成立、强调色在需要强调处出现即可；
                 3) 画面静止：入场之后定住，直到结尾没有可见变化；
@@ -206,6 +212,8 @@ public class QualityReviewer {
                 输入给了 motifs 时按它核对：同一母题在各镜中的画法（形状、材质、相对比例）不一致，
                 要在 findings 里写明哪个母题画法漂了、漂在哪一镜，并把漂移的镜头写进 repairTargets。
                 母题按形状、材质和相对比例判，像素级差异不算漂移；只在明显换了一套画法时点名。
+                跨世界核对母题时按结构、连接方式和相对比例判：同一套梁、吊臂、盘在不同 world 下
+                换了底色、明度或高光，是随世界换色，不算换画法，不得据此点名。
                 """, scope + "\n" + brief, png);
         } catch (IOException e) {
             throw new org.dromara.heron.domain.HeronBusinessException(503, "creative_review_unavailable", scope + "：联络表不可读", e);

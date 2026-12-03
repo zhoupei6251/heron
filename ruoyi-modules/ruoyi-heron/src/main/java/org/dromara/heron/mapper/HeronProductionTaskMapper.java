@@ -47,6 +47,25 @@ public interface HeronProductionTaskMapper extends BaseMapperPlus<HeronProductio
             .count();
     }
 
+    /** 项目内已用的最大 Run 序号；无 Run 时返回 0。 */
+    default int maxRunNo(long projectId) {
+        HeronProductionTask last = selectOne(QueryBuilder.lambda(HeronProductionTask.class)
+            .eq(HeronProductionTask::getProjectId, projectId)
+            .isNotNull(HeronProductionTask::getRunNo)
+            .orderByDesc(HeronProductionTask::getRunNo)
+            .last("LIMIT 1")
+            .build());
+        return last == null || last.getRunNo() == null ? 0 : last.getRunNo();
+    }
+
+    /** 项目的历史 Run，按创建时间倒序。 */
+    default List<HeronProductionTask> selectByProject(long projectId) {
+        return selectList(QueryBuilder.lambda(HeronProductionTask.class)
+            .eq(HeronProductionTask::getProjectId, projectId)
+            .orderByDesc(HeronProductionTask::getCreateTime, HeronProductionTask::getId)
+            .build());
+    }
+
     default List<HeronProductionTask> selectExpiredRunning(LocalDateTime now, int limit) {
         return selectList(QueryBuilder.lambda(HeronProductionTask.class)
             .eq(HeronProductionTask::getStatus, ProductionStatus.running.name())

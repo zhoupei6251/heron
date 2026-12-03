@@ -76,12 +76,20 @@
         "caption": {"type": "string", "minLength": 1, "maxLength": 80},
         "evidenceRefs": {"$ref": "#/$defs/strings", "minItems": 1}, "storyBeatRefs": {"$ref": "#/$defs/strings", "minItems": 1},
         "actions": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["timeMs", "description"]}},
-        "soundCues": {"type": "array", "maxItems": 2, "items": {"type": "object", "required": ["assetRef"], "properties": {"timeMs": {"$ref": "#/$defs/ms"}, "eventRef": {"type": "integer", "minimum": 0}, "beatAnchorRef": {"type": "string"}}}}},
+        "soundCues": {"type": "array", "maxItems": 2, "items": {"type": "object", "required": ["assetRef"], "properties": {"timeMs": {"$ref": "#/$defs/ms"}, "eventRef": {"type": "integer", "minimum": 0}, "beatAnchorRef": {"type": "string"}}}},
         "recipeRefs": {"$ref": "#/$defs/strings"}, "assetRefs": {"$ref": "#/$defs/strings"},
         "world": {"type": "string"},
         "scene": {"type": ["object", "null"], "required": ["light", "entities", "actions"], "properties": {
           "light": {"enum": ["SIDE", "TOP", "BACK"]},
-          "entities": {"type": "array", "minItems": 1, "maxItems": 8, "items": {"type": "object", "required": ["id", "shape", "x", "y", "width", "height", "tone", "material"]}},
+          "entities": {"type": "array", "minItems": 1, "maxItems": 8, "items": {
+            "type": "object", "required": ["id", "shape", "x", "y", "width", "height", "tone", "material"],
+            "properties": {"balance": {"type": "object", "properties": {
+              "leftLoaded": {"type": "boolean"}, "rightLoaded": {"type": "boolean"},
+              "tiltDegrees": {"type": "integer", "minimum": -25, "maximum": 25}
+            }}},
+            "if": {"properties": {"shape": {"const": "BALANCE"}}},
+            "then": {"required": ["balance"]}, "else": {"not": {"required": ["balance"]}}
+          }},
           "actions": {"type": "array", "minItems": 1, "maxItems": 12, "items": {"type": "object", "required": ["motion", "target", "event", "durationMs", "amount"]}}
         }}
       }

@@ -179,6 +179,10 @@ public class ProductionExecutionServiceImpl implements IProductionExecutionServi
             return false;
         }
         if (stepMapper.selectStep(run.taskId(), run.attemptNo(), stage) != null) {
+            // 阶段 DAG 下多个节点共用同一 stage 名（script/render），重复开始是正常续跑；单节点执行仍拒绝。
+            if (run.staged()) {
+                return true;
+            }
             throw new HeronBusinessException(409, "production_step_exists", "阶段已开始");
         }
         HeronTaskStep step = new HeronTaskStep();

@@ -53,8 +53,10 @@ class CreativeFourGenresRealTest {
     void producesMathPsychologyHistoryEconomics() throws Exception {
         String key = System.getenv("HERON_REAL_MODEL_KEY");
         String openingReplay = System.getenv("HERON_OPENING_REPLAY_SOURCE");
-        if (openingReplay != null) {
-            assertTrue(key != null && !key.isBlank(), "固定开场回放要求真实模型凭据");
+        String planSource = System.getenv("HERON_ACCEPTANCE_PLAN_SOURCE");
+        if (openingReplay != null || planSource != null) {
+            assertTrue(key != null && !key.isBlank(), "固定输入验收要求真实模型凭据");
+            assertTrue(openingReplay == null || planSource == null, "固定镜头回放与固定分镜验收只能选一种");
         }
         assumeTrue(key != null && !key.isBlank(), "缺少 HERON_REAL_MODEL_KEY，跳过四题材真链路");
 
@@ -148,16 +150,23 @@ class CreativeFourGenresRealTest {
         }
         var beats = new BeatAnalysis(processes);
         String filter = System.getenv().getOrDefault("HERON_GENRE_FILTER", "");
+        Path frozenPlanSource = planSource == null ? null : Path.of(planSource).toRealPath();
         boolean fresh = "1".equals(System.getenv("HERON_ACCEPTANCE_FRESH"));
         var selected = GENRES.stream().filter(item -> filter.isBlank() || List.of(filter.split("[, ]+")).contains(item.name())).toList();
         assertFalse(selected.isEmpty(), "未命中验收题材：" + filter);
+        if (frozenPlanSource != null) {
+            assertFalse(vision.isBlank(), "固定分镜验收不能用替身审片");
+            assertEquals(1, selected.size(), "固定分镜验收需要指定一个题材");
+        }
         assertAll("真实题材验收", selected.stream().map(genre -> (org.junit.jupiter.api.function.Executable) () -> {
             long started = System.nanoTime();
             System.out.println("GENRE_START[" + genre.name() + "]=vision=" + (vision.isBlank() ? "stub" : vision));
-            // 同一条生产上下文贯穿一个题材：固定 runToken 才能跨轮复用已通过的镜头；FRESH=1 时换新目录。
-            var run = run(genre, fresh);
+            var imported = frozenPlanSource == null ? null : importPlan(frozenPlanSource, genre);
+            // 固定计划按内容隔离续跑；FRESH=1 时仍可从空目录验证完整链路。
+            String planKey = imported == null ? "" : ":" + imported.storyboard().id();
+            var run = run(genre, fresh, planKey);
             Path work = artifacts.prepareWorkDirectory(run);
-            CreativeDirector.Plan plan = fresh ? null : loadPlan(work);
+            CreativeDirector.Plan plan = imported != null ? imported : fresh ? null : loadPlan(work);
             BgmCatalog.Pick bgm;
             if (plan == null) {
                 bgm = BgmCatalog.pick(BgmCatalog.load(bgmDir), bgmDir, "KNOWLEDGE_EXPLAINER", "好奇", "递进", genre.topic());
@@ -174,7 +183,12 @@ class CreativeFourGenresRealTest {
                 savePlan(work, plan);
             } else {
                 bgm = resumePick(bgmDir, plan.music().body().musicAssetId());
-                System.out.println("PLAN_RESUME[" + genre.name() + "]=" + plan.storyboard().body().shots().size() + " shots");
+                if (frozenPlanSource != null) {
+                    savePlan(work, plan);
+                    System.out.println("PLAN_IMPORT[" + genre.name() + "]=" + work);
+                } else {
+                    System.out.println("PLAN_RESUME[" + genre.name() + "]=" + plan.storyboard().body().shots().size() + " shots");
+                }
             }
             var profile = new ProfileRegistry(properties).load(ProductionBizType.knowledge_explainer, "knowledge",
                 ProfileRegistry.voice("default"));
@@ -184,7 +198,7 @@ class CreativeFourGenresRealTest {
             // 正式流水线在 produce 前会写旁白或静音音轨；验收测试也要先放这条，否则组合根引用 narration.mp3 会缺文件。
             render.writeSilentAudio(run, work, composition.resolve("narration.mp3"),
                 plan.music().body().durationMs() / 1000.0);
-            var produced = scenes.produce(run, work, composition, plan, null, bgm.file(), null, subtitles);
+            var produced = scenes.produce(run, work, composition, plan, director, null, bgm.file(), null, subtitles);
             scenes.renderCreative(run, work, "composition", "raw.mp4");
             var mixed = audio.mixAndTag(run, work, CreativeTimeline.spans(plan.storyboard().body()).getLast(),
                 null, subtitles, bgm, true);
@@ -195,7 +209,7 @@ class CreativeFourGenresRealTest {
             var finalReview = scenes.finalReview(run, plan, render.contactSheet(run, work, finalFile, sheet, samples), samples);
             var repairs = new java.util.ArrayList<Artifact<QualityReport>>();
             for (int round = 1; round <= CreativeScenes.GROUP_ROUNDS && finalReview.verdict() == Verdict.REPAIR; round++) {
-                var batch = scenes.repairGroups(run, work, composition, plan, null, produced, finalFile, round);
+                var batch = scenes.repairGroups(run, work, composition, plan, director, null, produced, finalFile, round, finalReview);
                 repairs.addAll(batch.reviews());
                 if (batch.replaced() == 0) {
                     break;
@@ -232,7 +246,7 @@ class CreativeFourGenresRealTest {
         assertNotNull(plan, "开场回放需要完整的冻结计划");
         var genre = GENRES.stream().filter(g -> g.topic().equals(plan.direction().knowledge().body().topic()))
             .findFirst().orElseThrow();
-        var run = run(genre, true);
+        var run = run(genre, true, "");
         Path work = artifacts.prepareWorkDirectory(run);
         System.out.println("OPENING_REPLAY_WORK=" + work);
         Path original = source.resolve("composition");
@@ -243,7 +257,7 @@ class CreativeFourGenresRealTest {
         for (String dir : List.of("fonts", "vendor", "shots")) {
             NewsRenderStage.copyDirectory(original.resolve(dir), composition.resolve(dir));
         }
-        var previewShots = plan.storyboard().body().shots().stream().filter(s -> s.startMs() < CreativeScenes.OPENING_MS).toList();
+        var previewShots = plan.storyboard().body().shots().stream().filter(s -> s.startMs() < OPENING_MS).toList();
         var manifests = new java.util.ArrayList<Artifact<SceneManifest>>();
         var reviews = new java.util.ArrayList<Artifact<QualityReport>>();
         var sources = new java.util.LinkedHashMap<String, String>();
@@ -267,7 +281,7 @@ class CreativeFourGenresRealTest {
         var bgm = resumePick(bgmDir, plan.music().body().musicAssetId());
         var subtitles = SubtitleBurn.prepare(work, composition, CreativeTimeline.vtt(plan.storyboard().body()));
         try {
-            Path opening = scenes.reviewOpening(run, work, composition, plan, null, bgm.file(), null, subtitles,
+            Path opening = scenes.reviewOpening(run, work, composition, plan, null, null, bgm.file(), null, subtitles,
                 previewShots, manifests, reviews, sources);
             System.out.println("OPENING_REPLAY_VIDEO=" + opening);
         } finally {
@@ -294,12 +308,26 @@ class CreativeFourGenresRealTest {
         };
     }
 
-    private static ProductionRunVo run(Genre genre, boolean fresh) {
-        // runToken 必须是 UUID；按题材名生成稳定 UUID，才能跨轮复用同一工作目录。
+    private static ProductionRunVo run(Genre genre, boolean fresh, String planKey) {
+        // runToken 必须是 UUID；稳定种子让同题材的不同固定计划分目录、同计划可续跑。
         String token = fresh ? UUID.randomUUID().toString()
-            : UUID.nameUUIDFromBytes(("heron-acceptance-" + genre.name()).getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
+            : UUID.nameUUIDFromBytes(("heron-acceptance-" + genre.name() + planKey).getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
         return new ProductionRunVo(8000L, ProductionBizType.vibe_video, 20L, 6L, 1, token,
             "{\"topic\":\"" + genre.topic() + "\"}");
+    }
+
+    /** 沿用知识与音乐，为本地视觉和分镜变体重新冻结身份；旧镜头和审片结论不随之导入。 */
+    private static CreativeDirector.Plan importPlan(Path source, Genre genre) {
+        var seed = loadPlan(source);
+        assertNotNull(seed, "固定分镜需要完整、可校验的验收计划");
+        assertEquals(genre.topic(), seed.direction().knowledge().body().topic(), "计划题材与验收题材不一致");
+        var storyboard = seed.storyboard().body();
+        validateOpeningActions(storyboard);
+        var visual = freeze("VisualBible", seed.visual().body(), "acceptance-import:" + seed.visual().id(),
+            List.of(seed.direction().creative().id()));
+        var imported = freeze("Storyboard", storyboard, "acceptance-import:" + seed.storyboard().id(),
+            List.of(seed.direction().creative().id(), visual.id(), seed.music().id()));
+        return new CreativeDirector.Plan(seed.direction(), visual, seed.music(), imported);
     }
 
     /** 分镜/视觉/音乐/知识四件计划落盘；重跑时先读它，避免再调一遍导演模型。 */

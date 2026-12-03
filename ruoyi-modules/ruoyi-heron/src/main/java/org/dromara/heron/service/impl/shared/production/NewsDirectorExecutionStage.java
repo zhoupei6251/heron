@@ -166,7 +166,12 @@ public final class NewsDirectorExecutionStage {
     }
 
     CreativeScenes creativeScenes(NewsAudioStage audio) {
-        return new CreativeScenes(shotDirector, qualityReviewer, renderStage, audio, creativeKnowledgeRoot(), false,
+        return creativeScenes(audio, false);
+    }
+
+    /** 阶段 DAG 重试时复用已过审镜头；缓存键包含分镜 id 与场景输入，不会串到另一份分镜。 */
+    CreativeScenes creativeScenes(NewsAudioStage audio, boolean resume) {
+        return new CreativeScenes(shotDirector, qualityReviewer, renderStage, audio, creativeKnowledgeRoot(), resume,
             databaseShelf());
     }
 

@@ -20,6 +20,10 @@ import java.util.function.Function;
 public final class CreativeContracts {
 
     public static final String VIBE_MODE = "vibe-knowledge/1";
+    /** 开场审片只取这一段，分镜必须在同一个截止点前演完开场动作。 */
+    public static final int OPENING_MS = 12_000;
+    /** 给可见动作展开和取样留出的最短时间。 */
+    public static final int ACTION_EVIDENCE_MS = 400;
     private static final int SCHEMA_VERSION = 1;
     /** 字幕阅读口径：0.6 秒入场 + 每秒 6 字；导演提示词与镜头任务卡共用同一套数。 */
     private static final int CAPTION_LEAD_MS = 600;
@@ -906,6 +910,29 @@ public final class CreativeContracts {
      */
     public static boolean describesSideBySide(String composition) {
         return composition != null && SIDE_BY_SIDE.matcher(composition).find();
+    }
+
+    /** 新分镜须在开场取样窗口内留出动作证据；旧冻结分镜仍可按实际可见部分回放。 */
+    public static void validateOpeningActions(Storyboard storyboard) {
+        for (ShotPlan shot : storyboard.shots()) {
+            if (shot.startMs() >= OPENING_MS) {
+                break;
+            }
+            int latest = Math.min(shot.endMs(), OPENING_MS) - ACTION_EVIDENCE_MS;
+            for (VisualAction action : shot.actions()) {
+                if (action == shot.actions().getLast() && isHoldAction(action)) {
+                    continue;
+                }
+                require(action.timeMs() <= latest, "Storyboard." + shot.shotId() + ": 开场动作「"
+                    + action.description() + "」开始于 " + action.timeMs() + "ms，最迟须在 " + latest
+                    + "ms 开始以留出 " + ACTION_EVIDENCE_MS + "ms 展示结果；需要晚揭示则移到开场后的镜头");
+            }
+        }
+    }
+
+    /** 可短暂停留的末段状态，与必须呈现结果的主体动作区分。 */
+    public static boolean isHoldAction(VisualAction action) {
+        return WAIT_BEAT.matcher(action.description()).matches() && !MAJOR_CHANGE.matcher(action.description()).matches();
     }
 
     /**

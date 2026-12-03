@@ -112,7 +112,7 @@ public final class NewsDeliveryOrchestrator {
         return "/heron/newsWork/" + workId + "/versions/" + versionId + "/preview/" + artifactId;
     }
 
-    private BgmCatalog.Pick pickBgm(JsonNode script, JsonNode input, ProductionRunVo run) {
+    BgmCatalog.Pick pickBgm(JsonNode script, JsonNode input, ProductionRunVo run) {
         Path dir = BgmCatalog.directory();
         if (dir == null) {
             return new BgmCatalog.Pick(null, null, "配乐目录不存在，本期无配乐", new TreeMap<>());
@@ -122,7 +122,7 @@ public final class NewsDeliveryOrchestrator {
             run.inputJson());
     }
 
-    private static BgmCatalog.Pick lockCreativeMusic(Path work, BgmCatalog.Pick pick) {
+    static BgmCatalog.Pick lockCreativeMusic(Path work, BgmCatalog.Pick pick) {
         if (pick.file() == null || pick.track() == null) {
             throw new HeronBusinessException(409, "creative_music_missing", "选题没有可量测的曲库配乐");
         }
@@ -139,7 +139,7 @@ public final class NewsDeliveryOrchestrator {
             applyTimeline(read(composition.resolve("index.html")), timeline, totalSeconds));
     }
 
-    private static String lineOf(JsonNode input) {
+    static String lineOf(JsonNode input) {
         return switch (input.path("kind").asString("")) {
             case "data_board" -> EditorialSelection.DATA_BOARD;
             case "trend" -> EditorialSelection.TREND_INSIGHT;
@@ -169,7 +169,7 @@ public final class NewsDeliveryOrchestrator {
         return assetManifest(composition, locked, List.of(), null);
     }
 
-    private static String assetManifest(Path composition, JsonNode locked, List<MediaAssetSelectionVo> selections,
+    static String assetManifest(Path composition, JsonNode locked, List<MediaAssetSelectionVo> selections,
                                         JsonNode inherited) {
         Map<String, Object> manifest = new TreeMap<>();
         manifest.put("locked", locked);
@@ -197,7 +197,7 @@ public final class NewsDeliveryOrchestrator {
     }
 
     /** 分镜镜头窗，供画面信号闸把冻结段映射回镜头。 */
-    private static List<org.dromara.heron.service.impl.shared.quality.VideoSignalCheck.ShotWindow> shotWindows(
+    static List<org.dromara.heron.service.impl.shared.quality.VideoSignalCheck.ShotWindow> shotWindows(
             CreativeDirector.Plan plan) {
         return plan.storyboard().body().shots().stream()
             .map(shot -> new org.dromara.heron.service.impl.shared.quality.VideoSignalCheck.ShotWindow(
@@ -205,7 +205,7 @@ public final class NewsDeliveryOrchestrator {
             .toList();
     }
 
-    private static List<Map<String, Object>> fileHashes(Path composition) {
+    static List<Map<String, Object>> fileHashes(Path composition) {
         List<Map<String, Object>> hashes = new ArrayList<>();
         try (Stream<Path> paths = Files.walk(composition)) {
             for (Path file : paths.filter(Files::isRegularFile).sorted().toList()) {
@@ -261,9 +261,10 @@ public final class NewsDeliveryOrchestrator {
 
         BgmCatalog.Pick bgmPick = pickBgm(renderScript, input, run);
         CreativeDirector.Plan creativePlan = null;
+        CreativeDirector director = null;
         if (vibe) {
             stages.beginStage(run, "creative-plan", 13);
-            var director = treatmentDirector.creativeDirector();
+            director = treatmentDirector.creativeDirector();
             var direction = director.brief(run, CreativeTimeline.knowledge(renderScript, input, dataset, pack));
             bgmPick = lockCreativeMusic(work, bgmPick);
             var track = bgmPick.track();
@@ -369,7 +370,7 @@ public final class NewsDeliveryOrchestrator {
         CreativeScenes.Result produced = null;
         if (vibe) {
             try {
-                produced = creativeScenes.produce(run, work, composition, creativePlan, dataset, bgmPick.file(), sound.bed(), burnedSubtitles);
+                produced = creativeScenes.produce(run, work, composition, creativePlan, director, dataset, bgmPick.file(), sound.bed(), burnedSubtitles);
             } catch (IOException e) {
                 throw new HeronBusinessException(503, "creative_scene_io", "创意镜头产物不可读写", e);
             }
@@ -434,7 +435,7 @@ public final class NewsDeliveryOrchestrator {
                 stages.beginStage(run, "creative-repair", 82);
                 CreativeScenes.RepairBatch batch;
                 try {
-                    batch = creativeScenes.repairGroups(run, work, composition, creativePlan, dataset, produced, finalFile, round);
+                    batch = creativeScenes.repairGroups(run, work, composition, creativePlan, director, dataset, produced, finalFile, round, report);
                 } catch (IOException e) {
                     throw new HeronBusinessException(503, "creative_scene_io", "无法保存镜头组返工产物", e);
                 }

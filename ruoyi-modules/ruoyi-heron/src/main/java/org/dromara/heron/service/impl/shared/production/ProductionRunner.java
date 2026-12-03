@@ -52,6 +52,8 @@ public class ProductionRunner {
         }, new ThreadPoolExecutor.AbortPolicy());
     private final Map<ProductionBizType, AtomicBoolean> busy = new EnumMap<>(ProductionBizType.class);
     private final java.util.concurrent.Semaphore workerSlots = new java.util.concurrent.Semaphore(4);
+    /** DAG 开启后旧 Runner 跳过 vibe_video，避免与 DagRunWorker 抢同一条队列。 */
+    private final boolean dagEnabled;
 
     public ProductionRunner(ApplicationContext pipelines,
                             IProductionExecutionService execution,
@@ -60,6 +62,17 @@ public class ProductionRunner {
                             ProductionUsageService usage,
                             ProductionArtifactService artifacts,
                             @Qualifier("scheduledExecutorService") ScheduledExecutorService scheduler) {
+        this(pipelines, execution, processes, recovery, usage, artifacts, scheduler, false);
+    }
+
+    public ProductionRunner(ApplicationContext pipelines,
+                            IProductionExecutionService execution,
+                            ProductionProcessService processes,
+                            ProductionRecoveryService recovery,
+                            ProductionUsageService usage,
+                            ProductionArtifactService artifacts,
+                            @Qualifier("scheduledExecutorService") ScheduledExecutorService scheduler,
+                            boolean dagEnabled) {
         this.pipelines = pipelines;
         this.execution = execution;
         this.processes = processes;
@@ -67,6 +80,7 @@ public class ProductionRunner {
         this.usage = usage;
         this.artifacts = artifacts;
         this.scheduler = scheduler;
+        this.dagEnabled = dagEnabled;
         for (ProductionBizType type : ProductionBizType.values()) {
             busy.put(type, new AtomicBoolean());
         }
@@ -75,7 +89,7 @@ public class ProductionRunner {
     @PostConstruct
     public void start() {
         scheduler.scheduleWithFixedDelay(this::tick, 0, POLL_SECONDS, TimeUnit.SECONDS);
-        log.info("Heron 生产 worker 已启用");
+        log.info("Heron legacy 生产 worker 已启用 dagEnabled={}", dagEnabled);
     }
 
     @PreDestroy
@@ -84,12 +98,6 @@ public class ProductionRunner {
     }
 
     void tick() {
-        try {
-            execution.recoverExpired();
-            recovery.recoverCancelling();
-        } catch (RuntimeException e) {
-            log.warn("生产恢复扫描失败", e);
-        }
         // creative 开启后新任务只入 vibe_video；legacy 队列仍轮询以排空 queued/running 历史任务。
         for (ProductionBizType type : ProductionBizType.values()) {
             try {
@@ -106,6 +114,9 @@ public class ProductionRunner {
      * @return 是否已领取并交给本地执行槽
      */
     public boolean poll(ProductionBizType type) {
+        if (dagEnabled && type == ProductionBizType.vibe_video) {
+            return false;
+        }
         AtomicBoolean slot = busy.get(type);
         if (slot == null || !slot.compareAndSet(false, true)) {
             return false;

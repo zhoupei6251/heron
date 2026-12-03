@@ -1,0 +1,116 @@
+-- M2 DAG 内核：Run 内子任务、依赖、尝试与事件。
+-- 数据可清空，本迁移不做历史回填。
+-- 回滚：DROP heron_run_event / heron_task_attempt / heron_task_dependency / heron_run_task，并移除 usage 两个新增列。
+
+CREATE TABLE heron_run_task (
+  id              bigint        NOT NULL COMMENT '主键',
+  run_id          bigint        NOT NULL COMMENT '所属 Run（heron_production_task.id）',
+  project_id      bigint        NOT NULL COMMENT '所属视频项目',
+  node_key        varchar(160)  NOT NULL COMMENT 'Run 内稳定节点键',
+  task_type       varchar(48)   NOT NULL COMMENT '业务操作类型',
+  executor_type   varchar(20)   NOT NULL COMMENT 'LLM/AGENT/JAVA/PROCESS/REMOTE_API',
+  executor_key    varchar(96)   NOT NULL COMMENT '执行器注册名',
+  role_code       varchar(48)   NULL COMMENT 'AI 职能：导演/研究员/审片等',
+  status          varchar(20)   NOT NULL COMMENT 'blocked/ready/queued/running/retry_wait/succeeded/failed/skipped/cancelling/cancelled',
+  input_snapshot  json          NULL COMMENT '本节点不可变输入或引用',
+  input_hash      char(64) CHARACTER SET ascii COLLATE ascii_bin NULL COMMENT '输入内容摘要',
+  output_snapshot json          NULL COMMENT '结构化输出摘要；大文件只存 Artifact 引用',
+  output_hash     char(64) CHARACTER SET ascii COLLATE ascii_bin NULL COMMENT '输出内容摘要',
+  attempt_count   int           NOT NULL DEFAULT 0 COMMENT '已尝试次数',
+  max_attempts    int           NOT NULL DEFAULT 3 COMMENT '尝试上限',
+  retry_policy    json          NULL COMMENT '退避与可重试错误码白名单',
+  next_retry_at   datetime(3)   NULL COMMENT '延迟重试时刻',
+  priority        int           NOT NULL DEFAULT 100 COMMENT '调度优先级，越小越先',
+  lease_token     char(36) CHARACTER SET ascii COLLATE ascii_bin NULL COMMENT '子任务租约令牌',
+  lease_until     datetime(3)   NULL COMMENT '租约到期',
+  heartbeat_at    datetime(3)   NULL COMMENT '最近心跳',
+  worker_id       varchar(96)   NULL COMMENT '执行 Worker 实例标识',
+  started_at      datetime(3)   NULL,
+  finished_at     datetime(3)   NULL,
+  error_code      varchar(64)   NULL,
+  error_reason    varchar(2000) NULL,
+  create_dept     bigint        NULL,
+  create_by       bigint        NULL,
+  create_time     datetime(3)   NOT NULL,
+  update_by       bigint        NULL,
+  update_time     datetime(3)   NOT NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_run_task_node (run_id, node_key),
+  KEY ix_run_task_schedule (status, priority, next_retry_at),
+  KEY ix_run_task_run_status (run_id, status),
+  KEY ix_run_task_lease (lease_until, status),
+  CONSTRAINT ck_run_task_status CHECK (status IN ('blocked','ready','queued','running','retry_wait','succeeded','failed','skipped','cancelling','cancelled')),
+  CONSTRAINT ck_run_task_executor CHECK (executor_type IN ('LLM','AGENT','JAVA','PROCESS','REMOTE_API'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='Run 内可调度子任务';
+
+CREATE TABLE heron_task_dependency (
+  id                  bigint      NOT NULL COMMENT '主键',
+  run_id              bigint      NOT NULL COMMENT '所属 Run',
+  task_id             bigint      NOT NULL COMMENT '下游节点',
+  depends_on_task_id  bigint      NOT NULL COMMENT '上游节点',
+  dependency_type     varchar(16) NOT NULL DEFAULT 'success' COMMENT 'success/complete',
+  create_dept         bigint NULL,
+  create_by           bigint NULL,
+  create_time         datetime(3) NOT NULL,
+  update_by           bigint NULL,
+  update_time         datetime(3) NOT NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_task_dependency (task_id, depends_on_task_id),
+  KEY ix_dependency_run_task (run_id, task_id),
+  KEY ix_dependency_upstream (run_id, depends_on_task_id),
+  CONSTRAINT ck_task_dependency_type CHECK (dependency_type IN ('success','complete'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='子任务 DAG 依赖边';
+
+CREATE TABLE heron_task_attempt (
+  id              bigint        NOT NULL COMMENT '主键',
+  run_id          bigint        NOT NULL COMMENT '所属 Run',
+  task_id         bigint        NOT NULL COMMENT '子任务',
+  attempt_no      int           NOT NULL COMMENT '第几次尝试',
+  lease_token     char(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '本次租约令牌',
+  executor_type   varchar(20)   NOT NULL,
+  executor_key    varchar(96)   NOT NULL,
+  provider        varchar(64)   NULL,
+  model           varchar(128)  NULL,
+  prompt_version  varchar(64)   NULL,
+  input_hash      char(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
+  output_hash     char(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
+  status          varchar(20)   NOT NULL COMMENT 'claimed/running/succeeded/failed/timed_out/interrupted/unknown',
+  started_at      datetime(3)   NULL,
+  finished_at     datetime(3)   NULL,
+  elapsed_ms      bigint        NULL,
+  error_code      varchar(64)   NULL,
+  error_reason    varchar(2000) NULL,
+  trace_id        varchar(96)   NULL,
+  create_dept     bigint NULL,
+  create_by       bigint NULL,
+  create_time     datetime(3) NOT NULL,
+  update_by       bigint NULL,
+  update_time     datetime(3) NOT NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_task_attempt_no (task_id, attempt_no),
+  KEY ix_attempt_run_time (run_id, started_at),
+  KEY ix_attempt_task_status (task_id, status),
+  CONSTRAINT ck_attempt_status CHECK (status IN ('claimed','running','succeeded','failed','timed_out','interrupted','unknown'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='子任务执行尝试历史';
+
+CREATE TABLE heron_run_event (
+  id          bigint      NOT NULL COMMENT '主键',
+  run_id      bigint      NOT NULL COMMENT '所属 Run',
+  task_id     bigint      NULL COMMENT '相关子任务',
+  event_type  varchar(32) NOT NULL COMMENT 'task_started/task_succeeded/task_failed/run_status 等',
+  payload     json        NULL,
+  seq         bigint      NOT NULL COMMENT '事件序号，当前用雪花 ID',
+  occurred_at datetime(3) NOT NULL,
+  create_dept bigint NULL,
+  create_by   bigint NULL,
+  create_time datetime(3) NOT NULL,
+  update_by   bigint NULL,
+  update_time datetime(3) NOT NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_run_event_seq (run_id, seq),
+  KEY ix_run_event_run_time (run_id, occurred_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='Run 状态事件，供 UI 断线重连';
+
+ALTER TABLE heron_usage_record
+  ADD COLUMN run_task_id bigint NULL COMMENT '关联子任务',
+  ADD COLUMN task_attempt_id bigint NULL COMMENT '关联子任务尝试';
