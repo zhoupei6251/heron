@@ -1,0 +1,195 @@
+package org.dromara.heron.studio.production;
+
+import lombok.extern.slf4j.Slf4j;
+import org.dromara.heron.content.research.agentscope.agent.ShotDirectorAgent;
+import org.dromara.heron.content.research.agentscope.toolkit.ShotRenderTools;
+import org.dromara.heron.config.properties.HeronProductionProperties;
+import org.dromara.heron.domain.bo.ProductionProcessBo;
+import org.dromara.heron.domain.vo.ProductionProcessVo;
+import org.dromara.heron.domain.vo.ProductionRunVo;
+import org.dromara.heron.studio.quality.QualityReviewer;
+import org.dromara.heron.kernel.support.ProductionArtifactService;
+import org.dromara.heron.kernel.support.ProductionProcessService;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+import static org.dromara.heron.studio.production.DeliveryFiles.PACKAGE_TIMEOUT;
+import static org.dromara.heron.studio.production.DeliveryFiles.RENDER_TIMEOUT;
+import static org.dromara.heron.studio.production.NewsDirectorStage.parseShotFindings;
+import static org.dromara.heron.studio.production.NewsDirectorStage.shotGoal;
+import static org.dromara.heron.studio.production.NewsDirectorStage.visualWorldGoal;
+import static org.dromara.heron.studio.production.NewsRenderStage.relative;
+
+/** 导演执行：Agent 镜头创作、单镜返工与知识根定位。 */
+@Slf4j
+public final class NewsDirectorExecutionStage {
+
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+
+    private final ShotDirectorAgent shotDirector;
+    private final QualityReviewer qualityReviewer;
+    private final ProductionProcessService processes;
+    private final ProductionArtifactService artifacts;
+    private final HeronProductionProperties properties;
+    private final NewsRenderStage renderStage;
+    private final ReferenceCardService referenceCards;
+    private Map<String, ReferenceCardService.Card> databaseShelf;
+
+    /** 装配本任务的执行阶段；本地测试可不绑定数据库货架。 */
+    public NewsDirectorExecutionStage(ShotDirectorAgent shotDirector, QualityReviewer qualityReviewer,
+                                      ProductionProcessService processes, ProductionArtifactService artifacts,
+                                      HeronProductionProperties properties, NewsRenderStage renderStage,
+                                      ReferenceCardService referenceCards) {
+        this.shotDirector = shotDirector;
+        this.qualityReviewer = qualityReviewer;
+        this.processes = processes;
+        this.artifacts = artifacts;
+        this.properties = properties;
+        this.renderStage = renderStage;
+        this.referenceCards = referenceCards;
+    }
+
+    private Path work(ProductionRunVo run) {
+        return artifacts.prepareWorkDirectory(run);
+    }
+
+    private static String read(Path file) {
+        try {
+            return Files.readString(file, StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+    }
+
+    private static Path write(Path file, String content) {
+        try {
+            return Files.writeString(file, content, StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+    }
+
+    void composeAgentShots(ProductionRunVo run, Path composition, ProfileRegistry.Profile profile,
+                           JsonNode script, JsonNode dataset, List<DirectorPipeline.Shot> shots,
+                           TreatmentDirector.Treatment treatment, BeatAnalysis.Beats beats) {
+        for (DirectorPipeline.Shot shot : shots) {
+            Path shotDir = composition.resolve("shots");
+            try {
+                Files.createDirectories(shotDir);
+                var shotBudget = new org.dromara.heron.content.research.agentscope.research.ResearchBudget(6, 40_000,
+                    Duration.ofSeconds(60), java.time.Clock.systemDefaultZone(), null);
+                var tools = new ShotRenderTools(shotDir, dataset, Map.of(
+                    "profileId", profile.id(), "canvas", profile.width() + "x" + profile.height(),
+                    "mode", profile.mode(), "line", profile.line()),
+                    read(composition.resolve("tokens.css")), DirectorPipeline.shotBrief(script, shot), shot.id(),
+                    shotBudget, creativeKnowledgeRoot(), databaseShelf());
+                String goal = shotGoal(shot, script, treatment, beats);
+                shotDirector.direct(run, tools, goal, shotDir.resolve(shot.id() + ".html"), shotBudget);
+                // 单镜渲染反馈闭环：Agent 写完就渲这一个镜头、抽帧给视觉审稿，
+                // 有问题把返工笔记写进 rework.json，同一个 Agent 读笔记修自己的 HTML（最多一轮）
+                reworkShotOnce(run, composition, shotDir, shot, tools, goal, treatment);
+            } catch (IOException | RuntimeException e) {
+                log.warn("镜头 {} 的 Agent 创作未完成，保留确定性画面: {}", shot.id(), e.toString());
+            }
+        }
+        int written = (int) shots.stream().filter(shot -> Files
+            .isRegularFile(composition.resolve("shots").resolve(shot.id() + ".html"))).count();
+        try {
+            DirectorPipeline.compose(composition, profile, script, dataset, shots, null, written > 0);
+            JsonNode check = renderStage.checkComposition(run, composition.getParent(), "composition");
+            if (check.path("ok").asBoolean(false)) {
+                log.info("Agent 创作镜头 {}/{} 通过静态检查", written, shots.size());
+            } else {
+                DirectorPipeline.compose(composition, profile, script, dataset, shots);
+                log.info("Agent 画面检查未过，回退确定性画面");
+            }
+        } catch (RuntimeException e) {
+            DirectorPipeline.compose(composition, profile, script, dataset, shots);
+            log.warn("Agent 画面静态检查失败，回退确定性画面: {}", e.toString());
+        }
+    }
+
+    private void reworkShotOnce(ProductionRunVo run, Path composition, Path shotDir, DirectorPipeline.Shot shot,
+                                ShotRenderTools tools, String goal, TreatmentDirector.Treatment treatment) {
+        Path shotHtml = shotDir.resolve(shot.id() + ".html");
+        Path shotClip = shotDir.resolve(shot.id() + ".rework.mp4");
+        try {
+            double duration = (shot.endMs() - shot.startMs()) / 1000.0;
+            ProductionProcessVo renderResult = processes.run(run, new ProductionProcessBo("node",
+                List.of(renderStage.cliEntry(), "render", "composition/shots/" + shot.id() + ".html",
+                    "--fps", "30", "--quality", "looks", "--workers", "1", "--no-best-effort", "--quiet",
+                    "--output", "composition/shots/" + shot.id() + ".rework.mp4"),
+                work(run), RENDER_TIMEOUT));
+            if (renderResult.exitCode() != 0 || !Files.isRegularFile(shotClip)) {
+                log.debug("镜头 {} 单镜渲染失败，跳过视觉返工", shot.id());
+                return;
+            }
+            // 抽中间一帧作为这一镜的联络帧
+            Path frame = shotDir.resolve(shot.id() + ".rework.png");
+            ProductionProcessVo extract = processes.run(run, new ProductionProcessBo("ffmpeg",
+                List.of("-y", "-loglevel", "error", "-ss", String.format(Locale.ROOT, "%.2f", duration / 2),
+                    "-i", relative(work(run), shotClip), "-frames:v", "1", relative(work(run), frame)),
+                work(run), PACKAGE_TIMEOUT));
+            if (extract.exitCode() != 0 || !Files.isRegularFile(frame)) {
+                return;
+            }
+            // 视觉审稿只评这一帧：构图、可读性、母题一致性
+            String review = qualityReviewer.reviewShotFrame(run, shot.id(), shot.title(),
+                visualWorldGoal(treatment), frame);
+            if (review == null || !review.contains("needs_review")) {
+                return;
+            }
+            // 写返工笔记：同镜 Agent 下一轮 read_rework_notes 读到
+            List<String> findings = parseShotFindings(review);
+            if (findings.isEmpty()) {
+                return;
+            }
+            write(shotDir.resolve(shot.id() + ".rework.json"), JSON.writeValueAsString(Map.of("notes", findings)));
+            log.info("镜头 {} 视觉返工：{} 条问题，同镜 Agent 重写", shot.id(), findings.size());
+            // 同镜 Agent 修自己的 HTML：预算再加一轮
+            var reworkBudget = new org.dromara.heron.content.research.agentscope.research.ResearchBudget(6, 40_000,
+                Duration.ofSeconds(60), java.time.Clock.systemDefaultZone(), null);
+            shotDirector.direct(run, tools, goal + "；这是返工轮：先 read_rework_notes，按报告逐条修画面。",
+                shotHtml, reworkBudget);
+        } catch (RuntimeException e) {
+            log.debug("镜头 {} 视觉返工未完成，保留首轮画面: {}", shot.id(), e.toString());
+        }
+    }
+
+    CreativeScenes creativeScenes(NewsAudioStage audio) {
+        return creativeScenes(audio, false);
+    }
+
+    /** 阶段 DAG 重试时复用已过审镜头；缓存键包含分镜 id 与场景输入，不会串到另一份分镜。 */
+    CreativeScenes creativeScenes(NewsAudioStage audio, boolean resume) {
+        return new CreativeScenes(shotDirector, qualityReviewer, renderStage, audio, creativeKnowledgeRoot(), resume,
+            databaseShelf());
+    }
+
+    /** 导演选卡的候选清单：id + 一句话摘要，让「本片该用哪几张」这步真的发生。 */
+    List<org.dromara.heron.domain.CreativeContracts.RecipeCard> recipeCards() {
+        return ShotRenderTools.candidates(creativeKnowledgeRoot(), databaseShelf());
+    }
+
+    /** 每个任务只读库一次，保证分镜挑出的卡与后面的逐镜读卡、返工使用同一版本。 */
+    private Map<String, ReferenceCardService.Card> databaseShelf() {
+        if (referenceCards != null && databaseShelf == null) {
+            databaseShelf = referenceCards.loadShelf();
+        }
+        return databaseShelf;
+    }
+
+    private Path creativeKnowledgeRoot() {
+        Path root = properties.getNewsProfile();
+        return root == null ? null : root.toAbsolutePath().normalize().resolveSibling("creative-knowledge");
+    }
+}

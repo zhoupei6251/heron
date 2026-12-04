@@ -1,6 +1,6 @@
 package org.dromara.heron.support;
 
-import org.dromara.heron.service.impl.shared.source.NewsTransport;
+import org.dromara.heron.content.source.NewsTransport;
 
 import java.io.IOException;
 import java.net.InetAddress;

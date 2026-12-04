@@ -325,3 +325,9 @@ justauth:
       client-id: 10**********6
       client-secret: 1f7d08**********5b7**********29e
       redirect-uri: ${justauth.address}/social-callback?source=gitea
+
+# P2-5：头条图文线在 prod 默认冻结。只有 Vibe 连续 20 条已发布、
+# 单条成本/收益可算、发布熔断验证通过后，才由部署侧显式改为 true。
+heron:
+  production:
+    article-enabled: false

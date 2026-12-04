@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
-<mapper namespace="org.dromara.heron.mapper.HeronNewsMetricMapper">
+<mapper namespace="org.dromara.heron.persistence.mapper.HeronNewsMetricMapper">
 
     <!-- 四表联查 + 相关子查询取每版最新采样，wrapper 表达不了，因此走 XML 而不是注解。 -->
-    <select id="recentPerformance" resultType="org.dromara.heron.mapper.HeronNewsMetricMapper$Performance">
+    <select id="recentPerformance" resultType="org.dromara.heron.persistence.mapper.HeronNewsMetricMapper$Performance">
         select c.title as title, m.plays as plays, m.completion_rate as completionRate
         from heron_news_metric m
         join heron_video_version v on v.id = m.version_id
@@ -22,7 +22,7 @@
       每版只取最新一次采样：同一条视频多次采样时，把旧数据也算进去会拉低统计量，
       看起来像这一版越跑越差。
     -->
-    <select id="performanceSamples" resultType="org.dromara.heron.mapper.HeronNewsMetricMapper$PerformanceSample">
+    <select id="performanceSamples" resultType="org.dromara.heron.persistence.mapper.HeronNewsMetricMapper$PerformanceSample">
         select
             v.id as versionId,
             m.plays as plays,

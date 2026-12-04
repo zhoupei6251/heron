@@ -9,25 +9,25 @@ import com.baomidou.mybatisplus.extension.plugins.inner.PaginationInnerIntercept
 import com.baomidou.mybatisplus.spring.MybatisSqlSessionFactoryBean;
 import org.apache.ibatis.reflection.MetaObject;
 import org.apache.ibatis.session.SqlSessionFactory;
-import org.dromara.heron.mapper.HeronProductionLaneMapper;
-import org.dromara.heron.mapper.HeronProductionTaskMapper;
-import org.dromara.heron.mapper.HeronTaskStepMapper;
+import org.dromara.heron.persistence.mapper.HeronProductionLaneMapper;
+import org.dromara.heron.persistence.mapper.HeronProductionTaskMapper;
+import org.dromara.heron.persistence.mapper.HeronTaskStepMapper;
 import org.dromara.heron.config.properties.HeronProductionProperties;
-import org.dromara.heron.mapper.HeronUsageRecordMapper;
-import org.dromara.heron.service.IProductionExecutionService;
-import org.dromara.heron.service.IProductionService;
-import org.dromara.heron.service.impl.shared.support.HeronAccessService;
-import org.dromara.heron.service.impl.shared.support.ProductionArtifactService;
-import org.dromara.heron.service.impl.shared.production.ProductionCapabilityService;
-import org.dromara.heron.service.impl.shared.production.ProductionCleanupService;
-import org.dromara.heron.service.impl.shared.production.ProductionExecutionServiceImpl;
-import org.dromara.heron.service.impl.shared.production.ProductionNotificationService;
-import org.dromara.heron.service.impl.shared.support.ProductionProcessService;
-import org.dromara.heron.service.impl.shared.production.ProductionRecoveryService;
-import org.dromara.heron.service.impl.shared.support.ProductionRuntimeIdentityService;
-import org.dromara.heron.service.impl.shared.production.ProductionServiceImpl;
-import org.dromara.heron.service.impl.shared.support.ProductionUsageService;
-import org.dromara.heron.service.impl.shared.support.ModelPriceConfig;
+import org.dromara.heron.persistence.mapper.HeronUsageRecordMapper;
+import org.dromara.heron.api.IProductionExecutionService;
+import org.dromara.heron.api.IProductionService;
+import org.dromara.heron.kernel.support.HeronAccessService;
+import org.dromara.heron.kernel.support.ProductionArtifactService;
+import org.dromara.heron.studio.production.ProductionCapabilityService;
+import org.dromara.heron.studio.production.ProductionCleanupService;
+import org.dromara.heron.studio.production.ProductionExecutionServiceImpl;
+import org.dromara.heron.studio.production.ProductionNotificationService;
+import org.dromara.heron.kernel.support.ProductionProcessService;
+import org.dromara.heron.kernel.run.ProductionRecoveryService;
+import org.dromara.heron.kernel.support.ProductionRuntimeIdentityService;
+import org.dromara.heron.studio.production.ProductionServiceImpl;
+import org.dromara.heron.kernel.support.ProductionUsageService;
+import org.dromara.heron.kernel.support.ModelPriceConfig;
 import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -43,7 +43,7 @@ import java.time.LocalDateTime;
 
 @TestConfiguration
 @EnableTransactionManagement
-@MapperScan("org.dromara.heron.mapper")
+@MapperScan("org.dromara.heron.persistence.mapper")
 public class HeronMysqlTestConfiguration {
 
     @Bean

@@ -6,8 +6,8 @@ import org.dromara.heron.domain.HeronProductionTask;
 import org.dromara.heron.domain.bo.ProductionSubmitBo;
 import org.dromara.heron.domain.vo.ProductionReservationVo;
 import org.dromara.heron.domain.vo.ProductionResultVo;
-import org.dromara.heron.service.IProductionDomain;
-import org.dromara.heron.service.IProductionObjectScope;
+import org.dromara.heron.api.IProductionDomain;
+import org.dromara.heron.api.IProductionObjectScope;
 import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 

@@ -37,6 +37,11 @@
             <groupId>org.dromara</groupId>
             <artifactId>ruoyi-common-push</artifactId>
         </dependency>
+        <!-- 指标门面：只依赖 micrometer-core，不把 actuator 带进业务模块；registry 由宿主应用决定 -->
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-core</artifactId>
+        </dependency>
         <!-- Snail AI：暂不装配。它会经 spring-ai 带入 victools 5.0（Jackson 3），
              与研究层的 AgentScope（victools 4.x / Jackson 2）冲突，详见 ruoyi-admin/pom.xml 的说明。
              heron 业务代码对 org.springframework.ai / aizuda 零引用，去掉不影响编译与运行。 -->
@@ -98,6 +103,13 @@
         <dependency>
             <groupId>com.mysql</groupId>
             <artifactId>mysql-connector-j</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- 包边界测试：把 docs/architecture 里的依赖规则变成会失败的测试 -->
+        <dependency>
+            <groupId>com.tngtech.archunit</groupId>
+            <artifactId>archunit-junit5</artifactId>
+            <version>1.3.0</version>
             <scope>test</scope>
         </dependency>
     </dependencies>

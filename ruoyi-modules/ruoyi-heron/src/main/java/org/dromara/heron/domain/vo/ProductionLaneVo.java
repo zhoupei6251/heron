@@ -3,7 +3,7 @@ package org.dromara.heron.domain.vo;
 import io.github.linpeilie.annotations.AutoMapper;
 import lombok.Data;
 import org.dromara.heron.domain.HeronProductionLane;
-import org.dromara.heron.enums.ProductionBizType;
+import org.dromara.heron.domain.enums.ProductionBizType;
 
 import java.io.Serial;
 import java.io.Serializable;

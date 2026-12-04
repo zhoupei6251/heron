@@ -1,6 +1,6 @@
 package org.dromara.heron.domain;
 
-import org.dromara.heron.enums.TrendLearnState;
+import org.dromara.heron.domain.enums.TrendLearnState;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;

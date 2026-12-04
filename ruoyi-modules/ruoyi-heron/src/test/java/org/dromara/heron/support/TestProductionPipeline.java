@@ -2,8 +2,8 @@ package org.dromara.heron.support;
 
 import org.dromara.heron.domain.vo.ProductionResultVo;
 import org.dromara.heron.domain.vo.ProductionRunVo;
-import org.dromara.heron.service.IProductionPipeline;
-import org.dromara.heron.service.IProductionRecoveryPolicy;
+import org.dromara.heron.api.IProductionPipeline;
+import org.dromara.heron.api.IProductionRecoveryPolicy;
 
 import java.util.List;
 import java.util.function.Function;

@@ -5,6 +5,7 @@
 > 基线：`1484b5685`（2026-12-03 14:32 +0800）；工作树 163 项未提交改动，执行前先确认归属
 > 范围：`heron/` 后端、`heron-ui/` 前端、`data/tools/` 验收工具
 > 依据：[Agent 架构审查](../architecture/heron-agent-architecture-review.md)、[创意引擎基线](../architecture/creative-engine-baseline.md)、[Golden 成片基准](../architecture/golden-video-benchmark.md)、[Project / Run / Task 实施计划](2026-12-03-project-run-task-implementation-plan.md) 及当前源码
+> 包结构：2026-12-03 已完成按域迁移，当前目录规则见 [Heron 包结构与依赖规则](../architecture/2026-12-03-package-structure.md)；本文附录中的 `service/impl/...` 路径是迁移前基线，阅读代码时按新包名换算。
 
 ---
 
@@ -379,6 +380,8 @@ ruoyi-admin (single Spring Boot process)
 - 如果下降 ≤30%：删除 `heron_task_dependency` 的「DAG」叙事，改为 `step_no` 线性状态机；图 API 继续用 `run_task` 列表。
 - 验收：只有一种执行模型；不出现「图上是 DAG、实际是串行」的双语义。
 
+> 执行状态（2026-12-03）：未做 12 镜墙钟 spike，因此**不引入 fan-out**；`DagRunWorker` 仍一次只领取一个 ready 节点，`heron_task_dependency` 只承担 readiness。对外文档与接口不再把当前实现描述成并行 DAG，图 API 以 `run_task` 列表为准。只有实测墙钟下降 >30% 才开 `parallel_group`。
+
 #### P2-4 前端工作室拆分（4 天）
 
 - `studio.vue` 拆成：
@@ -393,6 +396,8 @@ ruoyi-admin (single Spring Boot process)
 - `ArticleSandboxController` 保留，但不接真实发布；`ToutiaoPublishAdapter` 只在 `heron.article.publish-enabled=true` 时注册。
 - 在 `docs/plans` 写清准入条件：Vibe 连续 20 条已发布、单条成本/收益可算、发布熔断验证通过，才评估头条真实发布。
 - 验收：prod 默认无头条发布路径；前端无头条菜单；文档写明 gate。
+
+> 执行状态（2026-12-03）：`application-prod.yml` 已加 `heron.production.article-enabled: false`，prod 默认冻结头条图文；dev/local/test 保持可开发。菜单种子未动，真实发布入口仍不在本期范围。重新打开的条件：Vibe 连续 20 条已发布、单条成本/收益可算、发布熔断验证通过。
 
 ---
 
@@ -524,3 +529,4 @@ ruoyi-admin (single Spring Boot process)
 | 2026-12-03 | 计划创建，待评审 | — |
 | 2026-12-03 | P0-1~P0-5 落地：唯一恢复扫描、阶段状态入库、Run/Task 终态同事务、dev 发布出口守卫、明文库口令改环境变量；P1-4 后端错误契约同步落地。全量 `mvn -pl ruoyi-modules/ruoyi-heron test`：1268 通过、0 失败、8 跳过。 | 已提交 `471da94df`（`dev`）；提交包含 M2 DAG、热点图文线与 P0，未推送 |
 | 2026-12-03 | P0-0 部分执行：未单独建 `feature/arch-stabilization` 分支、未打 `arch-baseline` tag；已在 `dev` 上创建 checkpoint 提交 `471da94df`，未推送。 | `471da94df` |
+| 2026-12-03 | 按域包结构第一轮迁移：`controller -> app.controller`、`config -> app.config`、`service -> api`、`mapper -> persistence.mapper`、`shared.production -> studio.production`、`shared.quality -> studio.quality`、`shared.media -> studio.media`、`shared.support -> kernel.support`、`shared.publish -> distribution.publish`、研究/来源/图文/数据/知识/趋势 -> `content.*`；新增 `PackageBoundaryTest`（6 条）与 `PackageDeclarationTest`（目录/包名一致）。全量测试 1289 通过、0 失败、8 跳过。 | 未提交（工作树） |

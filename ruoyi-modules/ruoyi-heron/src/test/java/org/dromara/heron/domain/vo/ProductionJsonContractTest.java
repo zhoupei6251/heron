@@ -1,8 +1,8 @@
 package org.dromara.heron.domain.vo;
 
 import org.dromara.common.json.config.JacksonConfig;
-import org.dromara.heron.enums.ProductionBizType;
-import org.dromara.heron.enums.ProductionStatus;
+import org.dromara.heron.domain.enums.ProductionBizType;
+import org.dromara.heron.domain.enums.ProductionStatus;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;

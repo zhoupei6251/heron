@@ -40,7 +40,7 @@ public class HeronTaskAttempt extends BaseEntity {
 
     private String outputHash;
 
-    /** {@link org.dromara.heron.enums.AttemptStatus} 的取值。 */
+    /** {@link org.dromara.heron.domain.enums.AttemptStatus} 的取值。 */
     private String status;
 
     private LocalDateTime startedAt;

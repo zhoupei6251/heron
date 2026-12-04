@@ -29,7 +29,7 @@ public class HeronVideoProject extends BaseEntity {
 
     private String description;
 
-    /** {@link org.dromara.heron.enums.VideoProjectOrigin} 的取值。 */
+    /** {@link org.dromara.heron.domain.enums.VideoProjectOrigin} 的取值。 */
     private String originType;
 
     /** 候选或研究来源引用；手工选题为空。 */
@@ -38,7 +38,7 @@ public class HeronVideoProject extends BaseEntity {
     /** 迁移期关联旧 {@code heron_news_work}；唯一但允许为空。 */
     private Long legacyWorkId;
 
-    /** {@link org.dromara.heron.enums.VideoProjectStatus} 的取值。 */
+    /** {@link org.dromara.heron.domain.enums.VideoProjectStatus} 的取值。 */
     private String status;
 
     /** 当前活动 Run（{@code heron_production_task.id}）；终结后清空。 */

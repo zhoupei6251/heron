@@ -2,14 +2,14 @@ package org.dromara.heron.support;
 
 import org.dromara.common.core.utils.SpringUtils;
 import org.dromara.heron.config.properties.HeronNewsProperties;
-import org.dromara.heron.service.impl.shared.research.NewsCandidateCollector;
-import org.dromara.heron.service.impl.shared.production.NewsProductionDomain;
-import org.dromara.heron.service.impl.shared.source.NewsSourceFetcher;
-import org.dromara.heron.service.impl.shared.research.NewsSourceServiceImpl;
-import org.dromara.heron.service.impl.shared.production.NewsWorkServiceImpl;
-import org.dromara.heron.service.impl.shared.publish.SandboxPublishAdapter;
-import org.dromara.heron.service.impl.shared.research.NewsMetricServiceImpl;
-import org.dromara.heron.service.impl.shared.publish.NewsPublishAttempts;
+import org.dromara.heron.content.research.NewsCandidateCollector;
+import org.dromara.heron.studio.production.NewsProductionDomain;
+import org.dromara.heron.content.source.NewsSourceFetcher;
+import org.dromara.heron.content.research.NewsSourceServiceImpl;
+import org.dromara.heron.studio.production.NewsWorkServiceImpl;
+import org.dromara.heron.distribution.publish.SandboxPublishAdapter;
+import org.dromara.heron.content.research.NewsMetricServiceImpl;
+import org.dromara.heron.distribution.publish.NewsPublishAttempts;
 import org.springframework.beans.factory.config.BeanFactoryPostProcessor;
 import org.springframework.beans.factory.support.AbstractBeanDefinition;
 import org.springframework.beans.factory.support.BeanDefinitionRegistry;
@@ -28,8 +28,8 @@ import java.util.List;
 @Import({HeronMysqlTestConfiguration.class, NewsWorkServiceImpl.class, NewsSourceServiceImpl.class,
     NewsSourceFetcher.class, NewsCandidateCollector.class, SandboxPublishAdapter.class,
     NewsMetricServiceImpl.class, NewsPublishAttempts.class, SpringUtils.class,
-    org.dromara.heron.service.impl.shared.production.FrozenContextService.class,
-    org.dromara.heron.service.impl.shared.production.FrozenArticleService.class,
+    org.dromara.heron.studio.production.FrozenContextService.class,
+    org.dromara.heron.studio.production.FrozenArticleService.class,
     io.github.linpeilie.mapstruct.MapstructAutoConfiguration.class})
 public class NewsMysqlTestConfiguration {
     @Bean

@@ -1,7 +1,8 @@
 package org.dromara.heron.domain.bo;
 
+import org.dromara.heron.domain.EditorialDecision;
 import org.dromara.heron.domain.EditorialSelection;
-import org.dromara.heron.enums.ProductionBizType;
+import org.dromara.heron.domain.enums.ProductionBizType;
 
 /**
  * 业务入口提交参数，画布等可变内容必须先落入草稿并递增 revision。
@@ -22,7 +23,7 @@ import org.dromara.heron.enums.ProductionBizType;
  */
 public record ProductionSubmitBo(ProductionBizType bizType, long bizId,
                                  String requestKey, long expectedRevision,
-                                 org.dromara.heron.service.impl.shared.research.EditorialDecisionService.Decision editorial,
+                                 EditorialDecision editorial,
                                  EditorialSelection selection,
                                  org.dromara.heron.domain.EditorialOverride override) {
 
@@ -33,7 +34,7 @@ public record ProductionSubmitBo(ProductionBizType bizType, long bizId,
 
     /** 自动线路径：带编辑决策与线内选择。 */
     public ProductionSubmitBo(ProductionBizType bizType, long bizId, String requestKey, long expectedRevision,
-                              org.dromara.heron.service.impl.shared.research.EditorialDecisionService.Decision editorial,
+                              EditorialDecision editorial,
                               EditorialSelection selection) {
         this(bizType, bizId, requestKey, expectedRevision, editorial, selection, null);
     }

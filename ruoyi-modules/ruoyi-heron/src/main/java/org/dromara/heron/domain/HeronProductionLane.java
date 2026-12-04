@@ -5,7 +5,7 @@ import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 import org.dromara.common.mybatis.core.domain.BaseEntity;
-import org.dromara.heron.enums.ProductionBizType;
+import org.dromara.heron.domain.enums.ProductionBizType;
 
 /**
  * 生产容量锁行：每个执行队列一行，作为 Worker 串行化锁锚点。
@@ -18,7 +18,7 @@ import org.dromara.heron.enums.ProductionBizType;
 @TableName("heron_production_lane")
 public class HeronProductionLane extends BaseEntity {
 
-    /** 执行队列名（{@link org.dromara.heron.enums.ProductionBizType} 枚举名）；表主键。 */
+    /** 执行队列名（{@link org.dromara.heron.domain.enums.ProductionBizType} 枚举名）；表主键。 */
     @TableId(value = "biz_type")
     private String bizType;
 }

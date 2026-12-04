@@ -1,6 +1,6 @@
 package org.dromara.heron.domain.vo;
 
-import org.dromara.heron.enums.ProductionBizType;
+import org.dromara.heron.domain.enums.ProductionBizType;
 
 /**
  * 领取后的执行上下文，runToken 只供持有者写入。

@@ -14,7 +14,7 @@ import java.time.LocalDateTime;
  * @param runNo       项目内运行序号
  * @param runKind     initial/rerun/repair/variation
  * @param parentRunId 派生来源；首次为空
- * @param status      {@link org.dromara.heron.enums.ProductionStatus} 的取值
+ * @param status      {@link org.dromara.heron.domain.enums.ProductionStatus} 的取值
  * @param stage       当前阶段
  * @param progress    进度，0-100
  * @param attemptNo   已尝试次数

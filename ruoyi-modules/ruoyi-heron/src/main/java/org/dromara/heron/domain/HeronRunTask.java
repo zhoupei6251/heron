@@ -34,7 +34,7 @@ public class HeronRunTask extends BaseEntity {
 
     private String roleCode;
 
-    /** {@link org.dromara.heron.enums.RunTaskStatus} 的取值。 */
+    /** {@link org.dromara.heron.domain.enums.RunTaskStatus} 的取值。 */
     private String status;
 
     private String inputSnapshot;
