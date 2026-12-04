@@ -152,9 +152,10 @@ public class HeronProductionConfiguration {
                                      IRunTaskService runTasks,
                                      org.dromara.heron.kernel.run.RunCompletionService completion,
                                      org.dromara.heron.kernel.run.RunFailureService failure,
+                                     org.dromara.heron.kernel.run.StageOutputCache stageCache,
                                      @Qualifier("scheduledExecutorService")
                                      ScheduledExecutorService scheduler) {
         return new DagRunWorker(pipelines, execution, processes, recovery, usage, artifacts, runTasks,
-            completion, failure, scheduler);
+            completion, failure, stageCache, scheduler);
     }
 }

@@ -23,6 +23,15 @@ public final class RunCostGuard {
      * @return null 表示没到线；否则是可直接写进 error_reason 的完整原因
      */
     public static String breach(long inputTokens, long outputTokens, ModelPrice price, BigDecimal max) {
+        return breach(inputTokens, outputTokens, price, max, "本次运行");
+    }
+
+    /**
+     * 带作用域的判断：镜头/阶段级闸用它把 {@code shot=s3} 写进原因，方便定位哪一镜烧穿。
+     *
+     * @param scope 作用域名称，例如 {@code shot=s3}、{@code stage=director.main}
+     */
+    public static String breach(long inputTokens, long outputTokens, ModelPrice price, BigDecimal max, String scope) {
         // 单价没配就算不出钱，上限配了也只是空转；宁可闸不动，也不要凭猜的价格停生产
         if (max == null || max.signum() <= 0 || price == null || !price.priced()) {
             return null;
@@ -31,8 +40,9 @@ public final class RunCostGuard {
         if (spent.compareTo(max) < 0) {
             return null;
         }
-        return "本次运行累计花费 " + plain(spent) + " 元已达上限 " + plain(max) + " 元（输入 " + Math.max(inputTokens, 0L)
-            + " token、输出 " + Math.max(outputTokens, 0L) + " token），已终止";
+        String prefix = scope == null || scope.isBlank() ? "本次运行" : scope;
+        return prefix + "累计花费 " + plain(spent) + " 元已达上限 " + plain(max) + " 元（输入 "
+            + Math.max(inputTokens, 0L) + " token、输出 " + Math.max(outputTokens, 0L) + " token），已终止";
     }
 
     private static String plain(BigDecimal value) {

@@ -23,7 +23,7 @@ public interface HeronNewsPublishAttemptMapper extends BaseMapperPlus<HeronNewsP
         JOIN (SELECT version_id,MAX(id) AS id FROM heron_news_publish_attempt
           WHERE version_id IN
           <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
-          GROUP BY version_id) latest ON latest.id = a.attempt_id
+          GROUP BY version_id) latest ON latest.id = a.id
         </script>
         """)
     List<HeronNewsPublishAttempt> latestForVersions(@Param("ids") List<Long> ids);
@@ -38,4 +38,12 @@ public interface HeronNewsPublishAttemptMapper extends BaseMapperPlus<HeronNewsP
                    @Param("account") String account, @Param("failureCode") String failureCode,
                    @Param("now") LocalDateTime now, @Param("resolvedBy") Long resolvedBy,
                    @Param("resolvedAt") LocalDateTime resolvedAt, @Param("reason") String reason);
+
+    /** 24 小时没有回执的活动尝试：只用于告警，不改状态、不重发。 */
+    @Select("""
+        SELECT * FROM heron_news_publish_attempt
+        WHERE status IN ('submitted','unknown') AND updated_at < #{before}
+        ORDER BY updated_at
+        """)
+    List<HeronNewsPublishAttempt> staleActive(@Param("before") LocalDateTime before);
 }

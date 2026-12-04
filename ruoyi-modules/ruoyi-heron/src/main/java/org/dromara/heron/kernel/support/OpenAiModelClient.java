@@ -5,6 +5,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.system.api.ConfigService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
@@ -35,12 +36,21 @@ public class OpenAiModelClient {
     private final ConfigService config;
     private final Environment environment;
     private final ProductionUsageService usage;
+    private final RunCostService costs;
     private final HttpClient http;
 
+    /** 测试与旧调用点：不接成本闸，保持原行为。 */
     public OpenAiModelClient(ConfigService config, Environment environment, ProductionUsageService usage) {
+        this(config, environment, usage, null);
+    }
+
+    @Autowired
+    public OpenAiModelClient(ConfigService config, Environment environment, ProductionUsageService usage,
+                             RunCostService costs) {
         this.config = config;
         this.environment = environment;
         this.usage = usage;
+        this.costs = costs;
         this.http = HttpClient.newBuilder().connectTimeout(TIMEOUT).build();
     }
 
@@ -83,6 +93,9 @@ public class OpenAiModelClient {
         String apiKey = setting("heron.model.api-key");
         if (baseUrl == null || model == null || apiKey == null) {
             throw new HeronBusinessException(503, "model_not_configured", "模型配置不完整");
+        }
+        if (costs != null) {
+            costs.enforce(run, stage);
         }
         String callId = IdUtil.getSnowflakeNextIdStr();
         usage.start(run, stage, callId, host(baseUrl), model);

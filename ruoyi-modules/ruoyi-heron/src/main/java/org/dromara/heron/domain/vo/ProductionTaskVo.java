@@ -57,8 +57,11 @@ public class ProductionTaskVo implements Serializable {
 
     private String errorReason;
 
-    /** 阶段轨迹，详情查询时拼装。 */
+    /** 阶段轨迹，详情查询时拼装。新 DAG Run 用 runTasks；旧 Run 仍读 steps。 */
     private List<ProductionStepVo> steps;
+
+    /** 新任务账：RunTask 列表；旧 Run 为空，前端应优先展示本字段。 */
+    private List<RunTaskVo> runTasks;
 
     /** 外部调用用量，详情查询时拼装。 */
     private List<ProductionUsageVo> usage;

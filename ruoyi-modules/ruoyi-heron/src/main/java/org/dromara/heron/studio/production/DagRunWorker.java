@@ -10,11 +10,10 @@ import org.dromara.heron.domain.enums.ProductionBizType;
 import org.dromara.heron.api.IProductionExecutionService;
 import org.dromara.heron.api.IProductionPipeline;
 import org.dromara.heron.api.IRunTaskService;
-import org.dromara.heron.domain.enums.RunTaskStatus;
-import org.dromara.heron.domain.vo.RunTaskVo;
 import org.dromara.heron.kernel.run.ProductionRecoveryService;
 import org.dromara.heron.kernel.run.RunCompletionService;
 import org.dromara.heron.kernel.run.RunFailureService;
+import org.dromara.heron.kernel.run.StageOutputCache;
 import org.dromara.heron.kernel.support.ProductionArtifactService;
 import org.dromara.heron.kernel.support.ProductionProcessService;
 import org.dromara.heron.kernel.support.ProductionUsageService;
@@ -57,6 +56,7 @@ public class DagRunWorker {
     private final IRunTaskService runTasks;
     private final RunCompletionService completion;
     private final RunFailureService failure;
+    private final StageOutputCache stageCache;
     private final ScheduledExecutorService scheduler;
     private final ExecutorService workers = new ThreadPoolExecutor(2, 2, 0, TimeUnit.MILLISECONDS,
         new ArrayBlockingQueue<>(2), runnable -> {
@@ -77,6 +77,7 @@ public class DagRunWorker {
                         IRunTaskService runTasks,
                         RunCompletionService completion,
                         RunFailureService failure,
+                        StageOutputCache stageCache,
                         @Qualifier("scheduledExecutorService") ScheduledExecutorService scheduler) {
         this.pipelines = pipelines;
         this.execution = execution;
@@ -87,6 +88,7 @@ public class DagRunWorker {
         this.runTasks = runTasks;
         this.completion = completion;
         this.failure = failure;
+        this.stageCache = stageCache;
         this.scheduler = scheduler;
     }
 
@@ -296,19 +298,15 @@ public class DagRunWorker {
     }
 
     /**
-     * 从数据库找当前节点之前最近一个已成功节点的状态快照。
+     * 从阶段输出缓存找当前节点之前最近一个已成功节点的状态快照。
      *
-     * <p>进程重启后内存里的 {@code priorState} 会丢；这里让 DAG 从 DB 恢复，而不是依赖工作目录。
+     * <p>进程重启后内存里的 {@code priorState} 会丢；缓存从 DB 的
+     * {@code output_snapshot} 读，不依赖工作目录。
      */
     private String priorState(ProductionRunVo run, HeronRunTask current) {
-        if (current == null || current.getPriority() == null) {
+        if (current == null) {
             return null;
         }
-        return runTasks.queryTasks(run.taskId()).stream()
-            .filter(task -> task.getPriority() != null && task.getPriority() < current.getPriority())
-            .filter(task -> RunTaskStatus.succeeded.name().equals(task.getStatus()))
-            .max(java.util.Comparator.comparingInt(RunTaskVo::getPriority))
-            .map(RunTaskVo::getOutputSnapshot)
-            .orElse(null);
+        return stageCache.priorState(run.taskId(), current.getPriority());
     }
 }

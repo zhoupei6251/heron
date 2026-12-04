@@ -22,12 +22,14 @@ import org.dromara.heron.domain.vo.ProductionReservationVo;
 import org.dromara.heron.domain.vo.ProductionStepVo;
 import org.dromara.heron.domain.vo.ProductionTaskVo;
 import org.dromara.heron.domain.vo.ProductionUsageVo;
+import org.dromara.heron.domain.vo.RunTaskVo;
 import org.dromara.heron.persistence.mapper.HeronProductionLaneMapper;
 import org.dromara.heron.persistence.mapper.HeronProductionTaskMapper;
 import org.dromara.heron.persistence.mapper.HeronTaskStepMapper;
 import org.dromara.heron.persistence.mapper.HeronUsageRecordMapper;
 import org.dromara.heron.api.IProductionDomain;
 import org.dromara.heron.api.IProductionService;
+import org.dromara.heron.api.IRunTaskService;
 import org.dromara.heron.kernel.support.HeronAccessService;
 import org.springframework.context.ApplicationContext;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -163,6 +165,7 @@ public class ProductionServiceImpl implements IProductionService {
                 .orderByAsc(HeronTaskStep::getStartedAt)
                 .build())
             .stream().map(this::toStepVo).toList());
+        vo.setRunTasks(runTasks(taskId));
         vo.setUsage(usageMapper.selectList(QueryBuilder.lambda(HeronUsageRecord.class)
                 .eq(HeronUsageRecord::getTaskId, taskId)
                 .orderByAsc(HeronUsageRecord::getCreateTime)
@@ -265,6 +268,16 @@ public class ProductionServiceImpl implements IProductionService {
             log.info("取消中的生产任务补齐取消时间 taskId={} lane={}", taskId, type);
         }
         return toVo(taskMapper.selectById(taskId));
+    }
+
+    /** 新任务账只在新 DAG Run 上存在；旧 Run 没有 Bean 或没有节点时返回空表，不阻断详情。 */
+    private List<RunTaskVo> runTasks(long taskId) {
+        try {
+            IRunTaskService service = domains.getBean(IRunTaskService.class);
+            return service == null ? List.of() : service.queryTasks(taskId);
+        } catch (org.springframework.beans.BeansException e) {
+            return List.of();
+        }
     }
 
     private void validate(ProductionSubmitBo command) {

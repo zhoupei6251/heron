@@ -26,6 +26,8 @@ public final class ModelPriceConfig {
     public static final String PRICE_OUT_KEY = "heron.model.price-out";
     /** 单次 run（同一 task + attempt）的花费上限，单位元。 */
     public static final String RUN_MAX_COST_KEY = "heron.run.max-cost";
+    /** 单个镜头/阶段的模型花费上限，单位元；未配置表示不单独限制。 */
+    public static final String RUN_MAX_COST_PER_SHOT_KEY = "heron.run.max-cost-per-shot";
 
     private final Function<String, String> settings;
 
@@ -61,6 +63,16 @@ public final class ModelPriceConfig {
      */
     public BigDecimal maxCost() {
         BigDecimal value = decimal(RUN_MAX_COST_KEY);
+        return value == null || value.signum() <= 0 ? null : value;
+    }
+
+    /**
+     * 单个镜头/阶段的模型花费上限（元）。
+     *
+     * @return null 表示不单独限制；镜头级闸只在显式配置后生效
+     */
+    public BigDecimal maxCostPerShot() {
+        BigDecimal value = decimal(RUN_MAX_COST_PER_SHOT_KEY);
         return value == null || value.signum() <= 0 ? null : value;
     }
 
