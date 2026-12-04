@@ -1,0 +1,125 @@
+package org.dromara.heron.app.controller;
+
+import cn.dev33.satoken.annotation.SaCheckPermission;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
+import lombok.RequiredArgsConstructor;
+import org.dromara.common.core.domain.PageResult;
+import org.dromara.common.core.domain.R;
+import org.dromara.common.log.annotation.Log;
+import org.dromara.common.log.enums.BusinessType;
+import org.dromara.common.mybatis.core.page.PageQuery;
+import org.dromara.common.satoken.utils.LoginHelper;
+import org.dromara.heron.content.article.application.ArticleProjectService;
+import org.dromara.heron.content.article.application.ArticleRunService;
+import org.dromara.heron.content.topic.TopicReservationService;
+import org.dromara.heron.domain.HeronArticleProject;
+import org.dromara.heron.domain.HeronArticleRun;
+import org.dromara.heron.domain.HeronArticleTask;
+import org.dromara.heron.kernel.support.HeronAccessService;
+import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+
+/** 图文项目与 Run/Task 编排接口；同步请求只创建任务或改明确状态。 */
+@Validated
+@RestController
+@RequiredArgsConstructor
+@RequestMapping("/heron/article")
+public class ArticleProjectController {
+
+    private final ArticleProjectService projects;
+    private final ArticleRunService runs;
+    private final TopicReservationService reservations;
+    private final HeronAccessService access;
+
+    @GetMapping("/projects")
+    @SaCheckPermission("heron:articleProject:query")
+    public R<PageResult<HeronArticleProject>> page(PageQuery pageQuery,
+                                                   @RequestParam(required = false) String status) {
+        long actor = access.requireActor();
+        return R.ok(projects.page(pageQuery, status, actor, LoginHelper.isSuperAdmin(actor)));
+    }
+
+    @PostMapping("/projects")
+    @SaCheckPermission("heron:articleProject:add")
+    @Log(title = "图文项目创建", businessType = BusinessType.INSERT)
+    public R<HeronArticleProject> create(@Valid @RequestBody ProjectCreate input) {
+        long actor = access.requireActor();
+        HeronArticleProject project = projects.create(input.title(), input.accountId(), input.topicId(),
+            input.angle(), input.legacyWorkId(), actor);
+        if (input.reservationId() != null) {
+            reservations.consume(input.reservationId(), project.getId(), actor);
+        }
+        return R.ok(project);
+    }
+
+    @GetMapping("/projects/{id}")
+    @SaCheckPermission("heron:articleProject:query")
+    public R<HeronArticleProject> get(@PathVariable long id) {
+        long actor = access.requireActor();
+        return R.ok(projects.get(id, actor, LoginHelper.isSuperAdmin(actor)));
+    }
+
+    @GetMapping("/projects/{id}/runs")
+    @SaCheckPermission("heron:articleProject:query")
+    public R<List<HeronArticleRun>> projectRuns(@PathVariable long id) {
+        long actor = access.requireActor();
+        return R.ok(projects.runs(id, actor, LoginHelper.isSuperAdmin(actor)));
+    }
+
+    @PostMapping("/projects/{id}/runs")
+    @SaCheckPermission("heron:articleProject:generate")
+    @Log(title = "图文 Run 创建", businessType = BusinessType.INSERT)
+    public R<HeronArticleRun> createRun(@PathVariable long id, @Valid @RequestBody RunCreate input) {
+        long actor = access.requireActor();
+        projects.get(id, actor, LoginHelper.isSuperAdmin(actor));
+        return R.ok(runs.create(id, input.triggerType(), input.inputHash(), actor));
+    }
+
+    @GetMapping("/runs/{id}")
+    @SaCheckPermission("heron:articleProject:query")
+    public R<ArticleRunService.RunView> run(@PathVariable long id) {
+        long actor = access.requireActor();
+        return R.ok(runs.view(id, actor, LoginHelper.isSuperAdmin(actor)));
+    }
+
+    @PostMapping("/runs/{id}/stages/{stage}/complete")
+    @SaCheckPermission("heron:articleProject:edit")
+    @Log(title = "图文阶段完成", businessType = BusinessType.UPDATE)
+    public R<ArticleRunService.RunView> completeStage(@PathVariable long id, @PathVariable String stage,
+                                                       @RequestBody(required = false) StageComplete input) {
+        long actor = access.requireActor();
+        return R.ok(runs.completeStage(id, stage.toUpperCase(), input == null ? null : input.outputArtifactId(), actor));
+    }
+
+    @PostMapping("/runs/{id}/cancel")
+    @SaCheckPermission("heron:articleProject:edit")
+    @Log(title = "图文 Run 取消", businessType = BusinessType.UPDATE)
+    public R<HeronArticleRun> cancel(@PathVariable long id) {
+        return R.ok(runs.cancel(id, access.requireActor()));
+    }
+
+    @PostMapping("/tasks/{id}/retry")
+    @SaCheckPermission("heron:articleProject:edit")
+    @Log(title = "图文阶段重试", businessType = BusinessType.UPDATE)
+    public R<HeronArticleTask> retry(@PathVariable long id) {
+        return R.ok(runs.retryByTaskId(id, access.requireActor()));
+    }
+
+    public record ProjectCreate(@NotBlank @Size(max = 300) String title,
+                                @NotBlank @Pattern(regexp = "[a-z][a-z0-9-]{0,63}") String accountId,
+                                Long topicId, @Size(max = 500) String angle, Long legacyWorkId,
+                                Long reservationId) {
+    }
+
+    public record RunCreate(@Size(max = 24) String triggerType,
+                            @NotBlank @Pattern(regexp = "[0-9a-f]{64}") String inputHash) {
+    }
+
+    public record StageComplete(Long outputArtifactId) {
+    }
+}

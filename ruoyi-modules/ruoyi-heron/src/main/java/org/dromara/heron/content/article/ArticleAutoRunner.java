@@ -7,10 +7,14 @@ import org.dromara.common.core.domain.PageResult;
 import org.dromara.common.mybatis.core.page.PageQuery;
 import org.dromara.common.mybatis.core.query.QueryBuilder;
 import org.dromara.heron.config.properties.ArticleAutoProperties;
+import org.dromara.heron.config.properties.ArticleV2Properties;
+import org.dromara.heron.content.article.application.ArticleV2ProjectionService;
+import org.dromara.heron.content.article.v2.ArticleV2AuditService;
 import org.dromara.heron.domain.*;
 import org.dromara.heron.persistence.mapper.*;
 import org.dromara.heron.api.contract.NewsArticleBody;
 import org.dromara.heron.content.source.NewsSourceFetcher;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.scheduling.annotation.EnableScheduling;
@@ -53,6 +57,12 @@ public class ArticleAutoRunner {
     private final ArticleSandboxPublisher sandbox;
     private final ToutiaoArticleWorker worker;
     private final TransactionTemplate tx;
+    /** 旧构造签名保留给单元测试；Spring 运行时注入 V2 审计服务。 */
+    @Autowired(required = false)
+    private ArticleV2AuditService v2Audits;
+    /** Spring 运行时把自动槽位投影到 V2 项目、Run、证据、视觉与审稿；单测不注入。 */
+    @Autowired(required = false)
+    private ArticleV2ProjectionService v2Projects;
 
     public ArticleAutoRunner(ArticleAutoProperties policy, HeronArticleAutoRunMapper runs, HeronNewsCandidateMapper candidates,
                              HeronNewsSourceMapper sources, HeronArticleWorkMapper works, HeronArticleVersionMapper versions,
@@ -117,7 +127,7 @@ public class ArticleAutoRunner {
             if (evidence.url() == null || !"https".equals(URI.create(evidence.url()).getScheme())) {
                 throw rejected("article_auto_source_url", "正文取证闸：来源没有可追溯的 HTTPS 正文地址");
             }
-            var draft = content.generate(hit.candidate().getTitle(), evidence, hit.selector(), policy.getImageProvider());
+            var draft = content.generate(hit.candidate().getTitle(), evidence, hit.selector(), policy.getImageProvider(), policy.getAccount());
             byte[] archive = bundles.build(draft.article(), draft.picks(), draft.qualityReport());
             if (archive.length > ArticleSandboxPublisher.MAX_BUNDLE_BYTES) throw rejected("article_auto_bundle_large", "成稿包超过 8 MiB");
             freeze(run, hit, evidence, draft, archive);
@@ -277,6 +287,15 @@ public class ArticleAutoRunner {
             version.setReviewStatus("pending");
             audit(version);
             insert(versions.insert(version));
+            if (draft.v2() != null && v2Audits != null) {
+                v2Audits.record(workId, versionId, policy.getOwnerId(), draft.v2());
+            }
+            if (draft.v2() != null && v2Projects != null) {
+                // 自动槽位与手工工作台共用一套 V2 账本：项目、Run、阶段、证据、视觉和审稿同时可用。
+                v2Projects.project(workId, versionId, policy.getAccount(), hit.candidate().getTitle(),
+                    draft.v2().document(), draft.qualityReport().path("brief"), draft.v2(),
+                    draft.qualityReport().path("scores").path("pass").asBoolean(true), policy.getOwnerId());
+            }
             var row = resultRow("ready", null, null, null, null, null);
             row.setWorkId(workId);
             row.setVersionId(versionId);

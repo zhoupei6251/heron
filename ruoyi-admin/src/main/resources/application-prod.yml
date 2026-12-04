@@ -328,6 +328,7 @@ justauth:
 
 # ===== Heron 产线配置索引 =====
 # 头条图文线：heron.news.auto（enabled / cron / account / sources / live-*）
+# 头条图文 V2 契约：heron.article.toutiao.v2（字数窗口 / 模型输入窗口；恒定启用，无开关）
 # 新闻采集与素材：heron.news.collection（enabled / allowed-hosts / trend / reference）
 # Vibe 视频线：heron.vibe（pipeline-enabled）+ heron.vibe.auto（enabled / slots / publish-after-produce / confirm-enabled）
 # 视频发布出口：heron.publish（adapter / account / declaration / tags / timeout-seconds / auto-score-threshold）
@@ -344,6 +345,17 @@ heron:
     creative-engine-enabled: false
     # 定稿产物落 WSL2 本机 MinIO（S3 兼容）；桶名与密钥在 sys_oss_config 的 minio 行里，不进 Git
     oss-config-key: minio
+  article:
+    # 头条图文 V2 是当前唯一生产契约，不设关闭开关；真实发布仍由 heron.news.auto.live-* 独立控制。
+    toutiao:
+      v2:
+        min-body-chars: 800
+        max-body-chars: 1500
+        min-title-chars: 12
+        max-title-chars: 32
+        min-source-chars: 350
+        # 只裁剪模型输入，Claim 与审计始终使用完整正文。
+        max-model-source-chars: ${HERON_ARTICLE_TOUTIAO_V2_MAX_MODEL_SOURCE_CHARS:14000}
   news:
     # 头条图文自动线：每天 3 槽（Asia/Shanghai）：07:30 / 11:30 / 18:30；Spring cron 六段，秒在最前。
     auto:

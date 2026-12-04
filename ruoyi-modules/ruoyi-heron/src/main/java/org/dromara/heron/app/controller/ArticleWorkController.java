@@ -14,9 +14,12 @@ import org.dromara.common.web.core.BaseController;
 import org.dromara.heron.domain.bo.ArticleMarkdownBo;
 import org.dromara.heron.domain.bo.ArticleReviewBo;
 import org.dromara.heron.domain.bo.ArticleVersionBo;
+import org.dromara.heron.domain.vo.ArticleV2AuditVo;
 import org.dromara.heron.domain.vo.ArticleVersionVo;
 import org.dromara.heron.domain.vo.ArticleWorkVo;
 import org.dromara.heron.api.IArticleWorkService;
+import org.dromara.heron.content.article.v2.ArticleV2AuditService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
@@ -28,6 +31,9 @@ import org.springframework.web.bind.annotation.*;
 public class ArticleWorkController extends BaseController {
 
     private final IArticleWorkService articles;
+    /** 旧单测只构造工作单服务；V2 审计接口在无 Bean 时返回空结果。 */
+    @Autowired(required = false)
+    private ArticleV2AuditService v2Audits;
 
     /** 从热点候选建单，重复提交返回同一工作单。 */
     @SaCheckPermission("heron:articleWork:add")
@@ -56,6 +62,14 @@ public class ArticleWorkController extends BaseController {
     @GetMapping("/{id}/versions/{versionId}")
     public R<ArticleVersionVo> version(@Positive @PathVariable long id, @Positive @PathVariable long versionId) {
         return R.ok(articles.version(id, versionId));
+    }
+
+    /** 查询该版本的 V2 证据链与门禁报告；先走工作单版本校验，避免跨工作单读取。 */
+    @SaCheckPermission("heron:articleWork:query")
+    @GetMapping("/{id}/versions/{versionId}/v2")
+    public R<ArticleV2AuditVo> v2Audit(@Positive @PathVariable long id, @Positive @PathVariable long versionId) {
+        articles.version(id, versionId);
+        return R.ok(v2Audits == null ? null : v2Audits.findByVersionId(versionId));
     }
 
     /** 把当前编辑保存为新版本；请求携带编辑时的最新版本 ID。 */

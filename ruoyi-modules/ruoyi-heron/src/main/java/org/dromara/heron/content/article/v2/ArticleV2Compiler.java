@@ -1,0 +1,132 @@
+package org.dromara.heron.content.article.v2;
+
+import cn.hutool.crypto.digest.DigestUtil;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
+
+import java.nio.charset.StandardCharsets;
+
+/**
+ * V2 编译入口：旧 article JSON → 文档结构 → 证据快照 → Claim → 确定性门禁。
+ *
+ * <p>编译过程不调用模型，可重复执行；模型生成的内容只作为输入，不能影响证据和门禁本身。
+ */
+public final class ArticleV2Compiler {
+
+    public static final String REPORT_SCHEMA = "heron-article-v2-report/2";
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+
+    public Compiled compile(String sourceUrl, String sourceText, JsonNode legacyArticle, JsonNode plan) {
+        return compile(sourceUrl, sourceText, legacyArticle, plan, ArticleV2Gate.Options.defaults());
+    }
+
+    public Compiled compile(String sourceUrl, String sourceText, JsonNode legacyArticle, JsonNode plan,
+                            ArticleV2Gate.Options options) {
+        ArticleDocument document = ArticleDocument.fromLegacy(legacyArticle);
+        EvidenceSnapshot snapshot = EvidenceSnapshotFactory.create(sourceUrl, sourceText);
+        ClaimLedger ledger = ClaimExtractor.extract(document, snapshot);
+        ArticleV2Gate.Report gate = new ArticleV2Gate().evaluate(document, snapshot, ledger, plan, options);
+        return new Compiled(document, snapshot, ledger, gate);
+    }
+
+    public record Compiled(ArticleDocument document, EvidenceSnapshot snapshot,
+                           ClaimLedger ledger, ArticleV2Gate.Report gate) {
+
+        public boolean pass() {
+            return gate.pass();
+        }
+
+        public String documentSha256() {
+            return DigestUtil.sha256Hex(document.canonicalJson().getBytes(StandardCharsets.UTF_8));
+        }
+
+        public ObjectNode snapshotJson() {
+            ObjectNode root = JSON.createObjectNode();
+            root.put("schemaVersion", snapshot.schemaVersion());
+            root.put("snapshotId", snapshot.snapshotId());
+            root.put("sourceUrl", snapshot.sourceUrl());
+            root.put("sourceSha256", snapshot.sourceSha256());
+            root.put("normalizedText", snapshot.normalizedText());
+            ArrayNode segments = root.putArray("segments");
+            for (EvidenceSnapshot.EvidenceSegment segment : snapshot.segments()) {
+                segments.addObject().put("segmentId", segment.segmentId()).put("index", segment.index())
+                    .put("start", segment.start()).put("end", segment.end())
+                    .put("text", segment.text()).put("sha256", segment.sha256());
+            }
+            return root;
+        }
+
+        public ObjectNode claimsJson() {
+            ObjectNode root = JSON.createObjectNode();
+            root.put("schemaVersion", ledger.schemaVersion());
+            root.put("supportedClaims", ledger.supportedClaims());
+            root.put("unsupportedClaims", ledger.unsupportedClaims());
+            root.put("coveredBlocks", ledger.coveredBlocks());
+            root.put("totalBodyBlocks", ledger.totalBodyBlocks());
+            ArrayNode claims = root.putArray("claims");
+            for (ArticleClaim claim : ledger.claims()) {
+                ObjectNode node = claims.addObject();
+                node.put("claimId", claim.claimId()).put("blockId", claim.blockId())
+                    .put("type", claim.type()).put("text", claim.text())
+                    .put("severity", claim.severity()).put("status", claim.status());
+                if (!claim.issue().isBlank()) node.put("issue", claim.issue());
+                ArrayNode evidence = node.putArray("evidence");
+                for (ArticleClaim.ClaimEvidence item : claim.evidence()) {
+                    evidence.addObject().put("segmentId", item.segmentId()).put("start", item.start())
+                        .put("end", item.end()).put("quote", item.quote()).put("relation", item.relation());
+                }
+            }
+            ArrayNode issues = root.putArray("issues");
+            ledger.issues().forEach(issues::add);
+            return root;
+        }
+
+        /** 进入 quality-report.json 的轻量摘要；完整快照与 Claim 由审计表/对象存储保存。 */
+        public ObjectNode qualitySummary() {
+            ObjectNode root = JSON.createObjectNode();
+            root.put("schema", REPORT_SCHEMA);
+            root.put("pass", pass());
+            root.put("snapshotId", snapshot.snapshotId());
+            root.put("sourceSha256", snapshot.sourceSha256());
+            root.put("documentSha256", documentSha256());
+            root.put("supportedClaims", ledger.supportedClaims());
+            root.put("unsupportedClaims", ledger.unsupportedClaims());
+            root.put("coveredBlocks", ledger.coveredBlocks());
+            root.put("totalBodyBlocks", ledger.totalBodyBlocks());
+            root.put("summary", gate.summary());
+            ArrayNode checks = root.putArray("checks");
+            for (ArticleV2Gate.Check check : gate.checks()) {
+                checks.addObject().put("id", check.id()).put("pass", check.pass()).put("detail", check.detail());
+            }
+            ArrayNode issues = root.putArray("issues");
+            gate.issues().forEach(issues::add);
+            return root;
+        }
+
+        public ObjectNode auditJson() {
+            ObjectNode root = JSON.createObjectNode();
+            root.put("schema", REPORT_SCHEMA);
+            root.put("pass", pass());
+            root.put("title", document.title());
+            root.put("sourceUrl", snapshot.sourceUrl());
+            root.put("sourceSha256", snapshot.sourceSha256());
+            root.put("snapshotId", snapshot.snapshotId());
+            root.put("documentSha256", documentSha256());
+            root.put("supportedClaims", ledger.supportedClaims());
+            root.put("unsupportedClaims", ledger.unsupportedClaims());
+            root.put("coveredBlocks", ledger.coveredBlocks());
+            root.put("totalBodyBlocks", ledger.totalBodyBlocks());
+            root.set("document", JSON.valueToTree(document));
+            root.set("claims", claimsJson());
+            ArrayNode checks = root.putArray("checks");
+            for (ArticleV2Gate.Check check : gate.checks()) {
+                checks.addObject().put("id", check.id()).put("pass", check.pass()).put("detail", check.detail());
+            }
+            ArrayNode issues = root.putArray("issues");
+            gate.issues().forEach(issues::add);
+            return root;
+        }
+    }
+}

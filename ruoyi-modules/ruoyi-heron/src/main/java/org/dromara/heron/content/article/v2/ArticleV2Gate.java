@@ -1,0 +1,169 @@
+package org.dromara.heron.content.article.v2;
+
+import tools.jackson.databind.JsonNode;
+
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * V2 确定性门禁：结构、篇幅、Claim、视觉和明显的模板腔。
+ *
+ * <p>门禁只输出可复现的检查结果；编辑质量分、传播预测和人工判断不在这里冒充事实。
+ */
+public final class ArticleV2Gate {
+
+    private static final List<String> CLICKBAIT = List.of(
+        "震惊", "重磅", "炸裂", "必看", "紧急", "出大事", "速看", "疯传", "刷屏", "不转不是");
+    private static final List<Pattern> AI_SLOP = List.of(
+        Pattern.compile("在当今"), Pattern.compile("值得注意的是"), Pattern.compile("总的来说"),
+        Pattern.compile("综上所述"), Pattern.compile("不难发现"), Pattern.compile("众所周知"),
+        Pattern.compile("不得不说"), Pattern.compile("让我们一起"), Pattern.compile("本文将"),
+        Pattern.compile("我们可以看到"), Pattern.compile("赋能"), Pattern.compile("抓手"),
+        Pattern.compile("颠覆"), Pattern.compile("革命性"), Pattern.compile("前所未有"));
+    private static final Set<String> SKELETONS = Set.of("热点解读", "对比拆解", "清单指南", "痛点解法");
+    private static final Set<String> TOPICS = Set.of("technology", "life", "knowledge");
+    private static final int MAX_AI_SLOP = 4;
+
+    public Report evaluate(ArticleDocument document, EvidenceSnapshot snapshot, ClaimLedger ledger,
+                           JsonNode plan) {
+        return evaluate(document, snapshot, ledger, plan, Options.defaults());
+    }
+
+    public Report evaluate(ArticleDocument document, EvidenceSnapshot snapshot, ClaimLedger ledger,
+                           JsonNode plan, Options options) {
+        List<Check> checks = new ArrayList<>();
+        List<String> issues = new ArrayList<>();
+
+        String title = document.title();
+        int titleLength = title.codePointCount(0, title.length());
+        check(checks, issues, "title_length",
+            titleLength >= options.minTitleChars() && titleLength <= options.maxTitleChars(),
+            "标题 " + titleLength + " 字，要求 " + options.minTitleChars() + "-" + options.maxTitleChars());
+        String clickbait = CLICKBAIT.stream().filter(title::contains).findFirst().orElse("");
+        check(checks, issues, "title_no_clickbait", clickbait.isEmpty(),
+            clickbait.isEmpty() ? "标题无标题党词" : "标题含标题党词：" + clickbait);
+
+        List<ArticleDocument.ArticleBlock> body = document.bodyBlocks();
+        int bodyLength = body.stream().mapToInt(b -> b.text().codePointCount(0, b.text().length())).sum();
+        check(checks, issues, "body_length",
+            bodyLength >= options.minBodyChars() && bodyLength <= options.maxBodyChars(),
+            "正文 " + bodyLength + " 字，要求 " + options.minBodyChars() + "-" + options.maxBodyChars());
+        check(checks, issues, "body_blocks", body.size() >= 4 && body.size() <= 8,
+            "正文 " + body.size() + " 段，要求 4-8 段");
+        for (int i = 0; i < body.size(); i++) {
+            int length = body.get(i).text().codePointCount(0, body.get(i).text().length());
+            if (length < 40 || length > 320) {
+                issues.add("第 " + (i + 1) + " 段长度 " + length + " 字，超出 40-320");
+            }
+        }
+
+        String allText = body.stream().map(ArticleDocument.ArticleBlock::text)
+            .reduce("", (left, right) -> left + "\n" + right);
+        int slop = 0;
+        for (Pattern pattern : AI_SLOP) {
+            Matcher matcher = pattern.matcher(allText);
+            while (matcher.find()) slop++;
+        }
+        check(checks, issues, "ai_slop", slop <= MAX_AI_SLOP, "模板腔/空话命中 " + slop + " 处，上限 " + MAX_AI_SLOP);
+
+        if (snapshot.normalizedText().codePointCount(0, snapshot.normalizedText().length()) < options.minSourceChars()) {
+            issues.add("原文少于 " + options.minSourceChars() + " 字，不能按热点摘要写完整文章");
+        }
+        check(checks, issues, "source_https", snapshot.sourceUrl().startsWith("https://"),
+            snapshot.sourceUrl().startsWith("https://") ? "来源为可追溯 HTTPS 地址" : "来源不是 HTTPS 地址");
+        check(checks, issues, "source_available", snapshot.segments().size() >= 2,
+            "原文分为 " + snapshot.segments().size() + " 段");
+
+        ClaimVerifier.Report claims = ClaimVerifier.verify(document, ledger, true);
+        check(checks, issues, "claims", claims.pass(),
+            claims.pass() ? "Claim 全部有据" : String.join("；", claims.issues().stream().limit(6).toList()));
+
+        ArticleDocument.ArticleVisual cover = document.cover();
+        boolean coverReady = cover != null && (cover.hasAsset()
+            || !ArticleDocument.ArticleVisual.DECISION_NONE.equals(cover.decision()));
+        check(checks, issues, "cover_decision", coverReady,
+            coverReady ? "封面槽位已决策" : "缺少封面视觉决策");
+        checkInlineVisuals(document, checks, issues);
+
+        if (plan != null && plan.isObject()) {
+            String category = plan.path("category").asString("");
+            check(checks, issues, "topic_whitelist", TOPICS.contains(category),
+                "题材 " + category + " 是否在自动白名单");
+            String skeleton = plan.path("skeleton").asString("");
+            check(checks, issues, "narrative_skeleton", SKELETONS.contains(skeleton),
+                "叙事骨架 " + skeleton);
+            check(checks, issues, "editorial_intent",
+                !plan.path("angle").asString("").isBlank() && !plan.path("promise").asString("").isBlank(),
+                "策划必须给出角度和读者承诺");
+        } else {
+            issues.add("缺少策划案，无法确认题材、骨架和读者承诺");
+        }
+
+        return new Report(issues.isEmpty(), List.copyOf(issues), List.copyOf(checks),
+            ledger.supportedClaims(), ledger.unsupportedClaims(), ledger.coveredBlocks(), ledger.totalBodyBlocks());
+    }
+
+    private static void checkInlineVisuals(ArticleDocument document, List<Check> checks, List<String> issues) {
+        List<ArticleDocument.ArticleVisual> inline = document.visuals().stream()
+            .filter(v -> ArticleDocument.ArticleVisual.ROLE_INLINE.equals(v.role())).toList();
+        boolean shape = inline.size() <= 6;
+        if (!shape) issues.add("正文图片超过 6 张");
+        Set<String> assets = new HashSet<>();
+        boolean valid = true;
+        for (ArticleDocument.ArticleVisual visual : inline) {
+            if (visual.hasAsset() && !assets.add(visual.assetId())) {
+                valid = false;
+                issues.add("正文重复使用同一张图片：" + visual.assetId());
+            }
+            if (visual.hasAsset() && visual.caption().isBlank()) {
+                valid = false;
+                issues.add("图片 " + visual.visualId() + " 缺少图注");
+            }
+        }
+        checks.add(new Check("inline_visuals", shape && valid,
+            shape && valid ? "正文图片 " + inline.size() + " 张，图注与去重通过"
+                : "正文图片结构不合规"));
+    }
+
+    private static void check(List<Check> checks, List<String> issues, String id, boolean pass, String detail) {
+        checks.add(new Check(id, pass, detail));
+        if (!pass) issues.add(detail);
+    }
+
+    public record Check(String id, boolean pass, String detail) { }
+
+    /** 由配置映射；默认值保证离线单测和未加载 Spring 的场景行为一致。 */
+    public record Options(int minBodyChars, int maxBodyChars, int minTitleChars, int maxTitleChars,
+                          int minSourceChars) {
+        public Options {
+            minBodyChars = minBodyChars <= 0 ? 800 : minBodyChars;
+            maxBodyChars = maxBodyChars <= 0 ? 1500 : maxBodyChars;
+            minTitleChars = minTitleChars <= 0 ? 12 : minTitleChars;
+            maxTitleChars = maxTitleChars <= 0 ? 32 : maxTitleChars;
+            minSourceChars = minSourceChars <= 0 ? 350 : minSourceChars;
+        }
+
+        public static Options defaults() {
+            return new Options(800, 1500, 12, 32, 350);
+        }
+    }
+
+    public record Report(boolean pass, List<String> issues, List<Check> checks,
+                         int supportedClaims, int unsupportedClaims, int coveredBlocks, int totalBodyBlocks) {
+        public Report {
+            issues = issues == null ? List.of() : List.copyOf(issues);
+            checks = checks == null ? List.of() : List.copyOf(checks);
+        }
+
+        public String summary() {
+            return "V2 门禁" + (pass ? "通过" : "未通过")
+                + "：Claim " + supportedClaims + " 条有据，"
+                + unsupportedClaims + " 条无据，段落覆盖 "
+                + coveredBlocks + "/" + totalBodyBlocks;
+        }
+    }
+}

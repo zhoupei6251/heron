@@ -3,11 +3,16 @@ package org.dromara.heron.content.article;
 import lombok.extern.slf4j.Slf4j;
 import org.dromara.heron.api.contract.NewsArticleBody;
 import org.dromara.heron.api.contract.ToutiaoArticleContract;
+import org.dromara.heron.config.properties.ArticleV2Properties;
+import org.dromara.heron.content.article.application.ArticleVoiceService;
+import org.dromara.heron.content.article.v2.ArticleV2Compiler;
+import org.dromara.heron.content.article.v2.ArticleV2Gate;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.kernel.support.ModelJson;
 import org.dromara.heron.kernel.support.OpenAiModelClient;
 import org.dromara.heron.studio.media.MediaAssetStorage;
 import org.jsoup.Jsoup;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
@@ -69,7 +74,15 @@ class ArticleAutoContent {
     private final ArticleImageSources images;
     private final int repairRounds;
     private final ArticleQualityGate quality = new ArticleQualityGate();
+    private final ArticleV2Compiler compiler = new ArticleV2Compiler();
+    /** 单测直接 new 时没有 Spring 配置，按默认窗口运行。 */
+    @Autowired(required = false)
+    private ArticleV2Properties v2Policy;
+    /** 账号文风只在配置了 ACTIVE 版本时注入提示词；单测不注入。 */
+    @Autowired(required = false)
+    private ArticleVoiceService voiceProfiles;
 
+    @Autowired
     ArticleAutoContent(OpenAiModelClient llm, ArticleImageSources images) {
         this(llm, images, REPAIR_ROUNDS);
     }
@@ -82,22 +95,31 @@ class ArticleAutoContent {
 
     /** 无完整正文、审核不通过、质量不过线或配图无法核验时退稿。 */
     Result generate(String title, NewsArticleBody evidence, String bodySelector, String provider) {
+        return generate(title, evidence, bodySelector, provider, null);
+    }
+
+    /** 自动槽位带上账号，按 ACTIVE 文风规则约束表达；没有配置时行为与旧链路一致。 */
+    Result generate(String title, NewsArticleBody evidence, String bodySelector, String provider, String account) {
         if (!MODEL.equals(llm.modelName())) throw denied("article_auto_model", "自动图文须使用批准的写作模型");
         String source = source(evidence, bodySelector);
+        String modelSource = sourceForModel(source);
+        String draftSystem = voiceAware(DRAFT_SYSTEM, account);
+        String repairSystem = voiceAware(REPAIR_SYSTEM, account);
 
-        JsonNode plan = call(PLAN_SYSTEM, JSON.writeValueAsString(Map.of("topic", title, "body", source)));
+        JsonNode plan = call(PLAN_SYSTEM, JSON.writeValueAsString(Map.of("topic", title, "body", modelSource)));
         dump("plan", plan);
         plan = ensurePlan(plan, source);
 
-        JsonNode draft = call(DRAFT_SYSTEM, JSON.writeValueAsString(Map.of(
-            "topic", title, "brief", plan, "body", source)));
+        JsonNode draft = call(draftSystem, JSON.writeValueAsString(Map.of(
+            "topic", title, "brief", plan, "body", modelSource)));
         dump("draft", draft);
-        draft = ensureDraftShape(draft, source, plan, repairRounds);
+        draft = ensureDraftShape(draft, modelSource, plan, repairRounds, repairSystem);
 
         Map<Integer, List<ArticleImageSources.Candidate>> offers = Map.of();
         DraftResult result = null;
         JsonNode review = null;
         ArticleQualityGate.Report report = null;
+        ArticleV2Compiler.Compiled compiled = null;
         String failureCode = "article_auto_quality";
 
         for (int round = 0; round <= repairRounds; round++) {
@@ -112,7 +134,7 @@ class ArticleAutoContent {
             }
             if (issues.isEmpty()) {
                 review = call(REVIEW_SYSTEM, JSON.writeValueAsString(Map.of(
-                    "body", source, "brief", plan, "draft", draft, "offers", offersPayload(offers))));
+                    "body", modelSource, "brief", plan, "draft", draft, "offers", offersPayload(offers))));
                 dump("review-" + round, review);
 
                 if (!review.path("pass").isBoolean()) {
@@ -125,12 +147,22 @@ class ArticleAutoContent {
                     try {
                         result = materialize(draft, review, source, offers, provider);
                         report = quality.evaluate(result.article(), plan, source, review, title);
-                        if (report.pass()) break;
-                        failureCode = "article_auto_quality";
-                        issues.add(report.summary());
-                        issues.addAll(report.hardViolations());
-                        issues.addAll(report.mustFix());
-                        issues.addAll(report.repairHints());
+                        compiled = compiler.compile(evidence.url(), source, result.article(), plan, v2Options());
+                        if (report.pass() && compiled.pass()) break;
+                        if (!report.pass()) {
+                            failureCode = "article_auto_quality";
+                            issues.add(report.summary());
+                            issues.addAll(report.hardViolations());
+                            issues.addAll(report.mustFix());
+                            issues.addAll(report.repairHints());
+                        }
+                        if (!compiled.pass()) {
+                            // 质量分过线但事实链断裂时，用独立错误码把“写得好”与“有依据”分开。
+                            if (report.pass()) failureCode = "article_auto_v2_gate";
+                            log.info("图文 V2 未过 issues={}", compiled.gate().issues());
+                            issues.add(compiled.gate().summary());
+                            issues.addAll(compiled.gate().issues());
+                        }
                     } catch (HeronBusinessException e) {
                         if (!e.getCode().startsWith("article_auto_")) throw e;
                         failureCode = e.getCode();
@@ -149,19 +181,29 @@ class ArticleAutoContent {
             if (issues.stream().anyMatch(item -> item.contains("正文") && item.contains("字"))) {
                 repairIssues.add("正文控制在 850-1100 字；只增删原文已有的事实细节，不加评论。");
             }
-            draft = call(REPAIR_SYSTEM, JSON.writeValueAsString(repairPayload(source, plan, draft, repairIssues)));
-            draft = ensureDraftShape(draft, source, plan, 1);
+            draft = call(repairSystem, JSON.writeValueAsString(repairPayload(modelSource, plan, draft, repairIssues)));
+            draft = ensureDraftShape(draft, modelSource, plan, 1, repairSystem);
             dump("draft-review-" + round, draft);
             result = null;
             report = null;
+            compiled = null;
         }
 
-        if (result == null || report == null || !report.pass()) {
-            String reason = report == null ? "未生成可发布稿件" : report.summary() + "；" + String.join("；", report.repairHints());
+        boolean v2Blocked = compiled == null || !compiled.pass();
+        if (result == null || report == null || !report.pass() || v2Blocked) {
+            String reason;
+            if (report == null) {
+                reason = "未生成可发布稿件";
+            } else if (compiled == null) {
+                reason = report.summary() + "；" + String.join("；", report.repairHints());
+            } else {
+                reason = report.summary() + "；" + compiled.gate().summary()
+                    + "；" + String.join("；", report.repairHints());
+            }
             throw denied("article_auto_quality", "爆款质量闸：" + reason);
         }
-        ObjectNode qualityReport = qualityReport(result.article(), plan, review, report, evidence, title);
-        return new Result(result.article(), result.picks(), result.reviewQuote(), qualityReport);
+        ObjectNode qualityReport = qualityReport(result.article(), plan, review, report, evidence, title, compiled);
+        return new Result(result.article(), result.picks(), result.reviewQuote(), qualityReport, compiled);
     }
 
     /** 策划案只修可修的引文/标题问题；题材不被看好时直接退稿，不硬拗。 */
@@ -180,7 +222,7 @@ class ArticleAutoContent {
         }
     }
 
-    private JsonNode ensureDraftShape(JsonNode draft, String source, JsonNode plan, int maxRounds) {
+    private JsonNode ensureDraftShape(JsonNode draft, String source, JsonNode plan, int maxRounds, String repairSystem) {
         for (int round = 0; ; round++) {
             try {
                 rejectDraftShape(draft, plan);
@@ -188,7 +230,7 @@ class ArticleAutoContent {
             } catch (HeronBusinessException e) {
                 if (round >= maxRounds) throw e;
                 log.info("图文初稿结构未过，进入定向修复：{}", e.getMessage());
-                draft = call(REPAIR_SYSTEM, JSON.writeValueAsString(repairPayload(source, plan, draft, List.of(
+                draft = call(repairSystem, JSON.writeValueAsString(repairPayload(source, plan, draft, List.of(
                     e.getMessage(),
                     "必须满足：标题18-30字；正文4-6段、合计850-1200字（至少 850 字）；每段80-240字；首段不超过140字；3-4个image_query；"
                         + "title_formula 只能是数字清单|反转结论|对比站队|疑问悬念|情绪共鸣|实用指南；hook_type 只能是 fact|contrast|question|scene，不改就沿用原值；"
@@ -210,7 +252,33 @@ class ArticleAutoContent {
             throw denied("article_auto_source_selector", "正文取证闸：来源正文选择器无效");
         }
         if (source.length() < 350) throw denied("article_auto_source_short", "正文取证闸：原页缺乏可用正文，不能按热榜摘要写作");
-        return source.substring(0, Math.min(14000, source.length()));
+        // 证据链必须使用完整正文；模型输入窗口另行裁剪，不能拿裁剪后的文本当唯一事实源。
+        return source;
+    }
+
+    /** 模型上下文窗口策略；只影响提示词，不影响 Claim 和审计用的完整正文。 */
+    private String sourceForModel(String source) {
+        int max = v2Policy == null ? 14000 : Math.max(4000, v2Policy.getMaxModelSourceChars());
+        return source.length() <= max ? source : source.substring(0, max);
+    }
+
+    /** 账号文风只约束表达方式；不得引入原文没有的事实、经历或身份。 */
+    private String voiceAware(String system, String account) {
+        if (voiceProfiles == null || account == null || account.isBlank()) return system;
+        try {
+            String voice = voiceProfiles.promptFor(account);
+            if (voice == null || voice.isBlank()) return system;
+            return system + "\n\n---\n\n## 账号文风（只改表达，不新增事实）\n\n" + voice;
+        } catch (RuntimeException e) {
+            log.warn("图文文风读取失败，沿用默认提示词 account={} reason={}", account, e.getClass().getSimpleName());
+            return system;
+        }
+    }
+
+    private ArticleV2Gate.Options v2Options() {
+        if (v2Policy == null) return ArticleV2Gate.Options.defaults();
+        return new ArticleV2Gate.Options(v2Policy.getMinBodyChars(), v2Policy.getMaxBodyChars(),
+            v2Policy.getMinTitleChars(), v2Policy.getMaxTitleChars(), v2Policy.getMinSourceChars());
     }
 
     private void validatePlan(JsonNode plan, String source) {
@@ -536,7 +604,8 @@ class ArticleAutoContent {
     }
 
     private static ObjectNode qualityReport(ObjectNode article, JsonNode plan, JsonNode review,
-                                            ArticleQualityGate.Report report, NewsArticleBody evidence, String candidateTitle) {
+                                            ArticleQualityGate.Report report, NewsArticleBody evidence,
+                                            String candidateTitle, ArticleV2Compiler.Compiled compiled) {
         var node = JSON.createObjectNode();
         node.put("schema", "heron-article-quality/1");
         node.put("generated_at", Instant.now().toString());
@@ -567,6 +636,12 @@ class ArticleAutoContent {
         var hints = node.putArray("repair_hints");
         report.repairHints().forEach(hints::add);
         node.put("summary", report.summary());
+        node.put("contract", "article-v2");
+        if (compiled != null) {
+            node.set("v2", compiled.qualitySummary());
+            node.set("v2_audit", compiled.auditJson());
+            node.set("evidence_snapshot", compiled.snapshotJson());
+        }
         node.put("ai_generated", true);
         node.put("original", false);
         node.put("image_usage", "illustration");
@@ -633,7 +708,13 @@ class ArticleAutoContent {
     }
 
     record Result(ObjectNode article, Map<String, ArticleBundleService.Selection> picks, String reviewQuote,
-                  ObjectNode qualityReport) { }
+                  ObjectNode qualityReport, ArticleV2Compiler.Compiled v2) {
+        /** 兼容只关心发布物与质量报告的调用方；V2 编译结果可为空。 */
+        Result(ObjectNode article, Map<String, ArticleBundleService.Selection> picks, String reviewQuote,
+               ObjectNode qualityReport) {
+            this(article, picks, reviewQuote, qualityReport, null);
+        }
+    }
 
     private record DraftResult(ObjectNode article, Map<String, ArticleBundleService.Selection> picks, String reviewQuote) { }
 }

@@ -27,4 +27,10 @@ public class HeronArticleVersion extends BaseEntity {
     private Long reviewBy;
     private LocalDateTime reviewAt;
     private String reviewReason;
+    /** V2 项目与派生关系；旧版本为 null。 */
+    private Long projectId;
+    private Long planArtifactId;
+    private Long documentArtifactId;
+    private Long previousVersionId;
+    private String voiceProfileVersion;
 }

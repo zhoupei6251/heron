@@ -100,7 +100,7 @@ class ArticleAutoRunnerTest {
         var evidence = new NewsArticleBody("https://example.test/story", LocalDateTime.now(), "fixture", "a".repeat(64));
         when(fetcher.fetchArticle(URI.create(evidence.url()), true, ArticleAutoRunner.ARTICLE_MAX_HTML_CODE_POINTS)).thenReturn(evidence);
         var article = JsonMapper.shared().createObjectNode().put("title", "公开技术解读");
-        when(author.generate("公开技术解读", evidence, "article", "openverse"))
+        when(author.generate("公开技术解读", evidence, "article", "openverse", "fixture"))
             .thenReturn(new ArticleAutoContent.Result(article, Map.of(), "核验原文", JsonMapper.shared().createObjectNode()));
         when(assembler.build(eq(article), eq(Map.of()), any())).thenReturn(new byte[] {1, 2});
         when(worker.invoke(any(), eq(article.toString()), eq(false))).thenAnswer(call -> {

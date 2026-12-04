@@ -1,0 +1,23 @@
+package org.dromara.heron.config.properties;
+
+import lombok.Data;
+import org.springframework.boot.context.properties.ConfigurationProperties;
+
+/**
+ * 头条图文 V2 的窗口参数。
+ *
+ * <p>配置前缀明确到渠道与版本，避免和 {@code heron.news.auto} 混在一起。
+ * V2 是当前唯一生产契约，不提供关闭开关；回滚靠版本化代码与发布侧 live 开关。
+ */
+@Data
+@ConfigurationProperties(prefix = "heron.article.toutiao.v2")
+public class ArticleV2Properties {
+
+    private int minBodyChars = 800;
+    private int maxBodyChars = 1500;
+    private int minTitleChars = 12;
+    private int maxTitleChars = 32;
+    private int minSourceChars = 350;
+    /** 只控制模型输入窗口；证据快照始终使用完整正文。 */
+    private int maxModelSourceChars = 14000;
+}

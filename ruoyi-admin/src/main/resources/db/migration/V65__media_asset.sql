@@ -57,7 +57,7 @@ INSERT INTO sys_menu
   (menu_id, menu_name, parent_id, order_num, path, component, query_param, is_frame, is_cache, menu_type,
    visible, status, perms, icon, create_dept, create_by, create_time, update_by, update_time, remark)
 SELECT 1761400000000002120, '画面素材', 1761400000000002000, 12, 'media', 'heron/asset/media/index', '',
-  'N', 'Y', 'C', '0', '0', 'heron:mediaAsset:list', 'picture', '', 1761000000000000103,
+  'N', 'Y', 'C', '0', '0', 'heron:mediaAsset:list', 'picture', NULL, 1761000000000000103,
   sysdate(), null, null, 'B-roll 图片入库、许可治理与场景选材'
 WHERE EXISTS (SELECT 1 FROM sys_menu WHERE menu_id = 1761400000000002000);
 
@@ -65,33 +65,33 @@ INSERT INTO sys_menu
   (menu_id, menu_name, parent_id, order_num, path, component, query_param, is_frame, is_cache, menu_type,
    visible, status, perms, icon, create_dept, create_by, create_time, update_by, update_time, remark)
 SELECT 1761400000000002121, '素材查询', 1761400000000002120, 1, '', '', '', 'N', 'Y', 'F',
-  '0', '0', 'heron:mediaAsset:query', '#', '', 1761000000000000103, sysdate(), null, null, ''
+  '0', '0', 'heron:mediaAsset:query', '#', NULL, 1761000000000000103, sysdate(), null, null, ''
 WHERE EXISTS (SELECT 1 FROM sys_menu WHERE menu_id = 1761400000000002120);
 
 INSERT INTO sys_menu
   (menu_id, menu_name, parent_id, order_num, path, component, query_param, is_frame, is_cache, menu_type,
    visible, status, perms, icon, create_dept, create_by, create_time, update_by, update_time, remark)
 SELECT 1761400000000002122, '素材入库', 1761400000000002120, 2, '', '', '', 'N', 'Y', 'F',
-  '0', '0', 'heron:mediaAsset:add', '#', '', 1761000000000000103, sysdate(), null, null, ''
+  '0', '0', 'heron:mediaAsset:add', '#', NULL, 1761000000000000103, sysdate(), null, null, ''
 WHERE EXISTS (SELECT 1 FROM sys_menu WHERE menu_id = 1761400000000002120);
 
 INSERT INTO sys_menu
   (menu_id, menu_name, parent_id, order_num, path, component, query_param, is_frame, is_cache, menu_type,
    visible, status, perms, icon, create_dept, create_by, create_time, update_by, update_time, remark)
 SELECT 1761400000000002123, '素材修改', 1761400000000002120, 3, '', '', '', 'N', 'Y', 'F',
-  '0', '0', 'heron:mediaAsset:edit', '#', '', 1761000000000000103, sysdate(), null, null, ''
+  '0', '0', 'heron:mediaAsset:edit', '#', NULL, 1761000000000000103, sysdate(), null, null, ''
 WHERE EXISTS (SELECT 1 FROM sys_menu WHERE menu_id = 1761400000000002120);
 
 INSERT INTO sys_menu
   (menu_id, menu_name, parent_id, order_num, path, component, query_param, is_frame, is_cache, menu_type,
    visible, status, perms, icon, create_dept, create_by, create_time, update_by, update_time, remark)
 SELECT 1761400000000002124, '素材删除', 1761400000000002120, 4, '', '', '', 'N', 'Y', 'F',
-  '0', '0', 'heron:mediaAsset:remove', '#', '', 1761000000000000103, sysdate(), null, null, ''
+  '0', '0', 'heron:mediaAsset:remove', '#', NULL, 1761000000000000103, sysdate(), null, null, ''
 WHERE EXISTS (SELECT 1 FROM sys_menu WHERE menu_id = 1761400000000002120);
 
 INSERT INTO sys_menu
   (menu_id, menu_name, parent_id, order_num, path, component, query_param, is_frame, is_cache, menu_type,
    visible, status, perms, icon, create_dept, create_by, create_time, update_by, update_time, remark)
 SELECT 1761400000000002125, '场景选材', 1761400000000002120, 5, '', '', '', 'N', 'Y', 'F',
-  '0', '0', 'heron:mediaAsset:select', '#', '', 1761000000000000103, sysdate(), null, null, ''
+  '0', '0', 'heron:mediaAsset:select', '#', NULL, 1761000000000000103, sysdate(), null, null, ''
 WHERE EXISTS (SELECT 1 FROM sys_menu WHERE menu_id = 1761400000000002120);
