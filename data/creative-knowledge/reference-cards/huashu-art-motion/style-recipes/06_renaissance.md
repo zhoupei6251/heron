@@ -1,3 +1,9 @@
+---
+一句话: 1503 文艺复兴盛期（达芬奇式）
+runtime: none
+portability: direct
+---
+
 # 06_renaissance · 1503 文艺复兴盛期（达芬奇式）
 
 每帧 16–37ms（中位 16ms）。

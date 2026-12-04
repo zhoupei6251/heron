@@ -1,3 +1,9 @@
+---
+一句话: 1982 凯斯·哈林
+runtime: none
+portability: direct
+---
+
 # 31_haring · 1982 凯斯·哈林
 
 > 来源：迁移测试 C（只读 skill 的独立 agent 实做，2026-10-04）。场景代码由整合后移植到 `scripts/engine/scenes/31_haring.js`。

@@ -4,8 +4,9 @@ name: collab-cursor-moves
 适用: 协作/多人主题的画布场景，给画面铺"团队在场"体温
 时长: A ~5.2s（156f）
 能量: A 低中（氛围层，可垫任何时长）
+runtime: none
+portability: direct
 ---
-
 ## 意图
 库内光标一直是"操作工具"（cursor-flyover 的光标
 是单光标点击导览）。本卡把带身份名牌的协作光标升格成**演员**：

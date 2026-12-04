@@ -1,3 +1,9 @@
+---
+一句话: 1642 伦勃朗明暗法
+runtime: none
+portability: direct
+---
+
 # 32_rembrandt · 1642 伦勃朗明暗法
 
 > 来源：迁移测试 D（只读 skill 的独立 agent 实做，2026-10-04）。场景代码由整合后移植到 `scripts/engine/scenes/32_rembrandt.js`。

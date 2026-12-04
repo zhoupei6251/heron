@@ -1,3 +1,9 @@
+---
+一句话: 1966 漫威银河时代（Jack Kirby ＋ 四色胶印）
+runtime: none
+portability: direct
+---
+
 # 27_kirby · 1966 漫威银河时代（Jack Kirby ＋ 四色胶印）
 
 > 来源：迁移测试 C（只读 skill 的独立 agent 实做，2026-10-04）。场景代码由整合后移植到 `scripts/engine/scenes/27_kirby.js`。

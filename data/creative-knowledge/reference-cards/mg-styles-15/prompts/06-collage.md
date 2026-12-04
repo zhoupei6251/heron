@@ -1,3 +1,9 @@
+---
+一句话: 拼贴剪贴 Collage / Cutout Animation
+runtime: three-rAF
+portability: reference-only
+---
+
 # 拼贴剪贴 Collage / Cutout Animation
 
 **原片**：NOGGIN 脑洞季刊「脑洞大开 The Mind Is a Collage」 · 1920×1080 · 30 fps · 10 秒 · AI 评审终评 8.14 / 10

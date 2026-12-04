@@ -4,8 +4,9 @@ name: page-turn-transitions
 适用: 章节级换页：新旧交替的两个大段落之间的"翻篇"仪式；与 shot-transitions 系（镜头交棒）分工——那是"航拍机移过去"，这是"页面自己是实体"
 时长: 单式 150f（前态建立 30–40f + 转场 24–40f + 跟随与收尾 ≥70f），约 5.0s
 能量: 中高
+runtime: none
+portability: direct
 ---
-
 ## 意图
 shot-transitions 三式和 transition-travel/hidden-cut 都把页面当"场景"
 ——相机在场景间移动。本卡把页面当**实体**：它有厚度、有重量、会

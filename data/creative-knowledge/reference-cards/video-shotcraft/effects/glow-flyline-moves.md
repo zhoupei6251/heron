@@ -5,8 +5,9 @@ name: glow-flyline-moves
 时长: A 170f（~5.7s）/ B 140f（~4.7s）/ C 165f（5.5s）
 能量: A 低（底噪级）/ B 中 / C 中高
 标签: data
+runtime: none
+portability: direct
 ---
-
 ## 意图
 这是库内第一张整卡住在**暗场**的卡。白底提亮不可见判例反过来读就是：
 要玩光，先去暗场。A 是空间的呼吸——深色底三团大光斑有机漂移，从中央

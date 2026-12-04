@@ -1,3 +1,9 @@
+---
+一句话: 复古系（80s Synthwave / Y2K 千禧） Retro: 80s Synthwave / VHS / Y2K
+runtime: three-rAF
+portability: reference-only
+---
+
 # 复古系（80s Synthwave / Y2K 千禧） Retro: 80s Synthwave / VHS / Y2K
 
 **原片**：NEON DRIVE · Midnight「霓虹夜驰 1986」 · 1920×1080 · 30 fps · 10 秒 · AI 评审终评 8.21 / 10

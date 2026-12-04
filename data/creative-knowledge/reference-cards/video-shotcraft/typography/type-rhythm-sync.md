@@ -5,8 +5,9 @@ name: type-rhythm-sync
 时长: A FontWeightPump 165f / B KaraokeFillSync 150f；A 128 BPM 每拍 14f、衰减窗 9–13f，B 每词按语速 18–33f
 能量: A 高（蹦迪感）/ B 中（跟读引导）
 标签: rhythm
+runtime: none
+portability: direct
 ---
-
 ## 意图
 文字动效库内此前全是"入场怎么进"，没有词管"在场的字怎么跟着声音活"。
 这两式补上：A 让标题变成节奏器官——笔画随低音鼓抽动变粗又弹回，

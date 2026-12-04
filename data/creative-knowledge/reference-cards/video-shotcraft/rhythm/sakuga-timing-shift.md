@@ -5,8 +5,9 @@ name: sakuga-timing-shift
 时长: 150f（5s）
 能量: 中高
 标签: ui-entrance
+runtime: none
+portability: direct
 ---
-
 ## 意图
 库内时间轴操纵已有 speed-ramp-freeze 的定格解冻与 hit-counter 的局部顿帧。
 本卡是另一种——**改的不是速度是帧率本身**：

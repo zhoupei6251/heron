@@ -1,3 +1,9 @@
+---
+一句话: 拉斐尔：和谐组织与自然联系
+runtime: none
+portability: direct
+---
+
 # 40_raphael · 拉斐尔：和谐组织与自然联系
 
 状态：研究配方＋单场景工程试作；2026-10-15建立并实做。已附`scenes/40_raphael.js`，用`render.py --film style_studies --solo 40_raphael --from 0 --to 6`运行；尚未通过画风忠实度或跨场景验证，不能借此升级为成熟画风。

@@ -1,3 +1,9 @@
+---
+一句话: 04-3d-render 的制作步骤
+runtime: three-rAF
+portability: reference-only
+---
+
 # 04-3d-render 的制作步骤
 
 画面由 Blender（5.1，Cycles）渲染成序列帧，`index.html` 再把帧、文字和颗粒合成，最后和别的片子一样用渲染脚本出片。在这个目录里依次运行：

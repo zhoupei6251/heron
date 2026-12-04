@@ -5,8 +5,9 @@ name: motion
 时长: 每个动作 0.1 秒起，默认 0.6 秒
 能量: 中高
 标签: heron-kit, motion, 动作, GROW, PUSH, SHIFT
+runtime: gsap
+portability: direct
 ---
-
 ## 意图
 把「至少一个动作让主体发生 ≥10% 的尺寸、位置或数量变化」变成构造保证。动作词汇与声明式场景的 Motion 同名同义，
 所以从声明式退回 HTML 时写法不用换脑子。

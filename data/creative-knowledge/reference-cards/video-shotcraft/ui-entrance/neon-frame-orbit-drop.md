@@ -5,8 +5,9 @@ name: neon-frame-orbit-drop
 时长: 描框 ~0.5s + 旋转&同时贴落 ~2.5s + 落定 ~1s；全段 ~4.7s（140f，旋转到 128f 收住后留落定）
 能量: 中高（一次性的大动作，落定即静）
 标签: effects、camera
+runtime: none
+portability: direct
 ---
-
 ## 意图
 neon-frame-forerun 的孪生变体：同样框先行、内容后落，但镜头
 不是固定的——从页面左侧视角连续弧线旋转到右侧视角，旋转进行

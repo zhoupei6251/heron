@@ -4,8 +4,9 @@ name: type-assembly-moves
 适用: 大标题/标语的入场；与 type-entrance-moves、document-typewriter-reveal 同属标题入场大品类，全片 ≤2 种
 时长: 单式 4–5.5s（动作段 A ~56f / B ~104f / C ~110f；demo 全长含 hold：A 130f / B 150f / C 160f，各自导出 `*_DURATION`）
 能量: A 中 / B 中高 / C 中
+runtime: none
+portability: direct
 ---
-
 ## 意图
 标题入场已有"原位变形系"（字符坠落/打字机——字在原地换形态）。本卡补"集结系"：字符从别处**汇聚成**标题，运动轨迹
 本身有戏。A 琴键式——每字从看不见的裁切线下滑升，理性利落，通用度

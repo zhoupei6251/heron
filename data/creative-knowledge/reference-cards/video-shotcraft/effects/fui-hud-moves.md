@@ -5,8 +5,9 @@ name: fui-hud-moves
 时长: 2–3s（demo 90f）
 能量: 中高（咬合帧是打击点）
 标签: ui-entrance
+runtime: none
+portability: direct
 ---
-
 ## 意图
 科幻虚构界面（Jarvis/Territory）里可中性化的母题：运动中的捕获。
 四个 L 形角标从画外冲入、超调回弹、"咔"地咬合到目标元素四角+弹标签

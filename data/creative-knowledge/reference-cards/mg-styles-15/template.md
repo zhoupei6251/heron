@@ -1,3 +1,9 @@
+---
+一句话: 写一种新风格的提示词
+runtime: three-rAF
+portability: reference-only
+---
+
 # 写一种新风格的提示词
 
 每份风格提示词都由「通用部分」和「风格专属部分」组成。通用部分（开头的角色设定，以及 How to work / Rules / Craft checklist /

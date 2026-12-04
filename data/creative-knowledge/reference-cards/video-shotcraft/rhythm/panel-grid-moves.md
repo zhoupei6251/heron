@@ -5,8 +5,9 @@ name: panel-grid-moves
 时长: 156f ≈5.2s（全屏侧拍 20f + 三刀分格定格 + 吃屏 + 海报 hold）
 能量: 中高
 标签: ui-entrance
+runtime: none
+portability: direct
 ---
-
 ## 意图
 与 wall-reveal-moves 的区别是本卡的定位锚：那是"整墙怎么入场"
 （一次性揭示），这是"格子怎么当节奏器"——分格发生在节拍上，格变即鼓点。

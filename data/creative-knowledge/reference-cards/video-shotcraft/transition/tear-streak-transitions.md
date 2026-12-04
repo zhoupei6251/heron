@@ -5,8 +5,9 @@ name: tear-streak-transitions
 时长: 前态 ≥40f + 撕裂 16–24f + 收尾 ≥40f，约 4.5s（135f）
 能量: 高
 标签: effects
+runtime: none
+portability: direct
 ---
-
 ## 意图
 本卡管**条带级撕裂**——页面被切成横条高速运动，但每条内容完整。
 这是反复裁决划出的品味分界：碎块系转场三连否（doom-melt 竖条坠落、

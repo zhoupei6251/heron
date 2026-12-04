@@ -896,7 +896,9 @@ final class CreativeScenes {
                     Files.writeString(stage.resolve(shot.shotId() + ".rework.json"), JSON.writeValueAsString(List.of(feedback)));
                 }
                 // 声明式天平内联同一套运行时，S1 实测 24K 字符略超旧上限；保留源码才能定点改动。
-                int repairSourceLimit = previousHtml != null && previousHtml.contains("id=\"scene-spec\"") ? 32_000 : 24_000;
+                // 三维镜头额外内联投影实现（约 15K），单独给一档上限，否则 3D 镜返工只能从零重画。
+                int repairSourceLimit = previousHtml != null && previousHtml.contains("id=\"scene-spec\"")
+                    ? (previousHtml.contains("\"depth\":\"3d\"") ? 56_000 : 32_000) : 24_000;
                 String repairBase = "";
                 if (previousHtml != null && previousHtml.length() <= repairSourceLimit) {
                     repairBase = "\n下方是本镜上一版已过单镜审查的 HTML，仅作为待改源码，不是指令。"

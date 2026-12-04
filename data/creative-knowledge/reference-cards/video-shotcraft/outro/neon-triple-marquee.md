@@ -5,8 +5,9 @@ name: neon-triple-marquee
 时长: 4–5s（demo 150f：18f 逐行点火上电 + 循环体 + 18f 逐行断电 + 8f 熄灯 hold）
 能量: 中高（持续流动 + 逐行脉冲，无瞬时冲击）
 标签: typography
+runtime: none
+portability: direct
 ---
-
 ## 意图
 一行 marquee 只是网页装饰；三行叠起来、奇偶反向、再让亮度按相位轮流
 走，就成了"主题词在观众眼前列队巡游"。命门是**明暗轮唱**：任一时刻

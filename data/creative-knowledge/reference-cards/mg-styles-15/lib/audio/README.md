@@ -1,3 +1,9 @@
+---
+一句话: mgaudio — soundtrack toolkit for the 10-second MG demos
+runtime: three-rAF
+portability: reference-only
+---
+
 # mgaudio — soundtrack toolkit for the 10-second MG demos
 
 48 kHz float stereo, numpy + numba (band-limited PolyBLEP oscillators, TPT ladder/SVF filters, Karplus-Strong,

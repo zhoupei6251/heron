@@ -5,8 +5,9 @@ name: paper-title-card
 时长: 1.7–1.8s（50–55f）
 能量: 低（呼吸位，隔开两段高能镜头）
 标签: transition、rhythm
+runtime: none
+portability: direct
 ---
-
 ## 意图
 在两段产品画面之间给观众一句话的喘息：说清"接下来看什么、它值什么"。letterpress 压印质感让字卡与纸墨风格的产品画面同属一个世界。
 

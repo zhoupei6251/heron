@@ -5,8 +5,9 @@ name: spotlight-hero-card
 时长: 172f（约 5.7s；锁定 f34 → 触地 f142 → 30f 真静止 hold）
 能量: 中（质感最高的一镜，节奏慢而稳）
 标签: effects、camera
+runtime: none
+portability: direct
 ---
-
 ## 意图
 开场只讲一件事：这一张卡就是产品的原子单位。聚光灯替观众做视线引导，弹起悬浮给它体积和重量，轮廓光束是"扫描/检视"的隐喻，最后贴回原位表示它属于这个页面。
 

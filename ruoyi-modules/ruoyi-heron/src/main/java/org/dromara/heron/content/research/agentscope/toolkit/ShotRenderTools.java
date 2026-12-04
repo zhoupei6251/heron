@@ -34,9 +34,16 @@ public class ShotRenderTools {
         "(?i)(fetch\\(|XMLHttpRequest|require\\(|data-composition-src|document\\.write|@import(?!\\s+(?:url\\()?['\"]?tokens\\.css))");
     /** 参考卡 frontmatter 字段行：`key: value`，frontmatter 由 `---` 围栏包裹。 */
     private static final Pattern CARD_FIELD = Pattern.compile("(?m)^([\\w\\u4e00-\\u9fa5]+):\\s*(.+)$");
+    /** 围栏代码块：连语言标记一起吃掉，避免留下空的 ``` 残壳。 */
+    private static final Pattern FENCED_CODE = Pattern.compile("(?s)```[^\\n]*\\n.*?```");
+    /** 裸内联脚本：参考母本里常见 `<script src="cdn…">` 与整段绘制代码。 */
+    private static final Pattern INLINE_SCRIPT = Pattern.compile("(?s)<script\\b[^>]*>.*?</script>");
+    /** 剥离后原位替换的说明，保留「这里原本有代码」的位置信息。 */
+    private static final String CODE_STRIPPED = "[代码已剥离：本卡为手法参照，实现须按 tokens.css 与 GSAP 时间轴重写]";
     private static final int MAX_CARD_CHARS = 16_000;
     /** 弹药库里的说明文件：有标题行但不是参照卡，不进索引。 */
-    private static final java.util.Set<String> NON_CARDS = java.util.Set.of("ATTRIBUTION.md", "aesthetic-rules.md");
+    private static final java.util.Set<String> NON_CARDS = java.util.Set.of("ATTRIBUTION.md", "aesthetic-rules.md",
+        "NOTICE.md", "ACKNOWLEDGEMENTS.md", "upstream-README.md");
     /** 本地配方命名空间；精确到该前缀才读 recipes 目录，防止误读任意文件。 */
     private static final String RECIPE_PREFIX = "recipes/";
 
@@ -274,10 +281,41 @@ public class ShotRenderTools {
         log.info("镜头读卡 shot={} card={} kit={}", shotId, cardId, kitCard);
         try {
             String text = card == null ? Files.readString(file, StandardCharsets.UTF_8) : card.body();
+            text = withoutCopyableCode(text);
             return text.length() <= MAX_CARD_CHARS ? text : text.substring(0, MAX_CARD_CHARS) + "\n…[已截断]";
         } catch (IOException e) {
             throw new HeronBusinessException(503, "reference_card_unreadable", "参考卡无法读取：" + cardId, e);
         }
+    }
+
+    /**
+     * 只给手法，不给能直接抄的代码。
+     *
+     * <p>{@code portability=reference-only} 的卡（rAF / Three.js / 外部 seek 契约）代码抄进 composition
+     * 会被确定性检查直接判错；读回时剥掉围栏代码块与内联脚本，保留意图、参数表与已知坑——
+     * 一张卡真正值钱的是那几行坑，不是那段跑不动的实现。
+     */
+    private static String withoutCopyableCode(String text) {
+        if (!"reference-only".equals(cardField(text, "portability"))) {
+            return text;
+        }
+        String stripped = FENCED_CODE.matcher(text).replaceAll(CODE_STRIPPED);
+        return INLINE_SCRIPT.matcher(stripped).replaceAll(CODE_STRIPPED);
+    }
+
+    /** frontmatter 的单个字段；不是 frontmatter 结构或字段缺失时返回 null。 */
+    private static String cardField(String text, String key) {
+        String[] parts = text.split("---", 3);
+        if (parts.length < 3 || !parts[0].isBlank()) {
+            return null;
+        }
+        java.util.regex.Matcher matcher = CARD_FIELD.matcher(parts[1]);
+        while (matcher.find()) {
+            if (matcher.group(1).equals(key)) {
+                return matcher.group(2).trim().replaceAll("^[\"']|[\"']$", "");
+            }
+        }
+        return null;
     }
 
     /**
@@ -407,7 +445,7 @@ public class ShotRenderTools {
                 return null;
             }
             fields.forEach((key, value) -> {
-                if (List.of("一句话", "适用", "时长", "能量").contains(key)) {
+                if (List.of("一句话", "适用", "时长", "能量", "runtime", "portability").contains(key)) {
                     summary.put(key, value);
                 }
             });

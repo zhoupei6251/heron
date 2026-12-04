@@ -5,8 +5,9 @@ name: word-relay-filmstrip
 时长: 每词期 ~1.5–2s × 3–4 词；demo 180f（6s）
 能量: 中低（编辑部气质，节奏靠切词的"咔哒"感）
 标签: ui-entrance
+runtime: none
+portability: direct
 ---
-
 ## 意图
 左边是证据（页面截图胶片），右边是论点（大词）：动词换一次，
 胶片就步进一格给出新证据——文字与画面互为注脚。命门是**步进制**：

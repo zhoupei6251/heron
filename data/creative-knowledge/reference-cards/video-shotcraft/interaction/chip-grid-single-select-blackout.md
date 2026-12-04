@@ -4,8 +4,9 @@ name: chip-grid-single-select-blackout
 适用: 单选/套餐/档位选择的交互演示；"选了它之后会怎样"的因果镜头；价格/参数结算类链路
 时长: 约5.5s（165f@30fps）
 能量: 中低（唯一的爆点是那一帧灰闪，其余都在收）
+runtime: none
+portability: direct
 ---
-
 ## 意图
 一帧灰闪 + 三帧反黑，是把真实 UI 的 `:active → :selected` 两级状态
 拆开演。观众看到的是"手指按下"再"系统确认"，而不是一次渐变。其余

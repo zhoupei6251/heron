@@ -5,8 +5,9 @@ name: card-flip-reveal
 时长: 全程 150f（~5s，含 hold）；单卡 4f 预备 + 16f 翻 + ~10f 弹簧落定，三卡错峰 12f
 能量: 中高
 标签: data
+runtime: none
+portability: direct
 ---
-
 ## 意图
 库内"翻"字辈已有 wipe-transitions 百叶窗（叶片逐条翻面，讲换页）。
 本卡是**语义翻面**：一张卡的正反两面是一对因果——正面是功能界面，

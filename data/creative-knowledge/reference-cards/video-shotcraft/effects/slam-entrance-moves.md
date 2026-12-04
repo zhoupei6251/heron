@@ -5,8 +5,9 @@ name: slam-entrance-moves
 能量: 高
 时长: 单式动作段 6–22f + 冲击余波 ~16f + hold ≥45f（demo：A 120f / B 135f / C 140f）
 标签: ui-entrance
+runtime: none
+portability: direct
 ---
-
 ## 意图
 库内入场词汇的力度上限一直是 deck-deal-flyin 的"发牌"——快但不重。
 本卡补"砸"这一档，三种口味：A 是方向感——卡片带鱼眼级夸张透视贴着

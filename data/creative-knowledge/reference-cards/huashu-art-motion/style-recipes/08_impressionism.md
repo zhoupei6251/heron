@@ -1,3 +1,9 @@
+---
+一句话: 1874 印象派（莫奈）
+runtime: none
+portability: direct
+---
+
 # 08_impressionism · 1874 印象派（莫奈）
 
 每帧 65–76ms（中位 69ms）。主要开销是两遍全屏 P.strokes 加一遍角色笔触。

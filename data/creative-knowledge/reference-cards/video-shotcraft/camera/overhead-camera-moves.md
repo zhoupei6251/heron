@@ -5,8 +5,9 @@ name: overhead-camera-moves
 时长: A 120f（4s）/ B 140f（4.7s）
 能量: A 中 / B 中高
 标签: opening、transition
+runtime: none
+portability: direct
 ---
-
 ## 意图
 库内俯拍视角一直空缺——crane-rise 是"平移+缩放"的升起（俯仰角
 不动），space-camera C 式 drone-dive 是俯冲降落一镜到底；这两式让

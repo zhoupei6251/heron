@@ -4,8 +4,9 @@ name: pill-slot-cycle
 适用: "功能列举"类文案的最优雅解法（比逐条列表快、比字符级滚动有语义）；一句话卖点 + 多个动词短语的段落
 时长: 入场 12f + 每拍 21f × 词数 + 收束 14f + hold；6 词约 6.7s（demo 200f，含 48f 完整句 hold）
 能量: 中（稳定节拍器，无峰值）
+runtime: none
+portability: direct
 ---
-
 ## 意图
 罗列六个功能，列表要六行、逐条淡入要六拍还占满屏。词槽轮换把它们
 塞进**一句话的一个槽位**里：句干 "One skill to ___"（demo 讲 video-shotcraft：Storyboard it → Capture the page →

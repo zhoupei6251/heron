@@ -1,3 +1,9 @@
+---
+一句话: 液态流动 Liquid Motion
+runtime: three-rAF
+portability: reference-only
+---
+
 # 液态流动 Liquid Motion
 
 **原片**：drop.「万物始于一滴」 · 1920×1080 · 30 fps · 10 秒 · AI 评审终评 7.57 / 10

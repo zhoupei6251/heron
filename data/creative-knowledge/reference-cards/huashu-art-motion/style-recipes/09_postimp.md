@@ -1,3 +1,9 @@
+---
+一句话: 1889 梵高（标杆实现）
+runtime: none
+portability: direct
+---
+
 # 09_postimp · 1889 梵高（标杆实现）
 
 文件：`scripts/engine/scenes/09_postimp.js`，每帧约 110ms（全幅三遍笔触）。其他时代照它的结构写。

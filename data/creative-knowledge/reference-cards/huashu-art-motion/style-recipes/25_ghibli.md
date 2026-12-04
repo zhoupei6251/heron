@@ -1,3 +1,9 @@
+---
+一句话: 吉卜力视觉家族：整体语言＋既有背景实做
+runtime: none
+portability: direct
+---
+
 # 25_ghibli · 吉卜力视觉家族：整体语言＋既有背景实做
 
 

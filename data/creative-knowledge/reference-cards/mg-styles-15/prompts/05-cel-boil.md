@@ -1,3 +1,9 @@
+---
+一句话: 逐帧手绘 / 线条沸腾 Cel Animation / Frame-by-Frame & Line Boil
+runtime: three-rAF
+portability: reference-only
+---
+
 # 逐帧手绘 / 线条沸腾 Cel Animation / Frame-by-Frame & Line Boil
 
 **原片**：手作 HAND MADE · 1920×1080 · 24 fps · 10 秒 · AI 评审终评 8.07 / 10

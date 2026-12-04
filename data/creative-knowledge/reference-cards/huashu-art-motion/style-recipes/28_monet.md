@@ -1,3 +1,9 @@
+---
+一句话: 1899 莫奈《睡莲》＋《日本桥》
+runtime: none
+portability: direct
+---
+
 # 28_monet · 1899 莫奈《睡莲》＋《日本桥》
 
 > 来源：迁移测试 C（只读 skill 的独立 agent 实做，2026-10-04）。场景代码由整合后移植到 `scripts/engine/scenes/28_monet.js`。

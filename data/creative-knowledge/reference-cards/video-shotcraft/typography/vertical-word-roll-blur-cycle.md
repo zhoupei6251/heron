@@ -4,8 +4,9 @@ name: vertical-word-roll-blur-cycle
 适用: "Crafted for ___" / "Built for ___" 这类句干 + 受众/对象列举的一句话卖点；浅底品牌片的干净一拍
 时长: 约 5.0s（150f@30fps：静置 → 3 次换词 → 尾部整组淡出）
 能量: 中（稳定三拍，无峰值）
+runtime: none
+portability: direct
 ---
-
 ## 意图
 句尾换词的最优解是滚轮而不是淡入淡出：滚轮自带**方向**（往上翻页），
 观众知道"还有下一个"。这卡的两个身份记号是相邻行的**垂直 blur**

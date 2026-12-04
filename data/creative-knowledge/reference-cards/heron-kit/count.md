@@ -5,8 +5,9 @@ name: count
 时长: 默认 0.8 秒
 能量: 中
 标签: heron-kit, count, 数字, 计数器
+runtime: gsap
+portability: direct
 ---
-
 ## 意图
 数字让观众感到「在涨」，关键是 seek 安全：渲染器按帧跳到任意时刻，输出必须只由「当前毫秒」决定。
 手写 `el.innerText = ...` 往往把状态留在回调里，seek 到前面的帧还显示后面的值。

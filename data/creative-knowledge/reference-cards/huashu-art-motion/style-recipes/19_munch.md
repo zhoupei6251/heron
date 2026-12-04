@@ -1,3 +1,9 @@
+---
+一句话: 蒙克《呐喊》式表现主义（1893）
+runtime: none
+portability: direct
+---
+
 # 19_munch · 蒙克《呐喊》式表现主义（1893）
 
 > 来源：迁移测试 A（只读 skill 的独立 agent 实做，2026-10-04）。场景代码由整合后移植到 `scripts/engine/scenes/19_munch.js`。

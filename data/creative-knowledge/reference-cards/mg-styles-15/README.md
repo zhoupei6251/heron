@@ -1,3 +1,9 @@
+---
+一句话: mg-styles-15 — 15 套 Motion Design 风格参考母本（2026-12-02 收录）
+runtime: three-rAF
+portability: reference-only
+---
+
 # mg-styles-15 — 15 套 Motion Design 风格参考母本（2026-12-02 收录）
 
 来源：[Vincentwei1021/mg-styles-15](https://github.com/Vincentwei1021/mg-styles-15)

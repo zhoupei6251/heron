@@ -1,3 +1,9 @@
+---
+一句话: 彼得罗·达·科尔托纳：巴洛克体量与流动群组
+runtime: none
+portability: direct
+---
+
 # 44_cortona · 彼得罗·达·科尔托纳：巴洛克体量与流动群组
 
 状态：研究配方＋单场景工程试作；2026-10-15建立并实做。已附`scenes/44_cortona.js`，用`render.py --film style_studies --solo 44_cortona --from 0 --to 6`运行；尚未通过画风忠实度或跨场景验证，不能借此升级为成熟画风。

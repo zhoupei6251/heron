@@ -4,8 +4,9 @@ name: theme-switch-moves
 适用: 深色模式/主题功能的叙事段落；同一 UI "在你眼前变色"而非切到新场景
 时长: A 140f（4.7s）/ B 156f（5.2s）
 能量: A 中 / B 中高（组合款有完整因果链）
+runtime: none
+portability: direct
 ---
-
 ## 意图
 深浅模式切换的两种拍法。A（Notion/Figma/Linear 惯用）：15° 斜向
 边界带亮线扫过全画面（demo 从开关所在的右侧扫向左侧），边界经过处浅色**就地**变深色，同布局

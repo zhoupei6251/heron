@@ -1,3 +1,9 @@
+---
+一句话: 扁平矢量动画 Flat / Vector 2D Motion Graphics
+runtime: three-rAF
+portability: reference-only
+---
+
 # 扁平矢量动画 Flat / Vector 2D Motion Graphics
 
 **原片**：popwise「One Dot」一个点的一镜到底 · 1920×1080 · 30 fps · 10 秒 · AI 评审终评 7.64 / 10

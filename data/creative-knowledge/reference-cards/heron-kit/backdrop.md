@@ -5,8 +5,9 @@ name: backdrop
 时长: 与镜头同长
 能量: 低
 标签: heron-kit, backdrop, 背景, 令牌, 环境层
+runtime: gsap
+portability: direct
 ---
-
 ## 意图
 把世界的底色、光和强调色变成有层次的底，而不是一块纯色。颜色全部从 `--bg`、`--fg`、`--accent` 派生，
 同一世界的镜头自然像同一部片。整层从 1.00 缓慢推到 1.06，保证镜头从不完全静止。

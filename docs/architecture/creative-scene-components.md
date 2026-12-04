@@ -9,10 +9,15 @@
 | `BALANCE` | `LOAD_LEFT` `LOAD_RIGHT` `UNLOAD_LEFT` `UNLOAD_RIGHT` `TILT_LEFT` `TILT_RIGHT` `LEVEL` | `balance{leftLoaded,rightLoaded,tiltDegrees}` | 双盘天平。梁、吊臂、盘、砝码同一套几何；`tilt` 只转梁和连接在梁上的盘，支柱和底座固定 |
 | `PROPORTION` | `SET` `PART_GROW` `PART_SHRINK` | `proportion{segments,filled}` | 部分-整体比例条。1–12 段，已填段数按事件推演；越界增减直接拒 |
 | `TIMELINE` | `MARK` `ADVANCE` `HIGHLIGHT` | `timeline{nodes,current}` | 时间线。2–8 个节点，标记按节点推进；越过末节点直接拒 |
+| `GLOBE` | `SPIN` `ZOOM` `LIGHT_POINT` | `globe{points[{lat,lon,value}]}` | 三维球面。只画经纬网格与数据点，不画大陆轮廓；只允许 `depth=3d` 且镜内只有这一个实体 |
+| `AXIS_3D` | `EXTEND` `TILT_3D` `COMPARE` | `axis{values,max}` | 三维柱阵。等轴测视角由渲染器固定，1–24 根柱，柱宽必须小于柱距 60% |
+| `LAYER_3D` | `EXPLODE` `ASSEMBLE` `FOCUS_LAYER` | `layer{weights}` | 三维分层剖面。1–8 层，靠层间距拉开层次，不用透明度压暗 |
 
 未登记的形状只接受通用动作（`SHIFT_X` `PUSH` `GROW` `FOLD` 等）；组件动作挂到普通形状、或通用动作挂到组件上，都会在契约层被拒。
 
-`componentPrompt()` 末尾带选型速查：对比/构成优先 `PROPORTION`，进程/节点优先 `TIMELINE`，取舍/失衡优先 `BALANCE`；都表达不了才退回通用图元组合。
+`GLOBE` / `AXIS_3D` / `LAYER_3D` 是**三维组件**：只能出现在 `depth=3d` 的镜头，一镜最多一个，且镜内不得混排平面实体。这条门控在 `CreativeSceneSpec.validate()` 里硬校验——`CreativeSceneCompiler.compile(ShotPlan)` 拿不到 profile，不能靠 profile 判断能力。
+
+`componentPrompt()` 末尾带选型速查：对比/构成优先 `PROPORTION`，进程/节点优先 `TIMELINE`，取舍/失衡优先 `BALANCE`，地理分布优先 `GLOBE`、分项量级优先 `AXIS_3D`、多层构成优先 `LAYER_3D`（这三个只在 3d 镜头里出现）；都表达不了才退回通用图元组合。
 
 ## 候选队列
 

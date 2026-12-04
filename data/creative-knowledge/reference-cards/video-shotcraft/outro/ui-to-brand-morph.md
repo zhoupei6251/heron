@@ -4,8 +4,9 @@ name: ui-to-brand-morph
 适用: 品牌收尾/outro 前最后一拍；"你每天用的那个 UI 就是这个品牌"的视觉论证
 时长: A ~4.3s（130f）/ B ~5.6s（168f）
 能量: 中高（收尾点睛，一次完整变形讲完）
+runtime: none
+portability: direct
 ---
-
 ## 意图
 品牌收尾库里已有两条路：brand-ink-open 是开场描画压印、
 outro-group-photo-launch 是元素围拢合影（聚而不变）。本卡补第三条：

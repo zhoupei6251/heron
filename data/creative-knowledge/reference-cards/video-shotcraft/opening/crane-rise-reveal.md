@@ -5,8 +5,9 @@ name: crane-rise-reveal
 时长: 5.5s（165f：特写 hold 24f + 拉升 102f + 落定/余波/静止 39f）
 能量: 中高（持续单向运动，无冲击拍）
 标签: camera、data
+runtime: none
+portability: direct
 ---
-
 ## 意图
 开场定场库内已有 drone-dive-landing——从上帝视角砸进 hero 特写，
 "全局→焦点"。本卡是它的镜像："焦点→全局"——先怼在一行真实数据上

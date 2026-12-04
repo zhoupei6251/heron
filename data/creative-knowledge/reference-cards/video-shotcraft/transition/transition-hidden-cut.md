@@ -4,8 +4,9 @@ name: transition-hidden-cut
 适用: 两镜衔接处需要"无痕换景"或"仪式感开屏"时（技法卡，与 shot-transitions 三式同层选型）
 时长: n/a（技法卡；各式占用帧数见参数表，从相邻镜头预算里划）
 能量: n/a（技法卡，不占能量位）
+runtime: none
+portability: direct
 ---
-
 ## 意图
 与 shot-transitions A 式 flash-cut 同族：flash-cut 用一层白闪盖住硬切，
 这三式换了三种"障眼物"——扫过的前景卡片（A）、对撞的撞击帧（B）、

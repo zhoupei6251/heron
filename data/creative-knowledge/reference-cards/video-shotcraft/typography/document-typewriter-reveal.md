@@ -5,8 +5,9 @@ name: document-typewriter-reveal
 时长: 150f（约 5s，含 history-list-stack 尾段与标语 hold）
 能量: 低中（信息密度最高，节奏放稳让观众读字）
 标签: ui-entrance
+runtime: none
+portability: direct
 ---
-
 ## 意图
 观众会读清屏幕上每个字——这一镜的说服力全在"文档是真的"。打字机式写入把静态页面变成"正在被写出来的文档"，侧栏历史条目落入补上"持续产出"的时间纵深。
 

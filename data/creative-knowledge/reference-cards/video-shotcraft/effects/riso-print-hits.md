@@ -5,8 +5,9 @@ name: riso-print-hits
 时长: 4s（120f，单发）
 能量: 高
 标签: typography
+runtime: none
+portability: direct
 ---
-
 ## 意图
 RGB 色散故障闪（impact-feedback C 式的一部分）是荧光屏语言，与纸墨
 调性相克。这张卡给出印刷版平替：元素裂成两份单色 riso 印版（demo：荧光粉 × 蓝；

@@ -1,3 +1,9 @@
+---
+一句话: 1924 俄罗斯构成主义海报（罗德琴科 / 李西茨基）
+runtime: none
+portability: direct
+---
+
 # 22_constructivism · 1924 俄罗斯构成主义海报（罗德琴科 / 李西茨基）
 
 > 来源：迁移测试 B（只读 skill 的独立 agent 实做，2026-10-04）。场景代码由整合后移植到 `scripts/engine/scenes/22_constructivism.js`。

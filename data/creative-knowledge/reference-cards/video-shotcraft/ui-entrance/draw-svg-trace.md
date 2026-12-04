@@ -5,8 +5,9 @@ name: draw-svg-trace
 时长: 132f（预告 10f + 描边 40f + 闪黑交棒 16f + 下划线 18f + hold 40f，约 4.4s）
 能量: 中
 标签: typography
+runtime: none
+portability: direct
 ---
-
 ## 意图
 "画出来"是纸墨审美里最顺手的入场隐喻：元素不是飞进来也不是淡进来，
 而是被一支看不见的笔当场描出来。库内 wall-reveal-moves B 式已有整页

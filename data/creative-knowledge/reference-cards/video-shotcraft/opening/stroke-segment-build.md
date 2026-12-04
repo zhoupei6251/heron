@@ -5,8 +5,9 @@ name: stroke-segment-build
 时长: 165f（5.5s；揭晓 f105 后 hold 2s）
 能量: 低起中收（悬念型，落位帧是能量点）
 标签: typography
+runtime: none
+portability: direct
 ---
-
 ## 意图
 《异形》片头判例：标题不是被画出来的，是"显影"出来的——拆成离散
 笔画段乱序点亮，观众前 70% 时间只看到神秘碎段，最后几段落位的瞬间

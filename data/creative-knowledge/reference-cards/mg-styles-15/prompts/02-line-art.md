@@ -1,3 +1,9 @@
+---
+一句话: 线条动画 Line Art / Line Animation
+runtime: three-rAF
+portability: reference-only
+---
+
 # 线条动画 Line Art / Line Animation
 
 **原片**：ATELIER LINEA「一笔画 One Line」 · 1920×1080 · 30 fps · 10 秒 · AI 评审终评 7.64 / 10

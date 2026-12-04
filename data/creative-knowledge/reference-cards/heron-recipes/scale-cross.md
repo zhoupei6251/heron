@@ -5,8 +5,9 @@ name: scale-cross
 时长: 3 到 5 秒
 能量: 中高
 标签: heron-recipes, scale-cross, 尺度, 穿越, PUSH, PULL, FADE
+runtime: gsap
+portability: direct
 ---
-
 ## 意图
 同一个主体框里叠两层：宏观层越放越大直至淡出，微观层从超大缩回正常大小并淡入。两层的缩放在同一时刻交接，
 观众读到的是连续的「走进去」，而不是两张图切换。治「画面静止」。

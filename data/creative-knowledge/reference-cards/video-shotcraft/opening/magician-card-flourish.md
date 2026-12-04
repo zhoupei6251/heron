@@ -5,8 +5,9 @@ name: magician-card-flourish
 时长: 156f（闪光 0.3s + 飞行 1.6s + 定格/扫光/文案揭示 + hold 3.3s；全段 5.2s）
 能量: 高（一次性爆点，定格后即静）
 标签: ui-entrance、effects
+runtime: none
+portability: direct
 ---
-
 ## 意图
 魔术师甩牌：一道蓝色星芒闪过，卡片仿佛从光里被变出来——从画面
 中心极远处（视觉上一个小点）弹射而出，沿弧线极速自旋飞向镜头，

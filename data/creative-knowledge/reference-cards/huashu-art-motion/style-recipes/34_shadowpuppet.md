@@ -1,3 +1,9 @@
+---
+一句话: 中国皮影戏
+runtime: none
+portability: direct
+---
+
 # 34_shadowpuppet · 中国皮影戏
 
 > 来源：迁移测试 D（只读 skill 的独立 agent 实做，2026-10-04）。场景代码由整合后移植到 `scripts/engine/scenes/34_shadowpuppet.js`。

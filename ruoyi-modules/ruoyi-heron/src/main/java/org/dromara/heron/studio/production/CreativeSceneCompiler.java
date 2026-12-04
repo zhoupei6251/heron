@@ -23,7 +23,7 @@ final class CreativeSceneCompiler {
 
     record Compiled(String html, List<String> components) { }
     record TimedAction(Motion motion, String target, int startMs, int durationMs, int amount) { }
-    private record RuntimeScene(int durationMs, Light light, List<Entity> entities, List<TimedAction> actions) { }
+    private record RuntimeScene(int durationMs, String depth, Light light, List<Entity> entities, List<TimedAction> actions) { }
 
     static Compiled compile(ShotPlan shot) {
         var scene = shot.scene();
@@ -32,12 +32,18 @@ final class CreativeSceneCompiler {
                 shot.actions().get(action.event()).timeMs() - shot.startMs(), action.durationMs(), action.amount()))
             .sorted(java.util.Comparator.comparingInt(TimedAction::startMs)).toList();
         int durationMs = shot.endMs() - shot.startMs();
-        String input = JSON.writeValueAsString(new RuntimeScene(durationMs, scene.light(), scene.entities(), actions));
+        String input = JSON.writeValueAsString(new RuntimeScene(durationMs, scene.depth(), scene.light(),
+            scene.entities(), actions));
         String runtime;
         try {
             runtime = new ClassPathResource("director/creative-scene.js").getContentAsString(StandardCharsets.UTF_8);
         } catch (IOException e) {
             throw new HeronBusinessException(503, "creative_scene_io", "可执行场景组件未随应用打包", e);
+        }
+        // 三维实现只随三维镜头打包。二维镜头内联这 15K 用不到的代码，会把返工任务卡顶过
+        // 上下文上限（repairSourceLimit），「在上一版上定点修改」就退化成从零重画。
+        if (!"3d".equals(scene.depth())) {
+            runtime = runtime.replaceAll("(?s)\\n?[ \\t]*// #region 3d.*?// #endregion 3d", "");
         }
         String html = """
             <!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>Heron</title>

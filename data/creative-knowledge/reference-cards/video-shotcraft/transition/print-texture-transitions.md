@@ -4,8 +4,9 @@ name: print-texture-transitions
 适用: 换景接缝的纸墨审美款；与交棒三式/穿越式并列的第三族——"介质显影"型转场
 时长: 4–4.5s（洇开段 55–80f + 静止收尾 ≥30f）
 能量: 中（渐进显形，无冲击拍）
+runtime: none
+portability: direct
 ---
-
 ## 意图
 转场语言已有交棒（shot-transitions 三式）和穿越（transition-travel）
 ，都是空间/光学隐喻。本式开第三族：**介质隐喻**——新画面不是"到来"

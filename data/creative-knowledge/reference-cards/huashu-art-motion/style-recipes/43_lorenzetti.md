@@ -1,3 +1,9 @@
+---
+一句话: 安布罗焦·洛伦采蒂：可阅读的社会空间
+runtime: none
+portability: direct
+---
+
 # 43_lorenzetti · 安布罗焦·洛伦采蒂：可阅读的社会空间
 
 状态：研究配方＋单场景工程试作；2026-10-15建立并实做。已附`scenes/43_lorenzetti.js`，用`render.py --film style_studies --solo 43_lorenzetti --from 0 --to 6`运行；尚未通过画风忠实度或跨场景验证，不能借此升级为成熟画风。

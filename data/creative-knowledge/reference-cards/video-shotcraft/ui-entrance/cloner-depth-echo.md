@@ -4,8 +4,9 @@ name: cloner-depth-echo
 适用: "多副本/多租户/规模感/批量处理"卖点；一镜讲完"一个=很多"
 时长: 138f（约 4.6s）
 能量: 中（陈列-收束型）
+runtime: none
+portability: direct
 ---
-
 ## 意图
 Spline/C4D Cloner 语汇的 UI 翻译：一张主卡"啪"地复印出 7 个克隆体
 沿 Z 轴向后等距排开（间隔 250px、透明度 100%→28% 递减、越远越只剩轮廓），

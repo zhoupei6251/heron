@@ -5,8 +5,9 @@ name: icon-performance-moves
 时长: 156f（5.2s）
 能量: 蓄势引入
 标签: interaction
+runtime: none
+portability: direct
 ---
-
 ## 意图
 库内图标动画品类首批入库：icon 是镜头怼着拍的表演者，不是 UI 角落的
 微交互。attention-bounce 是 macOS Dock 语汇——Dock 里的 video-shotcraft

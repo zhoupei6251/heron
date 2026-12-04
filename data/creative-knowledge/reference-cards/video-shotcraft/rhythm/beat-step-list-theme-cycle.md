@@ -5,8 +5,9 @@ name: beat-step-list-theme-cycle
 时长: 铺垫 30f + 每拍 18f × 拍数 + 收尾 hold；4 拍约 4.7s（demo 140f）
 能量: 高（0.6s 一拍三通道齐跳，密度型高能）
 标签: typography
+runtime: none
+portability: direct
 ---
-
 ## 意图
 换一次主题色是功能演示；0.6 秒换一次、连换三次、每次"选中行+胶囊色
 +全场底色"三件事同帧齐跳——就成了节拍器。用最便宜的变量切换做出

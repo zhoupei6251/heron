@@ -5,8 +5,9 @@ name: trailer-grammar-moves
 时长: A ~4.7s（140f）
 能量: A 高
 标签: opening、transition
+runtime: none
+portability: direct
 ---
-
 ## 意图
 库内节奏卡各管一段：beat-cut 管切点排布、rhythm-interrupt 管打断。
 本卡管**预告片的结构性时刻**——不是某个

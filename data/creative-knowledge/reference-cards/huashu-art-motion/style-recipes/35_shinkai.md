@@ -1,3 +1,9 @@
+---
+一句话: 2016 新海诚光影
+runtime: none
+portability: direct
+---
+
 # 35_shinkai · 2016 新海诚光影
 
 > 来源：迁移测试 D（只读 skill 的独立 agent 实做，2026-10-04）。场景代码由整合后移植到 `scripts/engine/scenes/35_shinkai.js`。

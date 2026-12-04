@@ -3,6 +3,7 @@
   "version": 1,
   "bizLine": "data_board",
   "visualMode": "2d",
+  "renderMode": "canvas2d",
   "themeTone": "dark",
   "canvas": { "width": 1920, "height": 1080 },
   "fonts": ["Noto Sans SC"],

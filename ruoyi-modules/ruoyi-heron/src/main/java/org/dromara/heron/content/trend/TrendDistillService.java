@@ -82,7 +82,7 @@ public class TrendDistillService {
             --fs-title/--fs-title-sm/--fs-data/--fs-body/--fs-label 字号层级；--pad-frame 边距；
             环境层与动效时长令牌）。竖屏 1080×1920 画布：正文 ≥32px、标签 ≥24px。
             不定义 --accent（运行时注入）。只写 CSS，不写注释超过 120 字。
-            profile.json：{"profileId":"%s","version":1,"bizLine":"(最匹配的内容线，从 news_explainer/data_board/trend_insight/knowledge_explainer 选)","visualMode":"2d","themeTone":"...","canvas":{"width":1080,"height":1920},"fonts":["Noto Sans SC"],"accentDefault":"#六位hex","motionDiscipline":{"maxStillSec":2.5,"endStableFrames":30,"maxFlashPerShot":1},"caption":"caption.css","skeletonRules":"skeleton-rules.json","creativeVoice":"这套视觉语言的定位，≤60字"}
+            profile.json：{"profileId":"%s","version":1,"bizLine":"(最匹配的内容线，从 news_explainer/data_board/trend_insight/knowledge_explainer 选)","visualMode":"2d","renderMode":"canvas2d","themeTone":"...","canvas":{"width":1080,"height":1920},"fonts":["Noto Sans SC"],"accentDefault":"#六位hex","motionDiscipline":{"maxStillSec":2.5,"endStableFrames":30,"maxFlashPerShot":1},"caption":"caption.css","skeletonRules":"skeleton-rules.json","creativeVoice":"这套视觉语言的定位，≤60字"}
             skeleton-rules.json：{"schemaVersion":"skeleton-rules/1","canvas":{"width":1080,"height":1920},"safePaddingPx":84,"subtitleBandY":{"minY":1280,"maxY":1660},"bottomBarReserveY":1660,"aigcBadge":{"required":true,"corner":"top-right","minFontPx":20},"minReadableFontPx":{"headline":56,"body":32,"label":24},"keepsMovingRequired":true,"forbidHardcodedHex":true,"forbidExternalUrls":true,"maxConsecutiveSameComposition":1}
 
             只输出一个 JSON 对象：{"tokensCss":"完整 CSS 文件内容","profileJson":{...},"skeletonRules":{...},"distillNote":"从技法卡吸收了什么，≤120字"}

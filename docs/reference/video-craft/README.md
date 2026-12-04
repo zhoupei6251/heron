@@ -42,7 +42,7 @@
 | `hyperframes-creative/references/storyboard-recipe.md` | 分镜 HTML 页面做法 | 与 Heron 自有分镜产物不同源 |
 | `hyperframes/references/intent-interview.md`、`pitch-round.md` | 需求访谈与提案流程 | 属于人机交互流程，非创作知识 |
 | `media-use/audio/references/tts.md`、`transcribe.md` | 语音合成与转录接入 | Heron 已用自有 TTS 链路 |
-| `hyperframes-animation/adapters/three.md`、`lottie.md`、`typegpu.md` 等 | 非 GSAP 运行时适配 | Heron 固定 GSAP，其余不引入 |
+| `hyperframes-animation/adapters/three.md`、`lottie.md`、`typegpu.md` 等 | 非 Canvas 运行时适配 | Heron 固定 Canvas 2D（含手写透视投影），WebGL / Lottie / WAAPI 均不引入 |
 
 ## 13 套现成视觉预设
 

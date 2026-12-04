@@ -1,3 +1,9 @@
+---
+一句话: 1993 早期光线追踪 CGI
+runtime: none
+portability: direct
+---
+
 # 15_raytrace · 1993 早期光线追踪 CGI
 
 不用 3D 引擎，靠 2D Canvas 的「着色约定」假装是渲染器出图。

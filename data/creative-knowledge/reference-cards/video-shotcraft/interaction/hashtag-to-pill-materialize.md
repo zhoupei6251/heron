@@ -5,8 +5,9 @@ name: hashtag-to-pill-materialize
 时长: 120f（4s）——打字 ~40f + 硬切胶囊 hold ~18f + 缩移 ~14f + 硬切揭示后静置 ~1.2s（原片 18–21.5s）
 能量: 中（干脆利落，靠硬切给劲，不靠弹跳）
 标签: typography
+runtime: none
+portability: direct
 ---
-
 ## 意图
 文字变实体的常规做法是渐变/morph/展开，原片帧级拆解证明 Bear 反着
 来：**实体化是 1 帧硬切**——上一帧还是文字+光标，下一帧就是完整

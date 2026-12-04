@@ -5,8 +5,9 @@ name: sweep
 时长: 默认 1.0 秒
 能量: 中低
 标签: heron-kit, sweep, 扫光, 高亮
+runtime: gsap
+portability: direct
 ---
-
 ## 意图
 用一条光「读」过主体：光带从左到右平滑走一趧，透明度按正弦起伏，进入和离开都不突兀。
 

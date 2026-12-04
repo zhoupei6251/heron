@@ -4,8 +4,9 @@ name: wall-reveal-moves
 适用: 功能墙/卡片墙/整页界面的整体亮相；内容已在原位、要"显形"而非"涌入"的段落
 时长: 单式约 5s（A 150f / B 150f @30fps，含建立 hold 与静止收尾）
 能量: 中
+runtime: none
+portability: direct
 ---
-
 ## 意图
 "一墙内容怎么出场"库内此前只有 deck-deal-flyin 一个答案——高能量、位移型、
 "东西涌进来"。但不是每面墙都该涌：品牌段要庄重、

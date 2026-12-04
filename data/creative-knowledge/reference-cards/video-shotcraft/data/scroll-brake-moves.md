@@ -5,8 +5,9 @@ name: scroll-brake-moves
 时长: A 4–5s / B 5s
 能量: 高开中收（速度对比型）
 标签: rhythm
+runtime: none
+portability: direct
 ---
-
 ## 意图
 Linear changelog 视频语法：一整年的更新日志作为长卷高速掠过
 （糊成色带），指数减速精准急刹停在本次发布那条上，该条抬升离面

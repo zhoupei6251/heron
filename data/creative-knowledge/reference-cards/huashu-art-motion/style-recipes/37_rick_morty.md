@@ -1,3 +1,9 @@
+---
+一句话: Rick & Morty扁平描边卡通
+runtime: none
+portability: direct
+---
+
 # 37_rick_morty · Rick & Morty扁平描边卡通
 
 镜头表使用代码角色时写`画风：37_rick_morty Rick & Morty式平面卡通`和`角色：原创语义SVG角色`，以启用角色检查的窄例外；y4仍需帧库。

@@ -4,8 +4,9 @@ name: bottom-push-stack-wipe
 适用: 多章节产品片的换章骨架（每章一个卖点一种底色）；需要"翻页节奏感"贯穿全片的段落切换
 时长: demo 三连推 170f（~5.7s）；单次推入 26f + 章内 hold ~1.2s
 能量: 中
+runtime: none
+portability: direct
 ---
-
 ## 意图
 wipe-transitions 是一条边界扫过、新旧页都不动；page-turn 是旧页对开门
 裂开滑出。本卡是第三种物性：**新章把旧章顶出去**——两屏刚性接触、同速

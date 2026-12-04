@@ -4,8 +4,9 @@ name: segmented-thumb-hero
 适用: "模式切换/二选一"功能的宣告镜头（demo 的 video-shotcraft Prompt→Film、Chat→Agent 式）；一个 UI 微交互撑一整镜的特写拍法
 时长: ~3.5s（demo 110f：浮入 18f + 光标 24f + 点击 + 滑动 8f + 图标弹出 + hold）
 能量: 中（微交互特写，精致不轰）
+runtime: none
+portability: direct
 ---
-
 ## 意图
 产品切到新模式，通常拍法是整个界面换掉。本卡反着来：把 segmented
 control 放大到 1080px 宽拍特写，**thumb 那 8 帧位移本身就是叙事**——

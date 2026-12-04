@@ -1,3 +1,9 @@
+---
+一句话: 1884 修拉《大碗岛的星期天下午》（点彩：视觉混色渲染器）
+runtime: none
+portability: direct
+---
+
 # 29_seurat · 1884 修拉《大碗岛的星期天下午》（点彩：视觉混色渲染器）
 
 > 来源：迁移测试 C（只读 skill 的独立 agent 实做，2026-10-04）。场景代码由整合后移植到 `scripts/engine/scenes/29_seurat.js`。

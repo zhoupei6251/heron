@@ -1,3 +1,9 @@
+---
+一句话: 等轴 2.5D Isometric / 2.5D
+runtime: three-rAF
+portability: reference-only
+---
+
 # 等轴 2.5D Isometric / 2.5D
 
 **原片**：ISOPOLIS「让城市自己生长」 · 1920×1080 · 30 fps · 10 秒 · AI 评审终评 8.00 / 10

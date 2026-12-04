@@ -1,3 +1,9 @@
+---
+一句话: 形变动画 Morphing / Shape Morph
+runtime: three-rAF
+portability: reference-only
+---
+
 # 形变动画 Morphing / Shape Morph
 
 **原片**：一形万象 One Shape, Every Story · 1920×1080 · 30 fps · 10 秒 · AI 评审终评 7.64 / 10

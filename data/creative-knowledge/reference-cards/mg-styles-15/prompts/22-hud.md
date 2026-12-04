@@ -1,3 +1,9 @@
+---
+一句话: 赛博朋克 HUD / FUI Cyberpunk HUD / FUI (Fictional UI)
+runtime: three-rAF
+portability: reference-only
+---
+
 # 赛博朋克 HUD / FUI Cyberpunk HUD / FUI (Fictional UI)
 
 **原片**：隼眼-9 · 目标锁定 KESTREL-9 TARGET ACQUIRED · 1920×1080 · 30 fps · 10 秒 · AI 评审终评 7.93 / 10

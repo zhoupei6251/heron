@@ -5,8 +5,9 @@ name: brand-ink-open
 时长: 约 2.8s（83f）
 能量: 低（起步位，为后续镜头留爬升空间）
 标签: typography
+runtime: none
+portability: direct
 ---
-
 ## 意图
 第一拍先给品牌记忆点：观众在任何产品画面出现之前，先看清并记住名字。安静、纸墨质感、有一个完整的静止时刻。
 

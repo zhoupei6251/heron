@@ -1,3 +1,9 @@
+---
+一句话: 克里姆特金色时期（1907）
+runtime: none
+portability: direct
+---
+
 # 18_klimt · 克里姆特金色时期（1907）
 
 > 来源：迁移测试 A（只读 skill 的独立 agent 实做，2026-10-04）。场景代码由整合后移植到 `scripts/engine/scenes/18_klimt.js`。

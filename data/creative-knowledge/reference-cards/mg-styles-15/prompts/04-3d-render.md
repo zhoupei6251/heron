@@ -1,3 +1,9 @@
+---
+一句话: 3D 渲染系（C4D/Blender 质感） 3D Render / CGI Motion Design
+runtime: three-rAF
+portability: reference-only
+---
+
 # 3D 渲染系（C4D/Blender 质感） 3D Render / CGI Motion Design
 
 **原片**：soft.「Soft Landing 柔软着陆」 · 1920×1080 · 24 fps · 10 秒 · AI 评审终评 7.71 / 10

@@ -4,8 +4,9 @@ name: circle-match-iris
 适用: 前景有圆形元素（头像/图标/圆钮）、后景有圆形主体（donut 图/圆环进度）的接缝；转场技法卡
 时长: 5.5s / 165f（入场+定睛 40f + 蓄力 7f + 接圆开圈 37f + sweep 58f + 静止 47f）
 能量: 中高
+runtime: none
+portability: direct
 ---
-
 ## 意图
 普通 iris 光圈（词汇表原条目）从任意点开圈，观众只读到"换页了"。
 本卡把它和 match-cut 焊死：光圈必须从前景一个**真实圆形元素**的圆心

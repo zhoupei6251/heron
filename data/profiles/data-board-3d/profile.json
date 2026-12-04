@@ -3,6 +3,7 @@
   "version": 1,
   "bizLine": "data_board",
   "visualMode": "3d",
+  "renderMode": "canvas3d",
   "themeTone": "dark",
   "canvas": { "width": 1080, "height": 1920 },
   "fonts": ["Noto Sans SC"],
@@ -10,5 +11,5 @@
   "motionDiscipline": { "maxStillSec": 3.0, "endStableFrames": 30, "maxFlashPerShot": 1 },
   "caption": "caption.css",
   "skeletonRules": "skeleton-rules.json",
-  "creativeVoice": "三维地理数据叙事，仅 geo 形态开启；镜头空间推进配合 2D 数据叠层"
+  "creativeVoice": "三维空间数据叙事：地球、柱阵、分层剖面三种母题；三维镜不叠平面图形，标注交给 DOM 字幕层"
 }

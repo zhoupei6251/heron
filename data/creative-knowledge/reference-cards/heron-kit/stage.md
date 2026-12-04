@@ -5,8 +5,9 @@ name: stage
 时长: 与镜头同长
 能量: 中
 标签: heron-kit, stage, 主体, 安全区, 分层
+runtime: gsap
+portability: direct
 ---
-
 ## 意图
 把「主体横或竖至少占画面一半、不压字幕带」变成构造保证，而不是靠模型自觉。
 货架里所有器件都结合它来用：先 `k.subject()` 得到主体容器，再把本镜独有的图形画进去。

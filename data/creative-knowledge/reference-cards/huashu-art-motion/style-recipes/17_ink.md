@@ -1,3 +1,9 @@
+---
+一句话: 中国水墨写意（八大山人／齐白石）
+runtime: none
+portability: direct
+---
+
 # 17_ink · 中国水墨写意（八大山人／齐白石）
 
 > 来源：迁移测试 A（只读 skill 的独立 agent 实做，2026-10-04）。场景代码由整合后移植到 `scripts/engine/scenes/17_ink.js`。

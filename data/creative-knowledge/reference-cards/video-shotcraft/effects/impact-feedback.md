@@ -4,8 +4,9 @@ name: impact-feedback
 适用: 元素落位/撞击的"命中一瞬"——给砸入、撞停加游戏级手感；按强度阶梯选式
 时长: n/a（元素级技法，寄生在落位动作上；各式占用帧数见参数表）
 能量: 高（瞬时冲击）
+runtime: none
+portability: direct
 ---
-
 ## 意图
 元素砸到位却没有"砸到了"的一瞬，落位读作 PPT 飞入。游戏 juice
 （Vlambeer screenshake 理论）与动漫演出 impact frames 给了同一答案：

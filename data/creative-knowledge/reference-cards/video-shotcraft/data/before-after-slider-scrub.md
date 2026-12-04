@@ -5,8 +5,9 @@ name: before-after-slider-scrub
 时长: 4–5s
 能量: 中（快甩是打击点，慢扫是阅读期）
 标签: interaction
+runtime: none
+portability: direct
 ---
-
 ## 意图
 AI 图像产品发布片的标准对比语法：同一画面"处理前"（低对比灰蒙）
 与"处理后"（清晰版）叠放，带圆手柄的竖分割杆先从左端猛甩到 70%

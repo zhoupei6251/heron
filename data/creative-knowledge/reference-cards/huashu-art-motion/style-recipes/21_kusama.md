@@ -1,3 +1,9 @@
+---
+一句话: 草间弥生无限波点
+runtime: none
+portability: direct
+---
+
 # 21_kusama · 草间弥生无限波点
 
 > 来源：迁移测试 A（只读 skill 的独立 agent 实做，2026-10-04）。场景代码由整合后移植到 `scripts/engine/scenes/21_kusama.js`。

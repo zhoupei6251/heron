@@ -5,8 +5,9 @@ name: beat-cut-moves
 时长: 全程 140f ≈4.7s（活素材 30f + 三闪 + hold 70f）
 能量: 高
 标签: transition
+runtime: none
+portability: direct
 ---
-
 ## 意图
 库内节奏词汇一直只管"一条运动内"的速率（speed-ramp-freeze 是同一条 take
 里定格再解冻）和"落定后停多久"（R 系呼吸判例），没有词管**多镜之间切点

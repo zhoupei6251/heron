@@ -5,8 +5,9 @@ name: letterspace-materialize
 时长: 静置 ~15f + 描画 ~50f + 终态静置 ≥30f；全段 3–4s
 能量: 低（静谧仪式感，一次呼吸完成）
 标签: typography、outro
+runtime: none
+portability: direct
 ---
-
 ## 意图
 字标不是淡入也不是打字机，而是"结晶"：全部字母的笔画同时
 开始连续生长，像一只看不见的手同时写所有字母，同一瞬间齐收

@@ -1,3 +1,9 @@
+---
+一句话: 1931 达利超现实主义（《记忆的永恒》）
+runtime: none
+portability: direct
+---
+
 # 23_dali · 1931 达利超现实主义（《记忆的永恒》）
 
 > 来源：迁移测试 B（只读 skill 的独立 agent 实做，2026-10-04）。场景代码由整合后移植到 `scripts/engine/scenes/23_dali.js`。

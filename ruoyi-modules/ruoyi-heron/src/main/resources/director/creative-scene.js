@@ -55,7 +55,7 @@
 
     function at(target, ms) {
         var pose = { x: 0, y: 0, scale: 1, grow: 1, rotate: 0, alpha: 1, flip: 1,
-            reveal: 1, travel: 0, spread: 1, copies: 0, glow: 0, fold: 0 };
+            reveal: 1, travel: 0, spread: 1, copies: 0, glow: 0, fold: 0, focus: 0 };
         for (var i = 0; i < spec.actions.length; i++) {
             var action = spec.actions[i];
             if (action.target !== target) {
@@ -88,6 +88,16 @@
                     pose.x += Math.sin(tau * t) * width * amount * 0.16;
                     pose.y += (1 - Math.cos(tau * t)) * height * amount * 0.08;
                     break;
+                // 3D 组件专属动作：姿态通道与 2D 共用，渲染侧按形状解释。
+                case 'SPIN': pose.rotate += tau * p; break;
+                case 'ZOOM': pose.scale *= 1 + p * 0.6; break;
+                case 'LIGHT_POINT': pose.glow = Math.max(pose.glow, t); break;
+                case 'EXTEND': pose.grow *= 1 + p * 0.7; break;
+                case 'TILT_3D': pose.rotate += Math.PI * 0.22 * p; break;
+                case 'COMPARE': pose.glow = Math.max(pose.glow, Math.sin(Math.PI * t) * amount); break;
+                case 'EXPLODE': pose.spread = Math.max(pose.spread, 1 + p * 2.4); break;
+                case 'ASSEMBLE': pose.spread = 1 + amount * (1 - t) * 2.4; break;
+                case 'FOCUS_LAYER': pose.focus = Math.max(pose.focus, t); break;
             }
         }
         if (target === 'camera' && ambientPush) {
@@ -415,6 +425,12 @@
         ctx.strokeStyle = highlight;
         ctx.lineCap = 'round';
         switch (entity.shape) {
+            // 三维组件由 draw3D 统一投影与排序，不进平面图元分支；
+            // 这三个 case 是给「每个形状都有绘制分支」的守护测试留的锚点。
+            case 'GLOBE':
+            case 'AXIS_3D':
+            case 'LAYER_3D':
+                break;
             case 'BALANCE':
                 drawBalance(w, h, color, fill, highlight, balanceAt(entity, ms));
                 break;
@@ -612,8 +628,354 @@
         }
     }
 
+    // #region 3d
+    // ── 三维投影 ─────────────────────────────────────────────────────────────
+    // 不引 WebGL：确定性渲染按时刻 seek 冷 worker，rAF 驱动的渲染器与帧捕获脱节。
+    // 这里只有纯函数：给定时刻 → 姿态 → 投影 → 按深度排序绘制，重复 seek 结果一致。
+
+    /** 世界坐标 → 屏幕。ox/oy 是实体在画布上的中心；返回 null 表示落在相机后方。 */
+    function project(p, cam, ox, oy) {
+        var x = p[0] - cam.tx, y = p[1] - cam.ty, z = p[2] - cam.tz;
+        var cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw);
+        var rx = x * cy - z * sy;
+        var rz = x * sy + z * cy;
+        var cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
+        var ry = y * cp - rz * sp;
+        var rz2 = y * sp + rz * cp;
+        var depth = rz2 + cam.dist;
+        if (depth <= 0.05) {
+            return null;
+        }
+        var k = cam.fov * Math.min(width, height) / depth;
+        return { x: ox + rx * k, y: oy - ry * k, s: k, depth: depth };
+    }
+
+    /** 3D 相机：与 2D 仿射相机分开算，ORBIT 在 3D 里是绕轴自转而不是绕圈漂移。 */
+    function camera3D(ms) {
+        var base = spec.camera3d || {};
+        var cam = {
+            yaw: (base.yaw || 45) * Math.PI / 180,
+            pitch: (base.pitch || 12) * Math.PI / 180,
+            dist: base.dist || 3.2,
+            fov: base.fov || 1,
+            tx: 0, ty: 0, tz: 0, roll: 0
+        };
+        var push = 0, pull = 0, shiftX = 0, shiftY = 0, orbit = 0, roll = 0;
+        for (var i = 0; i < spec.actions.length; i++) {
+            var action = spec.actions[i];
+            if (action.target !== 'camera') {
+                continue;
+            }
+            var t = smooth(progress(action, ms));
+            var amount = action.amount / 100;
+            switch (action.motion) {
+                case 'PUSH': push += amount * t; break;
+                case 'PULL': pull += amount * (1 - t); break;
+                case 'SHIFT_X': shiftX += amount * t; break;
+                case 'SHIFT_Y': shiftY += amount * t; break;
+                case 'ORBIT': orbit += tau * amount * t; break;
+                case 'ROTATE': roll += Math.PI / 12 * amount * t; break;
+                case 'PULSE': cam.fov *= 1 + Math.sin(Math.PI * t) * amount * 0.08; break;
+            }
+        }
+        cam.yaw += orbit;
+        cam.dist = Math.max(1.5, cam.dist * (1 - push * 0.45 + pull * 0.45));
+        cam.tx = shiftX * 1.6;
+        cam.ty = shiftY * 1.2;
+        cam.roll = roll;
+        // 没有运镜时给一条全程缓慢推近：任何取样区间都必须有可见变化。
+        if (push === 0 && pull === 0 && orbit === 0) {
+            cam.dist *= 1 - 0.06 * Math.min(1, ms / spec.durationMs);
+        }
+        return cam;
+    }
+
+    function spherePoint(lat, lon, r) {
+        var phi = lat * Math.PI / 180;
+        var theta = lon * Math.PI / 180;
+        return [r * Math.cos(phi) * Math.cos(theta), r * Math.sin(phi), r * Math.cos(phi) * Math.sin(theta)];
+    }
+
+    /** 球面：经纬网格 + 数据点。不画大陆——没有真轮廓的假大陆会把球读成塑料球。 */
+    function collectGlobe(entity, pose, cam, ox, oy, radius, items) {
+        var globe = entity.globe || {};
+        var points = globe.points || [];
+        var spin = pose.rotate * 180 / Math.PI - pose.travel * 360;
+        var r = radius * 3.2 / Math.min(width, height) * Math.max(0.4, pose.scale);
+        var lineColor = mix(tones.ACCENT, ink, 0.35);
+
+        function put(lat, lon) {
+            var q = project(spherePoint(lat, lon + spin, r), cam, ox, oy);
+            if (!q) {
+                return null;
+            }
+            q.back = q.depth > cam.dist;
+            return q;
+        }
+
+        function segment(a, b, alpha, width2) {
+            if (!a || !b) {
+                return;
+            }
+            var depth = (a.depth + b.depth) * 0.5;
+            items.push({ depth: depth, paint: function () {
+                ctx.save();
+                ctx.globalAlpha = alpha * (a.back ? 0.16 : 0.62);
+                ctx.strokeStyle = lineColor;
+                ctx.lineWidth = width2;
+                ctx.beginPath();
+                ctx.moveTo(a.x, a.y);
+                ctx.lineTo(b.x, b.y);
+                ctx.stroke();
+                ctx.restore();
+            }});
+        }
+
+        for (var lon = 0; lon < 360; lon += 30) {
+            var prev = null;
+            for (var lat = -90; lat <= 90; lat += 15) {
+                var cur = put(lat, lon);
+                segment(prev, cur, 1, 1.4);
+                prev = cur;
+            }
+        }
+        for (var lat2 = -60; lat2 <= 60; lat2 += 30) {
+            var prev2 = null;
+            for (var lon2 = 0; lon2 <= 360; lon2 += 15) {
+                var cur2 = put(lat2, lon2);
+                segment(prev2, cur2, 1, 1.4);
+                prev2 = cur2;
+            }
+        }
+
+        var spark = pose.glow;
+        for (var i = 0; i < points.length && i < 24; i++) {
+            var q = put(points[i].lat, points[i].lon);
+            if (!q) {
+                continue;
+            }
+            var hot = Math.min(1, points[i].value / 100 + spark * (i === 0 ? 1 : 0));
+            var dot = Math.max(3, q.s * 0.012) * (q.back ? 0.6 : 1);
+            items.push({ depth: q.depth, paint: (function (q, hot, dot) {
+                return function () {
+                    ctx.save();
+                    ctx.globalAlpha = q.back ? 0.3 : 0.45 + hot * 0.55;
+                    ctx.fillStyle = hot > 0.55 ? mix(tones.ACCENT, '#ffffff', 0.4 + hot * 0.3) : tones.ACCENT;
+                    ctx.shadowColor = tones.GLOW;
+                    ctx.shadowBlur = hot * 26;
+                    ctx.beginPath();
+                    ctx.arc(q.x, q.y, dot, 0, tau);
+                    ctx.fill();
+                    ctx.restore();
+                };
+            })(q, hot, dot)});
+        }
+    }
+
+    /** 等轴测柱阵：每柱三个可见面，顶最亮、正面中、侧面暗。 */
+    function collectAxis(entity, pose, cam, ox, oy, radius, items) {
+        var axis = entity.axis || {};
+        var values = axis.values || [];
+        var max = Math.max(1, axis.max || 100);
+        var count = Math.min(values.length, 24);
+        if (count === 0) {
+            return;
+        }
+        // TILT_3D 只微调这一组柱阵的视角，不改变镜头的公共相机。
+        var localCam = { yaw: cam.yaw + pose.rotate, pitch: cam.pitch, dist: cam.dist,
+            fov: cam.fov, tx: cam.tx, ty: cam.ty, tz: cam.tz };
+        // 像素尺寸先换算成世界单位：投影会把世界坐标乘 k≈min(w,h)/dist，直接拿像素当世界会出画。
+        var unit = 3.2 / Math.min(width, height);
+        var step = radius * 2 / count * unit;
+        var half = step * 0.3;
+        var deep = half * 0.9;
+        var baseY = -radius * 0.55 * unit;
+        var tall = radius * 1.5 * pose.grow * unit;
+        for (var i = 0; i < count; i++) {
+            var x = -radius * unit + step * (i + 0.5);
+            var h = Math.max(0.04, values[i] / max) * tall;
+            var near = [
+                [x - half, baseY, deep], [x + half, baseY, deep],
+                [x + half, baseY + h, deep], [x - half, baseY + h, deep]
+            ];
+            var far = [
+                [x - half, baseY, -deep], [x + half, baseY, -deep],
+                [x + half, baseY + h, -deep], [x - half, baseY + h, -deep]
+            ];
+            var top = [
+                [x - half, baseY + h, -deep], [x + half, baseY + h, -deep],
+                [x + half, baseY + h, deep], [x - half, baseY + h, deep]
+            ];
+            var pn = [], pf = [], pt = [], depthSum = 0, ok = true;
+            for (var j = 0; j < 4; j++) {
+                pn.push(project(near[j], localCam, ox, oy));
+                pf.push(project(far[j], localCam, ox, oy));
+                pt.push(project(top[j], localCam, ox, oy));
+                if (!pn[j] || !pf[j] || !pt[j]) {
+                    ok = false;
+                }
+                depthSum += pn[j] ? pn[j].depth : 0;
+            }
+            if (!ok) {
+                continue;
+            }
+            var depth = depthSum / 4;
+            items.push({ depth: depth, paint: (function (pn, pf, pt, depth) {
+                return function () {
+                    ctx.save();
+                    ctx.globalAlpha = 1;
+                    ctx.strokeStyle = mix(tones.ACCENT, ink, 0.55);
+                    ctx.lineWidth = 1.2;
+                    var faces = [
+                        { pts: pt, color: mix(tones.ACCENT, '#ffffff', 0.36) },
+                        { pts: [pf[0], pf[1], pn[1], pn[0]], color: mix(tones.ACCENT, ink, 0.18) },
+                        { pts: [pf[1], pf[2], pn[2], pn[1]], color: mix(tones.ACCENT, ink, 0.52) }
+                    ];
+                    for (var f = 0; f < faces.length; f++) {
+                        ctx.fillStyle = faces[f].color;
+                        ctx.beginPath();
+                        ctx.moveTo(faces[f].pts[0].x, faces[f].pts[0].y);
+                        for (var q = 1; q < 4; q++) {
+                            ctx.lineTo(faces[f].pts[q].x, faces[f].pts[q].y);
+                        }
+                        ctx.closePath();
+                        ctx.fill();
+                        ctx.stroke();
+                    }
+                    ctx.restore();
+                };
+            })(pn, pf, pt, depth)});
+        }
+    }
+
+    /** 分层剖面：每层一块薄板，EXPLODE 用间距拉开，不用透明度。 */
+    function collectLayer(entity, pose, cam, ox, oy, radius, items) {
+        var layer = entity.layer || {};
+        var weights = layer.weights || [];
+        var n = Math.min(weights.length, 8);
+        if (n === 0) {
+            return;
+        }
+        var total = 0;
+        for (var i = 0; i < n; i++) {
+            total += Math.max(1, weights[i]);
+        }
+        // 同 AXIS_3D：先换成世界单位，否则投影后整叠板子会飞出画面。
+        var unit = 3.2 / Math.min(width, height);
+        var gapBase = radius * 0.22 * (1 + pose.spread * 1.8) * unit;
+        var slabW = radius * 1.35 * unit;
+        var slabD = radius * 0.62 * unit;
+        for (var k = 0; k < n; k++) {
+            var share = Math.max(1, weights[k]) / total;
+            var thick = radius * 0.12 * (0.5 + share * n * 0.5) * unit;
+            var lift = (k - (n - 1) / 2) * gapBase;
+            var target = Math.round((1 - pose.focus) * (n - 1));
+            var focus = pose.focus > 0.02 && Math.abs(k - target) >= 0.6 ? 0.55 : 1;
+            var top = [
+                [-slabW * 0.5, lift + thick * 0.5, -slabD * 0.5],
+                [slabW * 0.5, lift + thick * 0.5, -slabD * 0.5],
+                [slabW * 0.5, lift + thick * 0.5, slabD * 0.5],
+                [-slabW * 0.5, lift + thick * 0.5, slabD * 0.5]
+            ];
+            var low = [
+                [-slabW * 0.5, lift - thick * 0.5, -slabD * 0.5],
+                [slabW * 0.5, lift - thick * 0.5, -slabD * 0.5],
+                [slabW * 0.5, lift - thick * 0.5, slabD * 0.5],
+                [-slabW * 0.5, lift - thick * 0.5, slabD * 0.5]
+            ];
+            var pt = [], pb = [], depthSum = 0, ok = true;
+            for (var j = 0; j < 4; j++) {
+                pt.push(project(top[j], cam, ox, oy));
+                pb.push(project(low[j], cam, ox, oy));
+                if (!pt[j] || !pb[j]) {
+                    ok = false;
+                }
+                depthSum += pt[j] ? pt[j].depth : 0;
+            }
+            if (!ok) {
+                continue;
+            }
+            items.push({ depth: depthSum / 4, paint: (function (pt, pb, focus) {
+                return function () {
+                    ctx.save();
+                    ctx.globalAlpha = 1;
+                    ctx.strokeStyle = mix(tones.ACCENT, ink, 0.5);
+                    ctx.lineWidth = 1.2;
+                    ctx.fillStyle = mix(tones.ACCENT, ink, 0.18 + (1 - focus) * 0.3);
+                    ctx.beginPath();
+                    ctx.moveTo(pt[0].x, pt[0].y);
+                    for (var q = 1; q < 4; q++) {
+                        ctx.lineTo(pt[q].x, pt[q].y);
+                    }
+                    ctx.closePath();
+                    ctx.fill();
+                    ctx.stroke();
+                    ctx.fillStyle = mix(tones.ACCENT, ink, 0.46 + (1 - focus) * 0.3);
+                    ctx.beginPath();
+                    ctx.moveTo(pb[3].x, pb[3].y);
+                    ctx.lineTo(pb[2].x, pb[2].y);
+                    ctx.lineTo(pt[2].x, pt[2].y);
+                    ctx.lineTo(pt[3].x, pt[3].y);
+                    ctx.closePath();
+                    ctx.fill();
+                    ctx.stroke();
+                    ctx.fillStyle = mix(tones.ACCENT, '#ffffff', 0.22 * focus);
+                    ctx.beginPath();
+                    ctx.moveTo(pt[0].x, pt[0].y);
+                    for (var r2 = 1; r2 < 4; r2++) {
+                        ctx.lineTo(pt[r2].x, pt[r2].y);
+                    }
+                    ctx.closePath();
+                    ctx.fill();
+                    ctx.restore();
+                };
+            })(pt, pb, focus)});
+        }
+    }
+
+    function draw3D(ms) {
+        var cam = camera3D(ms);
+        var items = [];
+        for (var i = 0; i < spec.entities.length; i++) {
+            var entity = spec.entities[i];
+            var pose = at(entity.id, ms);
+            var w = width * entity.width / 100;
+            var h = height * entity.height / 100;
+            var ox = width * entity.x / 100 + pose.x;
+            var oy = height * entity.y / 100 + pose.y;
+            var radius = Math.min(w, h) * 0.5;
+            if (entity.shape === 'GLOBE') {
+                collectGlobe(entity, pose, cam, ox, oy, radius, items);
+            } else if (entity.shape === 'AXIS_3D') {
+                collectAxis(entity, pose, cam, ox, oy, radius, items);
+            } else if (entity.shape === 'LAYER_3D') {
+                collectLayer(entity, pose, cam, ox, oy, radius, items);
+            }
+        }
+        items.sort(function (a, b) { return b.depth - a.depth; });
+        if (cam.roll !== 0) {
+            ctx.save();
+            ctx.translate(width * 0.5, height * 0.46);
+            ctx.rotate(cam.roll);
+            ctx.translate(-width * 0.5, -height * 0.46);
+        }
+        for (var j = 0; j < items.length; j++) {
+            items[j].paint();
+        }
+        if (cam.roll !== 0) {
+            ctx.restore();
+        }
+    }
+
+    // #endregion 3d
+
     function draw(ms) {
         backdrop(ms);
+        // 二维镜头不带三维运行时代码（编译期按 depth 裁掉 #region 3d），typeof 判一下避免未声明。
+        if (spec.depth === '3d' && typeof draw3D === 'function') {
+            draw3D(ms);
+            return;
+        }
         var camera = at('camera', ms);
         ctx.save();
         ctx.translate(width * 0.5 + camera.x, height * 0.46 + camera.y);

@@ -4,8 +4,9 @@ name: type-entrance-moves
 适用: 大标题/章节字卡的入场；与 type-assembly-moves（集结系）、document-typewriter-reveal（打字机）同品类互斥选用
 时长: 单式 5s（含 hold 与静止收尾；动作段 ~116f，demo 150f）
 能量: 中高（物理趣味）
+runtime: none
+portability: direct
 ---
-
 ## 意图
 标题入场库内已有打字机（沉稳文档感）和集结系（字从别处汇聚），本卡补
 物理喜剧感——字符从天而降、砸地弹跳、歪歪扭扭站定，最后一拍

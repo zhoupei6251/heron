@@ -5,8 +5,9 @@ name: brand-frame-snap
 时长: 单次翻色 ~4.7s（140f）；画框本身可全片驻场
 能量: 中（翻色瞬间高，其余时间是安静的包装层）
 标签: transition
+runtime: none
+portability: direct
 ---
-
 ## 意图
 真实录屏直接铺满屏没有品牌存在感，加 logo 水印又廉价。本卡用一圈
 粗品牌色画框把录屏"装裱"起来：画框**先于内容出现**（先立画框再放

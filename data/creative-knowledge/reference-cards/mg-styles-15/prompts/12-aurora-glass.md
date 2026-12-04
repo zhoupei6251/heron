@@ -1,3 +1,9 @@
+---
+一句话: 弥散渐变 / 玻璃拟态 Gradient Blur (Aurora) & Glassmorphism
+runtime: three-rAF
+portability: reference-only
+---
+
 # 弥散渐变 / 玻璃拟态 Gradient Blur (Aurora) & Glassmorphism
 
 **原片**：Aurora — think in light「思考，自有光」 · 1920×1080 · 30 fps · 10 秒 · AI 评审终评 8.07 / 10

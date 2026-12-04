@@ -5,8 +5,9 @@ name: entropy
 时长: 3 到 5 秒
 能量: 中高
 标签: heron-recipes, entropy, 熵, 混乱, SHIFT_X, SHIFT_Y, ROTATE, count
+runtime: gsap
+portability: direct
 ---
-
 ## 意图
 48 个小方块从整齐的网格出发，各自带着由序号算出来的坐标与角度散开，起步时刻错开。下方的读数同步从 0 涨到 100。
 所有位置都是序号的纯函数，不用随机数，这样任意帧 seek 结果一致、重渲染不漂。

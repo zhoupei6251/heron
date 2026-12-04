@@ -3,6 +3,7 @@
   "version": 1,
   "bizLine": "news_explainer",
   "visualMode": "2d",
+  "renderMode": "canvas2d",
   "themeTone": "dark",
   "canvas": { "width": 1080, "height": 1920 },
   "fonts": ["Noto Sans SC"],

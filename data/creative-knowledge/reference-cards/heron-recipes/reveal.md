@@ -5,8 +5,9 @@ name: reveal
 时长: 3 到 5 秒
 能量: 中
 标签: heron-recipes, reveal, 揭示, 悬念, count, PULSE
+runtime: gsap
+portability: direct
 ---
-
 ## 意图
 「先隐藏答案，再通过动画逐步揭开」。遮罩不只是转场，它让观众在前 1.2 秒默认有东西被藏起来，
 揭开那一刻的数字跳动与脉冲才显得是一件事。只用 HeronKit 现有原语：`subject`、`motion`、`count`、`sweep`。

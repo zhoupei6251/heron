@@ -5,8 +5,9 @@ name: canvas-materialize-moves
 时长: A ~5s（150f）/ B ~6s（180f）
 能量: 中
 标签: ui-entrance
+runtime: none
+portability: direct
 ---
-
 ## 意图
 库内生成叙事只有"窗口内逐字写出"（document-typewriter-reveal 文档自己写出来）
 和"图表自己活起来"（chart-live-moves），没有词管**内容离开容器、在

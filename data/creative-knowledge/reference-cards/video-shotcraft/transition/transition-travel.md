@@ -5,8 +5,9 @@ name: transition-travel
 时长: n/a（技法卡；demo 150f，主推动作段 52f，前后 hold 另计，帧数从相邻镜头预算里划）
 能量: n/a（技法卡，不占能量位）
 标签: camera
+runtime: none
+portability: direct
 ---
-
 ## 意图
 shot-transitions 三式是"交棒"型——前镜收尾、后镜入场，接缝靠白闪/糊帧/
 窗口盖住换页瞬间。本卡是"穿越"型——后景在前景画面里

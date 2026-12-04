@@ -5,8 +5,9 @@ name: crash-zoom-punch
 时长: 约 0.5s 动作 + 前后 hold（动作 6–11f，前 hold ≥30f 建立全景、后 hold ≥45f 读特写）
 能量: 高（瞬时冲击，非持续高能）
 标签: effects
+runtime: none
+portability: direct
 ---
-
 ## 意图
 慢推近（spotlight-hero-card）是"请看"，急推是"看这个！"——一拍之内
 从全景砸到特写，视线没有选择余地。落位质感分两款：回弹是弹性

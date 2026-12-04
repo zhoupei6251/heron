@@ -5,8 +5,9 @@ name: fork
 时长: 3 到 5 秒
 能量: 中高
 标签: heron-recipes, fork, 分叉, 对比, GROW, SHIFT_X, count
+runtime: gsap
+portability: direct
 ---
-
 ## 意图
 两个选择从同一个起点出发，数字从同一个值起跑，柱子一高一低、整列向两侧拉开。观众看到的是「差距在变大」，
 而不是两个孤立的终值。治「主体过小」：柱子自己擑满主体框，不靠图标充数。

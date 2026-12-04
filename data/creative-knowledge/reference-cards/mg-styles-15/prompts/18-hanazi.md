@@ -1,3 +1,9 @@
+---
+一句话: 综艺花字 Variety Show Kinetic Captions (Hanazi)
+runtime: three-rAF
+portability: reference-only
+---
+
 # 综艺花字 Variety Show Kinetic Captions (Hanazi)
 
 **原片**：喵呜日记 EP.07「今日份快乐」 · 1080×1920 · 30 fps · 10 秒 · AI 评审终评 7.64 / 10

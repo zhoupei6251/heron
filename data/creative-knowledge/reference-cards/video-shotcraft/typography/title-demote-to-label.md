@@ -5,8 +5,9 @@ name: title-demote-to-label
 时长: A ~3.7s（112f）/ B ~4.5s（134f）；demo 两式串播 246f
 能量: 低中（版式变换型，氛围镜头）
 标签: transition
+runtime: none
+portability: direct
 ---
-
 ## 意图
 章节标题的常规命运是"出现→消失→内容登场"，标题和内容互不认识。
 本卡让标题**降格而不退场**：居中大字站稳一拍宣告主题，然后一次连续

@@ -1,3 +1,9 @@
+---
+一句话: 像素风 Pixel Art / 8-bit
+runtime: three-rAF
+portability: reference-only
+---
+
 # 像素风 Pixel Art / 8-bit
 
 **原片**：PIXEL QUEST 像素冒险 · 1920×1080 · 30 fps · 10 秒 · AI 评审终评 8.07 / 10

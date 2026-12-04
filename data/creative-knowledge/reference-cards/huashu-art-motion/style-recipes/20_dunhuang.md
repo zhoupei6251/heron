@@ -1,3 +1,9 @@
+---
+一句话: 敦煌壁画（莫高窟·盛唐）
+runtime: none
+portability: direct
+---
+
 # 20_dunhuang · 敦煌壁画（莫高窟·盛唐）
 
 > 来源：迁移测试 A（只读 skill 的独立 agent 实做，2026-10-04）。场景代码由整合后移植到 `scripts/engine/scenes/20_dunhuang.js`。

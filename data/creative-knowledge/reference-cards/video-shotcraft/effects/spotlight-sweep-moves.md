@@ -5,8 +5,9 @@ name: spotlight-sweep-moves
 时长: 单式 3.5–4.5s；A/B 可串联成巡礼段
 能量: 中低（克制、神秘感，爆点在"亮起"瞬间）
 标签: ui-entrance、transition
+runtime: none
+portability: direct
 ---
-
 ## 意图
 黑场里观众只能看见光给看的东西——聚光既是照明也是运镜和剪辑：
 光到哪里哪里登场，光走即谢幕。三式共用"贴边紫色辉光光线"这个

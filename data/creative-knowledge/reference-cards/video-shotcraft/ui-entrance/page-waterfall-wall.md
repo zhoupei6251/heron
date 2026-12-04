@@ -4,8 +4,9 @@ name: page-waterfall-wall
 适用: "多页面/多功能/多模板"体量感段落；montage 中段铺陈或 intro 后的产品广度镜头
 时长: 4–6s（无限循环体，时长由段落需要裁）
 能量: 中（流动陈列型）
+runtime: none
+portability: direct
 ---
-
 ## 意图
 流动式一览：让观众在几秒内"看到很多页面流过"，读感是体量而非细节。
 与 outro-group-photo-launch 分工：那是**聚拢式**一览（元素飞来围住

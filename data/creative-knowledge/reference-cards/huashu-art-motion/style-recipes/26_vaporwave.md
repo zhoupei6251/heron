@@ -1,3 +1,9 @@
+---
+一句话: 2011 蒸汽波 / 赛博霓虹
+runtime: none
+portability: direct
+---
+
 # 26_vaporwave · 2011 蒸汽波 / 赛博霓虹
 
 > 来源：迁移测试 B（只读 skill 的独立 agent 实做，2026-10-04）。场景代码由整合后移植到 `scripts/engine/scenes/26_vaporwave.js`。

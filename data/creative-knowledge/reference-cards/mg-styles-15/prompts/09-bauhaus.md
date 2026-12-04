@@ -1,3 +1,9 @@
+---
+一句话: 几何构成 / 包豪斯 Geometric / Bauhaus Motion
+runtime: three-rAF
+portability: reference-only
+---
+
 # 几何构成 / 包豪斯 Geometric / Bauhaus Motion
 
 **原片**：KONSTRUKTION · 20 SCHLÄGE「二十拍构成」 · 1920×1080 · 30 fps · 10 秒 · AI 评审终评 7.71 / 10

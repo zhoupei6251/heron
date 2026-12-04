@@ -89,7 +89,7 @@ public final class NewsDirectorExecutionStage {
                     Duration.ofSeconds(60), java.time.Clock.systemDefaultZone(), null);
                 var tools = new ShotRenderTools(shotDir, dataset, Map.of(
                     "profileId", profile.id(), "canvas", profile.width() + "x" + profile.height(),
-                    "mode", profile.mode(), "line", profile.line()),
+                    "mode", profile.mode(), "renderMode", profile.renderMode(), "line", profile.line()),
                     read(composition.resolve("tokens.css")), DirectorPipeline.shotBrief(script, shot), shot.id(),
                     shotBudget, creativeKnowledgeRoot(), databaseShelf());
                 String goal = shotGoal(shot, script, treatment, beats);

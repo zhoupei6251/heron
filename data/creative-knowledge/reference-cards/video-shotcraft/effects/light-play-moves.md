@@ -5,8 +5,9 @@ name: light-play-moves
 时长: A 170f ~5.7s / B 150f ~5s
 能量: A 中 / B 低
 标签: typography
+runtime: none
+portability: direct
 ---
-
 ## 意图
 库内"光"一直只有 spotlight-hero-card 一个点射手法；这两式把光做成
 体系，两种笔触两种职责：A 是**扫**——暗场里几乎不可见的标题被锥形

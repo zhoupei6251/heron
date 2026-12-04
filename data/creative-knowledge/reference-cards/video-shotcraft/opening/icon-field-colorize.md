@@ -5,8 +5,9 @@ name: icon-field-colorize
 时长: 浮现 ~45f 错峰 + 静置 ~10f + 翻色 12–45f + 终态静置；全段 3–6s（demo 170f：翻色走 30f 档 + 标题落版 + 终态 hold 1s）
 能量: 中（浮现是铺垫，翻色瞬间是唯一爆点）
 标签: ui-entrance、outro
+runtime: none
+portability: direct
 ---
-
 ## 意图
 先用灰阶把"多"摆足——上百个小图标错峰浮进来铺满画面，灰阶保证
 读作背景纹理不抢戏；停一拍让观众意识到"摆满了"，然后品牌色以

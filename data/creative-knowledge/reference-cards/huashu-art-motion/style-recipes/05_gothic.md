@@ -1,3 +1,9 @@
+---
+一句话: 1290 哥特泥金手抄本
+runtime: none
+portability: direct
+---
+
 # 05_gothic · 1290 哥特泥金手抄本
 
 每帧 11–22ms（中位 12ms）。静态层＋金箔掩膜在 `init()` 里一次性建好。

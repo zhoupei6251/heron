@@ -4,8 +4,9 @@ name: ui-strip-away-outro
 适用: "发布/完成"语义的 outro；想讲"一键之后一切复杂性消失"的产品收尾
 时长: ~4.8s（144f：光标就位 34f → 蒸发 ~40f → 按钮独占 → 字标接棒 → 字标 hold ≥1s）
 能量: 中（前段安静操作，中段持续退场，无瞬时冲击）
+runtime: none
+portability: direct
 ---
-
 ## 意图
 库内收尾全是"加法"：outro-group-photo-launch 元素飞来合影，logo
 sting 是定住再彩蛋。本卡是唯一的"减法"路线——点击引爆全 UI 退场，

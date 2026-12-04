@@ -1,3 +1,9 @@
+---
+一句话: 公元79年 庞贝马赛克 —— 手法笔记
+runtime: none
+portability: direct
+---
+
 # 04_roman · 公元79年 庞贝马赛克 —— 手法笔记
 
 文件：`scenes/04_roman.js`（约 330 行）。最终自检：warm max 17ms / mean 13ms（1920×1080），init 206ms（boot 时一次），17,871 块石头，其中 13,067 块在动态区每帧重新取色。确定性通过。

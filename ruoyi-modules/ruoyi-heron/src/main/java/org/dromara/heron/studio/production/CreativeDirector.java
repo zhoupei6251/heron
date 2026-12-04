@@ -680,7 +680,8 @@ final class CreativeDirector {
                 // 首个动作太晚会把前半段变成静止配图。补一个不带知识主张的起势动作，
                 // 比让分镜整片报废或让模型反复重排更稳。
                 var early = new ArrayList<VisualAction>();
-                early.add(new VisualAction(shot.startMs() + Math.min(300, duration / 10), "开场就位：主体与光先入画", null));
+                early.add(new VisualAction(shot.startMs() + Math.min(300, duration / 10), "开场就位：主体与光先入画",
+                    null, "enter"));
                 early.addAll(actions);
                 actions = early;
                 log.warn("分镜 {} 首个动作过晚，已补开场就位动作", shot.shotId());
@@ -724,10 +725,27 @@ final class CreativeDirector {
                 ref = null;
             }
             actions.add(new VisualAction(Math.max(shot.startMs(), Math.min(shot.endMs() - 1, time)),
-                action.description(), ref));
+                action.description(), ref, action.role() == null
+                    ? rhythmRole(time, shot.startMs(), shot.endMs()) : action.role()));
         }
         actions.sort(java.util.Comparator.comparingInt(VisualAction::timeMs));
         return List.copyOf(actions);
+    }
+
+    /**
+     * 归一化时刻 → 节奏角色。切点 0.15 / 0.60 / 0.85 来自 15 套 mg demo 的真实落点统计
+     * （见 {@code reference-cards/heron-recipes/rhythm-templates.md}），不是拍脑袋定的。
+     * 已经有了角色的动作不覆盖：那是上游明确声明的意图。
+     */
+    private static String rhythmRole(int timeMs, int startMs, int endMs) {
+        double at = (double) (timeMs - startMs) / Math.max(1, endMs - startMs);
+        if (at < 0.15) {
+            return "enter";
+        }
+        if (at < 0.60) {
+            return "build";
+        }
+        return at < 0.85 ? "land" : "settle";
     }
 
     /**

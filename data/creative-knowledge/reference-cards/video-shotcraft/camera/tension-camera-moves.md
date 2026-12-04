@@ -4,8 +4,9 @@ name: tension-camera-moves
 适用: 情绪节点（震撼/收束）的运镜语言；与 space-camera-moves 的"炫技大动作"互补——这两式动作小、情绪重
 时长: 单式 5–6s（150–170f）；全片合计 ≤2 式（各 ≤1 次）
 能量: A 高 / B 低收
+runtime: none
+portability: direct
 ---
-
 ## 意图
 space-camera-moves 三式是"把页面当 3D 实体拍"的高光炫技；这两式相反——
 动作本身克制，全部劲道在情绪语义上：A 说"这一刻值得停下时间看"

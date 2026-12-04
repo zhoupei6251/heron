@@ -5,8 +5,9 @@ name: typewriter-moves
 时长: ~5.3s（160f）
 能量: 中低
 标签: opening
+runtime: none
+portability: direct
 ---
-
 ## 意图
 打字是唯一自带时间性的文字入场——字符一个个到来本身就是节奏，
 不需要额外动效。A 式把打字当**独白**：逐字打出平庸词

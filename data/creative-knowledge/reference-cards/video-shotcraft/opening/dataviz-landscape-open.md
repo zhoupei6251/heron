@@ -5,8 +5,9 @@ name: dataviz-landscape-open
 时长: 5–8s（开场氛围段，一支片 ≤1 次；demo 180f）
 能量: 低开缓升（起步位，为后续爬升留空间）
 标签: data、camera
+runtime: none
+portability: direct
 ---
-
 ## 意图
 Linear Releases 发布片开场实证的品牌级开场品类：把产品背后的数据世界
 拍成一片**暗场地景**——支流线束从画面深处汇入一条主干（"无数工作流

@@ -5,8 +5,9 @@ name: timeline-travel
 时长: 4–5s
 能量: 中高（加速→急刹的节奏型镜头）
 标签: camera
+runtime: none
+portability: direct
 ---
-
 ## 意图
 把产品的版本史拍成一次沿时间轴的旅行（《反恐王国》片头判例）：
 镜头缓起→冲刺→急刹三段变速横移，v1.0/v2.0/v3.0 刻度依次掠过，

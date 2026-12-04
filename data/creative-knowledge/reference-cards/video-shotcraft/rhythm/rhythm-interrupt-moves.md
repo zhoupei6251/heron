@@ -4,8 +4,9 @@ name: rhythm-interrupt-moves
 适用: 用"打断连续性"本身当节奏器：顿挫推近（A）；与 beat-cut-moves（切点排布）互补
 时长: A 135f ≈4.5s
 能量: A 中
+runtime: none
+portability: direct
 ---
-
 ## 意图
 库内节奏卡管的都是"怎么切、切多密"；本卡管**怎么断**——观众预期
 连续，你偏打断，打断方式即表达：A 是空间断——同构图三次无补间跳大

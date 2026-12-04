@@ -5,8 +5,9 @@ name: line-carry-transition
 时长: ~6.3s / 190f（进度条走满 36f + 冲出 10f + 横移 56f + 收框 24f + 框内海报 30f + 静止 24f）
 能量: 中
 标签: camera
+runtime: none
+portability: direct
 ---
-
 ## 意图
 转场库三大族（穿越/藏切/体块）都在回答"场景怎么换"；本卡的回答是
 **根本不换——一条线牵着你走过去**。进度条走满后末端延伸成长线冲出

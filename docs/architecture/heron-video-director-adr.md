@@ -140,13 +140,26 @@ Heron 是全自动产线（1 条/天，无本地独显），不是人工交互�
 
 ## 八、V1 能力与技术边界
 
-- **画面技术**：**GSAP + 原生 SVG/Canvas/CSS**。保留 `VisualMode`（仅 `shape=geo` 解锁 3D）作机器闸门，V1 强约束 2D；Three.js 等确有三维叙事需求再加（每加一项 = QA 判据、静态检查、能力声明三处跟进）。
+- **画面技术**：**Canvas 2D 单运行时（含手写透视投影）**。`profile.json` 的 `renderMode` 是真实开关：`canvas2d` 只跑平面仿射，`canvas3d` 才跑三维组件，加载期白名单拒绝 `webgl`。WebGL / Three.js / Lottie / WAAPI 一律不引入——它们都靠 rAF 驱动，和按时刻 seek 的冷 worker 渲染冲突（`requestanimationframe_in_composition` 直接判 Error）。
 - **渲染与合成**：hyperframes（0.9.6+，Node ≥ 22）逐镜确定性渲染为 `shots/<shotId>.mp4`，FFmpeg 按 `edl.json` 拼接与混音（续用 `BgmCatalog`、`SoundCue`/`SoundCueMixer`、`SubtitleBurn`、`NewsCover`）。V1 字幕统一由 `SubtitleBurn` ASS 烧录，暂不混用 HTML 字幕组件。
 - **发布**：业务规格 §3.10 不动——产物先进草稿池人工验收，自动模式灰度另议。
 - **配套文档**：
   - 契约与 Profile schema：`docs/plans/2026-11-26-video-director-contracts.md`
   - 拆除与改造清单：`docs/plans/2026-11-26-video-director-demolition.md`
   - 垂直切片任务书：`docs/plans/2026-11-26-video-director-slice.md`
+
+### 8.1 渲染器白名单与三维投影
+
+| 档位 | 能画 | 实现 |
+| --- | --- | --- |
+| `canvas2d` | 平面图元、天平、比例条、时间线 | 全局 `translate/scale/rotate` + 串行绘制 |
+| `canvas3d` | `GLOBE`、`AXIS_3D`、`LAYER_3D` | 约 25 行透视投影 + painter's algorithm 深度排序 |
+
+三维不进 DOM 文字层：`creative-scene.js` 全文 `fillText` 零命中，文字全由 DOM 承载。因此 3D 只影响图形，不新增 `text_occluded` / `text_box_overflow` 这类审片硬错误——这是不引 WebGL 也能成立的前提。
+
+能力门控落在 `CreativeSceneSpec.validate()`：`depth=3d` 时镜内只能有一个三维组件、不得混排平面实体；`depth=2d` 时禁止三维组件。`CreativeSceneCompiler.compile(ShotPlan)` 不接收 profile，门控不能放编译期。
+
+深度排序依赖 ES5 `Array.prototype.sort` 的稳定性：同深度图元保持声明顺序，重复 seek 到同一时刻的像素结果完全一致。三维组件的像素尺寸必须先按 `3.2 / min(width,height)` 换算成世界单位再投影，否则会被 `k≈min(w,h)/dist` 放大到出画。
 
 ---
 
