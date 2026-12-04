@@ -9,6 +9,9 @@ import java.util.List;
 import static org.dromara.heron.domain.CreativeContracts.ShotPlan;
 import static org.dromara.heron.domain.CreativeContracts.VisualAction;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
@@ -123,5 +126,22 @@ class CreativeSceneSpecTest {
         // SHIFT_X 是通用动作，不承载三维组件的专属语义，挂上去会被拒。
         var scene = scene("3d", List.of(globe("globe")), CreativeSceneSpec.Motion.SHIFT_X, "globe");
         assertThrows(HeronBusinessException.class, () -> scene.validate(shot(scene)));
+    }
+
+    @Test
+    void aRepairDraftWithoutDepthInheritsTheShotProjection() {
+        // 模型返工只写变化部分时不会重复声明 depth：三维镜必须继承原镜维度，
+        // 否则一次返工就把球面静默降成平面，而且画面还能过闸，没人会发现。
+        var original = shot(scene("3d", List.of(globe("globe")), CreativeSceneSpec.Motion.SPIN, "globe"));
+        var draft = new CreativeSceneSpec(CreativeSceneSpec.Light.SIDE, List.of(globe("globe")),
+            List.of(new CreativeSceneSpec.Action(CreativeSceneSpec.Motion.SPIN, "globe", 0, 1200, 80)), null);
+        var bound = CreativeDirector.bindScenes(List.of(original),
+            new CreativeDirector.SceneDraft[]{new CreativeDirector.SceneDraft("s1", draft)}, true).get("s1");
+        assertNotNull(bound, "缺 depth 的返工草稿仍应可用");
+        assertEquals("3d", bound.scene().depth(), "返工继承原镜投影维度，而不是被折成 2d");
+        // 初次生成不做这层锁：模型这一轮想用哪种维度是它的创作决定。
+        assertNull(CreativeDirector.bindScenes(List.of(original),
+            new CreativeDirector.SceneDraft[]{new CreativeDirector.SceneDraft("s1", draft)}).get("s1"),
+            "初次生成时 3d 镜收到 2d 草稿应判不成立，退回 Agent");
     }
 }

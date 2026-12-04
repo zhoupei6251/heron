@@ -485,7 +485,7 @@ final class CreativeDirector {
             "feedback", feedback));
         try {
             var drafts = parseScenes(model.chat(run, "creative-scene-plan", scenePlan(), query));
-            var bound = bindScenes(List.of(shot), drafts).get(shot.shotId());
+            var bound = bindScenes(List.of(shot), drafts, true).get(shot.shotId());
             if (bound != null) {
                 log.info("声明式场景返工 version={} shot={}", run.versionId(), shot.shotId());
             }
@@ -502,6 +502,15 @@ final class CreativeDirector {
      * 不能因为模型写错一个 id 让整片失败。
      */
     static Map<String, ShotPlan> bindScenes(List<ShotPlan> shots, SceneDraft[] drafts) {
+        return bindScenes(shots, drafts, false);
+    }
+
+    /**
+     * @param keepProjection 返工置 true：投影维度以原镜为准，草稿只改画面不改维度。
+     *                       {@code CreativeSceneSpec} 的紧凑构造器会把缺失的 depth 折成 {@code "2d"}，
+     *                       所以「模型没写」和「模型写了 2d」在类型里已经不可分，只能在入口显式声明意图。
+     */
+    static Map<String, ShotPlan> bindScenes(List<ShotPlan> shots, SceneDraft[] drafts, boolean keepProjection) {
         var expected = shots.stream().collect(java.util.stream.Collectors.toMap(ShotPlan::shotId, shot -> shot));
         var bound = new java.util.LinkedHashMap<String, ShotPlan>();
         for (var draft : drafts) {
@@ -511,7 +520,14 @@ final class CreativeDirector {
                 continue;
             }
             try {
-                var scene = draft.scene().normalized().fitted(original);
+                var typed = draft.scene();
+                var originalScene = original.scene();
+                // 返工不该换投影维度：三维镜退回二维后画面仍能过闸，没人会发现球面变成了平面。
+                var base = keepProjection && originalScene != null && !originalScene.depth().equals(typed.depth())
+                    ? new org.dromara.heron.domain.CreativeSceneSpec(typed.light(), typed.entities(),
+                        typed.actions(), originalScene.depth())
+                    : typed;
+                var scene = base.normalized().fitted(original);
                 scene.validate(original);
                 bound.put(draft.shotId(), original.withScene(scene));
             } catch (HeronBusinessException e) {

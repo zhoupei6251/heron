@@ -323,6 +323,67 @@ class CreativeSceneCompilerTest {
         assertEquals(900, drafts[0].scene().actions().getFirst().durationMs());
     }
 
+    @Test
+    void provenanceRecordsWhoProducedThePageAndHowBigEachPartIs() {
+        var compiled = CreativeSceneCompiler.compile(shot(new Action(Motion.REPLICATE, "seed", 0, 900, 70)));
+        var provenance = compiled.provenance();
+        assertEquals("compiler", provenance.producer());
+        assertEquals("2d", provenance.depth());
+        assertEquals(compiled.html().length(), provenance.htmlChars());
+        assertEquals(provenance.scene().length(), provenance.sceneChars());
+        assertEquals(CreativeSceneCompiler.runtimeChars("2d"), provenance.runtimeChars());
+        assertTrue(provenance.scene().contains("\"entities\""), "账本要留下可回灌的声明原文：" + provenance.scene());
+    }
+
+    @Test
+    void spatialRepairSendsTheSceneInsteadOfTheCompiledPage() {
+        var shot = spatial();
+        var compiled = CreativeSceneCompiler.compile(shot);
+        assertEquals("3d", compiled.provenance().depth());
+        assertEquals(CreativeSceneCompiler.runtimeChars("3d"), compiled.provenance().runtimeChars());
+
+        var source = new CreativeScenes.RepairSource(compiled.html(), compiled.provenance());
+        String base = CreativeScenes.repairBase(source, shot);
+        assertTrue(base.contains("\"entities\""), "声明式返工要送声明原文：" + base);
+        assertFalse(base.contains("<!doctype html>"), "不送编译出来的整页");
+        assertTrue(base.length() < 5_000, "声明应比产物小一个数量级：" + base.length());
+        // 预算 = 模板余量 + 运行时自述体积：3D 多内联的投影实现由账本补齐，不靠第二档魔法数字。
+        assertEquals(2_000 + CreativeSceneCompiler.runtimeChars("3d"), CreativeScenes.repairSourceLimit(source, shot));
+        assertTrue(compiled.html().length() <= CreativeScenes.repairSourceLimit(source, shot),
+            "预算公式要装得下它自己编出来的 3D 稿：" + compiled.html().length());
+    }
+
+    @Test
+    void aPageWithoutAProvenanceFallsBackToTheHandwrittenBudget() {
+        // 没有 scene 才是真手写镜头：账本丢了也只能按 HTML 本体给预算。
+        var shot = handwritten();
+        String page = "<!doctype html><html><body>" + "x".repeat(20_000) + "</body></html>";
+        var source = new CreativeScenes.RepairSource(page, null);
+        assertEquals(24_000, CreativeScenes.repairSourceLimit(source, shot), "手写镜没有运行时，按手写档");
+        assertTrue(CreativeScenes.repairBase(source, shot).contains(page), "预算内仍回灌 HTML");
+        // 超预算只送意见：宁可让模型凭意见重画，也不把上下文挤爆导致定点修改失效。
+        var oversize = new CreativeScenes.RepairSource("x".repeat(24_001), null);
+        assertEquals("", CreativeScenes.repairBase(oversize, shot));
+        // 有 scene 的镜头即使账本丢了也不掉档：用本镜 depth 兜底算运行时，仍走声明式预算。
+        var declarative = shot(new Action(Motion.REPLICATE, "seed", 0, 900, 70));
+        assertEquals(2_000 + CreativeSceneCompiler.runtimeChars("2d"),
+            CreativeScenes.repairSourceLimit(new CreativeScenes.RepairSource(page, null), declarative));
+    }
+
+    private static ShotPlan handwritten() {
+        return new ShotPlan("s1", 0, 4_000, "测试", List.of(), List.of(), "字幕", "构图",
+            List.of(new VisualAction(600, "变化", null)), "固定", "cut", List.of(), List.of(), List.of(), "w1", null);
+    }
+
+    private static ShotPlan spatial() {
+        var globe = new Entity("globe", Shape.GLOBE, 50, 46, 70, 70, Tone.INK, Material.MATTE,
+            null, null, null, new Globe(List.of(new GlobePoint(31, 121, 90))), null, null);
+        return new ShotPlan("s1", 0, 4_000, "测试", List.of(), List.of(), "字幕", "构图",
+            List.of(new VisualAction(600, "旋转", null)), "固定", "cut", List.of(), List.of(), List.of(), "w1",
+            new org.dromara.heron.domain.CreativeSceneSpec(Light.SIDE, List.of(globe),
+                List.of(new Action(Motion.SPIN, "globe", 0, 1_200, 80)), "3d"));
+    }
+
     private static ShotPlan shot(org.dromara.heron.domain.CreativeSceneSpec scene) {
         return new ShotPlan("s1", 6000, 9000, "展示增长", List.of(), List.of(), "字幕", "构图",
             List.of(new VisualAction(6400, "纸面折起", null)), "固定", "cut", List.of(), List.of(), List.of(), "w1", scene);

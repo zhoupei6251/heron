@@ -249,7 +249,7 @@ class CreativeOpeningTest {
     }
 
     @Test
-    void shotRetriesEditTheLastAttemptedHtmlInsteadOfRedrawing() throws Exception {
+    void shotRetriesEditTheLastAttemptedSceneInsteadOfRedrawing() throws Exception {
         var run = new ProductionRunVo(1, ProductionBizType.vibe_video, 2, 3, 1, "test", "{}");
         var only = shot("s1", 0, 6000);
         var plan = plan(only);
@@ -302,7 +302,9 @@ class CreativeOpeningTest {
         var attempt2 = goals.getAllValues().get(0);
         var attempt3 = goals.getAllValues().get(1);
         var attempt4 = goals.getAllValues().get(2);
-        assertTrue(attempt2.contains(CreativeSceneCompiler.compile(only).html()), "第 2 版在已渲染的编译稿上定点修改");
+        assertTrue(attempt2.contains(CreativeSceneCompiler.compile(only).provenance().scene()),
+            "第 2 版带上上一版的场景声明，而不是重画");
+        assertFalse(attempt2.contains("<!doctype html>"), "声明式返工不再回灌编译产物：要改的是源，不是生成物");
         assertTrue(attempt2.contains("沙流偏弱"), "审片意见与上一版一起回灌");
         assertTrue(attempt3.contains("第1版沙漏"), "第 3 版携带上一版交付的 HTML");
         assertTrue(attempt4.contains("第1版沙漏"), "未交付的上一轮不丢已审画面，仍带第 1 版");

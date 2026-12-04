@@ -12,16 +12,47 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Stream;
 
 /** 把冻结场景编译成单文档 HyperFrames 组合。场景数据只含枚举、安全标识和数值。 */
 final class CreativeSceneCompiler {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
+    private static final String THREE_D = "3d";
+    /**
+     * 裁剪后的运行时，按 depth 缓存。返工预算每轮都要问一次体积，重复读 44K 资源没有意义；
+     * 体积也只有这里能算准——调用方拿到的 HTML 已经混进了模板和声明，反推不出运行时占多少。
+     */
+    private static final Map<String, String> RUNTIMES = new ConcurrentHashMap<>();
 
     private CreativeSceneCompiler() { }
 
-    record Compiled(String html, List<String> components) { }
+    /**
+     * 编译产物及其谱系。返工上下文按 {@code provenance} 选载体，不再嗅探 HTML 里的
+     * {@code "depth":"3d"} 或 {@code id="scene-spec"}：字符串形态会随序列化配置变，账本是结构化事实。
+     */
+    record Compiled(String html, List<String> components, Provenance provenance) { }
+
+    /**
+     * 一份产物的自述：谁产的、各段多长、编译时的声明原文。
+     *
+     * <p>{@code scene} 是喂给运行时的场景声明，比 HTML 小一个数量级，又是 HTML 的源；
+     * 返工要改声明时直接送它，比回灌 45K 产物便宜且落在源上。手写稿没有声明，只有 HTML 本体。
+     */
+    record Provenance(String producer, String depth, int htmlChars, int runtimeChars, int sceneChars, String scene) {
+        /** 编译器产物：有声明可回灌。 */
+        static final String COMPILER = "compiler";
+        /** 镜头 Agent 手写产物：只有 HTML 本身。 */
+        static final String AGENT = "agent";
+
+        /** 手写稿的账本：没有运行时与声明可分，体积全是 HTML。 */
+        static Provenance agent(String html) {
+            return new Provenance(AGENT, null, html.length(), 0, 0, null);
+        }
+    }
+
     record TimedAction(Motion motion, String target, int startMs, int durationMs, int amount) { }
     private record RuntimeScene(int durationMs, String depth, Light light, List<Entity> entities, List<TimedAction> actions) { }
 
@@ -34,17 +65,7 @@ final class CreativeSceneCompiler {
         int durationMs = shot.endMs() - shot.startMs();
         String input = JSON.writeValueAsString(new RuntimeScene(durationMs, scene.depth(), scene.light(),
             scene.entities(), actions));
-        String runtime;
-        try {
-            runtime = new ClassPathResource("director/creative-scene.js").getContentAsString(StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            throw new HeronBusinessException(503, "creative_scene_io", "可执行场景组件未随应用打包", e);
-        }
-        // 三维实现只随三维镜头打包。二维镜头内联这 15K 用不到的代码，会把返工任务卡顶过
-        // 上下文上限（repairSourceLimit），「在上一版上定点修改」就退化成从零重画。
-        if (!"3d".equals(scene.depth())) {
-            runtime = runtime.replaceAll("(?s)\\n?[ \\t]*// #region 3d.*?// #endregion 3d", "");
-        }
+        String runtime = runtime(scene.depth());
         String html = """
             <!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>Heron</title>
             <link rel="stylesheet" href="tokens.css"><script src="vendor/gsap.min.js"></script>
@@ -55,6 +76,32 @@ final class CreativeSceneCompiler {
             """.formatted(String.format(Locale.ROOT, "%.3f", durationMs / 1000.0), input, runtime);
         var components = Stream.concat(scene.entities().stream().map(entity -> entity.shape().name()),
             actions.stream().map(action -> action.motion().name())).map(name -> name.toLowerCase(Locale.ROOT)).distinct().toList();
-        return new Compiled(html, components);
+        var provenance = new Provenance(Provenance.COMPILER, scene.depth(), html.length(), runtime.length(),
+            input.length(), input);
+        return new Compiled(html, components, provenance);
+    }
+
+    /** 裁剪后的运行时字符数：返工预算按它算，三维多出来的 14K 由编译器自述，不是写死的第二档常量。 */
+    static int runtimeChars(String depth) {
+        return runtime(depth).length();
+    }
+
+    /**
+     * 三维实现只随三维镜头打包。二维镜头内联这 14K 用不到的代码，会把返工任务卡顶过
+     * 上下文上限，「在上一版上定点修改」就退化成从零重画。
+     *
+     * <p>{@code \r?\n?}：资源在 Windows 检出下是 CRLF，只认 {@code \n} 会在裁剪处留下孤立 {@code \r}。
+     */
+    private static String runtime(String depth) {
+        return RUNTIMES.computeIfAbsent(depth == null ? "2d" : depth, key -> {
+            String source;
+            try {
+                source = new ClassPathResource("director/creative-scene.js").getContentAsString(StandardCharsets.UTF_8);
+            } catch (IOException e) {
+                throw new HeronBusinessException(503, "creative_scene_io", "可执行场景组件未随应用打包", e);
+            }
+            return THREE_D.equals(key) ? source
+                : source.replaceAll("(?s)\r?\n?[ \t]*// #region 3d.*?// #endregion 3d", "");
+        });
     }
 }

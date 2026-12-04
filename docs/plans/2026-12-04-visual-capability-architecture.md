@@ -456,10 +456,88 @@ P0 两块不依赖 3D，可先落地止血。C 块的每一步都能独立渲染
 | D | 已落地（第一级） | `heron-recipes/rhythm-templates.md`、`extract-rhythm-cues.mjs` | 15 套 demo 归一化统计 |
 | E | 机制已落地 | `compose-tokens.mjs` + `_shared/styles/` 三套 | `compose-tokens.test.mjs` |
 | F | 接口已落地 | `ocr-readback.mjs`（引擎外挂，未配则 `skipped`） | `ocr-readback.test.mjs` |
-| D3 | 契约层已落地 | `VisualAction.role` + `CreativeSceneSpec.ROLES` 白名单校验；生产端填值待接 | `CreativeSceneSpecTest.rhythmRoleMustComeFromTheTemplateVocabulary` |
+| D3 | 已落地 | `VisualAction.role` + `CreativeSceneSpec.ROLES` 白名单校验；`CreativeDirector.rhythmRole` 按归一化时刻 0.15 / 0.60 / 0.85 填值 | `CreativeSceneSpecTest` + `CreativeDirectorTest` |
 
 ### 与设计的偏差（实施后修正）
 
 1. **3D 动作名改了**：`ROTATE` / `MARK_POINT` / `ZOOM_TO` → `SPIN` / `LIGHT_POINT` / `ZOOM`，`TILT` → `TILT_3D`，`FOCUS` → `FOCUS_LAYER`。`ROTATE` 是 2D 通用动作、`MARK` 已被 `TIMELINE` 占用，同名会让 `COMPONENT_MOTIONS` 的配对校验串味。
 2. **`spec.camera3d` 未开放**：初值固定在渲染器（`yaw=45°`、`pitch=12°`、`dist=3.2`），视角由 `ORBIT` / `TILT_3D` 调整。组件库要保证同一母题同一画法，开放初始视角等于把构图交回模型。
 3. **像素必须先换世界单位**：三个 3D 组件的尺寸乘 `3.2 / min(width,height)` 再投影。漏乘会让 `k≈min(w,h)/dist` 把图形放大数百倍，且一半顶点落到相机后方被判 `depth<=0.05` 整批丢弃——这条是实施时真踩到的，已由 `creative-scene-3d.test.mjs` 守住。
+
+## 15. 返工载体：从「猜上一版是什么」到「读它留下的账本」
+
+### 15.1 问题
+
+第一版落地时，返工预算写成一个三元表达式：
+
+```java
+int repairSourceLimit = previousHtml != null && previousHtml.contains("id=\"scene-spec\"")
+    ? (previousHtml.contains("\"depth\":\"3d\"") ? 56_000 : 32_000) : 24_000;
+```
+
+这一行里塞了三种互相独立的知识：
+
+| 知识 | 现在的来源 | 该由谁决定 |
+| --- | --- | --- |
+| 上一版是哪种模式产的 | 嗅探 HTML 里的 `id="scene-spec"` / `"depth":"3d"` | 产物自己的谱系 |
+| 上一版有多大、其中运行时占多少 | 三个魔法数字 24K / 32K / 56K | 编译器实测算出来 |
+| 返工送 HTML 还是送别的 | 隐含在「体积够不够」里 | 载体类型显式分派 |
+
+三条失效路径：
+
+- **序列化配置一变就静默回落**：`JSON.writeValueAsString` 只要开启缩进，`"depth":"3d"` 变成 `"depth" : "3d"`，`contains` 立刻失配，3D 镜掉回 32K，返工退化成从零重画，而且**不报错**。
+- **字符数冒充 token**：中文 HTML 与纯 ASCII 代码的字符/token 比差三四倍，同一个阈值对两类内容含义完全不同。
+- **只有体积、没有结构**：超限时只能打一条「超过上下文上限」，说不清超的是运行时还是声明，也不知道该裁哪一段。
+
+### 15.2 设计
+
+**产物自带谱系，返工读账本；声明式返工送声明，不送编译产物。**
+
+三件东西：
+
+1. **`CreativeSceneCompiler.Provenance`**：`producer`（`compiler` / `agent`）、`depth`、`htmlChars`、`runtimeChars`、`sceneChars`、`scene`。`scene` 是编译时喂给运行时的声明原文——它是 HTML 的源，比 HTML 小一个数量级。
+2. **`index.provenance.json`**：与 `index.html` 同目录同生命周期，编译或 Agent 交付后立刻写。写失败只告警，不阻断出片。
+3. **`CreativeScenes.RepairSource`**：`html` + `provenance` 一起作为返工素材。载体按 `producer` 分派，预算按账本算。
+
+载体规则：
+
+| 上一版 | 送什么 | 预算 |
+| --- | --- | --- |
+| `producer=compiler` | `provenance.scene()`，声明原文 | 不按 HTML 体积算；声明正常 2–3K |
+| `producer=agent` 或账本缺失、且本镜无 `scene` | HTML 全文 | `24_000` |
+| 账本缺失、但本镜有 `scene` | HTML 全文 | `2_000 + runtimeChars(depth)` |
+
+最后一行是安全阀：账本丢了不该让声明式镜头掉档，用本镜的 `depth` 兜底问编译器要运行时体积。
+
+### 15.3 实测数字（`creative-scene.js` 当前版本）
+
+| 项 | 字符数 |
+| --- | --- |
+| 全量运行时（含 3D） | 44_533 |
+| 2D 裁剪后 | 30_243 |
+| 3D 段（`#region 3d`） | 14_290 |
+
+所以 2D 档 = `2_000 + 30_243 = 32_243`，与旧常量 32_000 基本重合；3D 档 = `2_000 + 44_533 = 46_533`，比旧常量 56_000 收紧约 9.5K——**旧值是拍的，新值是量的**，而且 3D 稿实测 45_196 仍装得下。
+
+### 15.4 收益
+
+- 删掉两处字符串嗅探（`id="scene-spec"`、`"depth":"3d"`）和两个魔法数字（32_000 / 56_000）。
+- 声明式镜头返工的上下文从四五十 K 降到两三 K，**降一个数量级**；模型改的是源，不是一段生成的运行时。
+- 超限日志带 `producer` / `chars` / `limit`，能直接看出是运行时变大还是声明变大。
+- 自洽性有测试守着：`spatialRepairSendsTheSceneInsteadOfTheCompiledPage` 断言「预算公式必须装得下它自己编出来的 3D 稿」，运行时再长 10K 这条会先红。
+
+### 15.5 同一个缺陷的第二半：返工锁不住投影维度
+
+账本解决的是 HTML 侧的身份，spec 侧还有一处同源问题：
+
+`CreativeSceneSpec` 的紧凑构造器会把缺失的 `depth` 折成 `"2d"`（第 156 行），
+于是「模型没写」和「模型明确写了 2d」在类型里已经不可分。`repairScene` 走 `bindScenes` 时，
+三维镜的返工草稿只要没重复声明 `depth`，就会被当成二维镜编译——**球面变平面，画面仍能过闸，没人会发现**。
+
+修法：`bindScenes` 加重载 `(shots, drafts, keepProjection)`，返工传 `true`，投影维度以原镜为准；
+初次生成仍传 `false`，维度是模型这一轮的创作决定。
+`aRepairDraftWithoutDepthInheritsTheShotProjection` 两头都守：返工时继承 3d，初次生成时 3d 镜收到 2d 草稿必须判不成立、退回 Agent。
+
+### 15.6 未解决
+
+`repairSourceLimit` 仍然用**字符数**而不是 token 数。真正的口径应该由模型侧给出「这张任务卡还能放多少 token」，再由编译器按内容类型估算换算。当前模型客户端没有暴露剩余预算，所以这里保留字符口径，并把换算点收敛到 `DECLARATIVE_SOURCE_BASE` 一个常量上，等预算接口开放后只改这一处。
