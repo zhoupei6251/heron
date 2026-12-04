@@ -37,6 +37,9 @@ public final class CreativeContracts {
     /** 分镜 actions 中标了悬置/等待：审片豁免与契约对齐用。 */
     private static final java.util.regex.Pattern WAIT_BEAT =
         java.util.regex.Pattern.compile(".*(等待|停住|悬置|屏息|等待选择|题目悬置|轻微呼吸).*");
+    /** 入场/就位只建立画面，不算开场知识动作的“结果证据”。 */
+    private static final java.util.regex.Pattern SETUP_ACTION =
+        java.util.regex.Pattern.compile(".*(入场|就位|入画|主体出现|画面建立).*");
     /** 与等待段不宜叠在同镜的主变化动词；「翻倍发生的条件」是解释句，不是可见变化。 */
     private static final java.util.regex.Pattern MAJOR_CHANGE =
         java.util.regex.Pattern.compile(".*(生长|堆叠|长成|翻倍(?!的?(?:条件|原因|发生))|对折|折起|冲出|层数|加厚).*");
@@ -1025,6 +1028,10 @@ public final class CreativeContracts {
             boolean evidenced = false;
             for (VisualAction action : shot.actions()) {
                 if (action == shot.actions().getLast() && isHoldAction(action)) {
+                    continue;
+                }
+                // 入场/就位只是把主体放上画面，不是“动作结果”；不能拿它给晚到的知识变化作证。
+                if (SETUP_ACTION.matcher(action.description()).find()) {
                     continue;
                 }
                 if (action.timeMs() <= latest) {
