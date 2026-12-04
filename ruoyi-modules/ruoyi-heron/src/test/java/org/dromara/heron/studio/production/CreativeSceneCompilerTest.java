@@ -347,10 +347,11 @@ class CreativeSceneCompilerTest {
         assertTrue(base.contains("\"entities\""), "声明式返工要送声明原文：" + base);
         assertFalse(base.contains("<!doctype html>"), "不送编译出来的整页");
         assertTrue(base.length() < 5_000, "声明应比产物小一个数量级：" + base.length());
-        // 预算 = 模板余量 + 运行时自述体积：3D 多内联的投影实现由账本补齐，不靠第二档魔法数字。
-        assertEquals(2_000 + CreativeSceneCompiler.runtimeChars("3d"), CreativeScenes.repairSourceLimit(source, shot));
-        assertTrue(compiled.html().length() <= CreativeScenes.repairSourceLimit(source, shot),
-            "预算公式要装得下它自己编出来的 3D 稿：" + compiled.html().length());
+        // 预算 = 模板余量 + 运行时自述 token：3D 多内联的投影实现由账本补齐，不靠第二档魔法数字。
+        assertEquals(RepairBudget.RUNTIME_BASE_TOKENS + CreativeSceneCompiler.runtimeTokens("3d"),
+            CreativeScenes.repairSourceLimit(source, shot));
+        assertTrue(RepairBudget.tokens(compiled.html()) <= CreativeScenes.repairSourceLimit(source, shot),
+            "预算公式要装得下它自己编出来的 3D 稿 tokens=" + RepairBudget.tokens(compiled.html()));
     }
 
     @Test
@@ -359,14 +360,16 @@ class CreativeSceneCompilerTest {
         var shot = handwritten();
         String page = "<!doctype html><html><body>" + "x".repeat(20_000) + "</body></html>";
         var source = new CreativeScenes.RepairSource(page, null);
-        assertEquals(24_000, CreativeScenes.repairSourceLimit(source, shot), "手写镜没有运行时，按手写档");
+        assertEquals(RepairBudget.SOURCE_TOKENS, CreativeScenes.repairSourceLimit(source, shot),
+            "手写镜没有运行时，按手写档");
         assertTrue(CreativeScenes.repairBase(source, shot).contains(page), "预算内仍回灌 HTML");
         // 超预算只送意见：宁可让模型凭意见重画，也不把上下文挤爆导致定点修改失效。
-        var oversize = new CreativeScenes.RepairSource("x".repeat(24_001), null);
+        // 判据是 token：36001 个 ASCII 字符约 9001 token，刚过手写档。
+        var oversize = new CreativeScenes.RepairSource("x".repeat(36_001), null);
         assertEquals("", CreativeScenes.repairBase(oversize, shot));
         // 有 scene 的镜头即使账本丢了也不掉档：用本镜 depth 兜底算运行时，仍走声明式预算。
         var declarative = shot(new Action(Motion.REPLICATE, "seed", 0, 900, 70));
-        assertEquals(2_000 + CreativeSceneCompiler.runtimeChars("2d"),
+        assertEquals(RepairBudget.RUNTIME_BASE_TOKENS + CreativeSceneCompiler.runtimeTokens("2d"),
             CreativeScenes.repairSourceLimit(new CreativeScenes.RepairSource(page, null), declarative));
     }
 

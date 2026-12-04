@@ -81,9 +81,14 @@ final class CreativeSceneCompiler {
         return new Compiled(html, components, provenance);
     }
 
-    /** 裁剪后的运行时字符数：返工预算按它算，三维多出来的 14K 由编译器自述，不是写死的第二档常量。 */
+    /** 裁剪后的运行时字符数，只作排版与日志参考；预算判定用 {@link #runtimeTokens}。 */
     static int runtimeChars(String depth) {
         return runtime(depth).length();
+    }
+
+    /** 运行时占的估算 token：三维比二维多 3.8K，返工预算按它加，不写第二档常量。 */
+    static int runtimeTokens(String depth) {
+        return RepairBudget.tokens(runtime(depth));
     }
 
     /**
