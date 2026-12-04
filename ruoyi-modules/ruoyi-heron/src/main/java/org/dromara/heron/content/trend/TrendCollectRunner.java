@@ -14,7 +14,7 @@ import java.util.concurrent.TimeUnit;
 /**
  * 抖音热点采集的定时入口：配置里有几条 cron 就注册几个。
  *
- * <p>默认不装配（{@code heron.news.trend-enabled} 不配即为关）。采集失败只记日志，
+ * <p>默认不装配（{@code heron.news.collection.trend-enabled} 不配即为关）。采集失败只记日志，
  * 不重试也不影响任何现有链路——热点榜一天会变好几次，等下一个槽位比补跑一次更有意义。
  */
 @Slf4j

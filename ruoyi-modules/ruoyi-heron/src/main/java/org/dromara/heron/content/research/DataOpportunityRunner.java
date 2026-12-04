@@ -14,7 +14,7 @@ import java.util.concurrent.TimeUnit;
 /**
  * 数据机会分析的定时入口：配置里有几条 cron 就注册几个。
  *
- * <p>默认不装配（{@code heron.news.data-analysis-enabled} 不配即为关）。第一步只产机会、
+ * <p>默认不装配（{@code heron.news.collection.data-analysis-enabled} 不配即为关）。第一步只产机会、
  * 不接入生产，所以这个调度器在没人显式打开之前不会跑，也不影响任何现有链路。
  */
 @Slf4j

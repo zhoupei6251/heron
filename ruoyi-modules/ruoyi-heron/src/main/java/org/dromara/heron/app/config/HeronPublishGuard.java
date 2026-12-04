@@ -2,7 +2,7 @@ package org.dromara.heron.app.config;
 
 import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
-import org.dromara.heron.config.properties.HeronNewsProperties;
+import org.dromara.heron.config.properties.HeronPublishProperties;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.Profiles;
 import org.springframework.stereotype.Component;
@@ -21,11 +21,11 @@ public class HeronPublishGuard {
     private static final String SANDBOX = "sandbox";
 
     private final Environment environment;
-    private final HeronNewsProperties news;
+    private final HeronPublishProperties publish;
 
-    public HeronPublishGuard(Environment environment, HeronNewsProperties news) {
+    public HeronPublishGuard(Environment environment, HeronPublishProperties publish) {
         this.environment = environment;
-        this.news = news;
+        this.publish = publish;
     }
 
     @PostConstruct
@@ -33,8 +33,8 @@ public class HeronPublishGuard {
         if (!environment.acceptsProfiles(Profiles.of("dev", "local", "test"))) {
             return;
         }
-        boolean allowReal = environment.getProperty("heron.publish.allow-real-in-dev", Boolean.class, false);
-        String adapter = news.getPublishAdapter();
+        boolean allowReal = publish.isAllowRealInDev();
+        String adapter = publish.getAdapter();
         if (adapter == null || adapter.isBlank() || SANDBOX.equalsIgnoreCase(adapter)) {
             log.info("Heron dev 发布出口=sandbox，不会触达真实平台");
             return;

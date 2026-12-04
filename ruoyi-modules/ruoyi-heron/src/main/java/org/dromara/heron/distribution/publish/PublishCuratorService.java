@@ -8,7 +8,6 @@ import org.dromara.heron.domain.HeronVideoVersion;
 import org.dromara.heron.persistence.mapper.HeronVideoVersionMapper;
 import org.dromara.heron.kernel.support.ModelJson;
 import org.dromara.heron.kernel.support.OpenAiModelClient;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
@@ -44,8 +43,6 @@ public class PublishCuratorService {
     private final OpenAiModelClient model;
     private final PublishInventoryService inventory;
     private final HeronVideoVersionMapper versions;
-    @Value("${heron.publish.auto-score-threshold:70}")
-    private int autoScoreThreshold;
 
     /**
      * 评估一批待评库存（最多 {@value #MAX_BATCH} 条）：一次结构化模型调用给出逐条动作与评分，

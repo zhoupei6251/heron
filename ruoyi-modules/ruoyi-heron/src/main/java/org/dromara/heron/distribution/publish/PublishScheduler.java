@@ -2,11 +2,11 @@ package org.dromara.heron.distribution.publish;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.dromara.heron.config.properties.HeronNewsProperties;
+import org.dromara.heron.config.properties.HeronPublishProperties;
+import org.dromara.heron.config.properties.HeronVibeProperties;
 import org.dromara.heron.domain.HeronPublishInventory;
 import org.dromara.heron.domain.vo.PublishReservationVo;
 import org.dromara.heron.api.INewsWorkService;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import org.dromara.common.satoken.utils.LoginHelper;
@@ -14,7 +14,9 @@ import org.dromara.common.satoken.utils.LoginHelper;
 /**
  * 发布调度器：从合格库存里择优一条，原子预占后走既有发布链。
  *
- * <p>与生产调度完全独立——不再「生产完成即发布」，而是库存里当前最值得发的一条。
+ * <p>发布入口与生产调度解耦：默认由 publish-slots 定时触发；
+ * publish-after-produce=true 时由生产槽在产出成功后触发。无论哪个入口，
+ * 都只从库存里择优发当前最值得发的一条，不直接发刚生成的版本。
  * 预占是条件更新，自动与人工共用同一入口，不会重复发布。
  * 不够最低分就空出时段：宁缺毋滥。
  */
@@ -27,18 +29,16 @@ public class PublishScheduler {
     private final PublishCuratorService curator;
     private final INewsWorkService newsWork;
     private final PublishInventorySync inventorySync;
-    private final HeronNewsProperties news;
-
-    @Value("${heron.publish.auto-score-threshold:70}")
-    private int scoreThreshold;
+    private final HeronVibeProperties vibe;
+    private final HeronPublishProperties publish;
 
     /** 每个发布时段调用一次：先评估新入池条目，再择优发布。 */
     public void publishBest() {
-        if (!news.isAutoEnabled() || !news.isAutoConfirmEnabled()) {
+        if (!vibe.getAuto().isEnabled() || !vibe.getAuto().isConfirmEnabled()) {
             return;
         }
         curator.curatePending();
-        HeronPublishInventory top = inventory.topEligible(scoreThreshold);
+        HeronPublishInventory top = inventory.topEligible(publish.getAutoScoreThreshold());
         if (top == null) {
             log.info("库存无达标条目，本时段空出");
             return;
@@ -71,7 +71,7 @@ public class PublishScheduler {
         try {
             // 人工入口带真实操作者；自动调度无会话，走系统账号
             newsWork.confirmForAuto(reserved.getWorkId(), reserved.getVersionId(),
-                actor != null ? actor : news.getAutoActorId());
+                actor != null ? actor : vibe.getAuto().getActorId());
             log.info("发布调度器发布 workId={} versionId={} score={}",
                 reserved.getWorkId(), reserved.getVersionId(), reserved.getPriorityScore());
         } catch (RuntimeException e) {

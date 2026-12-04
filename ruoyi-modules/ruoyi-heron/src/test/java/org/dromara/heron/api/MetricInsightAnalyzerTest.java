@@ -333,7 +333,7 @@ class MetricInsightAnalyzerTest {
         Builder shotCount(Integer value) { this.shotCount = value; return this; }
 
         Sample build() {
-            return new Sample(1L, plays, completionRate, likes, date, date, durationMs,
+            return new Sample(1L, plays, completionRate, null, likes, null, null, date, date, durationMs,
                 templateId, line, angle, kind, chart, dataSourceKey, sourceKind, candidateId, signalType,
                 styleKey, voiceKey, hookType, openingShape, musicKey, shotCount);
         }

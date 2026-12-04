@@ -18,6 +18,7 @@ import java.time.LocalDateTime;
  * @param platform       平台标识，最长 32 位
  * @param plays          播放量，非负
  * @param completionRate 完播率，0-1 的小数
+ * @param fiveSecondRetention 5 秒留存率，0-1 的小数；平台未给时为空
  * @param likes          点赞数，非负
  * @param comments       评论数，非负
  * @param shares         分享数，非负
@@ -27,8 +28,15 @@ public record NewsMetricBo(@NotNull Long versionId,
                            @NotBlank @Size(max = 32) String platform,
                            @Min(0) Long plays,
                            @DecimalMin("0") @DecimalMax("1") BigDecimal completionRate,
+                           @DecimalMin("0") @DecimalMax("1") BigDecimal fiveSecondRetention,
                            @Min(0) Long likes,
                            @Min(0) Long comments,
                            @Min(0) Long shares,
                            LocalDateTime fetchedAt) implements Serializable {
+
+    /** 兼容旧回填请求：没有 5 秒留存。 */
+    public NewsMetricBo(Long versionId, String platform, Long plays, BigDecimal completionRate,
+                        Long likes, Long comments, Long shares, LocalDateTime fetchedAt) {
+        this(versionId, platform, plays, completionRate, null, likes, comments, shares, fetchedAt);
+    }
 }

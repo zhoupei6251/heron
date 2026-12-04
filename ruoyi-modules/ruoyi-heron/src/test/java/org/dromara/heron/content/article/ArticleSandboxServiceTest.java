@@ -46,8 +46,9 @@ class ArticleSandboxServiceTest {
     private final PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
     private final ArticleSandboxProperties policy = new ArticleSandboxProperties();
     private final ArticleBundleService assembler = mock(ArticleBundleService.class);
+    private final ArticleEvidenceStorage evidence = mock(ArticleEvidenceStorage.class);
     private final ArticleSandboxService service = new ArticleSandboxService(articles, works, bundles, attempts,
-        access, policy, assembler, publisher, transactions);
+        access, policy, assembler, publisher, evidence, transactions);
     private final ArticleVersionVo version = new ArticleVersionVo();
     private final HeronArticleWork work = new HeronArticleWork();
     private final HeronArticleSandboxBundle bundle = new HeronArticleSandboxBundle();
@@ -110,6 +111,28 @@ class ArticleSandboxServiceTest {
         assertEquals(SHA, frozen.bundleSha256());
         assertArrayEquals(ZIP, service.download(1, 2, frozen.id()));
         verify(assembler, times(1)).build(any(), eq(Map.of()));
+    }
+
+    @Test
+    void freezeRegistersBundleInObjectStorageAndDownloadFallsBackToIt() {
+        when(assembler.build(any(), eq(Map.of()))).thenReturn(ZIP);
+        when(bundles.insert(any(HeronArticleSandboxBundle.class))).thenAnswer(call -> {
+            HeronArticleSandboxBundle saved = call.getArgument(0);
+            when(bundles.selectById(saved.getId())).thenReturn(saved);
+            return 1;
+        });
+        when(evidence.store(1L, 2L, CONTENT_SHA, SHA, ZIP))
+            .thenReturn(new ArticleEvidenceStorage.Stored("qiniu", "heron/article/1/2/" + SHA + ".zip"));
+        service.freeze(1, 2, Map.of());
+        verify(evidence).store(1L, 2L, CONTENT_SHA, SHA, ZIP);
+        verify(bundles).updateById(argThat((HeronArticleSandboxBundle row) -> ("heron/article/1/2/" + SHA + ".zip").equals(row.getOssKey())));
+
+        // 库内副本被清理后，同一份指纹仍能从对象存储取回。
+        bundle.setArchive(null);
+        bundle.setOssKey("heron/article/1/2/" + SHA + ".zip");
+        bundle.setOssConfig("qiniu");
+        when(evidence.fetch("qiniu", "heron/article/1/2/" + SHA + ".zip")).thenReturn(ZIP);
+        assertArrayEquals(ZIP, service.download(1, 2, 5L));
     }
 
     @Test

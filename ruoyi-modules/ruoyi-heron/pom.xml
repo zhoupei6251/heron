@@ -125,4 +125,15 @@
             </plugin>
         </plugins>
     </build>
+
+    <profiles>
+        <!-- 真实预演（-Plive）：输出改到 target/live。IDEA 自动编译会重写 target/classes，
+             正在运行的 ArticleLivePreviewTest 会在中途遇到 NoClassDefFoundError；独立目录不受影响。 -->
+        <profile>
+            <id>live</id>
+            <build>
+                <directory>${project.basedir}/target/live</directory>
+            </build>
+        </profile>
+    </profiles>
 </project>

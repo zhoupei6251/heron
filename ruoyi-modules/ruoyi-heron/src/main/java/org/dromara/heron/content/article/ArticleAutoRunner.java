@@ -38,6 +38,8 @@ import java.util.Set;
 public class ArticleAutoRunner {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final int GRAY_COUNT = 3;
+    /** 原站正文页先取足量 HTML 再按选择器抽正文，避免 12k 截断把文章尾部切掉。 */
+    static final int ARTICLE_MAX_HTML_CODE_POINTS = 60000;
     private static final Set<String> UNSETTLED = Set.of("submitting", "unknown", "submitted");
     private final ArticleAutoProperties policy;
     private final HeronArticleAutoRunMapper runs;
@@ -72,7 +74,7 @@ public class ArticleAutoRunner {
     }
 
     /** 可配置 UTC+8 Cron，默认不执行；未决外部提交只查结果，不占用新内容或跨槽重发。 */
-    @Scheduled(cron = "${heron.article.auto.cron:-}", zone = "Asia/Shanghai", scheduler = "scheduledExecutorService")
+    @Scheduled(cron = "${heron.news.auto.cron:-}", zone = "Asia/Shanghai", scheduler = "scheduledExecutorService")
     public void scheduled() {
         if (!policy.isEnabled()) return;
         tick(now().truncatedTo(ChronoUnit.MINUTES));
@@ -111,12 +113,12 @@ public class ArticleAutoRunner {
                 return;
             }
             registerHit(run, hit);
-            var evidence = fetcher.fetchArticle(hit.url(), true);
+            var evidence = fetcher.fetchArticle(hit.url(), true, ArticleAutoRunner.ARTICLE_MAX_HTML_CODE_POINTS);
             if (evidence.url() == null || !"https".equals(URI.create(evidence.url()).getScheme())) {
                 throw rejected("article_auto_source_url", "正文取证闸：来源没有可追溯的 HTTPS 正文地址");
             }
             var draft = content.generate(hit.candidate().getTitle(), evidence, hit.selector(), policy.getImageProvider());
-            byte[] archive = bundles.build(draft.article(), draft.picks());
+            byte[] archive = bundles.build(draft.article(), draft.picks(), draft.qualityReport());
             if (archive.length > ArticleSandboxPublisher.MAX_BUNDLE_BYTES) throw rejected("article_auto_bundle_large", "成稿包超过 8 MiB");
             freeze(run, hit, evidence, draft, archive);
             // 两种出口共用 SHA、封面和配图位置闸；沙箱回执绝不记为真实发布。

@@ -65,7 +65,7 @@ public class HeronProductionConfiguration {
     }
 
     @Bean
-    @ConditionalOnProperty(prefix = "heron.news", name = "pipeline-enabled", havingValue = "true")
+    @ConditionalOnProperty(prefix = "heron.vibe", name = "pipeline-enabled", havingValue = "true")
     public NewsProductionPipeline videoDelivery(@Qualifier("newsModelScriptAuthor") NewsScriptAuthor author,
                                                          KnowledgeScriptAuthor knowledgeAuthor,
                                                          ProductionProcessService processes,
@@ -97,31 +97,31 @@ public class HeronProductionConfiguration {
 
     /** 证据来源适配入口；新任务在创意引擎下走 {@link org.dromara.heron.domain.enums.ProductionBizType#vibe_video}，本 Bean 供历史队列排空。 */
     @Bean
-    @ConditionalOnProperty(prefix = "heron.news", name = "pipeline-enabled", havingValue = "true")
+    @ConditionalOnProperty(prefix = "heron.vibe", name = "pipeline-enabled", havingValue = "true")
     public IProductionPipeline newsExplainerPipeline(NewsProductionPipeline delivery) {
         return delivery.newsExplainer();
     }
 
     @Bean
-    @ConditionalOnProperty(prefix = "heron.news", name = "pipeline-enabled", havingValue = "true")
+    @ConditionalOnProperty(prefix = "heron.vibe", name = "pipeline-enabled", havingValue = "true")
     public IProductionPipeline dataBoardPipeline(NewsProductionPipeline delivery) {
         return delivery.dataBoard();
     }
 
     @Bean
-    @ConditionalOnProperty(prefix = "heron.news", name = "pipeline-enabled", havingValue = "true")
+    @ConditionalOnProperty(prefix = "heron.vibe", name = "pipeline-enabled", havingValue = "true")
     public IProductionPipeline trendInsightPipeline(NewsProductionPipeline delivery) {
         return delivery.trendInsight();
     }
 
     @Bean
-    @ConditionalOnProperty(prefix = "heron.news", name = "pipeline-enabled", havingValue = "true")
+    @ConditionalOnProperty(prefix = "heron.vibe", name = "pipeline-enabled", havingValue = "true")
     public IProductionPipeline knowledgeExplainerPipeline(NewsProductionPipeline delivery) {
         return delivery.knowledgeExplainer();
     }
 
     @Bean
-    @ConditionalOnProperty(prefix = "heron.news", name = "pipeline-enabled", havingValue = "true")
+    @ConditionalOnProperty(prefix = "heron.vibe", name = "pipeline-enabled", havingValue = "true")
     public IProductionPipeline vibeVideoPipeline(NewsProductionPipeline delivery) {
         return delivery.vibeVideo();
     }

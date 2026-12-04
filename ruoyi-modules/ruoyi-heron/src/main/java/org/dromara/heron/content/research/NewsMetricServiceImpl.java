@@ -64,6 +64,7 @@ public class NewsMetricServiceImpl implements INewsMetricService {
         metric.setPlatform(bo.platform().strip());
         metric.setPlays(bo.plays());
         metric.setCompletionRate(bo.completionRate());
+        metric.setFiveSecondRetention(bo.fiveSecondRetention());
         metric.setLikes(bo.likes());
         metric.setComments(bo.comments());
         metric.setShares(bo.shares());
@@ -78,6 +79,7 @@ public class NewsMetricServiceImpl implements INewsMetricService {
         vo.setPlatform(metric.getPlatform());
         vo.setPlays(metric.getPlays());
         vo.setCompletionRate(metric.getCompletionRate());
+        vo.setFiveSecondRetention(metric.getFiveSecondRetention());
         vo.setLikes(metric.getLikes());
         vo.setComments(metric.getComments());
         vo.setShares(metric.getShares());
@@ -170,7 +172,10 @@ public class NewsMetricServiceImpl implements INewsMetricService {
             row.versionId(),
             row.plays(),
             row.completionRate(),
+            row.fiveSecondRetention(),
             row.likes(),
+            row.comments(),
+            row.shares(),
             row.publishAt(),
             row.fetchedAt(),
             row.durationMs(),
@@ -270,6 +275,7 @@ public class NewsMetricServiceImpl implements INewsMetricService {
         vo.setPlatform(metric.getPlatform());
         vo.setPlays(metric.getPlays());
         vo.setCompletionRate(metric.getCompletionRate());
+        vo.setFiveSecondRetention(metric.getFiveSecondRetention());
         vo.setLikes(metric.getLikes());
         vo.setComments(metric.getComments());
         vo.setShares(metric.getShares());

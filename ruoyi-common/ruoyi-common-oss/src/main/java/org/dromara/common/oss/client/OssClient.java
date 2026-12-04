@@ -561,6 +561,18 @@ public interface OssClient extends AutoCloseable {
     boolean delete(String key);
 
     /**
+     * 判断默认存储桶中的对象是否存在。
+     * <p>
+     * 只有对象确认不存在（404 / NoSuchKey）才返回 false；
+     * 403、5xx、NoSuchBucket、超时等异常必须继续抛出，避免把存储故障误判为对象缺失。
+     * </p>
+     *
+     * @param key 对象键
+     * @return true=存在，false=确认不存在
+     */
+    boolean exists(String key);
+
+    /**
      * 生成默认存储桶中文件下载的预签名 URL。
      *
      * @param key         对象键

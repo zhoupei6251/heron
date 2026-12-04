@@ -111,8 +111,21 @@ public class TrendLearnDocuments {
             + "| cutRhythm | " + cell(card.cutRhythm()) + " |\n"
             + "| textStyle | " + cell(card.textStyle()) + " |\n"
             + "| motionTypes | " + cell(String.join(" / ", card.motionTypes())) + " |\n"
-            + "| infoDensity | " + cell(card.infoDensity()) + " |\n\n"
-            + "## 可复用点\n\n" + bullets(card.reusablePoints()) + "\n"
+            + "| infoDensity | " + cell(card.infoDensity()) + " |\n"
+            + "| hook.firstFramePromise | " + cell(card.hook().firstFramePromise()) + " |\n"
+            + "| hook.curiosityGap | " + cell(card.hook().curiosityGap()) + " |\n"
+            + "| retention.beatDensity | " + card.retention().beatDensity() + " |\n"
+            + "| retention.devices | " + cell(String.join(" / ", card.retention().devices())) + " |\n"
+            + "| retention.cliffNote | " + cell(card.retention().cliffNote()) + " |\n"
+            + "| payoff.type | " + cell(card.payoff().type()) + " |\n"
+            + "| payoff.atSeconds | " + card.payoff().atSeconds() + " |\n"
+            + "| payoff.promise | " + cell(card.payoff().promise()) + " |\n"
+            + "| share.trigger | " + cell(card.share().trigger()) + " |\n"
+            + "| share.identityLine | " + cell(card.share().identityLine()) + " |\n\n"
+            + "## 能复用 / 不能复用\n\n"
+            + "**能复用**\n\n" + bullets(card.reusablePoints()) + "\n\n"
+            + "**不能复用**\n\n"
+            + bullets(card.notReusable().isEmpty() ? List.of("未给出明确边界") : card.notReusable()) + "\n\n"
             + "## Heron 模板落点\n\n" + text(card.heronTemplateFit()) + "\n\n"
             + "## 原始产物\n\n" + bullets(TrendLearnStorage.RAW_FILES.stream()
                 .map(name -> "[" + name + "](_raw/" + safeId(video) + "/" + name + ")").toList()) + "\n";
@@ -195,6 +208,10 @@ public class TrendLearnDocuments {
                 text.append("- **").append(text(card.get("awemeId"))).append("**：")
                     .append(text(card.get("hookType"))).append("；")
                     .append(text(card.get("cutRhythm"))).append("；")
+                    .append("钩子：").append(text(card.get("hookFirstFramePromise"))).append("；")
+                    .append("留存：").append(String.join("、", stringList(card.get("retentionDevices")))).append("；")
+                    .append("兑现：").append(text(card.get("payoffPromise"))).append("；")
+                    .append("分享：").append(text(card.get("shareIdentityLine"))).append("；")
                     .append(text(card.get("heronTemplateFit"))).append('\n');
             }
         }

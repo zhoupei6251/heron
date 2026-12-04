@@ -46,6 +46,9 @@ class NewsCoverTest {
         assertEquals(1080, result.gate().measured().get("thumbWidth"));
         assertEquals(1080, result.gate().measured().get("thumbHeight"));
         assertTrue(Boolean.TRUE.equals(result.gate().measured().get("nonBlank")));
+        assertEquals(3, result.variants().size());
+        assertEquals(3, result.gate().measured().get("variants"));
+        assertEquals("v2", result.gate().measured().get("selected"));
         assertEquals(160, ImageIO.read(result.cover().toFile()).getWidth());
         assertEquals(284, ImageIO.read(result.cover().toFile()).getHeight());
         assertEquals(1080, ImageIO.read(result.thumb().toFile()).getWidth());
@@ -113,6 +116,9 @@ class NewsCoverTest {
                                 default -> 150;
                             };
                             writeImage(command.workDirectory().resolve(output), 160, 284, shade, false);
+                        } else if (output.startsWith("cover-v")) {
+                            // 纯色封面用例让三版底图也为纯色：交付版是从中复制出来的。
+                            writeImage(command.workDirectory().resolve(output), 160, 284, 90, solidCover);
                         } else if ("cover.png".equals(output)) {
                             writeImage(command.workDirectory().resolve(output), 160, 284, 80, solidCover);
                         } else if ("cover-thumb.png".equals(output)) {

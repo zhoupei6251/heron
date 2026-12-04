@@ -237,7 +237,7 @@ Bean 名由 `ProductionBizType.domainBean()` / `pipelineBean()` 给出，四处�
 
 流水线 Bean 由 `HeronProductionConfiguration` 按开关条件注册：
 
-- `heron.news.pipeline-enabled=true` → `newsProductionPipeline`
+- `heron.vibe.pipeline-enabled=true` → `newsProductionPipeline`
 - `heron.production.worker-enabled=true` → 执行线程启动
 
 开关没开，接口不会 404，而是提交/执行时返回「生产线不可用」。**先查开关，再查代码**。
@@ -262,15 +262,15 @@ flowchart LR
 | 环节 | 关键类 |
 | --- | --- |
 | 来源维护 | `NewsSourceServiceImpl`、`NewsSourceFetcher`、`NewsTransport` / `ApacheNewsTransport` |
-| 定时采集 | `NewsSourceRunner`（受 `collection-enabled` 控制，`collectDue` 扫描到期来源） |
-| 抓取安全 | `NewsUrlPolicy`、`NewsAddressPolicy`、配置白名单 `heron.news.allowed-hosts` |
+| 定时采集 | `NewsSourceRunner`（受 `heron.news.collection.enabled` 控制，`collectDue` 扫描到期来源） |
+| 抓取安全 | `NewsUrlPolicy`、`NewsAddressPolicy`、配置白名单 `heron.news.collection.allowed-hosts` |
 | 候选入库 | `NewsCandidateCollector`、`NewsDedup`、`NewsFeedItem`、`NewsArticleBody` |
 | 候选筛选 | `NewsCandidateScreener` |
 | 稿件与版本 | `NewsWorkServiceImpl`、`NewsProductionDomain`、`NewsTemplatePicker` |
 | 稿件生成 | `NewsScriptAuthor` → `NewsModelScriptAuthor`（唯一实现）、`NewsScriptContract` 校验 |
 | 渲染流水线 | `NewsProductionPipeline`（阶段：`script` 5% → `voice` 25% → `render` 45% → `finalize` 85%） |
 | 模型调用 | `OpenAiModelClient`（配置见 8.2；失败先记账再抛） |
-| 发布 | `IPublishAdapter`（见 5.5）、`HeronNewsProperties.publishAdapter` |
+| 发布 | `IPublishAdapter`（见 5.5）、`HeronPublishProperties.adapter` |
 | 指标 | `INewsMetricService` / `NewsMetricServiceImpl` |
 
 `NewsWorkServiceImpl` 是新闻线的**聚合点**，注入：4 个 Mapper、`HeronAccessService`、`IProductionService`、`NewsProductionDomain`、`ProductionArtifactService`、`IPublishAdapter`、`NewsTemplatePicker`。改新闻流程先看它。
@@ -280,12 +280,12 @@ flowchart LR
 | 组件 | 类 | 说明 |
 | --- | --- | --- |
 | 入口 | `HeronAutoController` | `status/run/pause/resume`，暂停位在 Redis |
-| 调度器 | `NewsAutoRunner` | 按 `heron.news.auto-slots` 的 cron 列表触发；`auto-enabled` 才装配 |
-| 业务编排 | `NewsAutoService` | 选源 → 筛候选 → 建 work → 调 `NewsWorkServiceImpl.generate` → 可选自动确认 |
+| 调度器 | `NewsAutoRunner`（Vibe 线） | 按 `heron.vibe.auto.slots` 的 cron 列表触发；`heron.vibe.auto.enabled` 才装配 |
+| 业务编排 | `NewsAutoService`（Vibe 线） | 选源 → 筛候选 → 建 work → 调 `NewsWorkServiceImpl.generate` → 可选自动确认 |
 | 暂停位 | `AutoPauseStore` / `RedisAutoPauseStore` | Redis 持久化，重启不丢 |
 | 日槽 | `HeronAutoSlot`、`HeronAutoSlotMapper` | 每天最多几条由 slots 数量决定 |
 
-`auto-slots` 为空 = 不自动产出；`auto-confirm-enabled` 控制生成后是否自动确认；`auto-actor-id` 是自动动作的操作人。
+`heron.vibe.auto.slots` 为空 = 不自动产出；`heron.vibe.auto.confirm-enabled` 控制生成后是否自动确认；`heron.vibe.auto.actor-id` 是自动动作的操作人。
 
 ### 5.4 数据看板（dataset）
 
@@ -308,8 +308,8 @@ flowchart LR
 
 | 实现 | 触发条件 | 行为 |
 | --- | --- | --- |
-| `SandboxPublishAdapter` | `heron.news.publish-adapter` 缺省或 `sandbox` | 回执 URL 用 `sandbox://` 前缀，明确表示「未上抖音」 |
-| `DouyinCliPublishAdapter` | `heron.news.publish-adapter=douyin-cli` | 调 `sau` 命令（浏览器自动化），不碰开放平台凭据；**命令不回传作品链接**，`workUrl` 留空，界面显示「已提交，待补链接」 |
+| `SandboxPublishAdapter` | `heron.publish.adapter` 缺省或 `sandbox` | 回执 URL 用 `sandbox://` 前缀，明确表示「未上抖音」 |
+| `DouyinCliPublishAdapter` | `heron.publish.adapter=douyin-cli` | 调 `sau` 命令（浏览器自动化），不碰开放平台凭据；**命令不回传作品链接**，`workUrl` 留空，界面显示「已提交，待补链接」 |
 
 两个实现互斥注册（`@ConditionalOnProperty`），任何时刻容器里只有一个 `IPublishAdapter`。
 
@@ -435,17 +435,19 @@ profile 由 Maven 过滤 `@profiles.active@` 决定。
 | `heron.production.guard-enabled` | `true` | 监护脚本，仅 Linux 生效；Windows 开发机必须设 `false` |
 | `heron.production.news-template` | `./data/templates` | 新闻 composition 模板根（每套带 `LOCK.json`） |
 | `heron.production.oss-config-key` | `null` | 指向 `sys_oss_config.config_key`；空 = 本地产物盘 |
-| `heron.news.allowed-hosts` | `[]` | 采集白名单，空 = 不开放任何网络来源 |
-| `heron.news.collection-enabled` | `false` | **定时采集开关**（装配 `NewsSourceRunner`） |
-| `heron.news.pipeline-enabled` | `false` | **新闻流水线装配开关** |
-| `heron.news.auto-enabled` | `false` | **自动调度装配开关** |
-| `heron.news.auto-slots` | `[]` | cron 列表，几条 = 每天最多几条 |
-| `heron.news.auto-confirm-enabled` | `true` | 自动生成后是否自动确认 |
-| `heron.news.auto-actor-id` | `1` | 自动动作的操作人 |
-| `heron.news.publish-adapter` | 缺省 = `sandbox` | `sandbox` 或 `douyin-cli` |
-| `heron.news.publish-command` | 无 | `douyin-cli` 时 `sau` 可执行文件路径 |
-| `heron.news.publish-account` | 无 | `douyin-cli` 使用的账号名（cookie 存本地） |
-| `heron.news.publish-timeout-seconds` | 无 | 发布命令超时 |
+| `heron.news.auto.enabled` | `false` | **头条图文自动线装配开关** |
+| `heron.news.auto.cron` | `-` | 头条图文自动线 cron；空/`-` 不跑 |
+| `heron.news.collection.enabled` | `false` | **定时采集开关**（装配 `NewsSourceRunner`） |
+| `heron.news.collection.allowed-hosts` | `[]` | 采集白名单，空 = 不开放任何网络来源 |
+| `heron.vibe.pipeline-enabled` | `false` | **Vibe 视频流水线装配开关** |
+| `heron.vibe.auto.enabled` | `false` | **Vibe 自动调度装配开关** |
+| `heron.vibe.auto.slots` | `[]` | Vibe 生产 cron 列表，几条 = 每天最多几条 |
+| `heron.vibe.auto.confirm-enabled` | `true` | Vibe 自动生成后是否自动确认 |
+| `heron.vibe.auto.actor-id` | `1` | Vibe 自动动作的操作人 |
+| `heron.publish.adapter` | 缺省 = `sandbox` | `sandbox` / `douyin-cli` / `youtube` |
+| `heron.publish.command` | 无 | `douyin-cli` 时 `sau` 可执行文件路径 |
+| `heron.publish.account` | 无 | `douyin-cli` 使用的账号名（cookie 存本地） |
+| `heron.publish.timeout-seconds` | 无 | 发布命令超时 |
 
 `application-dev.yml` 当前对本机做了覆盖（**绝对路径，换机器要改**）：
 
@@ -460,20 +462,27 @@ heron:
     worker-enabled: true          # 与 heron-production.yml 默认值相反
     oss-config-key: qiniu
   news:
+    auto:
+      enabled: false
+      cron: "0 30 7,11,18 * * *"
+    collection:
+      enabled: true
+      allowed-hosts: [www.ithome.com, sspai.com, www.ifanr.com, www.tmtpost.com, m.tmtpost.com, www.199it.com]
+  vibe:
     pipeline-enabled: true
-    collection-enabled: true
-    allowed-hosts: [www.ithome.com, sspai.com, www.ifanr.com, www.tmtpost.com, m.tmtpost.com, www.199it.com]
-    auto-enabled: false
-    auto-slots: ["0 0 11 * * ?", "0 0 15 * * ?", "0 0 19 * * ?"]
-    publish-adapter: douyin-cli
-    publish-command: D:/zhoupei/heron/data/tools/social-auto-upload/.venv/Scripts/sau.exe
-    publish-account: heron
-    publish-timeout-seconds: 240
+    auto:
+      enabled: false
+      slots: ["0 0 11 * * ?", "0 0 15 * * ?", "0 0 19 * * ?"]
+  publish:
+    adapter: douyin-cli
+    command: D:/zhoupei/heron/data/tools/social-auto-upload/.venv/Scripts/sau.exe
+    account: heron
+    timeout-seconds: 240
 ```
 
 **注意**：本地 dev 把生产 worker 和两条流水线都打开了，而 `heron-production.yml` 默认全关。排查「生产环境为什么不动」时别拿本机行为当基准。
 
-（`application-prod.yml` 没有 heron 覆盖，全部走 `heron-production.yml` 默认值 + 部署侧环境变量。）
+（`application-prod.yml` 有自己的 Heron 覆盖：头条图文线、Vibe 总闸与发布出口都以该文件为准；其余默认值来自 `heron-production.yml`。）
 
 ### 8.3 模型配置（三键）
 
@@ -626,7 +635,7 @@ heron_news_metric       heron_data_source       heron_dataset_usage
 | --- | --- | --- |
 | 给业务表加字段 | `domain/HeronXxx.java`、`domain/bo`、`domain/vo`、`script/sql/heron/` 新迁移 | 前端 `api/heron/*/types.ts`；Mapper 若用 Lambda 不用改 |
 | 新增一个后端接口 | `controller/XxxController.java`、`service/IXxxService.java`、`service/impl/XxxServiceImpl.java` | `@SaCheckPermission` 权限串；菜单 SQL 里的按钮权限 |
-| 新增新闻来源 | 无需写代码：`heron_news_source` 数据 + `heron.news.allowed-hosts` 加主机名 | `collection-enabled=true` 才会装配定时采集 |
+| 新增新闻来源 | 无需写代码：`heron_news_source` 数据 + `heron.news.collection.allowed-hosts` 加主机名 | `heron.news.collection.enabled=true` 才会装配定时采集 |
 | 新增数据源适配器 | 实现 `DatasetAdapter`（唯一 `sourceKey`）；在 `DatasetFetchService` 构造器注册；`008/010~015-data-source*.sql` 加注册行 | `sourceKey` 重复会在启动时 `toUnmodifiableMap` 直接抛异常 |
 | 新增发布出口 | 实现 `IPublishAdapter`，加 `@ConditionalOnProperty(prefix="heron.news", name="publish-adapter", havingValue="<新值>")` | 配置里同时只能命中一个实现 |
 | 新增业务线 | `ProductionBizType` 加枚举、`heron_production_lane` 加行、写 `IProductionDomain` + `IProductionPipeline` 实现并在 `HeronProductionConfiguration` 注册 Bean | Bean 名硬约定；`ProductionRunner.pipeline()`、`ProductionServiceImpl.domain()`、`ProductionExecutionServiceImpl.domain()` 三处选择逻辑也要加分支 |

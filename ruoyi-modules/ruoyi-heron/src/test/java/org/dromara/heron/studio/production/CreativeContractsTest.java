@@ -361,6 +361,38 @@ class CreativeContractsTest {
     }
 
     @Test
+    void refusesHookPlanBelowTheAttentionThreshold() {
+        // 五维都在范围内但总分 14：写稿阶段退回，不进入导演。
+        var weak = new HookPlan("counterintuitive", "一块木块", "为什么每次都会翻倍", "一块变两块",
+            new HookPlan.HookScore(3, 3, 2, 3, 3));
+        var error = assertThrows(HeronBusinessException.class, () -> validateHookPlan(weak));
+        assertTrue(error.getMessage().contains("钩子总分"), error.getMessage());
+    }
+
+    @Test
+    void refusesHookTypeOutsideTheWhitelist() {
+        var unknown = new HookPlan("big_reveal", "一块木块", "为什么", "一块变两块",
+            new HookPlan.HookScore(4, 4, 4, 4, 4));
+        var error = assertThrows(HeronBusinessException.class, () -> validateHookPlan(unknown));
+        assertTrue(error.getMessage().contains("HookPlan"), error.getMessage());
+    }
+
+    @Test
+    void refusesHookTextTooLongForThreeSeconds() {
+        var plan = new HookPlan("counterintuitive", "一块木块", "为什么", "一".repeat(41),
+            new HookPlan.HookScore(5, 5, 5, 5, 0));
+        var error = assertThrows(HeronBusinessException.class, () -> validateHookPlan(plan));
+        assertTrue(error.getMessage().contains("40 字"), error.getMessage());
+    }
+
+    @Test
+    void acceptsHookPlanAtTheThreshold() {
+        var ok = new HookPlan("counterintuitive", "一块木块在画面中央变成两块", "为什么每次都会翻倍",
+            "一块变两块，再变四块？", new HookPlan.HookScore(4, 4, 3, 4, 3));
+        validateHookPlan(ok);
+    }
+
+    @Test
     void refusesCuePointingAtABeatOutsideItsShot() {
         // a4 在 22s，s1 的时间窗是 [0, 22s)：落在边界上不算本镜内。
         var shots = List.of(shotWithCue(new SoundCuePlan(null, "whoosh", null, "a4")),
@@ -673,6 +705,19 @@ class CreativeContractsTest {
                 new VisualAction(30_000, "台阶升高一档", null)), "推", "cut", List.of(), List.of(), List.of(), "w1");
         validate(KNOWLEDGE, mystery, VISUAL, MUSIC, new Storyboard(VideoSpec.VERTICAL_NO_VOICE,
             List.of(shot("s1", 0, 22_000, "f1", "a1"), covered)));
+    }
+
+    @Test
+    void skipsOpeningEvidenceBoundaryShot() {
+        // 真跑 math 首条：s4 从 11600ms 开始，开场窗口只剩 400ms，动作在 12794ms 必然落在开场后。
+        // 边界镜交给开场后审片，不再被开场动作证据闸判死。
+        var boundary = new ShotPlan("s4", 11_600, 17_020, "揭示", List.of("f1"), List.of("b1"), "纸柱与书齐平",
+            "暖灰桌面，纸柱与书并排", List.of(new VisualAction(12_794, "纸柱阶梯顶缘与书脊剪影上缘齐平", null)),
+            "固定", "cut", List.of(), List.of(), List.of(), "w1");
+        var storyboard = new Storyboard(VideoSpec.VERTICAL_NO_VOICE,
+            List.of(shot("s1", 0, 4_000, "f1", "a1"), shot("s2", 4_000, 8_000, "f1", null),
+                shot("s3", 8_000, 11_600, "f1", null), boundary, shot("s5", 17_020, 60_000, "f1", null)));
+        assertDoesNotThrow(() -> validateOpeningActions(storyboard));
     }
 
     private static ShotPlan shot(String id, int start, int end, String fact, String beat) {

@@ -23,7 +23,8 @@ import java.util.zip.ZipInputStream;
 class ArticleSandboxPublisher {
     static final int MAX_BUNDLE_BYTES = 8 * 1024 * 1024;
     private static final int MAX_ENTRY_BYTES = 3 * 1024 * 1024;
-    private static final Set<String> TEXT_FILES = Set.of("article.md", "article.html", "assets.json");
+    private static final Set<String> TEXT_FILES = Set.of("article.md", "article.html", "assets.json", "quality-report.json");
+    private static final Set<String> REQUIRED_TEXT_FILES = Set.of("article.md", "article.html", "assets.json");
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     /** 以版本和包指纹为锚，检查封面、正文插图位置及字节后产生本地回执。 */
@@ -43,7 +44,8 @@ class ArticleSandboxPublisher {
         var images = manifest.path("images");
         if (!images.isArray() || images.size() < 3 || images.size() > 7) throw invalid("图片清单数量不合法");
         String coverId = manifest.path("cover_asset_id").asString("");
-        var referenced = new HashSet<>(TEXT_FILES);
+        var referenced = new HashSet<>(REQUIRED_TEXT_FILES);
+        referenced.addAll(files.keySet().stream().filter(TEXT_FILES::contains).toList());
         int cover = 0, lastParagraph = 0, lastImage = -1, bodyImages = 0;
         for (var image : images) {
             String id = image.path("id").asString("");
@@ -81,7 +83,7 @@ class ArticleSandboxPublisher {
         try (var zip = new ZipInputStream(new ByteArrayInputStream(archive), StandardCharsets.UTF_8)) {
             for (var entry = zip.getNextEntry(); entry != null; entry = zip.getNextEntry()) {
                 String name = entry.getName();
-                if (files.size() >= 10 || files.containsKey(name) || (!TEXT_FILES.contains(name) && !name.matches("images/[1-9][0-9]{0,18}\\.(png|jpg)"))) {
+                if (files.size() >= 11 || files.containsKey(name) || (!TEXT_FILES.contains(name) && !name.matches("images/[1-9][0-9]{0,18}\\.(png|jpg)"))) {
                     throw invalid("ZIP 含未知或重复文件");
                 }
                 byte[] bytes = zip.readNBytes(MAX_ENTRY_BYTES + 1);
@@ -91,7 +93,7 @@ class ArticleSandboxPublisher {
         } catch (IOException | IllegalArgumentException e) {
             throw invalid("ZIP 文件无法校验");
         }
-        if (!files.keySet().containsAll(TEXT_FILES)) throw invalid("ZIP 缺少 Markdown、HTML 或图片清单");
+        if (!files.keySet().containsAll(REQUIRED_TEXT_FILES)) throw invalid("ZIP 缺少 Markdown、HTML 或图片清单");
         return files;
     }
 

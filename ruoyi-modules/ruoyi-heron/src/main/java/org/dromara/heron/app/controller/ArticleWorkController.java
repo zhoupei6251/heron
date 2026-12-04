@@ -11,6 +11,7 @@ import org.dromara.common.log.enums.BusinessType;
 import org.dromara.common.mybatis.core.page.PageQuery;
 import org.dromara.common.redis.annotation.RepeatSubmit;
 import org.dromara.common.web.core.BaseController;
+import org.dromara.heron.domain.bo.ArticleMarkdownBo;
 import org.dromara.heron.domain.bo.ArticleReviewBo;
 import org.dromara.heron.domain.bo.ArticleVersionBo;
 import org.dromara.heron.domain.vo.ArticleVersionVo;
@@ -66,8 +67,16 @@ public class ArticleWorkController extends BaseController {
         return R.ok(articles.saveVersion(id, bo));
     }
 
-    /** 在沙箱记录针对当前版本 SHA-256 的人工结论，不会发布。 */
-    @SaCheckPermission("heron:articleWork:review")
+    /** 把编辑过的 article.md 导入为新版本；封面留空时沿用上一版。 */
+    @SaCheckPermission("heron:articleWork:edit")
+    @RepeatSubmit
+    @Log(title = "图文稿件导入", businessType = BusinessType.INSERT, isSaveRequestData = false, isSaveResponseData = false)
+    @PostMapping("/{id}/versions/import-markdown")
+    public R<ArticleVersionVo> importMarkdown(@Positive @PathVariable long id, @Valid @RequestBody ArticleMarkdownBo bo) {
+        return R.ok(articles.importMarkdown(id, bo));
+    }
+
+    /** 在沙箱记录针对当前版本 SHA-256 的人工结论，不会发布。 */    @SaCheckPermission("heron:articleWork:review")
     @RepeatSubmit
     @Log(title = "图文沙箱审稿", businessType = BusinessType.UPDATE, isSaveRequestData = false, isSaveResponseData = false)
     @PostMapping("/{id}/versions/{versionId}/sandbox-review")

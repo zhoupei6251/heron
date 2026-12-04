@@ -33,6 +33,11 @@ final class CreativeDirector {
         只输出 JSON 对象：storyGrammarId（八选一）、outputProfileId（当前只允许 vertical-60-90s）、
         hook, misconception, revelation, narrativeStrategy（讲述策略与选这种语法的一句话理由）, visualMetaphor, endingIdea,
         durationMs（60000 至 90000 的整数毫秒）, storyBeats（数组，每项 id/purpose/audienceEmotion）。
+        hookPlan（对象，前 3 秒的注意力设计，必填）：type（counterintuitive/number_shock/identity_callout/
+        conflict/visual_spectacle 五选一）、firstFramePromise（第一帧观众看到的具体画面或数字，不能是抽象概念）、
+        curiosityGap（观众此刻想知道但还不知道的那一件事）、hookText（前 3 秒字幕原文，≤40 字，必须与首镜字幕一致）、
+        score（对象：specificity 具体、address 直接指向观众、stakes 代价明确、curiosity 缺口清楚、brevity 句子短，
+        各 0–5 整数）。五项总分必须 ≥18，低于门槛会被直接退回重写；不要用「一个惊人的事实」这类空话凑分。
         旁白例外：只有知识确实依赖口头推演或引用时，才额外给 narrationReason（为何必须旁白，≤120字）；
         默认不给该字段，保持无旁白。
         """;
@@ -50,6 +55,8 @@ final class CreativeDirector {
         drawing 只写形状、材质和相对比例（如「扁长矩形，贴下缘」「圆形，直径约为梁长的八分之一」），
         不写像素、精确数值或数量（如 1px、8:1、5–7 块、2–4°）——镜头按几何绘制，逐像素复现不了。
         states 给 2–4 个简单状态名（如 悬念→机制），镜头间只变状态不变画法；每个母题至少被两个镜头引用。
+        每个母题还必须给 seed（正整数）和 geometry（可查询的几何约束：共用基线、纵横比、关键锚点）。
+        同一母题跨镜必须复用同一 seed 和 geometry，只允许换状态；换配色不算换母题，换骨架算漂移。
         continuityRules 写跨镜稳定的几何结构和画法。物件的有无、站位或倾角如果承载叙事，要留给分镜 actions 定时，
         不要在视觉设定里再写「某物始终不出现或不移动」这类覆盖动作的命令。
         折纸/对折类母题只允许声明「层数与厚度随折次翻倍（1→2→4）、可见长度逐次减半」，
@@ -65,8 +72,8 @@ final class CreativeDirector {
         不要把“手捏纸对折”“人脸”“实物特写”这类写实画面当主视觉，画不出来只会变成静态配图。
         只输出 JSON 对象：artDirection, visualMotifs（字符串数组）, palette（背景、前景、强调三个 #RRGGBB），
         typography, materials, lighting, camera, motion, layout, continuityRules,
-        worlds（数组，每项 id, name, palette（三个 #RRGGBB）, lighting, material, mood）,
-        motifs（数组，每项 id, name, drawing, states（字符串数组））,
+        worlds（数组，每项 id, name, palette（三个 #RRGGBB）, lighting, material, mood, seed（正整数））,
+        motifs（数组，每项 id, name, drawing, states（字符串数组）, seed（正整数）, geometry（几何约束））,
         recipeRefs（3–5 个候选卡 id）。
         输入里的 boundAssets（若有）是本片绑定的视觉资产：PINNED 必须按其 prompt 设定融入画面，不得另起炉灶；
         PREFERRED 优先采用；AUTO 仅供参考。
@@ -225,6 +232,8 @@ final class CreativeDirector {
                     throw new HeronBusinessException(409, "creative_contract_invalid",
                         "creative-narrative：缺少开场、揭示、叙事策略、母题、结尾或叙事拍，或 storyGrammarId 不在白名单内");
                 }
+                // 钩子是新片的硬要求：没有可执行的前 3 秒设计，后面的镜头再精致也留不住人。
+                validateHookPlan(brief.hookPlan());
                 if (brief.outputProfileId() == null) {
                     throw new HeronBusinessException(409, "creative_contract_invalid", "creative-narrative：缺少 outputProfileId");
                 }
@@ -576,7 +585,8 @@ final class CreativeDirector {
         int at = palette.lastIndexOf(accent);
         String rewritten = palette.substring(0, at) + fixed + palette.substring(at + accent.length());
         log.warn("世界 {} 强调色对比不足，已调整：{} → {}", world.id(), accent, fixed);
-        return new World(world.id(), world.name(), rewritten, world.lighting(), world.material(), world.mood());
+        return new World(world.id(), world.name(), rewritten, world.lighting(), world.material(), world.mood(),
+            world.seed());
     }
 
     /** 把颜色往目标色推两成；已经是目标色就返回 null，交给校验报错。 */

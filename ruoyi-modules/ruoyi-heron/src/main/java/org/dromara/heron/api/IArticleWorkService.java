@@ -2,6 +2,7 @@ package org.dromara.heron.api;
 
 import org.dromara.common.core.domain.PageResult;
 import org.dromara.common.mybatis.core.page.PageQuery;
+import org.dromara.heron.domain.bo.ArticleMarkdownBo;
 import org.dromara.heron.domain.bo.ArticleReviewBo;
 import org.dromara.heron.domain.bo.ArticleVersionBo;
 import org.dromara.heron.domain.vo.ArticleVersionVo;
@@ -23,6 +24,9 @@ public interface IArticleWorkService {
 
     /** 将编辑内容保存为一个新版本，旧版本不覆写。 */
     ArticleVersionVo saveVersion(long workId, ArticleVersionBo bo);
+
+    /** 把编辑过的中间稿解析为新版本；封面留空时沿用上一版。 */
+    ArticleVersionVo importMarkdown(long workId, ArticleMarkdownBo bo);
 
     /** 对当前稿件指纹记录人工沙箱结论，不发起外部发布。 */
     ArticleVersionVo review(long workId, long versionId, ArticleReviewBo bo);

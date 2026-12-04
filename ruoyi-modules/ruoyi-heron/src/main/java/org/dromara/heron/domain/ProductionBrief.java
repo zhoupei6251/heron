@@ -22,7 +22,16 @@ public record ProductionBrief(
 
     public record EvidenceItem(String ref, String status, String note) { }
 
-    public record ExpressionHints(String preference, List<String> constraints) { }
+    /**
+     * 制片给导演的表达偏好。{@code hookType} 是可选的钩子类型偏好（五选一），
+     * 只影响导演从哪种开场里挑，不改变事实与输出规格。
+     */
+    public record ExpressionHints(String preference, List<String> constraints, String hookType) {
+        /** 兼容旧制作单：没有钩子类型偏好。 */
+        public ExpressionHints(String preference, List<String> constraints) {
+            this(preference, constraints, null);
+        }
+    }
 
     /** 序列化为冻结 JSON 节点；无有效 question 时返回 null（不写键）。 */
     public Map<String, Object> toMap() {
@@ -52,10 +61,14 @@ public record ProductionBrief(
         }
         if (expressionHints != null
             && (StringUtils.isNotBlank(expressionHints.preference())
+            || StringUtils.isNotBlank(expressionHints.hookType())
             || expressionHints.constraints() != null && !expressionHints.constraints().isEmpty())) {
             Map<String, Object> hints = new LinkedHashMap<>();
             if (StringUtils.isNotBlank(expressionHints.preference())) {
                 hints.put("preference", expressionHints.preference());
+            }
+            if (StringUtils.isNotBlank(expressionHints.hookType())) {
+                hints.put("hookType", expressionHints.hookType());
             }
             if (expressionHints.constraints() != null && !expressionHints.constraints().isEmpty()) {
                 hints.put("constraints", List.copyOf(expressionHints.constraints()));

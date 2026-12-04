@@ -12,6 +12,7 @@ import org.dromara.common.json.utils.JsonUtils;
 import org.dromara.common.mybatis.core.page.PageQuery;
 import org.dromara.common.mybatis.core.query.QueryBuilder;
 import org.dromara.heron.config.properties.HeronNewsProperties;
+import org.dromara.heron.config.properties.HeronPublishProperties;
 import org.dromara.heron.domain.*;
 import org.dromara.heron.domain.bo.*;
 import org.dromara.heron.domain.vo.*;
@@ -82,6 +83,7 @@ public class NewsWorkServiceImpl implements INewsWorkService {
     private final ObjectProvider<Clock> clocks;
     private final IPublishAdapter publishAdapter;
     private final HeronNewsProperties news;
+    private final HeronPublishProperties publish;
     private final NewsPublishAttempts publishAttempts;
     private final QualityFrameService frameExtractor;
     /** 校验编辑后的策划结论要用生产同一条口径的数据：这里只取数，不落产物。 */
@@ -849,13 +851,13 @@ public class NewsWorkServiceImpl implements INewsWorkService {
             }
             if (!"published".equals(attempt.getStatus())) {
                 NewsPublishAttempts.requireResolvable(attempt, "published", bo.reason(), bo.uploadStopped(),
-                    news.getPublishTimeoutSeconds(), now());
+                    publish.getTimeoutSeconds(), now());
             }
             NewsPublishBo receipt = bo.receipt();
             NewsVideoVersionVo result = applyReceipt(workId, versionId, receipt.workUrl(), receipt.account(), receipt.publishedAt(),
                 receipt.videoSha256(), attempt.getSource(), actor, false);
             if (!"published".equals(attempt.getStatus())) publishAttempts.resolve(attempt, "published", receipt.account(),
-                actor, bo.reason(), bo.uploadStopped(), news.getPublishTimeoutSeconds(), now());
+                actor, bo.reason(), bo.uploadStopped(), publish.getTimeoutSeconds(), now());
             return withPublishAttempt(result);
         }
         if ("not_published".equals(attempt.getStatus())) return withPublishAttempt(versionView(version));
@@ -864,7 +866,7 @@ public class NewsWorkServiceImpl implements INewsWorkService {
         HeronNewsCandidate candidate = candidateMapper.selectById(work.getCandidateId());
         if (candidate == null || candidate.getPublishedAt() != null) throw conflict("publish_conflict", "选题已有发布事实，不能解除保护");
         publishAttempts.resolve(attempt, "not_published", null, actor, bo.reason(), bo.uploadStopped(),
-            news.getPublishTimeoutSeconds(), now());
+            publish.getTimeoutSeconds(), now());
         return withPublishAttempt(versionView(version));
     }
 

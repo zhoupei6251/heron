@@ -1,6 +1,7 @@
 package org.dromara.heron.integration;
 
 import org.dromara.heron.config.properties.HeronNewsProperties;
+import org.dromara.heron.config.properties.HeronPublishProperties;
 import org.dromara.heron.domain.EditorialSelection;
 import org.dromara.heron.domain.EditorialStory;
 import org.dromara.heron.domain.HeronBusinessException;
@@ -149,7 +150,7 @@ class NewsStoryEditTest {
             var clock = Clock.fixed(Instant.parse("2026-11-24T08:10:00Z"), ZoneOffset.UTC);
             var clocks = new StaticListableBeanFactory(Map.of("clock", clock)).getBeanProvider(Clock.class);
             service = new NewsWorkServiceImpl(null, works, versions, null, null, access, production, null, null,
-                null, null, clocks, null, new HeronNewsProperties(), null, null, datasets);
+                null, null, clocks, null, new HeronNewsProperties(), new HeronPublishProperties(), null, null, datasets);
         }
     }
 

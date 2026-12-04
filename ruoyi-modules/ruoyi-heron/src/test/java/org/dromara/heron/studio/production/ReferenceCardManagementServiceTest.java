@@ -84,6 +84,27 @@ class ReferenceCardManagementServiceTest {
     }
 
     @Test
+    void autofillBuildsDraftFromTechniqueWithoutShelving() {
+        var row = row("{}");
+        row.setRawBody("""
+            {"technique":{"hookType":"number_shock","heronTemplateFit":"huashu/reveal：先给结果",
+             "hookFirstFramePromise":"三秒内看到翻倍","retentionDevices":["每两秒加一层","数字跳一次"],
+             "notReusable":["真人手部特写"]}}
+            """);
+        when(mapper.selectById(7L)).thenReturn(row);
+        when(mapper.update(isNull(), any())).thenReturn(1);
+
+        service.autofill(7L, 2);
+
+        var update = update();
+        assertTrue(update.getSqlSet().contains("adapted_fields"));
+        assertFalse(update.getSqlSet().contains("status"));
+        assertTrue(update.getSqlSet().contains("version"));
+        assertTrue(update.getParamNameValuePairs().values().stream().anyMatch(value -> value instanceof String json
+            && json.contains("三秒内看到翻倍") && json.contains("每两秒加一层") && json.contains("真人手部特写")));
+    }
+
+    @Test
     void savingEvidenceRequiresACompleteForwardRange() {
         assertThrows(HeronBusinessException.class, () -> service.saveDraft(7L, 2,
             new ReferenceCardDraftBo(null, null, null, null, 2000, 1000, null)));

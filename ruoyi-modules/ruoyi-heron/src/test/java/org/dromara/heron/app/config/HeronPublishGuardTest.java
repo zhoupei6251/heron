@@ -1,6 +1,6 @@
 package org.dromara.heron.app.config;
 
-import org.dromara.heron.config.properties.HeronNewsProperties;
+import org.dromara.heron.config.properties.HeronPublishProperties;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.env.MockEnvironment;
@@ -16,10 +16,10 @@ class HeronPublishGuardTest {
     void rejectsRealAdapterInDev() {
         MockEnvironment environment = new MockEnvironment();
         environment.setActiveProfiles("dev");
-        HeronNewsProperties news = new HeronNewsProperties();
-        news.setPublishAdapter("douyin-cli");
+        HeronPublishProperties publish = new HeronPublishProperties();
+        publish.setAdapter("douyin-cli");
 
-        assertThrows(IllegalStateException.class, () -> new HeronPublishGuard(environment, news).check());
+        assertThrows(IllegalStateException.class, () -> new HeronPublishGuard(environment, publish).check());
     }
 
     @Test
@@ -27,10 +27,10 @@ class HeronPublishGuardTest {
     void allowsSandboxInDev() {
         MockEnvironment environment = new MockEnvironment();
         environment.setActiveProfiles("dev");
-        HeronNewsProperties news = new HeronNewsProperties();
-        news.setPublishAdapter("sandbox");
+        HeronPublishProperties publish = new HeronPublishProperties();
+        publish.setAdapter("sandbox");
 
-        assertDoesNotThrow(() -> new HeronPublishGuard(environment, news).check());
+        assertDoesNotThrow(() -> new HeronPublishGuard(environment, publish).check());
     }
 
     @Test
@@ -38,11 +38,11 @@ class HeronPublishGuardTest {
     void allowsRealAdapterWithExplicitOptIn() {
         MockEnvironment environment = new MockEnvironment();
         environment.setActiveProfiles("dev");
-        environment.setProperty("heron.publish.allow-real-in-dev", "true");
-        HeronNewsProperties news = new HeronNewsProperties();
-        news.setPublishAdapter("douyin-cli");
+        HeronPublishProperties publish = new HeronPublishProperties();
+        publish.setAdapter("douyin-cli");
+        publish.setAllowRealInDev(true);
 
-        assertDoesNotThrow(() -> new HeronPublishGuard(environment, news).check());
+        assertDoesNotThrow(() -> new HeronPublishGuard(environment, publish).check());
     }
 
     @Test
@@ -50,9 +50,9 @@ class HeronPublishGuardTest {
     void ignoresProdProfile() {
         MockEnvironment environment = new MockEnvironment();
         environment.setActiveProfiles("prod");
-        HeronNewsProperties news = new HeronNewsProperties();
-        news.setPublishAdapter("douyin-cli");
+        HeronPublishProperties publish = new HeronPublishProperties();
+        publish.setAdapter("douyin-cli");
 
-        assertDoesNotThrow(() -> new HeronPublishGuard(environment, news).check());
+        assertDoesNotThrow(() -> new HeronPublishGuard(environment, publish).check());
     }
 }

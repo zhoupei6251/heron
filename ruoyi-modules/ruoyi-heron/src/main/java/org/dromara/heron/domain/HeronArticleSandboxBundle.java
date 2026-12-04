@@ -17,5 +17,7 @@ public class HeronArticleSandboxBundle extends BaseEntity {
     private Long versionId;
     private String contentSha256;
     private String bundleSha256;
+    private String ossKey;
+    private String ossConfig;
     private byte[] archive;
 }

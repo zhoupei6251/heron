@@ -70,6 +70,17 @@ public class ReferenceCardController extends BaseController {
         return R.ok();
     }
 
+    /** 从 raw 技法卡自动补一份调和草稿；只写草稿，不改上架状态。 */
+    @SaCheckPermission("heron:referenceCard:edit")
+    @Log(title = "生成参考卡调和草稿", businessType = BusinessType.UPDATE)
+    @RepeatSubmit
+    @PutMapping("/{id}/autofill")
+    public R<Void> autofill(@PathVariable @Positive long id,
+            @RequestParam @PositiveOrZero @Max(2147483646) int version) {
+        cards.autofill(id, version);
+        return R.ok();
+    }
+
     /** 审核者上架当前已保存的调和稿。 */
     @SaCheckPermission("heron:referenceCard:curate")
     @Log(title = "参考卡上架", businessType = BusinessType.UPDATE)

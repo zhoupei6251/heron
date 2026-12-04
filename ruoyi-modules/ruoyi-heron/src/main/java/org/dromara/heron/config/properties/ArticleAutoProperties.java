@@ -7,9 +7,9 @@ import java.nio.file.Path;
 import java.util.Map;
 import java.util.Set;
 
-/** 图文自动线独立开关：默认不产稿、不打开平台。 */
+/** 头条图文自动线（{@code heron.news.auto}）：默认不产稿、不打开平台。 */
 @Data
-@ConfigurationProperties("heron.article.auto")
+@ConfigurationProperties("heron.news.auto")
 public class ArticleAutoProperties {
     private boolean enabled;
     private String cron = "-";

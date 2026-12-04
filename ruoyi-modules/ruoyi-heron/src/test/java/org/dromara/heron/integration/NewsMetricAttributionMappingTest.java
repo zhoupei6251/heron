@@ -183,7 +183,7 @@ class NewsMetricAttributionMappingTest {
      */
     private static MetricInsightAnalyzer.Sample read(String input) {
         HeronNewsMetricMapper.PerformanceSample row = new HeronNewsMetricMapper.PerformanceSample(
-            1001L, 5000L, 0.42, 30L, 5L, 2L,
+            1001L, 5000L, 0.42, null, 30L, 5L, 2L,
             LocalDateTime.of(2026, 11, 2, 10, 0), LocalDateTime.of(2026, 11, 1, 20, 0), 62000,
             input, "{\"chart\":\"bar\"}", null, null, 42L);
         // 风格维度要从模板目录读 template.json：这里给一份空配置，读不到就归「未记录」。

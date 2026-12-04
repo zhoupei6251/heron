@@ -1,89 +1,339 @@
 package org.dromara.heron.content.article;
 
-import lombok.RequiredArgsConstructor;
-import org.dromara.heron.domain.HeronBusinessException;
+import lombok.extern.slf4j.Slf4j;
 import org.dromara.heron.api.contract.NewsArticleBody;
 import org.dromara.heron.api.contract.ToutiaoArticleContract;
+import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.kernel.support.ModelJson;
 import org.dromara.heron.kernel.support.OpenAiModelClient;
+import org.dromara.heron.studio.media.MediaAssetStorage;
 import org.jsoup.Jsoup;
 import org.springframework.stereotype.Service;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-/** 从已取证的公开正文生产头条可读稿；与 Vibe 口播写稿分离，独立提示词与审核闸。 */
+/**
+ * 从已取证的公开正文生产头条可读稿。
+ *
+ * <p>链路：栏目画像 + 选题策划（骨架、边界、互动问题）→ 初稿 → 结构闸 → 事实/质量双审 →
+ * 质量闸 → 定向修复（最多三轮）。事实闸只认原文引文；编辑闸把“能发”和“有人愿意看”分开度量。</p>
+ */
+@Slf4j
 @Service
-@RequiredArgsConstructor
 class ArticleAutoContent {
     static final String MODEL = "deepseek/deepseek-v4.1-flash";
+    static final int REPAIR_ROUNDS = 3;
+
     private static final Set<String> TOPICS = Set.of("technology", "life", "knowledge");
+    private static final Set<String> TITLE_FORMULAS = Set.of(
+        "数字清单", "反转结论", "对比站队", "疑问悬念", "情绪共鸣", "实用指南");
+    private static final Set<String> SKELETONS = Set.of("热点解读", "对比拆解", "清单指南", "痛点解法");
+    private static final Set<String> HOOK_TYPES = Set.of("fact", "contrast", "question", "scene");
     private static final int MIN_PARAGRAPHS = 4;
     private static final int MAX_PARAGRAPHS = 6;
-    private static final int IMAGE_PARAGRAPHS = 3;
-    private static final int LEAD_MAX = 160;
+    private static final int MIN_IMAGE_PARAGRAPHS = 3;
+    private static final int MAX_IMAGE_PARAGRAPHS = 4;
+    private static final int LEAD_MAX = 140;
+    private static final int MIN_BODY = 800;
+    private static final int MAX_BODY = 1500;
     private static final int OFFER_LIMIT = 8;
     private static final Pattern DIGITS = Pattern.compile("\\d+[\\d.%年月日天]*");
+    private static final Pattern IMAGE_QUERY = Pattern.compile("[a-z0-9][a-z0-9 -]{2,79}");
     private static final JsonMapper JSON = JsonMapper.builder().build();
-    private static final String DRAFT_SYSTEM = resource("/prompt/toutiao-article/writing-style.md")
+
+    private static final String PROFILE_SYSTEM = resource("/prompt/toutiao-article/account-profile.md");
+    private static final String PLAN_SYSTEM = PROFILE_SYSTEM + "\n\n---\n\n" + resource("/prompt/toutiao-article/plan.md");
+    private static final String PLAN_REPAIR_SYSTEM = resource("/prompt/toutiao-article/plan-repair.md");
+    private static final String DRAFT_SYSTEM = PROFILE_SYSTEM + "\n\n---\n\n"
+        + resource("/prompt/toutiao-article/writing-style.md")
         + "\n\n---\n\n" + resource("/prompt/toutiao-article/draft-contract.md");
     private static final String REVIEW_SYSTEM = resource("/prompt/toutiao-article/editorial-review.md");
+    private static final String REPAIR_SYSTEM = resource("/prompt/toutiao-article/article-repair.md");
+
     private final OpenAiModelClient llm;
     private final ArticleImageSources images;
+    private final int repairRounds;
+    private final ArticleQualityGate quality = new ArticleQualityGate();
 
-    /** 无完整正文、审核不通过或配图无法核验时退稿。 */
-    Result generate(String title, NewsArticleBody evidence, String bodySelector, String provider) {
-        if (!MODEL.equals(llm.modelName())) throw denied("article_auto_model", "自动图文须使用批准的写作模型");
-        String source = Jsoup.parse(evidence.html()).select(bodySelector).text().strip();
-        if (source.length() < 350) throw denied("article_auto_source_short", "正文取证闸：原页缺乏可用正文，不能按热榜摘要写作");
-        source = source.substring(0, Math.min(14000, source.length()));
-        JsonNode draft = call(DRAFT_SYSTEM, JSON.writeValueAsString(Map.of("topic", title, "body", source)));
-        rejectDraftShape(draft);
-        var offers = buildOffers(draft, provider);
-        JsonNode review = call(REVIEW_SYSTEM, JSON.writeValueAsString(Map.of(
-            "source", source, "draft", draft, "offers", offersPayload(offers))));
-        return materialize(draft, review, source, offers, provider);
+    ArticleAutoContent(OpenAiModelClient llm, ArticleImageSources images) {
+        this(llm, images, REPAIR_ROUNDS);
     }
 
-    private void rejectDraftShape(JsonNode draft) {
+    ArticleAutoContent(OpenAiModelClient llm, ArticleImageSources images, int repairRounds) {
+        this.llm = llm;
+        this.images = images;
+        this.repairRounds = Math.max(0, Math.min(3, repairRounds));
+    }
+
+    /** 无完整正文、审核不通过、质量不过线或配图无法核验时退稿。 */
+    Result generate(String title, NewsArticleBody evidence, String bodySelector, String provider) {
+        if (!MODEL.equals(llm.modelName())) throw denied("article_auto_model", "自动图文须使用批准的写作模型");
+        String source = source(evidence, bodySelector);
+
+        JsonNode plan = call(PLAN_SYSTEM, JSON.writeValueAsString(Map.of("topic", title, "body", source)));
+        dump("plan", plan);
+        plan = ensurePlan(plan, source);
+
+        JsonNode draft = call(DRAFT_SYSTEM, JSON.writeValueAsString(Map.of(
+            "topic", title, "brief", plan, "body", source)));
+        dump("draft", draft);
+        draft = ensureDraftShape(draft, source, plan, repairRounds);
+
+        Map<Integer, List<ArticleImageSources.Candidate>> offers = Map.of();
+        DraftResult result = null;
+        JsonNode review = null;
+        ArticleQualityGate.Report report = null;
+        String failureCode = "article_auto_quality";
+
+        for (int round = 0; round <= repairRounds; round++) {
+            List<String> issues = new ArrayList<>();
+            // 搜图放在修复循环内：检索词在图库没有候选时退回让写稿模型换词，而不是整篇报废。
+            try {
+                offers = buildOffers(draft, provider);
+            } catch (HeronBusinessException e) {
+                if (!e.getCode().startsWith("article_auto_")) throw e;
+                failureCode = e.getCode();
+                issues.add(e.getMessage());
+            }
+            if (issues.isEmpty()) {
+                review = call(REVIEW_SYSTEM, JSON.writeValueAsString(Map.of(
+                    "body", source, "brief", plan, "draft", draft, "offers", offersPayload(offers))));
+                dump("review-" + round, review);
+
+                if (!review.path("pass").isBoolean()) {
+                    failureCode = "article_auto_review_rejected";
+                    issues.add("内容审核：模型返回缺少 pass 字段，无法解析");
+                } else if (!review.path("pass").asBoolean()) {
+                    failureCode = "article_auto_review_rejected";
+                    issues.addAll(reviewIssues(review));
+                } else {
+                    try {
+                        result = materialize(draft, review, source, offers, provider);
+                        report = quality.evaluate(result.article(), plan, source, review, title);
+                        if (report.pass()) break;
+                        failureCode = "article_auto_quality";
+                        issues.add(report.summary());
+                        issues.addAll(report.hardViolations());
+                        issues.addAll(report.mustFix());
+                        issues.addAll(report.repairHints());
+                    } catch (HeronBusinessException e) {
+                        if (!e.getCode().startsWith("article_auto_")) throw e;
+                        failureCode = e.getCode();
+                        issues.add(e.getMessage());
+                        issues.addAll(reviewIssues(review));
+                    }
+                }
+            }
+
+            if (issues.isEmpty()) issues.add("未通过发布前审核，但模型没有给出具体原因");
+            if (round == repairRounds) {
+                throw denied(failureCode, "发布前闸：" + String.join("；", issues.stream().limit(6).toList()));
+            }
+            log.info("图文第 {} 轮审核未过，进入定向修复 issues={}", round + 1, issues.size());
+            List<String> repairIssues = new ArrayList<>(issues);
+            if (issues.stream().anyMatch(item -> item.contains("正文") && item.contains("字"))) {
+                repairIssues.add("正文控制在 850-1100 字；只增删原文已有的事实细节，不加评论。");
+            }
+            draft = call(REPAIR_SYSTEM, JSON.writeValueAsString(repairPayload(source, plan, draft, repairIssues)));
+            draft = ensureDraftShape(draft, source, plan, 1);
+            dump("draft-review-" + round, draft);
+            result = null;
+            report = null;
+        }
+
+        if (result == null || report == null || !report.pass()) {
+            String reason = report == null ? "未生成可发布稿件" : report.summary() + "；" + String.join("；", report.repairHints());
+            throw denied("article_auto_quality", "爆款质量闸：" + reason);
+        }
+        ObjectNode qualityReport = qualityReport(result.article(), plan, review, report, evidence, title);
+        return new Result(result.article(), result.picks(), result.reviewQuote(), qualityReport);
+    }
+
+    /** 策划案只修可修的引文/标题问题；题材不被看好时直接退稿，不硬拗。 */
+    private JsonNode ensurePlan(JsonNode plan, String source) {
+        for (int round = 0; ; round++) {
+            try {
+                validatePlan(plan, source);
+                return plan;
+            } catch (HeronBusinessException e) {
+                if (!"article_auto_plan".equals(e.getCode()) || round >= 2) throw e;
+                log.info("图文策划未过，进入定向修复：{}", e.getMessage());
+                plan = call(PLAN_REPAIR_SYSTEM, JSON.writeValueAsString(Map.of(
+                    "body", source, "brief", plan, "issues", List.of(e.getMessage()))));
+                dump("plan-repair-" + round, plan);
+            }
+        }
+    }
+
+    private JsonNode ensureDraftShape(JsonNode draft, String source, JsonNode plan, int maxRounds) {
+        for (int round = 0; ; round++) {
+            try {
+                rejectDraftShape(draft, plan);
+                return draft;
+            } catch (HeronBusinessException e) {
+                if (round >= maxRounds) throw e;
+                log.info("图文初稿结构未过，进入定向修复：{}", e.getMessage());
+                draft = call(REPAIR_SYSTEM, JSON.writeValueAsString(repairPayload(source, plan, draft, List.of(
+                    e.getMessage(),
+                    "必须满足：标题18-30字；正文4-6段、合计850-1200字（至少 850 字）；每段80-240字；首段不超过140字；3-4个image_query；"
+                        + "title_formula 只能是数字清单|反转结论|对比站队|疑问悬念|情绪共鸣|实用指南；hook_type 只能是 fact|contrast|question|scene，不改就沿用原值；"
+                        + "至少一段回应 brief.counter；最后一段最后一句必须是 brief.ending_question 原句。"))));
+                dump("draft-shape-" + round, draft);
+            }
+        }
+    }
+
+    private static String cleanText(String value) {
+        return ArticleQualityGate.normalize(value).replaceAll("\\s+([。！？；，、：])", "$1");
+    }
+
+    private String source(NewsArticleBody evidence, String bodySelector) {
+        String source;
+        try {
+            source = Jsoup.parse(evidence.html()).select(bodySelector).text().strip();
+        } catch (IllegalArgumentException e) {
+            throw denied("article_auto_source_selector", "正文取证闸：来源正文选择器无效");
+        }
+        if (source.length() < 350) throw denied("article_auto_source_short", "正文取证闸：原页缺乏可用正文，不能按热榜摘要写作");
+        return source.substring(0, Math.min(14000, source.length()));
+    }
+
+    private void validatePlan(JsonNode plan, String source) {
+        if ("reject".equals(plan.path("category").asString(""))) {
+            throw denied("article_auto_topic", "选题闸：题材不适合自动图文白名单");
+        }
+        if (!TOPICS.contains(plan.path("category").asString(""))) {
+            throw denied("article_auto_topic", "选题闸：题材不在自动白名单");
+        }
+        int potential = plan.path("viral_potential").asInt(0);
+        if (potential < 6) {
+            throw denied("article_auto_topic", "选题闸：爆款潜力不足（" + potential + "/10），不值得占用发布位");
+        }
+        if (!SKELETONS.contains(plan.path("skeleton").asString(""))) {
+            throw denied("article_auto_plan", "策划闸：结构骨架必须是热点解读、对比拆解、清单指南、痛点解法之一");
+        }
+        String hook = ArticleQualityGate.normalize(plan.path("hook_fact").asString(""));
+        if (hook.length() < 8 || hook.length() > 80 || !ArticleQualityGate.containsQuote(source, hook)) {
+            throw denied("article_auto_plan", "策划闸：开场事实无法在原文中逐字定位（长度 " + hook.length() + "）");
+        }
+        for (String field : List.of("reader", "promise", "angle", "stakes", "counter")) {
+            String value = plan.path(field).asString("").strip();
+            if (value.isEmpty() || value.length() > 100) throw denied("article_auto_plan", "策划闸：" + field + " 缺失或过长");
+        }
+        String ending = ArticleQualityGate.normalize(plan.path("ending_question").asString("")).replace('?', '？');
+        if (ending.length() < 6 || ending.length() > 60 || !ending.contains("？") || ending.contains("怎么看")) {
+            throw denied("article_auto_plan", "策划闸：结尾互动问题必须是读者能凭经验回答的具体问句");
+        }
+        var outline = plan.path("outline");
+        if (!outline.isArray() || outline.size() < 3 || outline.size() > 6) {
+            throw denied("article_auto_plan", "策划闸：结构推进点应为 3-6 条");
+        }
+        var titles = plan.path("title_candidates");
+        if (!titles.isArray() || titles.size() < 4 || titles.size() > 8) {
+            throw denied("article_auto_plan", "策划闸：标题候选应为 4-8 条");
+        }
+        Set<String> seenTitles = new HashSet<>();
+        Set<String> seenFormulas = new HashSet<>();
+        for (int i = 0; i < titles.size(); i++) {
+            var item = titles.get(i);
+            String text = item.path("text").asString("").strip();
+            int length = ArticleQualityGate.codePoints(text);
+            String formula = item.path("formula").asString("");
+            String quote = ArticleQualityGate.normalize(item.path("evidence_quote").asString(""));
+            boolean support = ArticleQualityGate.supportsQuote(source, quote);
+            if (length < 16 || length > 32 || !TITLE_FORMULAS.contains(formula) || !seenTitles.add(text)
+                || quote.length() < 12 || quote.length() > 240 || !support) {
+                throw denied("article_auto_plan", "策划闸：标题候选不合格（第 " + (i + 1)
+                    + " 条，长度 " + length + "，公式 " + formula + "，引文可定位 " + support + "）");
+            }
+            seenFormulas.add(formula);
+        }
+        if (seenFormulas.size() < 3) throw denied("article_auto_plan", "策划闸：标题公式过于单一");
+        var intents = plan.path("image_intents");
+        if (intents.isArray()) {
+            if (intents.size() < MIN_IMAGE_PARAGRAPHS || intents.size() > MAX_IMAGE_PARAGRAPHS) {
+                throw denied("article_auto_plan", "策划闸：配图意图应为 3-4 条");
+            }
+            for (var intent : intents) {
+                int section = intent.path("section").asInt(0);
+                String query = intent.path("query").asString("").strip().toLowerCase();
+                if (section < 1 || section > MAX_PARAGRAPHS || !IMAGE_QUERY.matcher(query).matches()) {
+                    throw denied("article_auto_plan", "策划闸：配图意图的段落号或英文检索词不合规");
+                }
+            }
+        }
+    }
+
+    private void rejectDraftShape(JsonNode draft, JsonNode plan) {
         if ("reject".equals(draft.path("category").asString(""))) {
             throw denied("article_auto_topic", "选题闸：题材不适合自动图文白名单");
         }
         if (!TOPICS.contains(draft.path("category").asString(""))) {
-            throw denied("article_auto_topic", "选题或写稿闸：题材不在自动白名单");
+            throw denied("article_auto_topic", "选题或写稿闸：题材不在自动白名单（" + draft.path("category").asString("") + "）");
+        }
+        String title = draft.path("title").asString("").strip();
+        int titleLength = ArticleQualityGate.codePoints(title);
+        if (titleLength < 18 || titleLength > 30) {
+            throw denied("article_auto_contract", "成稿结构闸：标题应为 18-30 字，当前 " + titleLength + " 字");
+        }
+        String formula = draft.path("title_formula").asString("");
+        if (!TITLE_FORMULAS.contains(formula)) throw denied("article_auto_contract", "成稿结构闸：标题公式不在白名单");
+        if (draft.has("hook_type") && !HOOK_TYPES.contains(draft.path("hook_type").asString(""))) {
+            // 开场类型只是写作提示，没有下游消费；修复模型偶尔自造标签，记日志后忽略，不为一个标签报废整篇。
+            log.warn("图文开场类型不在白名单，忽略该字段 hook_type={}", draft.path("hook_type").asString(""));
+            if (draft instanceof ObjectNode node) node.remove("hook_type");
         }
         var paragraphs = draft.path("paragraphs");
         if (!paragraphs.isArray() || paragraphs.size() < MIN_PARAGRAPHS || paragraphs.size() > MAX_PARAGRAPHS) {
-            throw denied("article_auto_topic", "选题或写稿闸：段落数应为 " + MIN_PARAGRAPHS + "–" + MAX_PARAGRAPHS);
+            throw denied("article_auto_contract", "成稿结构闸：段落数应为 " + MIN_PARAGRAPHS + "–" + MAX_PARAGRAPHS);
         }
         int imageQueries = 0;
+        int bodyLength = 0;
         for (int i = 0; i < paragraphs.size(); i++) {
             String text = paragraphs.get(i).path("text").asString("").strip();
+            int length = ArticleQualityGate.codePoints(text);
+            bodyLength += length;
             if (text.isEmpty()) throw denied("article_auto_contract", "成稿结构闸：第 " + (i + 1) + " 段不能为空");
-            if (i == 0 && text.codePointCount(0, text.length()) > LEAD_MAX) {
+            if (length < 70 || length > 260) {
+                throw denied("article_auto_contract", "成稿结构闸：第 " + (i + 1) + " 段长度 " + length + " 字不合规");
+            }
+            if (i == 0 && length > LEAD_MAX) {
                 throw denied("article_auto_contract", "成稿结构闸：首段超过 " + LEAD_MAX + " 字");
             }
-            if (paragraphs.get(i).has("image_query")) {
+            String query = imageQuery(paragraphs.get(i));
+            if (query != null) {
                 imageQueries++;
-                String query = paragraphs.get(i).path("image_query").asString("").strip().toLowerCase();
-                if (!query.matches("[a-z0-9][a-z0-9 -]{2,79}")) {
+                if (!IMAGE_QUERY.matcher(query).matches()) {
                     throw denied("article_auto_image_query", "配图闸：第 " + (i + 1) + " 段的图库检索词不合规");
                 }
             }
         }
-        if (imageQueries != IMAGE_PARAGRAPHS) {
-            throw denied("article_auto_contract", "成稿结构闸：需要恰好 " + IMAGE_PARAGRAPHS + " 段配图检索词");
+        if (bodyLength < MIN_BODY || bodyLength > MAX_BODY) {
+            throw denied("article_auto_contract", "成稿结构闸：正文 " + bodyLength + " 字，应为 " + MIN_BODY + "–" + MAX_BODY);
+        }
+        if (imageQueries < MIN_IMAGE_PARAGRAPHS || imageQueries > MAX_IMAGE_PARAGRAPHS) {
+            throw denied("article_auto_contract", "成稿结构闸：需要 " + MIN_IMAGE_PARAGRAPHS + "–" + MAX_IMAGE_PARAGRAPHS + " 段配图检索词");
+        }
+        // 互动结尾是爆款链路的明确要求：末段必须以策划阶段定下的读者问题收尾，缺了就定向修复。
+        String ending = ArticleQualityGate.normalize(plan.path("ending_question").asString("")).replace('?', '？');
+        String last = ArticleQualityGate.normalize(paragraphs.get(paragraphs.size() - 1).path("text").asString("")).replace('?', '？');
+        if (ending.length() >= 6 && !ArticleQualityGate.containsQuote(last, ending)) {
+            throw denied("article_auto_contract", "成稿结构闸：最后一段必须以编辑简报的 ending_question 原句收尾");
         }
     }
 
@@ -92,14 +342,48 @@ class ArticleAutoContent {
         var paragraphs = draft.path("paragraphs");
         for (int i = 0; i < paragraphs.size(); i++) {
             JsonNode part = paragraphs.get(i);
-            if (!part.has("image_query")) continue;
+            String query = imageQuery(part);
+            if (query == null) continue;
             int paragraph = i + 1;
-            String query = part.path("image_query").asString("").strip().toLowerCase();
             var found = images.search(provider, query).stream().limit(OFFER_LIMIT).toList();
-            if (found.isEmpty()) throw denied("article_auto_image_missing", "配图闸：第 " + paragraph + " 段没有可用候选图");
+            for (String fallback : fallbackQueries(query)) {
+                if (!found.isEmpty()) break;
+                log.warn("图文配图首轮无候选，使用兜底检索 paragraph={} query={} fallback={}", paragraph, query, fallback);
+                found = images.search(provider, fallback).stream().limit(OFFER_LIMIT).toList();
+            }
+            if (found.isEmpty()) {
+                throw denied("article_auto_image_missing", "配图闸：第 " + paragraph + " 段的图库检索词「" + query
+                    + "」没有候选图，换成更通用、可拍摄的英文具体名词（如 charging station、smartphone、office），不要品牌名和抽象词");
+            }
             offers.put(paragraph, found);
         }
         return offers;
+    }
+
+    private static String imageQuery(JsonNode paragraph) {
+        JsonNode node = paragraph.path("image_query");
+        if (!node.isTextual()) return null;
+        String query = node.asString("").strip().toLowerCase();
+        return query.isEmpty() ? null : query;
+    }
+
+    /** 先按题材兜底，再逐级缩短检索词，最后才退到泛词；每级只在前一级为空时才调用图库。 */
+    private static List<String> fallbackQueries(String query) {
+        var out = new java.util.LinkedHashSet<String>();
+        String value = query.toLowerCase();
+        if (value.contains("tesla") || value.contains("charging") || value.contains("electric car")) out.add("electric car charging");
+        if (value.matches(".*\\bai\\b.*") || value.contains("artificial") || value.contains("robot")) out.add("artificial intelligence");
+        if (value.contains("phone") || value.contains("iphone") || value.contains("app")) out.add("smartphone");
+        if (value.contains("game") || value.contains("gaming")) out.add("video game");
+        if (value.contains("home") || value.contains("appliance")) out.add("home appliance");
+        if (value.contains("health") || value.contains("medical")) out.add("health");
+        if (value.contains("office") || value.contains("work")) out.add("office");
+        String[] words = value.trim().split("\\s+");
+        if (words.length >= 3) out.add(words[words.length - 2] + " " + words[words.length - 1]);
+        if (words.length >= 2) out.add(words[0]);
+        if (value.contains("car") || value.contains("vehicle")) out.add("car");
+        out.add("technology");
+        return List.copyOf(out);
     }
 
     private static List<Map<String, String>> offersPayload(Map<Integer, List<ArticleImageSources.Candidate>> offers) {
@@ -118,18 +402,20 @@ class ArticleAutoContent {
         return payload;
     }
 
-    private Result materialize(JsonNode draft, JsonNode review, String source,
-                               Map<Integer, List<ArticleImageSources.Candidate>> offers, String provider) {
+    private DraftResult materialize(JsonNode draft, JsonNode review, String source,
+                                    Map<Integer, List<ArticleImageSources.Candidate>> offers, String provider) {
         if (!review.path("pass").isBoolean()) {
+            log.warn("图文审核返回缺少 pass 字段 review={}", review);
             throw denied("article_auto_review_rejected", "内容审核闸：模型返回无法解析");
         }
         if (!review.path("pass").asBoolean()) {
+            log.warn("图文事实审核未通过 review={}", review);
             String part = label(review.path("part").asString("content"));
             String reason = review.path("reason").asString("rejected");
             throw denied("article_auto_review_rejected", "内容审核闸：" + part + "未通过（" + reason + "）");
         }
         String titleQuote = review.path("title_quote").asString("").strip();
-        if (titleQuote.length() < 20 || titleQuote.length() > 240 || !source.contains(titleQuote)) {
+        if (titleQuote.length() < 20 || titleQuote.length() > 240 || !ArticleQualityGate.supportsQuote(source, titleQuote)) {
             throw denied("article_auto_review_rejected", "内容审核闸：标题证据无法在原文中定位");
         }
         var quotes = review.path("paragraph_quotes");
@@ -140,13 +426,14 @@ class ArticleAutoContent {
         for (int i = 0; i < paragraphs.size(); i++) {
             String quote = quotes.get(i).asString("").strip();
             String text = paragraphs.get(i).path("text").asString("");
-            if (quote.length() < 20 || quote.length() > 240 || !source.contains(quote)) {
+            // 下限与审稿提示词一致（12 字）；更短的引文不足以支撑一段事实，更长的引文通常是拼接。
+            if (quote.length() < 12 || quote.length() > 240 || !ArticleQualityGate.supportsQuote(source, quote)) {
                 throw denied("article_auto_review_rejected", "内容审核闸：第 " + (i + 1) + " 段证据无法在原文中定位");
             }
             var numbers = DIGITS.matcher(text);
             while (numbers.find()) {
                 String token = numbers.group();
-                if (!quote.contains(token) && !titleQuote.contains(token)) {
+                if (!ArticleQualityGate.containsQuote(quote, token) && !ArticleQualityGate.containsQuote(titleQuote, token)) {
                     throw denied("article_auto_review_rejected", "内容审核闸：第 " + (i + 1) + " 段数字或日期缺少原文支持");
                 }
             }
@@ -154,31 +441,29 @@ class ArticleAutoContent {
         int coverParagraph = review.path("cover_paragraph").asInt(0);
         var picks = new LinkedHashMap<String, ArticleBundleService.Selection>();
         var captions = new LinkedHashMap<Integer, String>();
-        var used = new java.util.HashSet<String>();
+        var used = new HashSet<String>();
+        var usedHashes = new ArrayList<Long>();
         for (var chosen : review.path("images")) {
             int paragraph = chosen.path("paragraph").asInt(0);
             int option = chosen.path("option").asInt(0);
-            String caption = chosen.path("caption").asString("").strip();
+            String caption = chosen.path("caption").asString("").strip().replaceFirst("^资料图[：:]\\s*", "");
             var slot = offers.get(paragraph);
             if (slot == null || option < 1 || option > slot.size() || caption.isEmpty() || caption.length() > 100) {
                 throw denied("article_auto_image_review", "配图闸：第 " + paragraph + " 段选图或图注不合规");
             }
-            var candidate = slot.get(option - 1);
-            if (!used.add(candidate.provider() + ":" + candidate.id())) {
-                throw denied("article_auto_image_duplicate", "配图闸：重复使用同一张图");
-            }
-            picks.put(Integer.toString(paragraph), new ArticleBundleService.Selection(provider, candidate.id()));
+            picks.put(Integer.toString(paragraph), usablePick(slot, option, used, usedHashes, paragraph));
             captions.put(paragraph, caption);
         }
-        if (picks.size() != IMAGE_PARAGRAPHS || !picks.containsKey(Integer.toString(coverParagraph))) {
+        if (picks.size() < MIN_IMAGE_PARAGRAPHS || picks.size() > MAX_IMAGE_PARAGRAPHS
+            || !picks.containsKey(Integer.toString(coverParagraph))) {
             throw denied("article_auto_image_review", "配图闸：封面段或图片数量不符合契约");
         }
-        var article = JSON.createObjectNode().put("title", draft.path("title").asString(""))
+        var article = JSON.createObjectNode().put("title", cleanText(draft.path("title").asString("")))
             .put("cover_asset_id", Integer.toString(coverParagraph));
         var output = article.putArray("paragraphs");
         for (int i = 0; i < paragraphs.size(); i++) {
             int paragraph = i + 1;
-            var node = output.addObject().put("text", paragraphs.get(i).path("text").asString(""));
+            var node = output.addObject().put("text", cleanText(paragraphs.get(i).path("text").asString("")));
             if (captions.containsKey(paragraph)) {
                 node.putObject("image").put("asset_id", Integer.toString(paragraph)).put("caption", captions.get(paragraph));
             }
@@ -187,7 +472,105 @@ class ArticleAutoContent {
         if (!violations.isEmpty()) {
             throw denied("article_auto_contract", "成稿结构闸：" + String.join("；", violations.stream().limit(5).toList()));
         }
-        return new Result(article, Map.copyOf(picks), titleQuote);
+        return new DraftResult(article, Map.copyOf(picks), titleQuote);
+    }
+
+    /**
+     * 模型按视觉选的图可能下载回来是坏文件，或与已选图只差一个裁切；同段顺延到下一张可读且不近似的候选，
+     * 避免到组包阶段才被去重闸拒绝、整条自动线白跑。
+     */
+    private ArticleBundleService.Selection usablePick(List<ArticleImageSources.Candidate> slot, int option,
+                                                      Set<String> used, List<Long> usedHashes, int paragraph) {
+        for (int i = option - 1; i < slot.size(); i++) {
+            var candidate = slot.get(i);
+            String key = candidate.provider() + ":" + candidate.id();
+            if (used.contains(key)) continue;
+            try {
+                var image = images.load(candidate.provider(), candidate.id());
+                if (image != null) {
+                    long hash = MediaAssetStorage.inspectImage(image.bytes()).differenceHash();
+                    if (usedHashes.stream().anyMatch(seen -> Long.bitCount(seen ^ hash) <= 6)) {
+                        log.info("图文候选图与已选图近似，顺延下一张 paragraph={} provider={} id={}", paragraph,
+                            candidate.provider(), candidate.id());
+                        continue;
+                    }
+                    usedHashes.add(hash);
+                }
+                used.add(key);
+                return new ArticleBundleService.Selection(candidate.provider(), candidate.id());
+            } catch (HeronBusinessException e) {
+                log.warn("图文候选图不可用 paragraph={} provider={} id={} reason={}", paragraph,
+                    candidate.provider(), candidate.id(), e.getMessage());
+            }
+        }
+        throw denied("article_auto_image_missing", "配图闸：第 " + paragraph + " 段候选图均无法读取或与已选图重复");
+    }
+
+    private static List<String> reviewIssues(JsonNode review) {
+        List<String> issues = new ArrayList<>();
+        String part = label(review.path("part").asString("content"));
+        String reason = review.path("reason").asString("");
+        if (!reason.isBlank()) issues.add("事实审核未通过（" + part + "）：" + reason);
+        var fixes = review.path("quality").path("must_fix");
+        if (fixes.isArray()) {
+            for (var fix : fixes) {
+                String value = fix.isString() ? fix.asString() : fix.toString();
+                if (!value.isBlank()) issues.add(value.length() > 220 ? value.substring(0, 220) : value);
+                if (issues.size() >= 8) break;
+            }
+        }
+        String comment = review.path("quality").path("comment").asString("");
+        if (!comment.isBlank()) issues.add("编辑总评：" + comment);
+        return issues;
+    }
+
+    private static Map<String, Object> repairPayload(String source, JsonNode plan, JsonNode draft, List<String> issues) {
+        var array = JSON.createArrayNode();
+        issues.stream().filter(item -> item != null && !item.isBlank()).distinct().limit(12).forEach(array::add);
+        var payload = new LinkedHashMap<String, Object>();
+        payload.put("body", source);
+        payload.put("brief", plan);
+        payload.put("draft", draft);
+        payload.put("issues", array);
+        return payload;
+    }
+
+    private static ObjectNode qualityReport(ObjectNode article, JsonNode plan, JsonNode review,
+                                            ArticleQualityGate.Report report, NewsArticleBody evidence, String candidateTitle) {
+        var node = JSON.createObjectNode();
+        node.put("schema", "heron-article-quality/1");
+        node.put("generated_at", Instant.now().toString());
+        node.put("model", MODEL);
+        node.put("source_url", evidence.url());
+        node.put("candidate_title", candidateTitle);
+        node.put("title", article.path("title").asString(""));
+        node.set("brief", plan);
+        node.set("review", review);
+        var scores = node.putObject("scores");
+        scores.put("deterministic", report.deterministicScore());
+        scores.put("editorial", report.editorialScore());
+        scores.put("combined", report.combinedScore());
+        scores.put("grade", report.grade());
+        scores.put("pass", report.pass());
+        var dimensions = node.putObject("dimensions");
+        report.dimensions().forEach(dimensions::put);
+        var checks = node.putArray("checks");
+        for (var check : report.checks()) {
+            checks.addObject().put("id", check.id()).put("weight", check.weight())
+                .put("value", check.value()).put("passed", check.value() >= 0.99)
+                .put("hard", check.hard()).put("detail", check.detail());
+        }
+        var hard = node.putArray("hard_violations");
+        report.hardViolations().forEach(hard::add);
+        var mustFix = node.putArray("must_fix");
+        report.mustFix().forEach(mustFix::add);
+        var hints = node.putArray("repair_hints");
+        report.repairHints().forEach(hints::add);
+        node.put("summary", report.summary());
+        node.put("ai_generated", true);
+        node.put("original", false);
+        node.put("image_usage", "illustration");
+        return node;
     }
 
     private static String label(String part) {
@@ -200,17 +583,44 @@ class ArticleAutoContent {
     }
 
     private JsonNode call(String system, String input) {
-        String answer = llm.chatWithoutUsage(system, input, MODEL);
-        if (answer == null || answer.length() > 32000) throw denied("article_auto_model_response", "模型返回空或超限");
-        try {
-            return JSON.readTree(ModelJson.unwrap(answer));
-        } catch (JacksonException e) {
-            throw denied("article_auto_model_response", "模型返回内容不是合法 JSON");
+        for (int attempt = 0; attempt < 2; attempt++) {
+            String answer = llm.chatWithoutUsage(system, attempt == 0 ? input : input + "\n\n只输出 JSON，不要解释。", MODEL);
+            if (answer == null || answer.isBlank() || answer.length() > 32000) {
+                if (attempt == 0) {
+                    log.warn("图文模型返回空或超限，重试一次");
+                    continue;
+                }
+                throw denied("article_auto_model_response", "模型返回空或超限");
+            }
+            try {
+                return JSON.readTree(ModelJson.unwrap(answer));
+            } catch (JacksonException e) {
+                if (attempt == 0) {
+                    log.warn("图文模型返回不是合法 JSON，重试一次");
+                    continue;
+                }
+                throw denied("article_auto_model_response", "模型返回内容不是合法 JSON");
+            }
         }
+        throw denied("article_auto_model_response", "模型返回内容不是合法 JSON");
     }
 
     private static HeronBusinessException denied(String code, String message) {
         return new HeronBusinessException(409, code, message);
+    }
+
+    /** 仅在显式指定调试目录时落盘中间态，便于复盘模型为什么被退稿；生产默认不写。 */
+    private static void dump(String name, JsonNode node) {
+        String dir = System.getProperty("heron.article.debug-dir");
+        if (dir == null || dir.isBlank()) return;
+        try {
+            var path = java.nio.file.Path.of(dir);
+            java.nio.file.Files.createDirectories(path);
+            java.nio.file.Files.writeString(path.resolve(name + ".json"),
+                JSON.writerWithDefaultPrettyPrinter().writeValueAsString(node), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            log.warn("图文中间态落盘失败 name={} reason={}", name, e.getClass().getSimpleName());
+        }
     }
 
     private static String resource(String path) {
@@ -222,5 +632,8 @@ class ArticleAutoContent {
         }
     }
 
-    record Result(ObjectNode article, Map<String, ArticleBundleService.Selection> picks, String reviewQuote) { }
+    record Result(ObjectNode article, Map<String, ArticleBundleService.Selection> picks, String reviewQuote,
+                  ObjectNode qualityReport) { }
+
+    private record DraftResult(ObjectNode article, Map<String, ArticleBundleService.Selection> picks, String reviewQuote) { }
 }

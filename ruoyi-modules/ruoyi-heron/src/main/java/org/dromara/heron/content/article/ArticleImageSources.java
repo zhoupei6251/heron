@@ -35,7 +35,7 @@ public class ArticleImageSources {
         "utm_source=commons.wikimedia.org", "utm_campaign=imageinfo", "utm_content=original");
     private static final int SEARCH_LIMIT = 12;
     private static final int MAX_JSON = 1024 * 1024;
-    private static final int MAX_IMAGE = 3 * 1024 * 1024;
+    private static final int MAX_IMAGE = 30 * 1024 * 1024;
     private final ApacheNewsTransport transport;
     private final String pexelsKey;
 
@@ -129,8 +129,13 @@ public class ArticleImageSources {
             item.license(), terms, evidence, credit, type, response.body());
     }
 
-    private static Candidate pexelsCandidate(JsonNode node) {
-        String id = node.path("id").isIntegralNumber() ? node.path("id").asString() : "";
+    /** Openverse 里混有 SVG/WebP；发布包只收可直接渲染的 JPEG/PNG。 */
+    private static boolean raster(URI asset) {
+        String path = asset.getPath().toLowerCase();
+        return path.endsWith(".jpg") || path.endsWith(".jpeg") || path.endsWith(".png");
+    }
+
+    private static Candidate pexelsCandidate(JsonNode node) {        String id = node.path("id").isIntegralNumber() ? node.path("id").asString() : "";
         String creator = text(node, "photographer");
         URI page = https(text(node, "url"), "www.pexels.com");
         if (!pexelsId(id) || creator.isBlank() || page == null || !page.getPath().startsWith("/photo/")
@@ -146,12 +151,15 @@ public class ArticleImageSources {
         URI terms = ccUrl(text(node, "license_url"));
         if (!openverseId(id) || !node.path("mature").isBoolean() || node.path("mature").asBoolean()
             || (!commonsFilePage(page) && commonsPageId(page) == null) || asset == null
-            || !asset.getPath().startsWith("/wikipedia/commons/") || terms == null) return null;
+            || !asset.getPath().startsWith("/wikipedia/commons/") || terms == null || !raster(asset)) return null;
+        // Openverse 索引里的标题偶尔夹带 HTML（如 <div class='fn'>…</div>），署名行必须用纯文本。
+        String title = plain(text(node, "title"));
+        String creator = plain(text(node, "creator"));
         if ("cc0".equals(kind) && "/publicdomain/zero/1.0/".equals(terms.getPath())) {
-            return new Candidate("openverse", id, text(node, "title"), text(node, "creator"), "CC0", page);
+            return new Candidate("openverse", id, title, creator, "CC0", page);
         }
         return "by".equals(kind) && terms.getPath().matches("/licenses/by/(?:2\\.0|2\\.5|3\\.0|4\\.0)/")
-            ? new Candidate("openverse", id, text(node, "title"), text(node, "creator"), "CC-BY", page) : null;
+            ? new Candidate("openverse", id, title, creator, "CC-BY", page) : null;
     }
 
     private JsonNode fetchJson(String url, Map<String, String> headers) {
@@ -220,12 +228,16 @@ public class ArticleImageSources {
             && left.getRawQuery() == null && right.getRawQuery() == null && left.getPath().equals(right.getPath());
     }
 
-    /** Commons 给原文件 URL 加的固定统计参数不改变文件身份；其他查询参数仍拒绝。 */
+    /** Commons 给原文件 URL 加的固定统计参数不改变文件身份；Openverse 索引和原页都可能带这组参数。 */
     private static boolean sameCommonsOriginal(URI published, URI indexed) {
-        if (published == null || indexed == null || indexed.getRawQuery() != null
+        if (published == null || indexed == null
             || !published.getHost().equalsIgnoreCase(indexed.getHost()) || !published.getPath().equals(indexed.getPath())) return false;
-        if (published.getRawQuery() == null) return true;
-        String[] query = published.getRawQuery().split("&", -1);
+        return commonsTrackingOnly(published) && commonsTrackingOnly(indexed);
+    }
+
+    private static boolean commonsTrackingOnly(URI uri) {
+        if (uri.getRawQuery() == null) return true;
+        String[] query = uri.getRawQuery().split("&", -1);
         return query.length == COMMONS_ORIGINAL_TRACKING.size() && Set.copyOf(List.of(query)).equals(COMMONS_ORIGINAL_TRACKING);
     }
 

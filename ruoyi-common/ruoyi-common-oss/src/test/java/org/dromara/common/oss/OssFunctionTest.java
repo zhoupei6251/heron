@@ -108,6 +108,41 @@ class OssFunctionTest {
     }
 
     /**
+     * 验证内网 http endpoint 与公网 https 域名共存时，域名协议不会被 isHttps 覆盖。
+     */
+    @Test
+    @DisplayName("内网 http 与公网 https 域名共存时保留域名协议")
+    void shouldKeepDomainProtocolWhenEndpointIsHttp() {
+        OssProperties properties = properties("127.0.0.1:9000", "https://oss.heronaigc.top", "heron-dev");
+        properties.setIsHttps("N");
+
+        OssClientConfig config = OssClientConfig.formProperties(properties);
+
+        assertFalse(config.useHttps());
+        assertTrue(config.usePathStyleAccess());
+        assertEquals("http://127.0.0.1:9000", config.getEndpointUrl());
+        assertEquals("https://oss.heronaigc.top", config.getDomainUrl());
+        assertEquals("https://oss.heronaigc.top/heron-dev", config.getBucketUrl());
+    }
+
+    /**
+     * 验证自定义域名未带协议时仍按 isHttps 补齐，并且末尾斜杠会被去掉。
+     */
+    @Test
+    @DisplayName("无协议域名按 isHttps 补齐")
+    void shouldApplyHttpsFlagWhenDomainHasNoProtocol() {
+        OssProperties httpProperties = properties("127.0.0.1:9000", "oss.example.com/", "images");
+        httpProperties.setIsHttps("N");
+        assertEquals("http://oss.example.com/images",
+            OssClientConfig.formProperties(httpProperties).getBucketUrl());
+
+        OssProperties httpsProperties = properties("127.0.0.1:9000", "oss.example.com", "images");
+        httpsProperties.setIsHttps("Y");
+        assertEquals("https://oss.example.com/images",
+            OssClientConfig.formProperties(httpsProperties).getBucketUrl());
+    }
+
+    /**
      * 创建覆盖 URL 构造所需字段的 OSS 属性。
      *
      * @param endpoint endpoint 地址

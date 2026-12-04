@@ -1,7 +1,7 @@
 package org.dromara.heron.distribution.publish;
 
 import lombok.extern.slf4j.Slf4j;
-import org.dromara.heron.config.properties.HeronNewsProperties;
+import org.dromara.heron.config.properties.HeronPublishProperties;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.PublishReceipt;
 import org.dromara.heron.domain.PublishRequest;
@@ -23,14 +23,14 @@ import java.util.concurrent.TimeUnit;
  */
 @Slf4j
 @Service
-@ConditionalOnProperty(prefix = "heron.news", name = "publish-adapter", havingValue = DouyinCliPublishAdapter.SOURCE)
+@ConditionalOnProperty(prefix = "heron.publish", name = "adapter", havingValue = DouyinCliPublishAdapter.SOURCE)
 public class DouyinCliPublishAdapter implements IPublishAdapter {
     public static final String SOURCE = "douyin-cli";
     private static final int OUTPUT_LIMIT = 1200;
 
-    private final HeronNewsProperties properties;
+    private final HeronPublishProperties properties;
 
-    public DouyinCliPublishAdapter(HeronNewsProperties properties) {
+    public DouyinCliPublishAdapter(HeronPublishProperties properties) {
         this.properties = properties;
     }
 
@@ -39,7 +39,7 @@ public class DouyinCliPublishAdapter implements IPublishAdapter {
         return SOURCE;
     }
 
-    @Override public String account() { return properties.getPublishAccount(); }
+    @Override public String account() { return properties.getAccount(); }
 
     @Override
     public PublishReceipt publish(PublishRequest request) {
@@ -52,22 +52,22 @@ public class DouyinCliPublishAdapter implements IPublishAdapter {
             throw new HeronBusinessException(409, "publish_title_missing", "稿件没有标题，不能发布");
         }
         String account = targetAccount(request);
-        String declaration = properties.getPublishDeclaration();
+        String declaration = properties.getDeclaration();
         if (declaration == null || declaration.isBlank()) {
-            log.warn("未配置 heron.news.publish-declaration，本次发布不设置自主声明");
+            log.warn("未配置 heron.publish.declaration，本次发布不设置自主声明");
         }
         log.info("抖音发布开始 account={} title={} descLength={} tags={} declaration={}",
             account, title, request.description() == null ? 0 : request.description().length(),
-            properties.getPublishTags(), declaration);
-        run(command(properties.getPublishCommand(), account, file, title,
-            request.description(), properties.getPublishTags(), declaration));
+            properties.getTags(), declaration);
+        run(command(properties.getCommand(), account, file, title,
+            request.description(), properties.getTags(), declaration));
         return new PublishReceipt(null, account, request.requestedAt().truncatedTo(ChronoUnit.MILLIS), SOURCE);
     }
 
     /** 话题靠空格收尾才能被发布页识别成一个话题；带空白的配置项会贴错，发布前直接拒绝。 */
     @Override
     public void validate() {
-        String tags = properties.getPublishTags();
+        String tags = properties.getTags();
         if (tags == null || tags.isBlank()) {
             return;
         }
@@ -75,13 +75,13 @@ public class DouyinCliPublishAdapter implements IPublishAdapter {
             String cleaned = tag.strip().replace("#", "");
             if (cleaned.isEmpty() || cleaned.chars().anyMatch(Character::isWhitespace)) {
                 throw new HeronBusinessException(503, "publish_tags_invalid",
-                    "heron.news.publish-tags 有空项或含空白的话题，抖音话题不能含空格：" + tags);
+                    "heron.publish.tags 有空项或含空白的话题，抖音话题不能含空格：" + tags);
             }
         }
     }
 
     public String targetAccount(PublishRequest request) {
-        String selected = request.account() == null ? properties.getPublishAccount() : request.account();
+        String selected = request.account() == null ? properties.getAccount() : request.account();
         String account = selected == null ? "" : selected.strip();
         if (account.isEmpty()) {
             throw new HeronBusinessException(503, "publish_account_missing", "未配置抖音账号名");
@@ -116,7 +116,7 @@ public class DouyinCliPublishAdapter implements IPublishAdapter {
             logFile = Files.createTempFile("heron-sau-", ".log");
             process = new ProcessBuilder(command)
                 .redirectErrorStream(true).redirectOutput(logFile.toFile()).start();
-            if (!process.waitFor(properties.getPublishTimeoutSeconds(), TimeUnit.SECONDS)) {
+            if (!process.waitFor(properties.getTimeoutSeconds(), TimeUnit.SECONDS)) {
                 throw new HeronBusinessException(504, "publish_timeout",
                     "发布命令超时，请先到抖音后台确认是否已发出，不要重复提交：" + tail(logFile));
             }

@@ -11,10 +11,10 @@ import java.time.temporal.ChronoUnit;
 /**
  * 沙箱发布出口：凭据到位前用它把「确认 → 发布 → 回执」整条链路跑通。
  * 回执的 URL 用 sandbox:// 前缀，页面据此显示「未上抖音」；绝不伪装成抖音链接。
- * 未配置 heron.news.publish-adapter 时的默认出口。
+ * 未配置 heron.publish.adapter 时的默认出口。
  */
 @Service
-@ConditionalOnProperty(prefix = "heron.news", name = "publish-adapter", havingValue = SandboxPublishAdapter.SOURCE,
+@ConditionalOnProperty(prefix = "heron.publish", name = "adapter", havingValue = SandboxPublishAdapter.SOURCE,
     matchIfMissing = true)
 public class SandboxPublishAdapter implements IPublishAdapter {
     public static final String SOURCE = "sandbox";

@@ -22,6 +22,8 @@ public class NewsMetricVo implements Serializable {
     private Long plays;
     /** 完播率，取值 0~1。 */
     private BigDecimal completionRate;
+    /** 5 秒留存率，取值 0~1；平台未给时为空。 */
+    private BigDecimal fiveSecondRetention;
     /** 点赞数。 */
     private Long likes;
     /** 评论数。 */

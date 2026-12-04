@@ -24,52 +24,68 @@ heron:
     # 指向基座 sys_oss_config 的 config_key；留空即本地产物盘模式（渲染工作区与失败证据始终留在本地）
     oss-config-key: null
   news:
-    # 采集白名单只接受部署侧精确主机名；空清单表示不开放任何网络来源
-    # 开关打开后仍必须在下面补齐具体主机名，否则采集没有任何可用来源
-    allowed-hosts:
-      - "weibo.com"
-      - "s.weibo.com"
-      - "top.baidu.com"
-      - "www.baidu.com"
-      # 直连热榜（A 类平台）：采集入口域名；头条与澎湃另外放行详情页域名，供解说线抓正文
-      - "www.toutiao.com"
-      - "api.bilibili.com"
-      - "cache.thepaper.cn"
-      - "www.thepaper.cn"
-      - "api.zhihu.com"
-      # NewsNow 热榜：公共实例与自托管实例都走 HTTPS 域名，切自托管只需换 newsnow-base-url
-      - "newsnow.busiyi.world"
-      - "news.heronaigc.top"
-    # NewsNow 热榜实例基址；默认公共实例，切自托管只改这一行
-    newsnow-base-url: "https://newsnow.busiyi.world"
-    # NewsNow 条目是否允许进入解说线正文抓取；默认关闭，避免知乎/抖音/头条原站反爬推高失败率
-    newsnow-article-body-allowed: false
-    # 来源逐条人工核对与安全验证通过后再逐条开启；总开关只控制是否跑采集
-    collection-enabled: true
-    # 爆款学习只由 /heron/trend/learn 手动触发；体积上限独立于参考素材
-    trend-learn-batch-size: 10
-    trend-learn-max-bytes: 104857600
-    trend-learn-command: rea-video
-    trend-learn-timeout-seconds: 600
-    trend-learn-output-dir: ./docs/learned
-    # 模板、渲染器、字体与音色都锁定后才注册新闻流水线 bean
-    pipeline-enabled: false
-    # 两项默认关：字幕要先验收编码质量与耗时，封面等字幕稳定观察后再开
-    subtitles:
-      burn: false
-    cover:
+    # 头条图文自动线在 heron.news.auto（见 application-*.yml）；这里只放采集与素材默认值。
+    collection:
+      # 采集白名单只接受部署侧精确主机名；空清单表示不开放任何网络来源
+      # 开关打开后仍必须在下面补齐具体主机名，否则采集没有任何可用来源
+      allowed-hosts:
+        - "weibo.com"
+        - "s.weibo.com"
+        - "top.baidu.com"
+        - "www.baidu.com"
+        # 直连热榜（A 类平台）：采集入口域名；头条与澎湃另外放行详情页域名，供解说线抓正文
+        - "www.toutiao.com"
+        - "api.bilibili.com"
+        - "cache.thepaper.cn"
+        - "www.thepaper.cn"
+        - "api.zhihu.com"
+        # NewsNow 热榜：公共实例与自托管实例都走 HTTPS 域名，切自托管只需换 newsnow-base-url
+        - "newsnow.busiyi.world"
+        - "news.heronaigc.top"
+      # NewsNow 热榜实例基址；默认公共实例，切自托管只改这一行
+      newsnow-base-url: "https://newsnow.busiyi.world"
+      # NewsNow 条目是否允许进入解说线正文抓取；默认关闭，避免知乎/抖音/头条原站反爬推高失败率
+      newsnow-article-body-allowed: false
+      # 来源逐条人工核对与安全验证通过后再逐条开启；总开关只控制是否跑采集
       enabled: false
+      # 爆款学习只由 /heron/trend/learn 手动触发；体积上限独立于参考素材
+      trend-learn-batch-size: 10
+      trend-learn-max-bytes: 104857600
+      trend-learn-command: rea-video
+      trend-learn-timeout-seconds: 600
+      trend-learn-output-dir: ./docs/learned
+      # 两项默认关：字幕要先验收编码质量与耗时，封面等字幕稳定观察后再开
+      subtitles:
+        burn: false
+      cover:
+        enabled: false
+  vibe:
+    # 模板、渲染器、字体与音色都锁定后才注册 Vibe 流水线 bean
+    pipeline-enabled: false
     # 自动产出：关闭时既不装配调度也不做自动确认；slots 是 cron 列表，几条就是每天最多几条
-    auto-enabled: false
-    # 自动槽位固定用数据看板模板；模板不存在时自动产出直接失败，不静默退回新闻模板
-    auto-template: news-data-9x16
-    # 每天 20:30 一条，含周六周日；要加量就往列表里再加一条 cron
-    auto-slots:
-      - "0 30 20 * * *"
-    # 自动确认会直接走发布适配器；发布最后再接，前提齐备前保持关闭
-    auto-confirm-enabled: false
-    auto-actor-id: 1
+    auto:
+      enabled: false
+      # 自动槽位固定用数据看板模板；模板不存在时自动产出直接失败，不静默退回新闻模板
+      template: news-data-9x16
+      # 每天 20:30 一条，含周六周日；要加量就往列表里再加一条 cron
+      slots:
+        - "0 30 20 * * *"
+      # 自动确认会直接走发布适配器；发布最后再接，前提齐备前保持关闭
+      confirm-enabled: false
+      actor-id: 1
     # 知识包来源：目录是 data/knowledge/<source-key>；auto 是逐源自动准入，默认关
     knowledge-sources:
       - source-key: how-to-live-better
         auto: false
+  publish:
+    # 发布出口默认沙箱；真发前改 douyin-cli 并补齐账号、sau 路径与声明。
+    adapter: sandbox
+    command: sau
+    account: heron
+    declaration: ""
+    tags: ""
+    timeout-seconds: 180
+    auto-score-threshold: 70
+    youtube-enabled: false
+    youtube-privacy-status: private
+    youtube-account: youtube

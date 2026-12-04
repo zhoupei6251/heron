@@ -37,12 +37,18 @@
         return value - Math.floor(value);
     }
 
-    // 没有运镜动作时给一条全程缓慢推近：任何取样区间都必须有可见变化，静止等于被打回。
+    // 运镜动作没覆盖到镜末时仍给一条全程缓慢推近：末尾静止超过 3 秒会被打回。
+    // 真跑 math s4：camera SHIFT_Y 在 4.9s 结束，后面 3.6s 静止，单镜 motion 闸耗尽返工预算。
     var ambientPush = true;
+    var cameraEndMs = 0;
     for (var actionIndex = 0; actionIndex < spec.actions.length; actionIndex++) {
-        if (spec.actions[actionIndex].target === 'camera') {
-            ambientPush = false;
+        var cameraAction = spec.actions[actionIndex];
+        if (cameraAction.target === 'camera') {
+            cameraEndMs = Math.max(cameraEndMs, cameraAction.startMs + cameraAction.durationMs);
         }
+    }
+    if (cameraEndMs >= spec.durationMs - 300) {
+        ambientPush = false;
     }
 
     function progress(action, ms) {
@@ -101,7 +107,10 @@
             }
         }
         if (target === 'camera' && ambientPush) {
-            pose.scale *= 1 + 0.05 * Math.min(1, ms / spec.durationMs);
+            // 只推近 5% 在 freezedetect -60dB 下仍可能被判静止；加一条轻微横移，保证镜末也有帧间差。
+            var ambientPhase = Math.min(1, ms / spec.durationMs);
+            pose.scale *= 1 + 0.08 * ambientPhase;
+            pose.x += width * 0.012 * Math.sin(ambientPhase * Math.PI * 2);
         }
         return pose;
     }

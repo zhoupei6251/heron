@@ -8,7 +8,7 @@ import org.junit.jupiter.api.Test;
 import java.nio.file.Path;
 import java.util.List;
 import java.time.LocalDateTime;
-import org.dromara.heron.config.properties.HeronNewsProperties;
+import org.dromara.heron.config.properties.HeronPublishProperties;
 import org.dromara.heron.domain.PublishRequest;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -44,21 +44,21 @@ class DouyinCliPublishAdapterTest {
     @Test
     @DisplayName("话题含空白时发布前拒绝")
     void whitespaceTagIsRejected() {
-        var properties = new HeronNewsProperties();
-        properties.setPublishTags("数据 看板");
+        var properties = new HeronPublishProperties();
+        properties.setTags("数据 看板");
         var adapter = new DouyinCliPublishAdapter(properties);
         var error = assertThrows(HeronBusinessException.class, adapter::validate);
-        assertTrue(error.getMessage().contains("publish-tags"));
+        assertTrue(error.getMessage().contains("heron.publish.tags"));
     }
 
     @Test
     void uploadUsesTheAccountFrozenWithTheAttempt() {
-        var properties = new HeronNewsProperties();
-        properties.setPublishAccount("changed-config");
+        var properties = new HeronPublishProperties();
+        properties.setAccount("changed-config");
         var adapter = new DouyinCliPublishAdapter(properties);
         var request = new PublishRequest(1, 2, "标题", "a".repeat(64), LocalDateTime.now(), null, "approved-account");
         assertEquals("approved-account", adapter.targetAccount(request));
-        properties.setPublishAccount("another-config");
+        properties.setAccount("another-config");
         assertEquals("approved-account", adapter.targetAccount(request));
     }
 }

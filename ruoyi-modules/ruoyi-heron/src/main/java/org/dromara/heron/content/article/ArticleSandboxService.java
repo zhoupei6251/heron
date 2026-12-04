@@ -54,12 +54,14 @@ public class ArticleSandboxService {
     private final ArticleSandboxProperties policy;
     private final ArticleBundleService assembler;
     private final ArticleSandboxPublisher publisher;
+    private final ArticleEvidenceStorage evidence;
     private final TransactionTemplate shortTx;
 
     public ArticleSandboxService(IArticleWorkService articles, HeronArticleWorkMapper works,
                                 HeronArticleSandboxBundleMapper bundles, HeronArticleSandboxAttemptMapper attempts,
                                 HeronAccessService access, ArticleSandboxProperties policy, ArticleBundleService assembler,
-                                ArticleSandboxPublisher publisher, PlatformTransactionManager manager) {
+                                ArticleSandboxPublisher publisher, ArticleEvidenceStorage evidence,
+                                PlatformTransactionManager manager) {
         this.articles = articles;
         this.works = works;
         this.bundles = bundles;
@@ -68,6 +70,7 @@ public class ArticleSandboxService {
         this.policy = policy;
         this.assembler = assembler;
         this.publisher = publisher;
+        this.evidence = evidence;
         this.shortTx = new TransactionTemplate(manager);
         shortTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         shortTx.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
@@ -88,7 +91,7 @@ public class ArticleSandboxService {
         }
         String sha = DigestUtil.sha256Hex(zip);
         var existing = bundles.findDigest(versionId, sha);
-        if (existing != null) return frozen(existing);
+        if (existing != null) return frozen(persist(existing));
         var bundle = new HeronArticleSandboxBundle();
         bundle.setId(IdUtil.getSnowflakeNextId());
         bundle.setWorkId(workId);
@@ -107,10 +110,40 @@ public class ArticleSandboxService {
         } catch (DuplicateKeyException e) {
             existing = bundles.findDigest(versionId, sha);
             if (existing == null) throw e;
-            return frozen(existing);
+            return frozen(persist(existing));
         }
         log.info("图文沙箱包已冻结 workId={} versionId={} bundleId={} bytes={}", workId, versionId, bundle.getId(), zip.length);
-        return frozen(bundle);
+        return frozen(persist(bundle));
+    }
+
+    /** 把冻结包登记到对象存储；失败或未配置时保留库内副本，不阻断冻结。 */
+    private HeronArticleSandboxBundle persist(HeronArticleSandboxBundle bundle) {
+        if (bundle.getOssKey() != null && !bundle.getOssKey().isBlank()) return bundle;
+        var stored = evidence.store(bundle.getWorkId(), bundle.getVersionId(), bundle.getContentSha256(),
+            bundle.getBundleSha256(), bundle.getArchive());
+        if (stored == null) return bundle;
+        bundle.setOssKey(stored.key());
+        bundle.setOssConfig(stored.configKey());
+        var update = new HeronArticleSandboxBundle();
+        update.setId(bundle.getId());
+        update.setOssKey(stored.key());
+        update.setOssConfig(stored.configKey());
+        try {
+            bundles.updateById(update);
+        } catch (RuntimeException e) {
+            log.warn("图文冻结包对象键回写失败 bundleId={} key={} reason={}", bundle.getId(), stored.key(), e.getMessage());
+        }
+        return bundle;
+    }
+
+    /** 库内副本优先；被清理后按对象键取回，指纹仍由调用方核对。 */
+    private byte[] archive(HeronArticleSandboxBundle bundle) {
+        byte[] local = bundle.getArchive();
+        if (local != null && local.length > 0) return local;
+        if (bundle.getOssKey() == null || bundle.getOssKey().isBlank() || bundle.getOssConfig() == null) {
+            throw conflict("article_sandbox_bundle_missing", "发布沙箱闸：冻结包既无库内副本也无对象存储键");
+        }
+        return evidence.fetch(bundle.getOssConfig(), bundle.getOssKey());
     }
 
     /** 下载同一份冻结包，关闭沙箱后仍可查看既有证据。 */
@@ -118,8 +151,9 @@ public class ArticleSandboxService {
         access.requirePermission(PERMISSION);
         var version = articles.version(workId, versionId);
         var bundle = requireBundle(workId, versionId, bundleId);
-        requireBundleHash(bundle, bundle.getBundleSha256(), version.getContentSha256());
-        return bundle.getArchive();
+        byte[] archive = archive(bundle);
+        requireBundleHash(archive, bundle, bundle.getBundleSha256(), version.getContentSha256());
+        return archive;
     }
 
     /** 确认沙箱提交。started 先提交事务，再运行本地校验；同槽重放只读原尝试。 */
@@ -131,7 +165,8 @@ public class ArticleSandboxService {
         var existing = attempts.findSlot(input.account(), input.slotKey());
         if (existing != null) return replay(existing, workId, versionId, input);
         var bundle = requireBundle(workId, versionId, input.bundleId());
-        requireBundleHash(bundle, input.bundleSha256(), version.getContentSha256());
+        byte[] archive = archive(bundle);
+        requireBundleHash(archive, bundle, input.bundleSha256(), version.getContentSha256());
         long actor = access.requireActor();
         HeronArticleSandboxAttempt attempt;
         try {
@@ -143,7 +178,7 @@ public class ArticleSandboxService {
         }
         log.info("图文沙箱开始 workId={} versionId={} attemptId={} account={}", workId, versionId, attempt.getId(), input.account());
         try {
-            var receipt = publisher.run(attempt, bundle.getArchive());
+            var receipt = publisher.run(attempt, archive);
             if (!ArticleSandboxPublisher.receipt(attempt).equals(receipt)) {
                 throw conflict("article_sandbox_receipt_invalid", "沙箱回执未匹配本次尝试");
             }
@@ -267,8 +302,7 @@ public class ArticleSandboxService {
         return bundle;
     }
 
-    private static void requireBundleHash(HeronArticleSandboxBundle bundle, String bundleSha, String contentSha) {
-        var archive = bundle.getArchive();
+    private static void requireBundleHash(byte[] archive, HeronArticleSandboxBundle bundle, String bundleSha, String contentSha) {
         if (archive == null || archive.length == 0 || archive.length > ArticleSandboxPublisher.MAX_BUNDLE_BYTES
             || !Objects.equals(bundle.getContentSha256(), contentSha) || !Objects.equals(bundle.getBundleSha256(), bundleSha)
             || !DigestUtil.sha256Hex(archive).equals(bundleSha)) {

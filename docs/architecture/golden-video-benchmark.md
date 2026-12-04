@@ -29,6 +29,17 @@
 | 模型与渲染耗时 | 日志内时间戳 |
 | 失败定位 | 首个失败镜与原因；全过写 — |
 | 结论 | 基线达标 / 待修（写明哪条闸） |
+| hookType | `creative.json` 的 `hookPlan.type`；旧产物无该字段写 — |
+| beatDensity | 分镜可见变化数 / 成片秒数；从 `actions` 与 `storyBeats` 数，不靠感觉 |
+| loopBack | 结尾镜是否回扣首镜母题（是/否 + 一句依据），取自 `creative.json` 的 `hookPlan` 与末镜 `composition` |
+| coverVariant | `cover-brief.json` 的 `selected`（v1/v2/v3）；无三版封面写 — |
+
+## 注意力登记（2026-12-04 起，每轮必填）
+
+历史记录不补造这四列；从下一轮起单独登记，避免把推断写成已观测。
+
+| 日期 | 工作目录 | hookType | beatDensity | loopBack | coverVariant | 备注 |
+| --- | --- | --- | --- | --- | --- | --- |
 
 ## 已知口径冲突（登记时必须两列都记）
 

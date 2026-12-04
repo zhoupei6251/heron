@@ -50,7 +50,7 @@
 | `GET /{id}/image-search?provider=openverse&query=solar` | `provider` 为 `openverse` 或 `pexels`，返回最多 12 条候选；结果本身不作为许可证明。 |
 | `POST /{id}/versions/{versionId}/bundle` | 发送 `{ "picks": { "1": {"provider":"pexels","id":"2014422"}, "2": {...}, "3": {...} } }`，键必须覆盖稿件的封面和正文所有引用 ID（封面复用正文只填一次）。返回 ZIP。 |
 
-数据库仍保存稿件版本 JSON。导出时生成 `article.md` 作为可编辑的中间稿，`assets.json` 记录版权和图片放置关系（单独封面在清单中标记）；HTML 从同一份 Markdown 渲染，图片在 ZIP 内使用相对路径。下载包不覆盖已有稿件、不表示批准发布。目前选图由调用方完成，未接模型自动匹配、Markdown 反向导入或资产持久化。
+数据库仍保存稿件版本 JSON。导出时生成 `article.md` 作为可编辑的中间稿，`assets.json` 记录版权和图片放置关系（单独封面在清单中标记）；HTML 从同一份 Markdown 渲染，图片在 ZIP 内使用相对路径。下载包不覆盖已有稿件、不表示批准发布。中间稿可经 `POST /heron/articleWork/{id}/versions/import-markdown` 导回为新版本（导出与解析同一编解码器，往返测试保证不改稿；封面留空沿用上一版）。冻结包在配置对象存储时另存一份并绑定 `bundle_sha256`，库内副本仍是读取源。
 
 ### Task 4: 发布沙箱、回执与账号灰度
 
@@ -81,6 +81,6 @@ heron:
 | `GET /attempts`、`GET /attempts/{attemptId}` | 查询版本下的尝试、回执和核对记录。 |
 | `POST /attempts/{attemptId}/resolve-not-submitted` | `{ "bundleSha256": "…", "stopped": true, "reason": "…" }`，只核对未决尝试，不让其变成真实发布。 |
 
-**自动链路与真实 worker**：见[运维和验证说明](2026-12-03-hot-article-auto-toutiao-operations.md)。已接入自动写作、配图、灰度和 Playwright 官方后台出口；仍未连接真实头条账号，未验证实际生产页面，也未自动下架。真实接入前须确认平台授权和账号主体；即使只在真实后台填表也可能生成草稿。沙箱 ZIP 暂存 MySQL，不是生产资产仓库。
+**自动链路与真实 worker**：见[运维和验证说明](2026-12-03-hot-article-auto-toutiao-operations.md)。已接入自动写作、配图、灰度和 Playwright 官方后台出口；仍未连接真实头条账号，未验证实际生产页面，也未自动下架。真实接入前须确认平台授权和账号主体；即使只在真实后台填表也可能生成草稿。沙箱 ZIP 以 MySQL 为读取源，配置对象存储时另存一份作审计取证，仍不是生产资产仓库。
 
 **本地迁移验证（2026-12-03）**：`heron_dev` 原停在 `20261203170000000`，三条未应用的图文迁移顺延为 `20261203170000001`–`20261203170000003`。首次执行发现版本审核 `CHECK` 缺右括号；修正后，经确认清理失败留下的空表和失败记录，用项目 Flyway 配置重跑，3 条全部成功，校验通过，再跑应用 0 条，未改成功迁移校验和。确认 4 张 InnoDB 表、5 项权限且未自动授权；本地事务验证稿件/包指纹回读、重复建单、账号串行锁、未决工作单保护、槽位幂等和回执约束，测试数据已全部回滚。未启动应用或调用外部平台。

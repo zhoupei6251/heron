@@ -1,7 +1,7 @@
 package org.dromara.heron.content.article;
 
-import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.api.contract.NewsArticleBody;
+import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.kernel.support.OpenAiModelClient;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
@@ -17,14 +17,28 @@ import static org.mockito.Mockito.*;
 
 class ArticleAutoContentTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
+    private static final String ENDING = "你手里的设备，设置页里出现同步状态了吗？";
     private static final List<String> QUOTES = List.of(
-        "这项同步技术从下周开始向符合条件的桌面用户逐步开放，可以在设置页面查看是否具备体验资格。",
-        "在平板设备上，用户现阶段仍然需要先在设置里手动打开这个新选项，功能不会默认启动。",
-        "公开说明中的示例表明，有网络连接时才能同步本机的资料，离线阶段的修改会先保存在本机。",
-        "如果新选项尚未出现，官方建议先保持原有使用习惯，不要求重新安装程序或删除现有记录。",
-        "设置页面单独显示这项功能的启用状态，用户可以在那里关闭同步而不影响本机已经保存的修改。",
-        "原文也提示设备之间的同步时间取决于网络情况，没有向读者承诺固定的到账时间或可用日期。");
-    private static final String EXTRA = "下面按适用条件核对设置页面。先弄清自己使用的设备，再看这个选项是否已经可用。没有出现时不用急着重装，等设置里显示状态后再决定。尤其是在不同设备上交替处理资料的人，可以把开关状态、有没有联网和本机修改分开看，不必把不同原因当成一个问题。";
+        "从 12 月 8 日起，桌面同步功能开始向 Windows 用户分批开放，首批覆盖 3 个地区。",
+        "设置页面会显示“可体验”状态，看不到这个状态，说明这一批还没有轮到。",
+        "桌面端的同步顺序是先本机、后合并，离线阶段的修改会先保存在本机，联网后再同步。",
+        "平板端仍然要手动打开新选项，功能不会默认启动，没有打开开关就不会自动同步。",
+        "设置页面单独显示启用状态，用户可以随时关闭同步，关闭只影响后续同步，不影响本机已经保存的修改。",
+        "首批没有出现选项的用户，官方建议保持原有使用习惯，不需要重装程序或删除现有记录。",
+        "同步时间取决于网络情况，原文没有承诺固定的到账时间，也没有公布后续地区名单。",
+        "不同设备交替处理资料的人，可以把开关状态、联网情况和本机修改分开检查。",
+        "公开示例只用来说明设置页状态，不代表所有账号立即生效。",
+        "原文没有要求用户重装程序，也没有要求删除本机记录来触发同步。");
+    private static final String SOURCE = String.join(" ", QUOTES);
+    private static final List<String> PARAGRAPHS = List.of(
+        QUOTES.get(0) + "对普通用户来说，最直接的判断标准不是版本号，而是设置页有没有出现入口。设置页是唯一需要看的地方，别在论坛里找版本号对照。",
+        QUOTES.get(1) + "分批开放意味着同一时间、同一版本的用户，看到的状态也可能不同。先看设置页，再确认自己是否在首批范围。同一批次里，桌面端和平板端的显示也可能不同步。",
+        QUOTES.get(2) + "如果你经常在飞机上改资料，这个顺序很重要。断网时不必停下来等同步。先本机后合并，也意味着断网期间的修改不会立刻出现在另一台设备上。这也是为什么断网时先保存，等联网后再看另一台设备。",
+        QUOTES.get(3) + "平板端多一步手动开关，少一步检查就可能以为功能坏了。别把两个状态混在一起。桌面端是分批开放，平板端是手动开关，两条路径的检查点不一样。如果平板端没有开关，先确认功能是否已经推到这台设备。",
+        QUOTES.get(4) + "关闭同步和删除本机资料是两件事，原文没有要求用删除来解决问题。如果只是暂时不用同步，关闭开关即可，不必动本机已经保存的内容。关闭之后，本机已经保存的修改仍然在，不会因为关闭同步被清空。",
+        QUOTES.get(5) + " " + QUOTES.get(6) + "把开关状态、联网情况和本机修改分开看，更容易判断问题出在哪一步。如果设置页一直没有状态，先按原文建议保持原样，等下一批开放。下一批什么时候来，原文没有给日期；能确认的只有设置页状态。这一步不需要新账号，也不需要改系统设置。" + ENDING);
+    private static final String TITLE = "12月8日起桌面同步开放，首批用户怎么判断";
+
     private final OpenAiModelClient llm = mock(OpenAiModelClient.class);
     private final ArticleImageSources images = mock(ArticleImageSources.class);
     private final ArticleAutoContent content = new ArticleAutoContent(llm, images);
@@ -39,16 +53,21 @@ class ArticleAutoContentTest {
     }
 
     @Test
-    void shortParagraphsDoNotRequireImagesAndEditorialReviewChoosesCoverAndAlternatives() {
-        stub(draft(), review());
+    void planDraftAndReviewProduceAQualityCheckedArticle() {
+        stub(plan(), draft(), review());
         var result = generate();
         assertEquals(6, result.article().path("paragraphs").size());
         assertFalse(result.article().path("paragraphs").path(1).has("image"));
         assertEquals("21", result.picks().get("1").id());
         assertEquals(3, result.picks().values().stream().distinct().count());
-        assertEquals("5", result.article().path("cover_asset_id").asString());
-        assertEquals(QUOTES.getFirst(), result.reviewQuote());
-        verify(llm).chatWithoutUsage(contains("手机"), contains("body"), eq(ArticleAutoContent.MODEL));
+        assertEquals("1", result.article().path("cover_asset_id").asString());
+        // 图注由渲染层统一加“资料图：”前缀，成稿里不能再带，否则预览页会出现“资料图：资料图：”。
+        assertEquals("桌面程序界面", result.article().path("paragraphs").path(0).path("image").path("caption").asString());
+        assertEquals(QUOTES.get(0), result.reviewQuote());
+        assertEquals("A", result.qualityReport().path("scores").path("grade").asString());
+        assertTrue(result.qualityReport().path("scores").path("combined").asInt() >= ArticleQualityGate.THRESHOLD);
+        verify(llm).chatWithoutUsage(contains("选题与结构策划"), contains("body"), eq(ArticleAutoContent.MODEL));
+        verify(llm).chatWithoutUsage(contains("输出契约"), argThat(payload -> payload.contains("brief") && payload.contains("body")), eq(ArticleAutoContent.MODEL));
         verify(llm).chatWithoutUsage(contains("paragraph_quotes"), argThat(payload -> payload.contains("Tablet setup")
             && payload.contains("Storage sync settings")), eq(ArticleAutoContent.MODEL));
     }
@@ -57,18 +76,20 @@ class ArticleAutoContentTest {
     void refusesAnOverlongLeadBeforeSearchingForPhotos() {
         var draft = draft();
         ((ObjectNode) draft.path("paragraphs").path(0)).put("text", "很长的开头".repeat(41));
-        stub(draft, review());
-        assertEquals("article_auto_contract", assertThrows(HeronBusinessException.class, this::generate).getCode());
+        when(llm.modelName()).thenReturn(ArticleAutoContent.MODEL);
+        when(llm.chatWithoutUsage(anyString(), anyString(), eq(ArticleAutoContent.MODEL)))
+            .thenReturn(plan().toString(), draft.toString());
+        assertEquals("article_auto_contract", assertThrows(HeronBusinessException.class, this::generateNoRepair).getCode());
         verifyNoInteractions(images);
-        verify(llm, times(1)).chatWithoutUsage(anyString(), anyString(), eq(ArticleAutoContent.MODEL));
+        verify(llm, times(2)).chatWithoutUsage(anyString(), anyString(), eq(ArticleAutoContent.MODEL));
     }
 
     @Test
     void refusesUnanchoredParagraphEvenWhenTitleEvidenceIsReal() {
         var review = review();
         review.withArray("paragraph_quotes").set(3, "这不是来源中的任何一句话，虽然标题引用了真的证据，也不能用它替代这一段的证据。");
-        stub(draft(), review);
-        var error = assertThrows(HeronBusinessException.class, this::generate);
+        stub(plan(), draft(), review);
+        var error = assertThrows(HeronBusinessException.class, this::generateNoRepair);
         assertEquals("article_auto_review_rejected", error.getCode());
         assertTrue(error.getMessage().contains("第 4 段"));
     }
@@ -78,8 +99,8 @@ class ArticleAutoContentTest {
         var draft = draft();
         var part = (ObjectNode) draft.path("paragraphs").path(3);
         part.put("text", "用户将在 450 天内陆续收到功能。" + part.path("text").asString());
-        stub(draft, review());
-        var error = assertThrows(HeronBusinessException.class, this::generate);
+        stub(plan(), draft, review());
+        var error = assertThrows(HeronBusinessException.class, this::generateNoRepair);
         assertEquals("article_auto_review_rejected", error.getCode());
         assertTrue(error.getMessage().contains("第 4 段"));
     }
@@ -88,53 +109,113 @@ class ArticleAutoContentTest {
     void refusesImageChoiceOutsideTheOfferedSlot() {
         var review = review();
         ((ObjectNode) review.path("images").path(0)).put("option", 8);
-        stub(draft(), review);
-        assertEquals("article_auto_image_review", assertThrows(HeronBusinessException.class, this::generate).getCode());
+        stub(plan(), draft(), review);
+        assertEquals("article_auto_image_review", assertThrows(HeronBusinessException.class, this::generateNoRepair).getCode());
     }
 
     @Test
     void editorialRejectionIdentifiesTheInputAndReason() {
-        stub(draft(), JSON.createObjectNode().put("pass", false).put("part", "title").put("reason", "misleading_title"));
-        var error = assertThrows(HeronBusinessException.class, this::generate);
+        stub(plan(), draft(), JSON.createObjectNode().put("pass", false).put("part", "title").put("reason", "misleading_title"));
+        var error = assertThrows(HeronBusinessException.class, this::generateNoRepair);
         assertEquals("article_auto_review_rejected", error.getCode());
         assertTrue(error.getMessage().contains("标题"));
         assertTrue(error.getMessage().contains("misleading_title"));
+    }
+
+    @Test
+    void lowQualityReviewTriggersOneRepairAndThenPasses() {
+        var bad = review();
+        var quality = (ObjectNode) bad.path("quality");
+        quality.put("hook", 2);
+        quality.putArray("must_fix").add("开头不够具体，换成原文里的数字或反差");
+        when(llm.modelName()).thenReturn(ArticleAutoContent.MODEL);
+        when(llm.chatWithoutUsage(anyString(), anyString(), eq(ArticleAutoContent.MODEL)))
+            .thenReturn(plan().toString(), draft().toString(), bad.toString(), draft().toString(), review().toString());
+        stubImages();
+        var result = generate();
+        assertEquals(6, result.article().path("paragraphs").size());
+        assertTrue(result.qualityReport().path("scores").path("pass").asBoolean());
+        verify(llm, times(5)).chatWithoutUsage(anyString(), anyString(), eq(ArticleAutoContent.MODEL));
+        verify(llm).chatWithoutUsage(contains("定向修复"), contains("开头不够具体"), eq(ArticleAutoContent.MODEL));
     }
 
     private ArticleAutoContent.Result generate() {
         return content.generate("同步功能开始开放", body(true), "article", "pexels");
     }
 
-    private void stub(ObjectNode draft, ObjectNode review) {
+    private ArticleAutoContent.Result generateNoRepair() {
+        return new ArticleAutoContent(llm, images, 0).generate("同步功能开始开放", body(true), "article", "pexels");
+    }
+
+    private void stub(ObjectNode plan, ObjectNode draft, ObjectNode review) {
         when(llm.modelName()).thenReturn(ArticleAutoContent.MODEL);
         when(llm.chatWithoutUsage(anyString(), anyString(), eq(ArticleAutoContent.MODEL)))
-            .thenReturn(draft.toString(), review.toString());
+            .thenReturn(plan.toString(), draft.toString(), review.toString());
+        stubImages();
+    }
+
+    private void stubImages() {
         when(images.search("pexels", "desktop app")).thenReturn(List.of(image("20", "Decorative pattern"), image("21", "Desktop app")));
         when(images.search("pexels", "tablet settings")).thenReturn(List.of(image("22", "Tablet setup")));
         when(images.search("pexels", "storage sync")).thenReturn(List.of(image("23", "Storage sync settings")));
     }
 
-    private static ObjectNode draft() {
-        var draft = JSON.createObjectNode().put("title", "桌面同步功能开始开放，谁能先用").put("category", "technology");
-        var parts = draft.putArray("paragraphs");
-        for (int i = 0; i < QUOTES.size(); i++) {
-            String text = QUOTES.get(i) + (i == 0 ? EXTRA.substring(0, 85) : EXTRA);
-            parts.addObject().put("text", text);
+    private static ObjectNode plan() {
+        var plan = JSON.createObjectNode().put("category", "technology").put("viral_potential", 8)
+            .put("skeleton", "清单指南")
+            .put("reader", "正在用桌面和平板交替处理资料的普通用户")
+            .put("promise", "判断自己这一批能不能用上桌面同步")
+            .put("angle", "不是所有账号同时开放，先看设置页状态而不是版本号")
+            .put("hook_fact", QUOTES.get(0))
+            .put("stakes", "判断错了会白等，也可能把正常的分批开放当成故障")
+            .put("counter", "看不到入口不等于功能没上线，只说明这一批还没有轮到")
+            .put("ending_question", ENDING);
+        var outline = plan.putArray("outline");
+        for (String item : List.of("用开放事实开头", "说明分批范围", "拆解先本机后合并", "对比平板端手动开关", "给出检查顺序", "收束到设置页状态")) {
+            outline.add(item);
         }
-        ((ObjectNode) parts.get(0)).put("image_query", "desktop app");
-        ((ObjectNode) parts.get(2)).put("image_query", "tablet settings");
-        ((ObjectNode) parts.get(4)).put("image_query", "storage sync");
+        var titles = plan.putArray("title_candidates");
+        titles.addObject().put("formula", "数字清单").put("text", TITLE).put("evidence_quote", QUOTES.get(0));
+        titles.addObject().put("formula", "疑问悬念").put("text", "桌面同步开始开放，为什么平板端还要手动开").put("evidence_quote", QUOTES.get(3));
+        titles.addObject().put("formula", "实用指南").put("text", "离线改完再联网：桌面同步的正确顺序").put("evidence_quote", QUOTES.get(2));
+        titles.addObject().put("formula", "反转结论").put("text", "不是所有账号都能用：桌面同步的三个状态").put("evidence_quote", QUOTES.get(1));
+        titles.addObject().put("formula", "对比站队").put("text", "桌面同步和平板同步，差的不是一个开关").put("evidence_quote", QUOTES.get(3));
+        titles.addObject().put("formula", "情绪共鸣").put("text", "等不到桌面同步入口的人，先别急着重装").put("evidence_quote", QUOTES.get(5));
+        var intents = plan.putArray("image_intents");
+        intents.addObject().put("section", 1).put("role", "scene").put("query", "desktop app").put("caption_hint", "资料图：桌面程序界面");
+        intents.addObject().put("section", 3).put("role", "contrast").put("query", "tablet settings").put("caption_hint", "资料图：平板设置页面");
+        intents.addObject().put("section", 5).put("role", "data").put("query", "storage sync").put("caption_hint", "资料图：同步设置页面");
+        return plan;
+    }
+
+    private static ObjectNode draft() {
+        var draft = JSON.createObjectNode().put("title", TITLE).put("category", "technology")
+            .put("title_formula", "数字清单").put("hook_type", "fact");
+        var parts = draft.putArray("paragraphs");
+        for (int i = 0; i < PARAGRAPHS.size(); i++) {
+            var part = parts.addObject().put("text", PARAGRAPHS.get(i));
+            if (i == 0) part.put("image_query", "desktop app");
+            if (i == 2) part.put("image_query", "tablet settings");
+            if (i == 4) part.put("image_query", "storage sync");
+        }
         return draft;
     }
 
     private static ObjectNode review() {
-        var response = JSON.createObjectNode().put("pass", true).put("title_quote", QUOTES.getFirst()).put("cover_paragraph", 5);
+        var response = JSON.createObjectNode().put("pass", true).put("title_quote", QUOTES.get(0)).put("cover_paragraph", 1);
         var quotes = response.putArray("paragraph_quotes");
-        QUOTES.forEach(quotes::add);
+        for (int i = 0; i < PARAGRAPHS.size(); i++) {
+            quotes.add(i == PARAGRAPHS.size() - 1 ? QUOTES.get(5) + " " + QUOTES.get(6) : QUOTES.get(i));
+        }
         var chosen = response.putArray("images");
-        chosen.addObject().put("paragraph", 1).put("option", 2).put("caption", "桌面程序界面示意");
-        chosen.addObject().put("paragraph", 3).put("option", 1).put("caption", "平板上的设置页面示意");
-        chosen.addObject().put("paragraph", 5).put("option", 1).put("caption", "同步设置页面示意");
+        chosen.addObject().put("paragraph", 1).put("option", 2).put("caption", "资料图：桌面程序界面");
+        chosen.addObject().put("paragraph", 3).put("option", 1).put("caption", "资料图：平板设置页面");
+        chosen.addObject().put("paragraph", 5).put("option", 1).put("caption", "资料图：同步设置页面");
+        var quality = response.putObject("quality");
+        quality.put("hook", 9).put("clarity", 8).put("specificity", 8).put("insight", 8)
+            .put("emotional_pull", 7).put("readability", 9).put("platform_fit", 9).put("ai_smell", 1)
+            .put("comment", "信息具体，结构清楚");
+        quality.putArray("must_fix");
         return response;
     }
 
@@ -144,6 +225,6 @@ class ArticleAutoContentTest {
 
     private static NewsArticleBody body(boolean full) {
         return new NewsArticleBody("https://example.test/news", LocalDateTime.now(),
-            full ? "<article>" + String.join(" ", QUOTES) + " " + EXTRA + "</article>" : "<nav>只有标题</nav>", "a".repeat(64));
+            full ? "<article>" + SOURCE + "</article>" : "<nav>只有标题</nav>", "a".repeat(64));
     }
 }

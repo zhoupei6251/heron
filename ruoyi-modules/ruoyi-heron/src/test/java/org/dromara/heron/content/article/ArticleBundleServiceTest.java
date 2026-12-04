@@ -52,6 +52,26 @@ class ArticleBundleServiceTest {
     }
 
     @Test
+    void qualityReportIsOptionalAndSurvivesTheSandboxPublisher() throws Exception {
+        for (int i = 12; i < 15; i++) when(sources.load("pexels", Integer.toString(i))).thenReturn(image(i, i, 48));
+        var report = JSON.createObjectNode().put("schema", "heron-article-quality/1")
+            .put("source_url", "https://example.test/story").put("summary", "质量 86");
+        report.putObject("scores").put("combined", 86).put("grade", "A");
+        var article = article();
+        byte[] zip = bundles.build(article, PICKS, report);
+        var files = unzip(zip);
+        assertEquals(7, files.size());
+        assertEquals("质量 86", JSON.readTree(files.get("quality-report.json")).path("summary").asString());
+        var attempt = new HeronArticleSandboxAttempt();
+        attempt.setId(7L);
+        attempt.setVersionId(2L);
+        attempt.setAccount("sandbox-one");
+        attempt.setBundleSha256(DigestUtil.sha256Hex(zip));
+        attempt.setContentSha256(DigestUtil.sha256Hex(article.toString()));
+        assertTrue(new ArticleSandboxPublisher().run(attempt, zip).aiGenerated());
+    }
+
+    @Test
     void generatedArchiveIsStableAndAcceptedByTheLocalPublisher() throws Exception {
         for (int i = 12; i < 15; i++) when(sources.load("pexels", Integer.toString(i))).thenReturn(image(i, i, 48));
         var article = article();
@@ -79,6 +99,37 @@ class ArticleBundleServiceTest {
         var error = assertThrows(HeronBusinessException.class, () -> bundles.build(article(), PICKS));
         assertEquals("article_image_duplicate", error.getCode());
         verify(sources, never()).load("pexels", "14");
+    }
+
+    @Test
+    void previewBoldsOnlyTheFirstSentenceOfTextParagraphs() {
+        String html = "<p>第一句是结论。第二句展开说明，读者在手机上一眼就能看到这段要讲什么，不用从头读到尾才知道重点在哪里，这才是头条正文该有的扫读节奏。</p>"
+            + "<p><img src=\"images/1.jpg\" alt=\"\" /></p>"
+            + "<p>资料图：一张示意图 · <a href=\"https://example.test\">来源</a></p>"
+            + "<p>短句。</p>";
+        String out = ArticleBundleService.emphasizeLeads(html);
+        assertTrue(out.contains("<p><strong class=\"lead\">第一句是结论。</strong>第二句展开说明"));
+        assertFalse(out.contains("<strong class=\"lead\"><img"));
+        assertFalse(out.contains("<strong class=\"lead\">资料图"));
+        assertFalse(out.contains("<strong class=\"lead\">短句。"));
+        String imageOnly = "<p><img src=\"images/1.jpg\" alt=\"\" /></p>";
+        assertEquals(imageOnly, ArticleBundleService.emphasizeLeads(imageOnly));
+    }
+
+    @Test
+    void bundleRetriesOneTransientImageDownloadButNotLicenseRejections() throws Exception {
+        when(sources.load("pexels", "12"))
+            .thenThrow(new HeronBusinessException(502, "article_image_upstream", "图源连接失败"))
+            .thenReturn(image(12, 12, 48));
+        when(sources.load("pexels", "13")).thenReturn(image(13, 13, 48));
+        when(sources.load("pexels", "14")).thenReturn(image(14, 14, 48));
+        assertEquals(6, unzip(bundles.build(article(), PICKS)).size());
+        verify(sources, times(2)).load("pexels", "12");
+
+        when(sources.load("pexels", "12")).thenThrow(new HeronBusinessException(409, "article_image_license", "图片版权闸"));
+        var rejected = assertThrows(HeronBusinessException.class, () -> bundles.build(article(), PICKS));
+        assertEquals("article_image_license", rejected.getCode());
+        verify(sources, times(3)).load("pexels", "12");
     }
 
     private static ObjectNode article() {

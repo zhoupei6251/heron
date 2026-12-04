@@ -41,6 +41,35 @@ public class BucketUrlUtil {
     }
 
     /**
+     * 规范化基础地址：显式带协议时保留原协议，未带协议时按 isHttps 补齐。
+     * <p>
+     * 用于内网 endpoint 与公网自定义域名协议不同的场景，避免域名协议被 isHttps 覆盖。
+     *
+     * @param isHttps 未显式指定协议时是否使用 HTTPS
+     * @param base    基础地址（可以是 IP、站点或者域名）
+     * @return 带协议的地址，末尾斜杠会被去掉
+     */
+    public static String normalizeBaseUrl(boolean isHttps, String base) {
+        String value = StringUtils.removeEnd(StringUtils.trim(base), "/");
+        if (StringUtils.startsWithIgnoreCase(value, HTTP_PROTOCOL_HEADER)
+            || StringUtils.startsWithIgnoreCase(value, HTTPS_PROTOCOL_HEADER)) {
+            return value;
+        }
+        return isHttps ? HTTPS_PROTOCOL_HEADER + value : HTTP_PROTOCOL_HEADER + value;
+    }
+
+    /**
+     * 获取路径风格的桶地址（保留基础地址自带的协议）。
+     *
+     * @param baseWithProtocol 已带协议的基础地址
+     * @param bucketName       桶名称
+     * @return 路径风格的桶地址
+     */
+    public static String getPathStyleBucketUrl(String baseWithProtocol, String bucketName) {
+        return StringUtils.removeEnd(baseWithProtocol, "/") + "/" + bucketName;
+    }
+
+    /**
      * 获取路径风格的桶地址 例：https://s3examples.com/images
      *
      * @param isHttps    是否为HTTP

@@ -102,7 +102,7 @@ spring:
           driverClassName: com.mysql.cj.jdbc.Driver
           # jdbc 所有参数配置参考 https://lionli.blog.csdn.net/article/details/122018562
           # rewriteBatchedStatements=true 批处理优化 大幅提升批量插入更新删除性能(对数据库有性能损耗 使用批量操作应考虑性能问题)
-          url: jdbc:mysql://localhost:3307/heron_test?useUnicode=true&characterEncoding=utf8&zeroDateTimeBehavior=convertToNull&useSSL=true&serverTimezone=GMT%2B8&autoReconnect=true&rewriteBatchedStatements=true&allowPublicKeyRetrieval=true&nullCatalogMeansCurrent=true
+          url: jdbc:mysql://localhost:3307/heron_dev?useUnicode=true&characterEncoding=utf8&zeroDateTimeBehavior=convertToNull&useSSL=true&serverTimezone=GMT%2B8&autoReconnect=true&rewriteBatchedStatements=true&allowPublicKeyRetrieval=true&nullCatalogMeansCurrent=true
           username: root
           password: ${HERON_DB_PASSWORD}
 #        # 从库数据源
@@ -340,72 +340,86 @@ heron:
     hyperframes: ${HERON_HYPERFRAMES:./data/tools/node_modules/hyperframes/bin/hyperframes.mjs}
     news-template: ${HERON_NEWS_TEMPLATE:./data/templates}
     worker-enabled: true
-    # 定稿产物落七牛 Kodo（S3 兼容）；桶名与密钥在 sys_oss_config 的 qiniu 行里，不进 Git
-    oss-config-key: qiniu
+    # 定稿产物落 WSL2 本机 MinIO（S3 兼容）；桶名与密钥在 sys_oss_config 的 minio 行里，不进 Git
+    oss-config-key: minio
   news:
+    # 头条图文自动线在 heron.news.auto；本文件未覆盖时用属性默认值（cron=- 即不跑）。
+    auto:
+      enabled: false
+    collection:
+      # 泛资讯源白名单（时政不进）；本机开发与 N3 闭环验收用这两家实测可达的 RSS
+      enabled: true
+      # 抖音热点采集：只采「别人怎么做」，不参与选题与发布。开发机开着便于验证。
+      trend-enabled: true
+      trend-slots:
+        # Spring CronExpression 是 6 段（秒在前），少了秒会被判成无效槽位，采集只能手动触发
+        - '0 0 7,13,19 * * *'
+      # 只留 90 秒以内的作品：热榜里混着几分钟的长片，拆解一条要好几分钟
+      trend-max-duration-ms: 90000
+      # 爆款学习手动入口 /heron/trend/learn；ReAct 归纳仍需显式开启 heron.agent.enabled
+      trend-learn-batch-size: 10
+      trend-learn-max-bytes: 104857600
+      trend-learn-command: ${HERON_REA_VIDEO:rea-video}
+      trend-learn-timeout-seconds: 600
+      trend-learn-output-dir: ${HERON_LEARN_OUTPUT:./docs/learned}
+      allowed-hosts:
+        - www.ithome.com
+        - sspai.com
+        - www.ifanr.com
+        - www.tmtpost.com
+        - m.tmtpost.com
+        - www.199it.com
+        # 热榜种子源（V50）：与生产白名单对齐，本地才能实际采集微博/百度
+        - weibo.com
+        - s.weibo.com
+        - top.baidu.com
+        - www.baidu.com
+        # 直连热榜（A 类平台）：采集入口域名；头条与澎湃另外放行详情页域名，供解说线抓正文
+        - www.toutiao.com
+        - api.bilibili.com
+        - cache.thepaper.cn
+        - www.thepaper.cn
+        - api.zhihu.com
+        # NewsNow 热榜：本地联调放行公共实例与自托管实例，基址见 newsnow-base-url
+        - newsnow.busiyi.world
+        - news.heronaigc.top
+      # NewsNow 热榜实例基址；默认公共实例，切自托管只改这一行
+      newsnow-base-url: "https://newsnow.busiyi.world"
+      # NewsNow 条目默认只作选题线索，不进入解说线正文抓取
+      newsnow-article-body-allowed: false
+  vibe:
     pipeline-enabled: true
-    # 泛资讯源白名单（时政不进）；本机开发与 N3 闭环验收用这两家实测可达的 RSS
-    collection-enabled: true
-    # 抖音热点采集：只采「别人怎么做」，不参与选题与发布。开发机开着便于验证。
-    trend-enabled: true
-    trend-slots:
-      # Spring CronExpression 是 6 段（秒在前），少了秒会被判成无效槽位，采集只能手动触发
-      - '0 0 7,13,19 * * *'
-    # 只留 90 秒以内的作品：热榜里混着几分钟的长片，拆解一条要好几分钟
-    trend-max-duration-ms: 90000
-    # 爆款学习手动入口 /heron/trend/learn；ReAct 归纳仍需显式开启 heron.agent.enabled
-    trend-learn-batch-size: 10
-    trend-learn-max-bytes: 104857600
-    trend-learn-command: ${HERON_REA_VIDEO:rea-video}
-    trend-learn-timeout-seconds: 600
-    trend-learn-output-dir: ${HERON_LEARN_OUTPUT:./docs/learned}
-    allowed-hosts:
-      - www.ithome.com
-      - sspai.com
-      - www.ifanr.com
-      - www.tmtpost.com
-      - m.tmtpost.com
-      - www.199it.com
-      # 热榜种子源（V50）：与生产白名单对齐，本地才能实际采集微博/百度
-      - weibo.com
-      - s.weibo.com
-      - top.baidu.com
-      - www.baidu.com
-      # 直连热榜（A 类平台）：采集入口域名；头条与澎湃另外放行详情页域名，供解说线抓正文
-      - www.toutiao.com
-      - api.bilibili.com
-      - cache.thepaper.cn
-      - www.thepaper.cn
-      - api.zhihu.com
-      # NewsNow 热榜：本地联调放行公共实例与自托管实例，基址见 newsnow-base-url
-      - newsnow.busiyi.world
-      - news.heronaigc.top
-    # NewsNow 热榜实例基址；默认公共实例，切自托管只改这一行
-    newsnow-base-url: "https://newsnow.busiyi.world"
-    # NewsNow 条目默认只作选题线索，不进入解说线正文抓取
-    newsnow-article-body-allowed: false
-    # 自动产出：按下述三条 cron 各产出一条并自动确认（沙箱发布）
-    auto-enabled: false
-    auto-slots:
-      - "0 0 11 * * ?"
-      - "0 0 15 * * ?"
-      - "0 0 19 * * ?"
-    # 知识源逐源准入：这里只打开 HowToLiveBetter；总开关 auto-enabled 仍决定是否真的跑自动槽位。
+    auto:
+      # 自动产出：按下述三条 cron 各产出一条并自动确认（沙箱发布）
+      enabled: false
+      slots:
+        - "0 0 11 * * ?"
+        - "0 0 15 * * ?"
+        - "0 0 19 * * ?"
+    # 知识源逐源准入：这里只打开 HowToLiveBetter；auto.enabled 仍决定是否真的跑自动槽位。
     # 备用线规则不变：数据看板当天有素材时不会走知识线。
     knowledge-sources:
       - source-key: how-to-live-better
         auto: true
+  publish:
     # 发布出口：douyin-cli 调 social-auto-upload 的 sau（浏览器自动化，不用开放平台凭据）。
     # 首次使用先跑一次登录，cookie 存在仓库的 accounts 目录里：
     #   data/tools/social-auto-upload/.venv/Scripts/sau.exe douyin login --account heron
     # 测试固定 sandbox，禁止真实发布
-    publish-adapter: sandbox
-    publish-command: ${HERON_PUBLISH_COMMAND:./data/tools/social-auto-upload/.venv/Scripts/sau.exe}
-    publish-account: heron
-    publish-timeout-seconds: 240
+    adapter: sandbox
+    command: ${HERON_PUBLISH_COMMAND:./data/tools/social-auto-upload/.venv/Scripts/sau.exe}
+    account: heron
+    timeout-seconds: 240
 
 --- # Sa-Token：本地开发的兜底签名密钥
 # 生产（application-prod.yml）没有这一条，密钥必须由 SA_TOKEN_JWT_SECRET 显式给出，
 # 没给就启动失败。这里的兜底值只对本机开发有效，任何暴露到公网的环境都不许用它。
 sa-token:
   jwt-secret-key: ${SA_TOKEN_JWT_SECRET:heron-local-dev-jwt-secret-not-for-production}
+
+--- # sys_oss 孤儿清理：测试环境开启，但保持 dry-run，不删除测试元数据
+system:
+  oss:
+    cleanup:
+      enabled: true
+      dry-run: true

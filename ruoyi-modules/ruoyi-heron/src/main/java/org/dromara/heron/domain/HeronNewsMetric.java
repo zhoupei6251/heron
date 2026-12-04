@@ -18,6 +18,8 @@ public class HeronNewsMetric implements Serializable {
     private String platform;
     private Long plays;
     private BigDecimal completionRate;
+    /** 5 秒留存率，0-1；平台未给时为空。 */
+    private BigDecimal fiveSecondRetention;
     private Long likes;
     private Long comments;
     private Long shares;

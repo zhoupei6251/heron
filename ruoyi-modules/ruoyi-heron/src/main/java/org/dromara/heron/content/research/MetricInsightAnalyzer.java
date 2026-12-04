@@ -55,7 +55,10 @@ public final class MetricInsightAnalyzer {
         long versionId,
         Long plays,
         Double completionRate,
+        Double fiveSecondRetention,
         Long likes,
+        Long comments,
+        Long shares,
         LocalDateTime publishAt,
         LocalDateTime fetchedAt,
         Integer durationMs,
@@ -342,7 +345,10 @@ public final class MetricInsightAnalyzer {
             raw.setVersionId(sample.versionId());
             raw.setPlays(sample.plays());
             raw.setCompletionRate(sample.completionRate());
+            raw.setFiveSecondRetention(sample.fiveSecondRetention());
             raw.setLikes(sample.likes());
+            raw.setComments(sample.comments());
+            raw.setShares(sample.shares());
             raw.setFetchedAt(sample.fetchedAt());
             raw.setPublishAt(sample.publishAt());
             out.add(raw);
@@ -373,7 +379,10 @@ public final class MetricInsightAnalyzer {
         raw.setVersionId(top.versionId());
         raw.setPlays(top.plays());
         raw.setCompletionRate(top.completionRate());
+        raw.setFiveSecondRetention(top.fiveSecondRetention());
         raw.setLikes(top.likes());
+        raw.setComments(top.comments());
+        raw.setShares(top.shares());
         raw.setFetchedAt(top.fetchedAt());
         raw.setPublishAt(top.publishAt());
         return raw;

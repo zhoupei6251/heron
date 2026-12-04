@@ -55,8 +55,17 @@ public class NewsPerformanceInsightVo {
         /** 完播率。 */
         private Double completionRate;
 
+        /** 5 秒留存率；平台未给时为空。 */
+        private Double fiveSecondRetention;
+
         /** 点赞数。 */
         private Long likes;
+
+        /** 评论数。 */
+        private Long comments;
+
+        /** 分享数。 */
+        private Long shares;
 
         /** 采样时间。 */
         private java.time.LocalDateTime fetchedAt;

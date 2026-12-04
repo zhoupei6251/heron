@@ -97,6 +97,9 @@ class CreativeDirectorTest {
             {"hook":"先猜数量","revelation":"每次翻倍","narrativeStrategy":"先猜后看，反差能让倍增可见",
              "visualMetaphor":"木块","endingIdea":"拉远","durationMs":60000,
              "storyGrammarId":"mystery","outputProfileId":"landscape-16-9",
+             "hookPlan":{"type":"counterintuitive","firstFramePromise":"一块木块在画面中央变成两块",
+              "curiosityGap":"为什么每次都会多出一倍","hookText":"一块变两块，再变四块？",
+              "score":{"specificity":4,"address":4,"stakes":3,"curiosity":5,"brevity":4}},
              "storyBeats":[{"id":"b1","purpose":"看见翻倍","audienceEmotion":"惊讶"}]}
             """;
         when(model.chat(eq(RUN), eq("creative-narrative"), anyString(), anyString()))
@@ -108,12 +111,37 @@ class CreativeDirectorTest {
     }
 
     @Test
+    void asksAgainWhenHookScoreIsBelowTheThreshold() {
+        var model = model();
+        String strong = """
+            {"hook":"一块物件变成两块","revelation":"同一个规则重复产生指数增长","narrativeStrategy":"先猜再揭示",
+             "visualMetaphor":"木块累积","endingIdea":"拉远显示整墙","durationMs":60000,
+             "storyGrammarId":"mystery","outputProfileId":"vertical-60-90s",
+             "hookPlan":{"type":"counterintuitive","firstFramePromise":"一块木块在空画面里分裂成两块",
+              "curiosityGap":"为什么分裂会停不下来","hookText":"如果它每次都会变成两块？",
+              "score":{"specificity":4,"address":4,"stakes":3,"curiosity":5,"brevity":4}},
+             "storyBeats":[{"id":"b1","purpose":"看见翻倍","audienceEmotion":"惊讶"}]}
+            """;
+        String weak = strong.replace("\"specificity\":4,\"address\":4,\"stakes\":3,\"curiosity\":5,\"brevity\":4",
+            "\"specificity\":2,\"address\":2,\"stakes\":2,\"curiosity\":2,\"brevity\":2");
+        when(model.chat(eq(RUN), eq("creative-narrative"), anyString(), anyString())).thenReturn(weak, strong);
+
+        var brief = new CreativeDirector(model).brief(RUN, KNOWLEDGE).creative().body();
+
+        assertEquals(20, brief.hookPlan().total());
+        verify(model).chat(eq(RUN), eq("creative-narrative"), anyString(), contains("钩子总分"));
+    }
+
+    @Test
     void voiceIsAnExceptionThatRequiresAReason() {
         var model = model();
         when(model.chat(eq(RUN), eq("creative-narrative"), anyString(), anyString())).thenReturn("""
             {"hook":"一场选择实验","revelation":"损失比收益更重","narrativeStrategy":"先做选择再看结果",
              "visualMetaphor":"天平","endingIdea":"天平倾斜","durationMs":60000,
              "storyGrammarId":"dilemma","outputProfileId":"vertical-60-90s",
+             "hookPlan":{"type":"identity_callout","firstFramePromise":"你的手正伸向两个托盘中的一个",
+              "curiosityGap":"你会选哪个，以及为什么它会让你吃亏","hookText":"你会选左边，还是右边？",
+              "score":{"specificity":4,"address":5,"stakes":4,"curiosity":4,"brevity":4}},
              "storyBeats":[{"id":"b1","purpose":"看见偏差","audienceEmotion":"惊讶"}],
              "narrationReason":"概念需要口头推演反例，否则观众看不出偏差"}
             """);
@@ -307,6 +335,9 @@ class CreativeDirectorTest {
             {"hook":"一块物件变成两块","revelation":"同一个规则重复产生指数增长","narrativeStrategy":"先猜再揭示",
              "visualMetaphor":"木块累积","endingIdea":"拉远显示整墙","durationMs":60000,
              "storyGrammarId":"mystery","outputProfileId":"vertical-60-90s",
+             "hookPlan":{"type":"counterintuitive","firstFramePromise":"一块木块在空画面里分裂成两块",
+              "curiosityGap":"为什么分裂会停不下来","hookText":"如果它每次都会变成两块？",
+              "score":{"specificity":4,"address":4,"stakes":3,"curiosity":5,"brevity":4}},
              "storyBeats":[{"id":"b1","purpose":"看见翻倍","audienceEmotion":"惊讶"}]}
             """);
         when(model.chat(eq(RUN), eq("creative-visual"), anyString(), anyString())).thenReturn("""

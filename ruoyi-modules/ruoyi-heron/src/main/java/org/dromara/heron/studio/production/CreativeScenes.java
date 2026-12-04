@@ -573,6 +573,7 @@ final class CreativeScenes {
         return plan.visual().body().worlds().stream().filter(world -> world.id().equals(shot.world())).findFirst()
             .map(world -> "本镜色彩世界「" + world.name() + "」：底色/前景/强调 " + world.palette()
                 + "，光：" + world.lighting() + "，材质：" + world.material() + "，情绪：" + world.mood()
+                + (world.seed() == null ? "" : "，色板 seed=" + world.seed() + "（只换配色，不换几何骨架）")
                 + "。画面要比底色暗或亮出整块层次，主体横或竖至少占到画面一半，不要小物件浮在大片空处。"
                 + "变化要能被数出来：折起后要看到折痕和叠出来的厚度，放大要看出明显倍数。")
             .orElse("");
@@ -1340,8 +1341,14 @@ final class CreativeScenes {
         }
         StringBuilder line = new StringBuilder("。母题画法固定：");
         for (Motif motif : cited) {
-            line.append(motif.name()).append("（").append(motif.drawing()).append("）状态序列：")
-                .append(String.join("→", motif.states())).append("；");
+            line.append(motif.name()).append("（").append(motif.drawing());
+            if (motif.seed() != null) {
+                line.append("；固定几何 seed=").append(motif.seed());
+            }
+            if (motif.geometry() != null && !motif.geometry().isBlank()) {
+                line.append("；几何约束：").append(motif.geometry());
+            }
+            line.append("）状态序列：").append(String.join("→", motif.states())).append("；");
         }
         line.append("本镜演出其中相邻一段，画法不变");
         return line.toString();

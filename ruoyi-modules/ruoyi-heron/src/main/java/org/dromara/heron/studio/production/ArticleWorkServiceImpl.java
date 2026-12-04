@@ -11,6 +11,8 @@ import org.dromara.heron.domain.HeronAccessException;
 import org.dromara.heron.domain.HeronArticleVersion;
 import org.dromara.heron.domain.HeronArticleWork;
 import org.dromara.heron.domain.HeronBusinessException;
+import org.dromara.heron.content.article.ArticleMarkdown;
+import org.dromara.heron.domain.bo.ArticleMarkdownBo;
 import org.dromara.heron.domain.bo.ArticleReviewBo;
 import org.dromara.heron.domain.bo.ArticleVersionBo;
 import org.dromara.heron.domain.vo.ArticleVersionVo;
@@ -25,7 +27,9 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
@@ -155,6 +159,35 @@ public class ArticleWorkServiceImpl implements IArticleWorkService {
         }
         log.info("图文稿件已保存 workId={} versionId={} versionNo={}", workId, version.getId(), versionNo);
         return versions.selectVoById(version.getId());
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public ArticleVersionVo importMarkdown(long workId, ArticleMarkdownBo bo) {
+        access.requirePermission("heron:articleWork:edit");
+        if (bo == null || bo.markdown() == null || bo.markdown().isBlank()) {
+            throw new HeronBusinessException(400, "article_markdown_invalid", "Markdown 稿件不能为空");
+        }
+        var work = requireOwned(works.selectById(workId));
+        ObjectNode article = ArticleMarkdown.parse(bo.markdown(), coverFallback(work, bo.coverAssetId()));
+        return saveVersion(workId, new ArticleVersionBo(bo.expectedLatestVersionId(), article));
+    }
+
+    /** 中间稿不写封面：显式给了用给的，否则沿用上一版，没有历史版本时由解析器退回首张配图。 */
+    private String coverFallback(HeronArticleWork work, String requested) {
+        if (requested != null && !requested.isBlank()) {
+            String explicit = requested.strip();
+            if (!explicit.matches("[1-9][0-9]{0,18}")) {
+                throw new HeronBusinessException(400, "article_markdown_invalid", "封面 ID 必须是正整数的十进制字符串");
+            }
+            return explicit;
+        }
+        if (work.getLatestVersionId() == null) return null;
+        var latest = versions.selectById(work.getLatestVersionId());
+        if (latest == null || latest.getContentSnapshot() == null) return null;
+        JsonNode snapshot = JSON.readTree(latest.getContentSnapshot());
+        String inherited = snapshot.path("cover_asset_id").asString("");
+        return inherited.isBlank() ? null : inherited;
     }
 
     @Override

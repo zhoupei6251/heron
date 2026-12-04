@@ -15,6 +15,7 @@ import org.dromara.heron.domain.bo.ReferenceCardDraftBo;
 import org.dromara.heron.domain.vo.ReferenceCardVo;
 import org.dromara.heron.persistence.mapper.HeronReferenceCardMapper;
 import org.springframework.stereotype.Service;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.util.List;
@@ -77,6 +78,28 @@ public class ReferenceCardManagementService {
         apply(update(id, version).set(HeronReferenceCard::getAdaptedFields, JSON.writeValueAsString(draft)), id, "保存调和稿");
     }
 
+    /**
+     * 从 raw 技法卡自动补一份调和草稿：只写 {@code adaptedFields}，不改状态，
+     * 仍要人工检查后调用 {@link #shelve(long, int)} 才进导演候选卡池。
+     */
+    public void autofill(long id, int version) {
+        HeronReferenceCard row = get(id);
+        if (row.getVersion() != version) {
+            throw conflict(id, "生成调和草稿");
+        }
+        if (!RAW.equals(row.getStatus()) || StringUtils.isBlank(row.getRawBody())) {
+            throw new HeronBusinessException(409, "reference_card_autofill_invalid", "只有 raw 技法卡可以自动生成调和草稿");
+        }
+        ReferenceCardDraftBo draft;
+        try {
+            draft = draftFromRaw(row.getRawBody());
+        } catch (RuntimeException e) {
+            throw new HeronBusinessException(400, "reference_card_autofill_invalid", "技法卡原文无法解析", e);
+        }
+        apply(update(id, version).set(HeronReferenceCard::getAdaptedFields, JSON.writeValueAsString(draft)), id,
+            "生成调和草稿");
+    }
+
     /** 用已保存的完整草稿生成导演正文，同一次写入设置上架状态。 */
     public void shelve(long id, int version) {
         HeronReferenceCard row = get(id);
@@ -127,6 +150,63 @@ public class ReferenceCardManagementService {
 
     private ReferenceCardDraftBo draftOf(HeronReferenceCard row) {
         return StringUtils.isBlank(row.getAdaptedFields()) ? null : JSON.readValue(row.getAdaptedFields(), ReferenceCardDraftBo.class);
+    }
+
+    /** 从技法卡四层生成一份可编辑草稿；缺字段时用可执行兜底句，不编造数字。 */
+    private static ReferenceCardDraftBo draftFromRaw(String rawBody) {
+        JsonNode technique = JSON.readTree(rawBody).path("technique");
+        String hookType = text(technique.path("hookType"));
+        String useCase = limit(text(technique.path("heronTemplateFit")), 240);
+        if (useCase.isBlank()) {
+            useCase = limit(hookType + " 开场技法", 240);
+        }
+        String firstView = limit(text(technique.path("hookFirstFramePromise")), 1000);
+        if (firstView.isBlank()) {
+            firstView = "开场先用一个可数变化给出结果承诺，再补机制。";
+        }
+        String keyChange = limit(join(technique.path("retentionDevices")), 1000);
+        if (keyChange.isBlank()) {
+            keyChange = limit(text(technique.path("cutRhythm")), 1000);
+        }
+        if (keyChange.isBlank()) {
+            keyChange = "每 2–3 秒让主体发生一次可见状态变化，而不是只换字幕。";
+        }
+        String pitfalls = limit(join(technique.path("notReusable")), 1000);
+        if (pitfalls.isBlank()) {
+            pitfalls = "原片画面、人物与具体文案不可复用，只复用编排动作。";
+        }
+        return new ReferenceCardDraftBo(useCase, firstView, keyChange, pitfalls, null, null, null);
+    }
+
+    private static String text(JsonNode node) {
+        return node.isString() ? node.asString().strip() : "";
+    }
+
+    private static String join(JsonNode array) {
+        if (!array.isArray() || array.isEmpty()) {
+            return "";
+        }
+        List<String> values = new java.util.ArrayList<>();
+        for (JsonNode item : array) {
+            if (item.isString() && !item.asString().isBlank()) {
+                values.add(item.asString().strip());
+                if (values.size() >= 5) {
+                    break;
+                }
+            }
+        }
+        return String.join("；", values);
+    }
+
+    private static String limit(String value, int max) {
+        if (value == null) {
+            return "";
+        }
+        String stripped = value.strip();
+        if (stripped.codePointCount(0, stripped.length()) <= max) {
+            return stripped;
+        }
+        return stripped.substring(0, stripped.offsetByCodePoints(0, max));
     }
 
     private static void validateRange(ReferenceCardDraftBo draft) {

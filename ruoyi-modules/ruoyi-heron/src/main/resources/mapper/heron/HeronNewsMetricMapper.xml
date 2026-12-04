@@ -27,6 +27,7 @@
             v.id as versionId,
             m.plays as plays,
             m.completion_rate as completionRate,
+            m.five_second_retention as fiveSecondRetention,
             m.likes as likes,
             m.comments as comments,
             m.shares as shares,

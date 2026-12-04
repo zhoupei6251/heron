@@ -1,6 +1,7 @@
 package org.dromara.heron.studio.production;
 
 import org.dromara.common.core.utils.SpringUtils;
+import org.dromara.heron.config.properties.HeronPublishProperties;
 import org.dromara.heron.domain.EditorialSelection;
 import org.dromara.heron.domain.HeronAccessException;
 import org.dromara.heron.domain.HeronNewsCandidate;
@@ -58,7 +59,7 @@ class NewsPlaceholderSourceKindTest {
         // 占位落库后让认领在锁候选处停下：本用例只关心插入了什么，不走完整认领。
         when(candidates.lockById(any(Long.class))).thenReturn(null);
         NewsWorkServiceImpl service = new NewsWorkServiceImpl(candidates, null, null, lanes,
-            null, null, null, null, null, null, null, clocks, null, null, null, null, null);
+            null, null, null, null, null, null, null, clocks, null, null, new HeronPublishProperties(), null, null, null);
 
         EditorialSelection selection = new EditorialSelection(EditorialSelection.DATA_BOARD, null,
             "econ_gdp", false, "news-data-chart-dark", "rank_competition", List.of());

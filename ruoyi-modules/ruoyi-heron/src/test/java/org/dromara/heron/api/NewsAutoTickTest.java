@@ -1,6 +1,7 @@
 package org.dromara.heron.api;
 
 import org.dromara.heron.config.properties.HeronNewsProperties;
+import org.dromara.heron.config.properties.HeronVibeProperties;
 import org.dromara.heron.persistence.mapper.*;
 import org.dromara.heron.studio.production.NewsAutoService;
 import org.dromara.heron.content.research.NewsCandidateScreener;import org.dromara.heron.support.NewsMysqlTestSupport;
@@ -34,9 +35,9 @@ class NewsAutoTickTest extends NewsMysqlTestSupport {
     @Test
     void disabledAndPausedBothLeaveTrace() {
         NewsAutoService auto = autoService();
-        HeronNewsProperties off = new HeronNewsProperties();
-        off.setAutoEnabled(false);
-        newAuto(off).tick("0 0 15 * * ?");
+        HeronVibeProperties off = new HeronVibeProperties();
+        off.getAuto().setEnabled(false);
+        newAuto(new HeronNewsProperties(), off).tick("0 0 15 * * ?");
         assertEquals("auto_disabled",
             jdbc.queryForObject("SELECT detail FROM heron_auto_slot WHERE slot_time = ?", String.class, "0 0 15 * * ?"));
 
@@ -52,10 +53,11 @@ class NewsAutoTickTest extends NewsMysqlTestSupport {
 
     private NewsAutoService autoService() {
         HeronNewsProperties properties = new HeronNewsProperties();
-        properties.setAutoEnabled(true);
-        properties.setAutoConfirmEnabled(false);
-        properties.setAutoActorId(OWNER);
-        return newAuto(properties);
+        HeronVibeProperties vibe = new HeronVibeProperties();
+        vibe.getAuto().setEnabled(true);
+        vibe.getAuto().setConfirmEnabled(false);
+        vibe.getAuto().setActorId(OWNER);
+        return newAuto(properties, vibe);
     }
 
     /** 测试里没有模型：provider 返回 null，筛选层直接放弃，走热度排序。 */
@@ -65,8 +67,8 @@ class NewsAutoTickTest extends NewsMysqlTestSupport {
             org.mockito.Mockito.mock(org.springframework.beans.factory.ObjectProvider.class), null);
     }
 
-    private NewsAutoService newAuto(HeronNewsProperties properties) {
-        return new NewsAutoService(properties, sourceMapper, candidateMapper, workMapper, versionMapper, slotMapper,
+    private NewsAutoService newAuto(HeronNewsProperties properties, HeronVibeProperties vibe) {
+        return new NewsAutoService(properties, vibe, sourceMapper, candidateMapper, workMapper, versionMapper, slotMapper,
             org.mockito.Mockito.mock(org.dromara.heron.persistence.mapper.HeronDataOpportunityMapper.class),
             org.mockito.Mockito.mock(org.dromara.heron.persistence.mapper.HeronDataSourceMapper.class),
             maintenance, memoryPause(), noModelScreener(),

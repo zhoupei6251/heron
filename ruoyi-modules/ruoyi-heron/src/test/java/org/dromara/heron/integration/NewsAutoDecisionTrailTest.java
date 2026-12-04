@@ -80,12 +80,12 @@ class NewsAutoDecisionTrailTest {
     @Test
     @DisplayName("知识源逐源准入：无人值守只认显式开启的源，人工触发不受限制")
     void knowledgeSourceKeysRespectPerSourceAuto() {
-        org.dromara.heron.config.properties.HeronNewsProperties.KnowledgeSource on =
-            new org.dromara.heron.config.properties.HeronNewsProperties.KnowledgeSource();
+        org.dromara.heron.config.properties.HeronVibeProperties.KnowledgeSource on =
+            new org.dromara.heron.config.properties.HeronVibeProperties.KnowledgeSource();
         on.setSourceKey("how-to-live-better");
         on.setAuto(true);
-        org.dromara.heron.config.properties.HeronNewsProperties.KnowledgeSource off =
-            new org.dromara.heron.config.properties.HeronNewsProperties.KnowledgeSource();
+        org.dromara.heron.config.properties.HeronVibeProperties.KnowledgeSource off =
+            new org.dromara.heron.config.properties.HeronVibeProperties.KnowledgeSource();
         off.setSourceKey("second-book");
         off.setAuto(false);
 

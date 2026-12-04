@@ -31,7 +31,7 @@ class MetricInsightPreferenceTest {
 
     private static MetricInsightAnalyzer.Sample sample(long id, String templateId, long plays,
                                                       LocalDateTime publishAt) {
-        return new MetricInsightAnalyzer.Sample(id, plays, 0.32d, plays / 10, publishAt, publishAt, 60_000,
+        return new MetricInsightAnalyzer.Sample(id, plays, 0.32d, null, plays / 10, null, null, publishAt, publishAt, 60_000,
             templateId, "explainer", "angle", "article", "bar", null, null, null, null, null, null, null, null, null, null);
     }
 

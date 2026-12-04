@@ -38,6 +38,29 @@ class CreativeMotifTest {
         assertEquals("", CreativeScenes.motifLine(VISUAL, shot("s3", "m9")));
     }
 
+    @Test
+    void motifLineCarriesSeedAndGeometryWhenPresent() {
+        Motif seeded = new Motif("m3", "刻度尺", "横向刻度尺，贴底边", List.of("零位", "满格"), 4242L,
+            "共用底部基线，零位在左缘 10%");
+        var visual = new VisualBible(VISUAL.artDirection(), VISUAL.visualMotifs(), VISUAL.palette(),
+            VISUAL.typography(), VISUAL.materials(), VISUAL.lighting(), VISUAL.camera(), VISUAL.motion(),
+            VISUAL.layout(), VISUAL.continuityRules(), VISUAL.worlds(), VISUAL.recipeRefs(), List.of(seeded));
+
+        String line = CreativeScenes.motifLine(visual, shot("s1", "m3"));
+
+        assertTrue(line.contains("seed=4242"), line);
+        assertTrue(line.contains("共用底部基线"), line);
+        assertTrue(line.contains("零位") && line.contains("满格"), line);
+    }
+
+    @Test
+    void legacyMotifAndWorldKeepOptionalSeed() {
+        assertNull(CONE.seed());
+        assertNull(CONE.geometry());
+        assertNull(new World("w1", "夜", "#111111,#eeeeee,#ff0000", "顶光", "纸", "冷静").seed());
+        assertEquals(99L, new World("w2", "夜", "#111111,#eeeeee,#ff0000", "顶光", "纸", "冷静", 99L).seed());
+    }
+
     private static ShotPlan shot(String id, String... motifs) {
         return new ShotPlan(id, 0, 4000, "测试", List.of(), List.of(), "字幕", "构图", List.of(), "固定", "cut",
             List.of(), List.of(), List.of(), "w1", null, List.of(motifs));

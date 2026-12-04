@@ -26,8 +26,10 @@ import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3AsyncClient;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectResponse;
+import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.model.PutObjectResponse;
+import software.amazon.awssdk.services.s3.model.S3Exception;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 import software.amazon.awssdk.transfer.s3.S3TransferManager;
 import software.amazon.awssdk.transfer.s3.model.CompletedUpload;
@@ -1105,6 +1107,38 @@ public abstract class AbstractOssClientImpl implements OssClient {
     @Override
     public boolean delete(String key) {
         return bucketDelete(defaultBucket(), key);
+    }
+
+    /**
+     * 判断默认存储桶中的对象是否存在。
+     *
+     * <p>只有 404 / NoSuchKey 才表示对象缺失；NoSuchBucket 属于配置错误，
+     * 403、5xx、超时等继续抛出，由调用方中止本轮，不能据此删除元数据。</p>
+     *
+     * @param key 对象键
+     * @return true=存在，false=确认不存在
+     */
+    @Override
+    public boolean exists(String key) {
+        try {
+            s3AsyncClient.headObject(builder -> builder.bucket(defaultBucket()).key(key)).join();
+            return true;
+        } catch (Exception e) {
+            Throwable cause = unwrapAsyncException(e);
+            if (cause instanceof NoSuchKeyException) {
+                return false;
+            }
+            if (cause instanceof S3Exception s3Exception && s3Exception.statusCode() == 404) {
+                String errorCode = s3Exception.awsErrorDetails() == null
+                    ? null
+                    : s3Exception.awsErrorDetails().errorCode();
+                // 桶不存在是配置问题，不能当成对象缺失
+                if (!"NoSuchBucket".equals(errorCode)) {
+                    return false;
+                }
+            }
+            throw toStorageException(cause);
+        }
     }
 
     /**

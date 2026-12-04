@@ -2,7 +2,7 @@ package org.dromara.heron.integration;
 
 import cn.hutool.crypto.digest.DigestUtil;
 import com.sun.net.httpserver.HttpServer;
-import org.dromara.heron.config.properties.HeronNewsProperties;
+import org.dromara.heron.config.properties.HeronPublishProperties;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.PublishRequest;
 import org.dromara.heron.api.IPublishAdapter;
@@ -52,8 +52,8 @@ class YouTubePublishAdapterTest {
     @Test
     @DisplayName("默认仍选沙箱，YouTube 独立开关关闭且不预置凭据")
     void defaultsKeepYouTubeInert() {
-        HeronNewsProperties properties = new HeronNewsProperties();
-        assertEquals("sandbox", properties.getPublishAdapter());
+        HeronPublishProperties properties = new HeronPublishProperties();
+        assertEquals("sandbox", properties.getAdapter());
         assertFalse(properties.isYoutubeEnabled());
         assertNull(properties.getYoutubeClientId());
         assertNull(properties.getYoutubeClientSecret());
@@ -64,7 +64,7 @@ class YouTubePublishAdapterTest {
     @Test
     @DisplayName("开关未打开时明确拒绝，不访问网络")
     void disabledOutletIsRejectedExplicitly() {
-        HeronNewsProperties properties = credentials();
+        HeronPublishProperties properties = credentials();
         var error = assertThrows(HeronBusinessException.class,
             () -> new YouTubePublishAdapter(properties).validate());
         assertEquals(503, error.getStatus());
@@ -80,8 +80,8 @@ class YouTubePublishAdapterTest {
         assertCredentialError("youtube-refresh-token", properties -> properties.setYoutubeRefreshToken(null));
     }
 
-    private static void assertCredentialError(String key, java.util.function.Consumer<HeronNewsProperties> remove) {
-        HeronNewsProperties properties = credentials();
+    private static void assertCredentialError(String key, java.util.function.Consumer<HeronPublishProperties> remove) {
+        HeronPublishProperties properties = credentials();
         properties.setYoutubeEnabled(true);
         remove.accept(properties);
         var error = assertThrows(HeronBusinessException.class,
@@ -97,7 +97,7 @@ class YouTubePublishAdapterTest {
         byte[] video = "local-video-contract".getBytes(StandardCharsets.UTF_8);
         Path file = temp.resolve("final.mp4");
         Files.write(file, video);
-        HeronNewsProperties properties = credentials();
+        HeronPublishProperties properties = credentials();
         properties.setYoutubeEnabled(true);
         properties.setYoutubeClientId("client+id");
         properties.setYoutubeClientSecret("secret&value");
@@ -156,7 +156,7 @@ class YouTubePublishAdapterTest {
     void rejectsHashMismatchBeforeNetwork(@TempDir Path temp) throws Exception {
         Files.write(temp.resolve("final.mp4"), new byte[] {1});
         List<HttpRequest> requests = new ArrayList<>();
-        HeronNewsProperties properties = credentials();
+        HeronPublishProperties properties = credentials();
         properties.setYoutubeEnabled(true);
         var adapter = new YouTubePublishAdapter(properties, recordingClient(requests,
             "https://www.googleapis.com/upload/youtube/v3/videos?upload_id=trusted"), TOKEN_URI, START_URI);
@@ -173,7 +173,7 @@ class YouTubePublishAdapterTest {
     @DisplayName("非法上传会话地址在 Bearer 发往该地址前拒绝，且不请求上传端点")
     void rejectsUnsafeUploadLocationBeforeSendingBearer(String reason, String location, @TempDir Path temp) throws Exception {
         Files.write(temp.resolve("final.mp4"), new byte[] {1});
-        HeronNewsProperties properties = credentials();
+        HeronPublishProperties properties = credentials();
         properties.setYoutubeEnabled(true);
         List<HttpRequest> requests = new ArrayList<>();
         var adapter = new YouTubePublishAdapter(properties, recordingClient(requests, location), TOKEN_URI, START_URI);
@@ -191,7 +191,7 @@ class YouTubePublishAdapterTest {
     @DisplayName("合法 Google HTTPS 上传会话地址被接受，并只向该地址发送 Bearer")
     void acceptsOfficialGoogleHttpsUploadLocation(@TempDir Path temp) throws Exception {
         Files.write(temp.resolve("final.mp4"), new byte[] {1});
-        HeronNewsProperties properties = credentials();
+        HeronPublishProperties properties = credentials();
         properties.setYoutubeEnabled(true);
         String location = "https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status&upload_id=trusted";
         List<HttpRequest> requests = new ArrayList<>();
@@ -252,7 +252,7 @@ class YouTubePublishAdapterTest {
             "{\"error\":\"secret&value refresh=token local-access-token\"}"));
         server.start();
         try {
-            HeronNewsProperties properties = credentials();
+            HeronPublishProperties properties = credentials();
             properties.setYoutubeEnabled(true);
             var adapter = new YouTubePublishAdapter(properties, HttpClient.newHttpClient(),
                 URI.create(base(server) + "/token"), URI.create(base(server) + "/upload"));
@@ -280,7 +280,7 @@ class YouTubePublishAdapterTest {
     @Test
     @DisplayName("隐私状态白名单与属性 toString 都不泄露凭据")
     void privacyAndPropertyLoggingAreSafe() {
-        HeronNewsProperties properties = credentials();
+        HeronPublishProperties properties = credentials();
         properties.setYoutubeEnabled(true);
         properties.setYoutubePrivacyStatus("PUBLIC");
         assertEquals("youtube_privacy_invalid", assertThrows(HeronBusinessException.class,
@@ -299,22 +299,22 @@ class YouTubePublishAdapterTest {
             org.assertj.core.api.Assertions.assertThat(context).hasSingleBean(IPublishAdapter.class)
                 .hasSingleBean(SandboxPublishAdapter.class);
         });
-        runner.withPropertyValues("heron.news.youtube-enabled=true").run(context ->
+        runner.withPropertyValues("heron.publish.youtube-enabled=true").run(context ->
             org.assertj.core.api.Assertions.assertThat(context).hasSingleBean(SandboxPublishAdapter.class));
-        runner.withPropertyValues("heron.news.publish-adapter=youtube").run(context -> {
+        runner.withPropertyValues("heron.publish.adapter=youtube").run(context -> {
             org.assertj.core.api.Assertions.assertThat(context).hasSingleBean(IPublishAdapter.class)
                 .hasSingleBean(YouTubePublishAdapter.class);
             var error = assertThrows(HeronBusinessException.class,
                 () -> context.getBean(YouTubePublishAdapter.class).validate());
             assertEquals("youtube_disabled", error.getCode());
         });
-        runner.withPropertyValues("heron.news.publish-adapter=douyin-cli", "heron.news.youtube-enabled=true")
+        runner.withPropertyValues("heron.publish.adapter=douyin-cli", "heron.publish.youtube-enabled=true")
             .run(context -> org.assertj.core.api.Assertions.assertThat(context)
                 .hasSingleBean(DouyinCliPublishAdapter.class).doesNotHaveBean(YouTubePublishAdapter.class));
     }
 
     @Configuration(proxyBeanMethods = false)
-    @EnableConfigurationProperties(HeronNewsProperties.class)
+    @EnableConfigurationProperties(HeronPublishProperties.class)
     @Import({SandboxPublishAdapter.class, DouyinCliPublishAdapter.class, YouTubePublishAdapter.class})
     static class AdapterConfig { }
 
@@ -337,8 +337,8 @@ class YouTubePublishAdapterTest {
                 parts -> URLDecoder.decode(parts[1], StandardCharsets.UTF_8)));
     }
 
-    private static HeronNewsProperties credentials() {
-        HeronNewsProperties properties = new HeronNewsProperties();
+    private static HeronPublishProperties credentials() {
+        HeronPublishProperties properties = new HeronPublishProperties();
         properties.setYoutubeClientId("test-client-id");
         properties.setYoutubeClientSecret("test-client-secret");
         properties.setYoutubeRefreshToken("test-refresh-token");

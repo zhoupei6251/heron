@@ -1,7 +1,7 @@
 package org.dromara.heron.distribution.publish;
 
 import lombok.extern.slf4j.Slf4j;
-import org.dromara.heron.config.properties.HeronNewsProperties;
+import org.dromara.heron.config.properties.HeronPublishProperties;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.PublishReceipt;
 import org.dromara.heron.domain.PublishRequest;
@@ -33,7 +33,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 /** YouTube Data API v3 发布出口；独立开关、OAuth 凭据与上传文件缺一不可。 */
 @Service
-@ConditionalOnProperty(prefix = "heron.news", name = "publish-adapter", havingValue = YouTubePublishAdapter.SOURCE)
+@ConditionalOnProperty(prefix = "heron.publish", name = "adapter", havingValue = YouTubePublishAdapter.SOURCE)
 @Slf4j
 public class YouTubePublishAdapter implements IPublishAdapter {
     public static final String SOURCE = "youtube";
@@ -43,24 +43,24 @@ public class YouTubePublishAdapter implements IPublishAdapter {
     private static final Set<String> PRIVACY_STATUSES = Set.of("private", "unlisted", "public");
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
-    private final HeronNewsProperties properties;
+    private final HeronPublishProperties properties;
     private final HttpClient client;
     private final URI tokenUri;
     private final URI uploadUri;
     private final boolean allowLocalUploadLocation;
 
     @Autowired
-    public YouTubePublishAdapter(HeronNewsProperties properties) {
+    public YouTubePublishAdapter(HeronPublishProperties properties) {
         this(properties, HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10))
             .followRedirects(HttpClient.Redirect.NEVER).build(), TOKEN_URI, UPLOAD_URI, false);
     }
 
     /** 仅供本地契约测试替换官方端点，生产配置不能改写端点。 */
-    public YouTubePublishAdapter(HeronNewsProperties properties, HttpClient client, URI tokenUri, URI uploadUri) {
+    public YouTubePublishAdapter(HeronPublishProperties properties, HttpClient client, URI tokenUri, URI uploadUri) {
         this(properties, client, tokenUri, uploadUri, true);
     }
 
-    public YouTubePublishAdapter(HeronNewsProperties properties, HttpClient client, URI tokenUri, URI uploadUri,
+    public YouTubePublishAdapter(HeronPublishProperties properties, HttpClient client, URI tokenUri, URI uploadUri,
                                   boolean allowLocalUploadLocation) {
         this.properties = properties;
         this.client = client;
@@ -83,19 +83,19 @@ public class YouTubePublishAdapter implements IPublishAdapter {
     @Override
     public void validate() {
         if (!properties.isYoutubeEnabled()) {
-            throw new HeronBusinessException(503, "youtube_disabled", "YouTube 发布出口未开启，请显式配置 heron.news.youtube-enabled=true");
+            throw new HeronBusinessException(503, "youtube_disabled", "YouTube 发布出口未开启，请显式配置 heron.publish.youtube-enabled=true");
         }
         requireCredential("youtube-client-id", properties.getYoutubeClientId());
         requireCredential("youtube-client-secret", properties.getYoutubeClientSecret());
         requireCredential("youtube-refresh-token", properties.getYoutubeRefreshToken());
         if (!PRIVACY_STATUSES.contains(properties.getYoutubePrivacyStatus())) {
-            throw new HeronBusinessException(503, "youtube_privacy_invalid", "heron.news.youtube-privacy-status 必须是 private、unlisted 或 public");
+            throw new HeronBusinessException(503, "youtube_privacy_invalid", "heron.publish.youtube-privacy-status 必须是 private、unlisted 或 public");
         }
     }
 
     private static void requireCredential(String key, String value) {
         if (value == null || value.isBlank()) {
-            throw new HeronBusinessException(503, "youtube_credentials_missing", "YouTube 凭据缺失：heron.news." + key);
+            throw new HeronBusinessException(503, "youtube_credentials_missing", "YouTube 凭据缺失：heron.publish." + key);
         }
     }
 
@@ -234,7 +234,7 @@ public class YouTubePublishAdapter implements IPublishAdapter {
     }
 
     private Duration timeout() {
-        return Duration.ofSeconds(Math.max(1, properties.getPublishTimeoutSeconds()));
+        return Duration.ofSeconds(Math.max(1, properties.getTimeoutSeconds()));
     }
 
     private boolean uploadLocation(String value) {

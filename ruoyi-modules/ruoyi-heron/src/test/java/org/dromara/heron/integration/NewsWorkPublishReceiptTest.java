@@ -8,6 +8,7 @@ import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.dromara.common.core.utils.SpringUtils;
 import org.dromara.common.mybatis.core.mapper.LambdaCrudChainWrapper;
 import org.dromara.heron.config.properties.HeronNewsProperties;
+import org.dromara.heron.config.properties.HeronPublishProperties;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.HeronNewsCandidate;
 import org.dromara.heron.domain.HeronNewsPublishAttempt;
@@ -89,7 +90,7 @@ class NewsWorkPublishReceiptTest {
     @Test
     @DisplayName("YouTube 缺凭据时 prepareConfirm 不创建发布尝试")
     void missingCredentialsDoNotCreatePublishAttempt() {
-        HeronNewsProperties properties = new HeronNewsProperties();
+        HeronPublishProperties properties = new HeronPublishProperties();
         properties.setYoutubeEnabled(true);
         properties.setYoutubeClientId("test-client-id");
         properties.setYoutubeClientSecret(null);
@@ -336,7 +337,7 @@ class NewsWorkPublishReceiptTest {
                     return 1;
                 });
             service = new NewsWorkServiceImpl(candidates, works, versions, lanes, tasks, access, null, domain,
-                null, artifacts, null, clocks, adapter, new HeronNewsProperties(),
+                null, artifacts, null, clocks, adapter, new HeronNewsProperties(), new HeronPublishProperties(),
                 new NewsPublishAttempts(attemptMapper), null, null);
         }
 

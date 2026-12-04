@@ -77,7 +77,7 @@ public class QualityRepairService {
      * <p>打开的前提是写稿阶段已经读回修复稿；否则每次修复都会白跑一条完整流水线，
      * 复检随后判「修复稿未被采用」并留痕，成本却是真实的。
      */
-    private static final String ENABLED_KEY = "heron.news.quality-repair-enabled";
+    private static final String ENABLED_KEY = "heron.vibe.quality-repair-enabled";
     private static final int POLL_SECONDS = 120;
     private static final int SCAN_LIMIT = 10;
 
@@ -114,7 +114,7 @@ public class QualityRepairService {
     }
 
     /**
-     * 启动扫描：{@code heron.news.quality-repair-enabled} 为真时每 120 秒跑一轮 {@link #sweep()}
+     * 启动扫描：{@code heron.vibe.quality-repair-enabled} 为真时每 120 秒跑一轮 {@link #sweep()}
      * （先复检已完成的修复版本，再挑一条可修报告发起修复）；开关关闭时只记日志，不注册定时任务，
      * 修复只能由显式调用 {@link #attempt(long)} 触发。
      */

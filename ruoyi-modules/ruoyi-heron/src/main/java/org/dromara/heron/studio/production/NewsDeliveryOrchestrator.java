@@ -18,9 +18,11 @@ import org.dromara.heron.api.contract.ProductionGate;
 import org.dromara.heron.content.dataset.DatasetPlaceholders;
 import org.dromara.heron.content.knowledge.KnowledgePack;
 import org.dromara.heron.studio.media.BgmCatalog;
+import org.dromara.heron.studio.media.CoverBrief;
 import org.dromara.heron.studio.media.NewsCover;
 import org.dromara.heron.studio.media.SoundCueMixer;
 import org.dromara.heron.studio.media.SubtitleBurn;
+import org.dromara.heron.studio.quality.RetentionCliff;
 import org.dromara.heron.content.research.ContentProfileWriter;
 import org.dromara.heron.kernel.support.ProductionArtifactService;
 import org.dromara.heron.kernel.support.ProductionProcessService;
@@ -110,6 +112,19 @@ public final class NewsDeliveryOrchestrator {
 
     public static String coverUrl(long workId, long versionId, String artifactId) {
         return "/heron/newsWork/" + workId + "/versions/" + versionId + "/preview/" + artifactId;
+    }
+
+    /** 从已冻结的创意方案取封面文案；没有钩子方案时退回整段 hook。 */
+    private static CoverBrief coverBrief(CreativeDirector.Plan plan) {
+        if (plan == null) {
+            return CoverBrief.empty();
+        }
+        CreativeContracts.CreativeBrief creative = plan.direction().creative().body();
+        if (creative.hookPlan() == null) {
+            return CoverBrief.from(creative.hook(), null, 1, "无 hookPlan，使用整段 hook");
+        }
+        return CoverBrief.from(creative.hookPlan().hookText(), creative.hookPlan().firstFramePromise(), 1,
+            "运动量最大帧；三版布局内自动选中间版");
     }
 
     BgmCatalog.Pick pickBgm(JsonNode script, JsonNode input, ProductionRunVo run) {
@@ -470,7 +485,8 @@ public final class NewsDeliveryOrchestrator {
                 Map.of("shots", produced.scenes().size(), "score", report.score(), "repairRounds", repairRounds)));
         }
         NewsCover.Result cover = newsProperties.getCover().isEnabled()
-            ? NewsCover.create(processes, run, work, finalFile, canvas[0], canvas[1], timeline.get(0)) : null;
+            ? NewsCover.create(processes, run, work, finalFile, canvas[0], canvas[1], timeline.get(0), work,
+                coverBrief(creativePlan)) : null;
         if (cover != null) {
             gates.add(cover.gate());
         }
@@ -603,8 +619,13 @@ public final class NewsDeliveryOrchestrator {
         }
         result.put("durationMs", (long) Math.round(audioSeconds * 1000));
         result.put("checks", JSON.readTree(checks));
+        JsonNode retentionCliff = RetentionCliff.analyze(processes, run, work, finalFile, audioSeconds, work);
         if (qualityReport != null) {
-            result.put("qualityReport", JSON.readTree(qualityReport));
+            ObjectNode report = (ObjectNode) JSON.readTree(qualityReport);
+            if (retentionCliff != null) {
+                report.set("retentionCliff", retentionCliff);
+            }
+            result.put("qualityReport", report);
         }
         String contentProfile = ContentProfileWriter.writeJson(review.hookType, script);
         if (vibe && creativePlan != null) {

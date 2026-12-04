@@ -9,7 +9,7 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * NewsNow 平台目录：只登记平台 ID 与展示名，接口地址由 heron.news.newsnow-base-url 拼出。
+ * NewsNow 平台目录：只登记平台 ID 与展示名，接口地址由 heron.news.collection.newsnow-base-url 拼出。
  * 目录里的平台均已在公共实例实测可用；新增平台只需在此登记，不改表结构。
  */
 public final class NewsNowCatalog {

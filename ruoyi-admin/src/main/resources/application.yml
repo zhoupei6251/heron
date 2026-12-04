@@ -409,3 +409,20 @@ spring.ai.mcp:
             - -y
             - '@modelcontextprotocol/server-filesystem'
             - D:/data
+
+--- # sys_oss 孤儿行清理
+# 只把对象键 HEAD 的 404/NoSuchKey 当缺失；存储不可达、403、5xx、桶不存在都会跳过。
+# 默认关闭；开启后按真删模式运行，缺失满 grace-days 才删除元数据。
+system:
+  oss:
+    cleanup:
+      enabled: false
+      interval-hours: 24
+      initial-delay-minutes: 10
+      grace-days: 30
+      min-age-hours: 24
+      batch-size: 200
+      max-per-run: 5000
+      dry-run: false
+      exclude-key-prefixes:
+        - videos/

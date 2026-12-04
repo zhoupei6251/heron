@@ -106,11 +106,21 @@ public class NewsSourceFetcher {
 
     /** 逐源准入的图文自动任务要求正文不能跳到另一域名。 */
     public NewsArticleBody fetchArticle(URI url, boolean sameHost) {
+        return fetchArticle(url, sameHost, ARTICLE_CODE_POINTS);
+    }
+
+    /**
+     * 指定喂给下游的 HTML 前缀长度。图文线按正文选择器抽取，需要比口播线更长的原始 HTML，
+     * 否则页面导航和脚本会把真正的正文截掉；哈希仍然取整篇响应。
+     */
+    public NewsArticleBody fetchArticle(URI url, boolean sameHost, int maxCodePoints) {
+        if (maxCodePoints < 4_000 || maxCodePoints > 120_000) {
+            throw new IllegalArgumentException("正文前缀长度必须在 4000–120000 之间");
+        }
         URI target = NewsUrlPolicy.normalize(url.toString());
         byte[] body = decode(request(target, sameHost));
         String html = new String(body, StandardCharsets.UTF_8);
-        int cut = html.length() <= ARTICLE_CODE_POINTS ? html.length() : html.offsetByCodePoints(0, ARTICLE_CODE_POINTS);
-        // shortcut: 哈希取整篇、喂模型的是截断前缀；正文噪声大到影响出稿时再引正文抽取库
+        int cut = html.length() <= maxCodePoints ? html.length() : html.offsetByCodePoints(0, maxCodePoints);
         log.debug("正文抓取完成 url={} bytes={} truncated={}", target, body.length, cut < html.length());
         return new NewsArticleBody(NewsUrlPolicy.canonical(target.toString()), LocalDateTime.now(ZoneOffset.UTC),
             html.substring(0, cut), DigestUtil.sha256Hex(body));

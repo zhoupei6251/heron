@@ -2,6 +2,8 @@ package org.dromara.heron.support;
 
 import org.dromara.common.core.utils.SpringUtils;
 import org.dromara.heron.config.properties.HeronNewsProperties;
+import org.dromara.heron.config.properties.HeronPublishProperties;
+import org.dromara.heron.config.properties.HeronVibeProperties;
 import org.dromara.heron.content.research.NewsCandidateCollector;
 import org.dromara.heron.studio.production.NewsProductionDomain;
 import org.dromara.heron.content.source.NewsSourceFetcher;
@@ -62,5 +64,15 @@ public class NewsMysqlTestConfiguration {
             "feed1.example.test", "feed2.example.test", "feed3.example.test", "feed4.example.test",
             "feed5.example.test", "feed6.example.test", "feed7.example.test")));
         return properties;
+    }
+
+    @Bean
+    HeronVibeProperties heronVibeProperties() {
+        return new HeronVibeProperties();
+    }
+
+    @Bean
+    HeronPublishProperties heronPublishProperties() {
+        return new HeronPublishProperties();
     }
 }

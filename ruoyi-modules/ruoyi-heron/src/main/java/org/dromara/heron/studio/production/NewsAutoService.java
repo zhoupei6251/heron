@@ -4,6 +4,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.dromara.common.json.utils.JsonUtils;
 import org.dromara.common.mybatis.core.query.QueryBuilder;
 import org.dromara.heron.config.properties.HeronNewsProperties;
+import org.dromara.heron.config.properties.HeronVibeProperties;
 import org.dromara.heron.domain.EditorialCandidatePool;
 import org.dromara.heron.domain.EditorialChoice;
 import org.dromara.heron.domain.EditorialDecision;
@@ -106,6 +107,7 @@ public class NewsAutoService {
         tools.jackson.databind.json.JsonMapper.builder().build();
 
     private final HeronNewsProperties news;
+    private final HeronVibeProperties vibe;
     private final HeronNewsSourceMapper sourceMapper;
     private final HeronNewsCandidateMapper candidateMapper;
     private final HeronNewsWorkMapper workMapper;
@@ -127,7 +129,7 @@ public class NewsAutoService {
     private final Clock clock;
 
     @org.springframework.beans.factory.annotation.Autowired
-    public NewsAutoService(HeronNewsProperties news, HeronNewsSourceMapper sourceMapper,
+    public NewsAutoService(HeronNewsProperties news, HeronVibeProperties vibe, HeronNewsSourceMapper sourceMapper,
                            HeronNewsCandidateMapper candidateMapper, HeronNewsWorkMapper workMapper,
                            HeronVideoVersionMapper versionMapper, HeronAutoSlotMapper slotMapper,
                            HeronDataOpportunityMapper opportunityMapper,
@@ -136,13 +138,13 @@ public class NewsAutoService {
                            EditorialDecisionService editorial, NewsProductionDomain domain, EditorialLineEditor lineEditor,
                            DatasetRouter datasetRouter, StrategyReferenceService references,
                            KnowledgeCandidateCollector knowledgeCollector, StoryRewriter storyRewriter) {
-        this(news, sourceMapper, candidateMapper, workMapper, versionMapper, slotMapper, opportunityMapper,
+        this(news, vibe, sourceMapper, candidateMapper, workMapper, versionMapper, slotMapper, opportunityMapper,
             dataSourceMapper, newsWork,
             pauseStore, screener, editorial, domain, lineEditor, datasetRouter, references, knowledgeCollector,
             storyRewriter, Clock.systemUTC());
     }
 
-    public NewsAutoService(HeronNewsProperties news, HeronNewsSourceMapper sourceMapper,
+    public NewsAutoService(HeronNewsProperties news, HeronVibeProperties vibe, HeronNewsSourceMapper sourceMapper,
                            HeronNewsCandidateMapper candidateMapper, HeronNewsWorkMapper workMapper,
                            HeronVideoVersionMapper versionMapper, HeronAutoSlotMapper slotMapper,
                            HeronDataOpportunityMapper opportunityMapper,
@@ -152,6 +154,7 @@ public class NewsAutoService {
                            DatasetRouter datasetRouter, StrategyReferenceService references,
                            KnowledgeCandidateCollector knowledgeCollector, StoryRewriter storyRewriter, Clock clock) {
         this.news = news;
+        this.vibe = vibe;
         this.sourceMapper = sourceMapper;
         this.candidateMapper = candidateMapper;
         this.workMapper = workMapper;
@@ -216,7 +219,7 @@ public class NewsAutoService {
                 return;
             }
         }
-        if (!manual && !news.isAutoEnabled()) {
+        if (!manual && !vibe.getAuto().isEnabled()) {
             finish(slot, "skipped", "auto_disabled", null);
             return;
         }
@@ -292,7 +295,7 @@ public class NewsAutoService {
                 .eq(HeronAutoSlot::getSlotTime, slot.getSlotTime()).update();
             NewsWorkVo work = null;
             try {
-                work = newsWork.claimForAuto(picked.selection(), news.getAutoActorId());
+                work = newsWork.claimForAuto(picked.selection(), vibe.getAuto().getActorId());
                 org.dromara.heron.domain.vo.ProductionReceiptVo receipt = newsWork.generateForAuto(
                     work.getId(), "auto:" + today + ":" + slotTime, decision, picked.selection());
                 markOpportunityUsed(picked.selection(), receipt);
@@ -312,7 +315,7 @@ public class NewsAutoService {
                             newsWork.reproduceWithStoryForAuto(work.getId(),
                                 new NewsStoryBo("auto-rewrite:" + today + ":" + slotTime + ":" + storyRewrites,
                                     work.getRevision(), rewritten),
-                                news.getAutoActorId());
+                                vibe.getAuto().getActorId());
                         markOpportunityUsed(picked.selection(), receipt);
                         finish(slot, "produced", "story_rewritten：" + decision.editorialIntent(), work.getId());
                         return;
@@ -383,10 +386,10 @@ public class NewsAutoService {
      * <p>生成失败只记日志：知识线是备用线，它的选题失败不该拖垮数据看板线的槽位。
      */
     private void collectKnowledgeCandidates(boolean manual) {
-        if (news.getKnowledgeSources() == null) {
+        if (vibe.getKnowledgeSources() == null) {
             return;
         }
-        for (HeronNewsProperties.KnowledgeSource source : news.getKnowledgeSources()) {
+        for (HeronVibeProperties.KnowledgeSource source : vibe.getKnowledgeSources()) {
             if (!manual && !source.isAuto()) {
                 continue;
             }
@@ -505,7 +508,7 @@ public class NewsAutoService {
      * 隔天再发已经不新鲜，没跑掉的选题留在人工选题列表里。
      */
     private List<HeronNewsCandidate> knowledgeCandidates(LocalDateTime now, boolean manual) {
-        Set<String> keys = knowledgeKeys(news.getKnowledgeSources(), manual);
+        Set<String> keys = knowledgeKeys(vibe.getKnowledgeSources(), manual);
         if (keys.isEmpty()) {
             return List.of();
         }
@@ -529,12 +532,12 @@ public class NewsAutoService {
      * 知识源逐源准入：清单里的源才算注册；无人值守时还要显式打开 auto。
      * 人工触发不受 auto 限制——这两个开关管的是无人值守，不是人的明确意图。
      */
-    public static Set<String> knowledgeKeys(List<HeronNewsProperties.KnowledgeSource> sources, boolean manual) {
+    public static Set<String> knowledgeKeys(List<HeronVibeProperties.KnowledgeSource> sources, boolean manual) {
         if (sources == null) {
             return Set.of();
         }
         Set<String> keys = new HashSet<>();
-        for (HeronNewsProperties.KnowledgeSource source : sources) {
+        for (HeronVibeProperties.KnowledgeSource source : sources) {
             if (source == null || source.getSourceKey() == null || source.getSourceKey().isBlank()) {
                 continue;
             }
@@ -832,14 +835,16 @@ public class NewsAutoService {
     }
 
     /**
-     * 失败槽位补跑扫描：调度器每分钟调一次，这里按间隔挑出来重跑。
+     * 失败槽位补跑扫描：调度器每轮调一次，这里按间隔挑出来重跑。
      *
      * <p>只认 failed 且额度没用完、且已经过了补跑间隔的槽位。间隔是必要的——
      * 刚失败就重跑等于原地重试，失败原因没变，只会多烧模型调用。
+     *
+     * @return 本轮补跑实际产出的条数；产出后自动发布的调度器靠它决定要不要接着发
      */
-    public void retryFailedSlots() {
-        if (!news.isAutoEnabled() || paused()) {
-            return;
+    public int retryFailedSlots() {
+        if (!vibe.getAuto().isEnabled() || paused()) {
+            return 0;
         }
         LocalDateTime now = LocalDateTime.now(clock);
         List<HeronAutoSlot> failed = slotMapper.selectList(QueryBuilder.lambda(HeronAutoSlot.class)
@@ -849,14 +854,20 @@ public class NewsAutoService {
             .le(HeronAutoSlot::getUpdateTime, now.minusMinutes(RETRY_DELAY_MINUTES))
             .orderByAsc(HeronAutoSlot::getUpdateTime)
             .last("LIMIT " + SWEEP_LIMIT).build());
+        int produced = 0;
         for (HeronAutoSlot slot : failed) {
             try {
                 tick(slot.getSlotTime(), false);
+                HeronAutoSlot after = slot(slot.getSlotTime());
+                if (after != null && "produced".equals(after.getStatus())) {
+                    produced++;
+                }
             } catch (RuntimeException e) {
                 // 槽位体自己会把结果写进槽位表，这里只兜住扫描线程不被取消
                 log.warn("失败槽位补跑异常 slot={}: {}", slot.getSlotTime(), e.getMessage());
             }
         }
+        return produced;
     }
 
     /** 失败槽位可不可以再跑一次：只有 failed 且额度没用完才算。 */
@@ -898,7 +909,7 @@ public class NewsAutoService {
 
     /** 自动模式稿件生产完成后自动确认发布；人工模式稿件不在此扫描范围内。 */
     public void confirmPending() {
-        if (!news.isAutoEnabled() || !news.isAutoConfirmEnabled() || paused()) {
+        if (!vibe.getAuto().isEnabled() || !vibe.getAuto().isConfirmEnabled() || paused()) {
             return;
         }
         List<HeronNewsWork> works = workMapper.selectList(QueryBuilder.lambda(HeronNewsWork.class)
@@ -911,7 +922,7 @@ public class NewsAutoService {
                 continue;
             }
             try {
-                newsWork.confirmForAuto(work.getId(), version.getId(), news.getAutoActorId());
+                newsWork.confirmForAuto(work.getId(), version.getId(), vibe.getAuto().getActorId());
             } catch (RuntimeException e) {
                 // 留在待确认状态，工作台可见；不重试、不改稿
                 log.warn("自动确认失败 workId={} versionId={}: {}", work.getId(), version.getId(), e.getMessage());

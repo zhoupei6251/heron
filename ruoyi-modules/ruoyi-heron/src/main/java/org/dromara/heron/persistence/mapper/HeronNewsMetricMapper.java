@@ -25,8 +25,8 @@ public interface HeronNewsMetricMapper extends BaseMapperPlus<HeronNewsMetric, H
     }
 
     /** 一条版本的一次采样，连同能直接读出来的创作属性。 */
-    record PerformanceSample(Long versionId, Long plays, Double completionRate, Long likes,
-                             Long comments, Long shares, LocalDateTime fetchedAt,
+    record PerformanceSample(Long versionId, Long plays, Double completionRate, Double fiveSecondRetention,
+                             Long likes, Long comments, Long shares, LocalDateTime fetchedAt,
                              LocalDateTime publishAt, Integer durationMs,
                              String inputSnapshot, String script, String contentProfile,
                              String sourceKind, Long candidateId) {

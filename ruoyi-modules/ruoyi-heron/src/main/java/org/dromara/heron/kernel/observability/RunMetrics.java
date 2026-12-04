@@ -6,6 +6,7 @@ import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.util.concurrent.TimeUnit;
@@ -27,6 +28,7 @@ public class RunMetrics {
 
     private final MeterRegistry registry;
 
+    @Autowired
     public RunMetrics(ObjectProvider<MeterRegistry> registryProvider) {
         this(registryProvider.getIfAvailable(SimpleMeterRegistry::new));
     }

@@ -196,7 +196,8 @@ public class OssClientConfig implements Config<OssClientConfig, OssClientConfig.
         return domain()
             // 如果已经配置了自定义域名，则优先使用域名
             .filter(StringUtils::isNotBlank)
-            .map(domain -> BucketUrlUtil.rebuildUrlHeader(useHttps, domain.trim()))
+            // 域名自带协议时保留（内网 endpoint 可能是 http，公网域名是 https）
+            .map(domain -> BucketUrlUtil.normalizeBaseUrl(useHttps, domain))
             // 否则使用站点
             .orElseGet(this::getEndpointUrl);
     }
@@ -229,7 +230,13 @@ public class OssClientConfig implements Config<OssClientConfig, OssClientConfig.
             ? getEndpoint()
             : getAccessBaseUrl();
         // 根据是否使用路径风格配置项决定存储桶的URL风格
-        return usePathStyleAccess ? BucketUrlUtil.getPathStyleBucketUrl(useHttps, url, bucket) : BucketUrlUtil.getSiteStyleBucketUrl(useHttps, url, bucket);
+        if (usePathStyleAccess) {
+            // 路径风格下桶名拼在基础地址后：自定义域名保留显式协议（公网可能是 https），
+            // endpoint 仍由 is_https 决定（内网访问可能是 http）
+            String base = hasCustomDomain() ? getDomainUrl() : getEndpointUrl();
+            return BucketUrlUtil.getPathStyleBucketUrl(base, bucket);
+        }
+        return BucketUrlUtil.getSiteStyleBucketUrl(useHttps, url, bucket);
     }
 
     /**

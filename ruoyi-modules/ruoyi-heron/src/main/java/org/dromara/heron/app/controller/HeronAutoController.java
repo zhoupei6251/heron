@@ -8,7 +8,7 @@ import org.dromara.common.log.annotation.Log;
 import org.dromara.common.log.enums.BusinessType;
 import org.dromara.common.satoken.utils.LoginHelper;
 import org.dromara.common.web.core.BaseController;
-import org.dromara.heron.config.properties.HeronNewsProperties;
+import org.dromara.heron.config.properties.HeronVibeProperties;
 import org.dromara.heron.domain.bo.StrategyOverrideBo;
 import org.dromara.heron.studio.production.NewsAutoService;
 import org.dromara.heron.content.research.StrategyReferenceService;
@@ -31,7 +31,7 @@ import java.util.Map;
 @RequestMapping("/heron/auto")
 public class HeronAutoController extends BaseController {
     private final NewsAutoService auto;
-    private final HeronNewsProperties news;
+    private final HeronVibeProperties vibe;
     private final StrategyReferenceService references;
 
     /**
@@ -45,10 +45,10 @@ public class HeronAutoController extends BaseController {
     @GetMapping("/status")
     public R<Map<String, Object>> status() {
         Map<String, Object> status = new LinkedHashMap<>();
-        status.put("enabled", news.isAutoEnabled());
+        status.put("enabled", vibe.getAuto().isEnabled());
         status.put("paused", auto.paused());
-        status.put("confirmEnabled", news.isAutoConfirmEnabled());
-        status.put("slots", news.getAutoSlots());
+        status.put("confirmEnabled", vibe.getAuto().isConfirmEnabled());
+        status.put("slots", vibe.getAuto().getSlots());
         return R.ok(status);
     }
 

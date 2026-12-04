@@ -8,6 +8,7 @@ import org.dromara.heron.domain.HeronArticleVersion;
 import org.dromara.heron.domain.HeronArticleWork;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.HeronNewsCandidate;
+import org.dromara.heron.domain.bo.ArticleMarkdownBo;
 import org.dromara.heron.domain.bo.ArticleReviewBo;
 import org.dromara.heron.domain.bo.ArticleVersionBo;
 import org.dromara.heron.domain.vo.ArticleVersionVo;
@@ -22,6 +23,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.BeanUtils;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -225,6 +227,34 @@ class ArticleWorkServiceTest {
         var large = JSON.createObjectNode().put("text", "文".repeat(22000));
         assertCode("article_draft_too_large", () -> service.saveVersion(id, new ArticleVersionBo(null, large)));
         verifyNoInteractions(versions);
+    }
+
+    @Test
+    void importsEditedMarkdownAsNewVersionAndKeepsPreviousCover() {
+        long workId = service.create(10L).getId();
+        var first = service.saveVersion(workId, new ArticleVersionBo(null, article()));
+        String markdown = "# 改过的标题\n\n第一段。\n\n![资料图：说明](images/2.jpg)\n\n"
+            + "资料图：说明 · 摄影师 · [来源 Pexels](<https://pexels.test/p>) · [Pexels License](<https://pexels.test/l>)\n\n第二段。\n";
+        var imported = service.importMarkdown(workId, new ArticleMarkdownBo(first.getId(), null, markdown));
+        assertEquals(2, imported.getVersionNo());
+        assertEquals("pending", imported.getReviewStatus());
+        JsonNode content = JSON.readTree(imported.getContentSnapshot());
+        assertEquals("改过的标题", content.path("title").asString());
+        assertEquals("1", content.path("cover_asset_id").asString());
+        assertEquals(2, content.path("paragraphs").size());
+        assertEquals("2", content.path("paragraphs").get(0).path("image").path("asset_id").asString());
+    }
+
+    @Test
+    void markdownImportRejectsBadCoverIdMissingHeadingAndStaleVersion() {
+        long workId = service.create(10L).getId();
+        var first = service.saveVersion(workId, new ArticleVersionBo(null, article()));
+        assertCode("article_markdown_invalid", () -> service.importMarkdown(workId,
+            new ArticleMarkdownBo(first.getId(), "not-an-id", "# 标题\n\n正文。")));
+        assertCode("article_markdown_invalid", () -> service.importMarkdown(workId,
+            new ArticleMarkdownBo(first.getId(), null, "没有标题")));
+        assertCode("article_version_conflict", () -> service.importMarkdown(workId,
+            new ArticleMarkdownBo(null, null, "# 标题\n\n正文。")));
     }
 
     private static ObjectNode article() {

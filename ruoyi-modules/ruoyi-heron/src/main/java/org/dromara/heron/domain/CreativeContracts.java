@@ -37,9 +37,9 @@ public final class CreativeContracts {
     /** 分镜 actions 中标了悬置/等待：审片豁免与契约对齐用。 */
     private static final java.util.regex.Pattern WAIT_BEAT =
         java.util.regex.Pattern.compile(".*(等待|停住|悬置|屏息|等待选择|题目悬置|轻微呼吸).*");
-    /** 与等待段不宜叠在同镜的主变化动词。 */
+    /** 与等待段不宜叠在同镜的主变化动词；「翻倍发生的条件」是解释句，不是可见变化。 */
     private static final java.util.regex.Pattern MAJOR_CHANGE =
-        java.util.regex.Pattern.compile(".*(生长|堆叠|长成|翻倍|对折|折起|冲出|层数|加厚).*");
+        java.util.regex.Pattern.compile(".*(生长|堆叠|长成|翻倍(?!的?(?:条件|原因|发生))|对折|折起|冲出|层数|加厚).*");
     /** 蒙太奇式复述（重放/扫过/回放）：复述已有变化，不是新的知识变化，不参与悬置后主变化判定。 */
     private static final java.util.regex.Pattern REPLAY_MONTAGE =
         java.util.regex.Pattern.compile(".*(重放|回放|扫过|快进|闪回|重现|重演).*");
@@ -111,20 +111,63 @@ public final class CreativeContracts {
         return profile;
     }
 
+    /**
+     * 前 3 秒的注意力设计。{@code hook} 是给整段叙事的一句话概述，这里必须落到可执行的四件事：
+     * 钩子类型、第一帧承诺、好奇缺口、前 3 秒字幕原文，以及五维评分。
+     *
+     * <p>评分不是审美评价，而是可复核的结构检查：越具体、越直接指向观众、代价越明确、
+     * 缺口越清楚、句子越短，观众越可能在划走前停下来。总分低于 {@link #MIN_TOTAL} 在写稿阶段退回。
+     */
+    public record HookPlan(String type, String firstFramePromise, String curiosityGap, String hookText,
+                           HookScore score) {
+
+        /** 钩子类型白名单：类型决定首镜构图和字幕句式，导演不能自造。 */
+        public static final List<String> TYPES = List.of("counterintuitive", "number_shock", "identity_callout",
+            "conflict", "visual_spectacle");
+
+        /** 单项 0–5 分；总分 25，18 分是进入导演阶段的门槛。 */
+        public record HookScore(int specificity, int address, int stakes, int curiosity, int brevity) {
+            public int total() {
+                return specificity + address + stakes + curiosity + brevity;
+            }
+        }
+
+        /** 兼容旧调用点；旧产物没有评分时按 0 分处理，由校验层决定是否放行。 */
+        public HookPlan(String type, String firstFramePromise, String curiosityGap, String hookText) {
+            this(type, firstFramePromise, curiosityGap, hookText, null);
+        }
+
+        public int total() {
+            return score == null ? 0 : score.total();
+        }
+    }
+
+    /** 进入导演阶段的最低钩子分；低于它的片子先重写，不烧渲染和审片。 */
+    public static final int HOOK_MIN_TOTAL = 18;
+
     /** 叙事节奏独立于镜头；一个叙事拍可以由多镜共同表达。 */
     public record CreativeBrief(String hook, String misconception, String revelation, String narrativeStrategy,
                                    String visualMetaphor, String endingIdea, int durationMs, List<StoryBeat> storyBeats,
                                    String narrationReason,
                                    @JsonInclude(JsonInclude.Include.NON_NULL) String storyGrammarId,
-                                   @JsonInclude(JsonInclude.Include.NON_NULL) String outputProfileId) {
+                                   @JsonInclude(JsonInclude.Include.NON_NULL) String outputProfileId,
+                                   @JsonInclude(JsonInclude.Include.NON_NULL) HookPlan hookPlan) {
         public CreativeBrief { storyBeats = List.copyOf(storyBeats); }
 
-        /** 兼容已有 Java 调用点；不为旧产物补造叙事语法。 */
+        /** 兼容已有 Java 调用点；不为旧产物补造叙事语法或钩子方案。 */
+        public CreativeBrief(String hook, String misconception, String revelation, String narrativeStrategy,
+                             String visualMetaphor, String endingIdea, int durationMs, List<StoryBeat> storyBeats,
+                             String narrationReason, String storyGrammarId, String outputProfileId) {
+            this(hook, misconception, revelation, narrativeStrategy, visualMetaphor, endingIdea, durationMs,
+                storyBeats, narrationReason, storyGrammarId, outputProfileId, null);
+        }
+
+        /** 兼容更早的调用点；旧产物没有叙事语法、输出规格和钩子方案。 */
         public CreativeBrief(String hook, String misconception, String revelation, String narrativeStrategy,
                              String visualMetaphor, String endingIdea, int durationMs, List<StoryBeat> storyBeats,
                              String narrationReason) {
             this(hook, misconception, revelation, narrativeStrategy, visualMetaphor, endingIdea, durationMs,
-                storyBeats, narrationReason, null, null);
+                storyBeats, narrationReason, null, null, null);
         }
 
         /** 旁白是例外：必须给出理由才算导演申请。 */
@@ -153,7 +196,13 @@ public final class CreativeContracts {
      * <p>全片共用一个色板时，十几个镜头看起来就是同一张底图在换贴纸；世界层让色彩成段，
      * 观众才感觉得到换场。{@code palette} 按背景、前景、强调三个 {@code #RRGGBB} 给。
      */
-    public record World(String id, String name, String palette, String lighting, String material, String mood) { }
+    public record World(String id, String name, String palette, String lighting, String material, String mood,
+                        Long seed) {
+        /** 兼容旧冻结产物：没有 seed 时只按色板约束，不改变既有画面。 */
+        public World(String id, String name, String palette, String lighting, String material, String mood) {
+            this(id, name, palette, lighting, material, mood, null);
+        }
+    }
 
     /**
      * 跨镜重复出现的视觉母题：画法固定，只有状态在镜头间变化。
@@ -162,9 +211,18 @@ public final class CreativeContracts {
      * @param name    母题名
      * @param drawing 固定画法：形状、材质、比例，不随镜头改变
      * @param states  有序状态（如 悬念→机制），每镜演出其中相邻一段
+     * @param seed    固定几何的随机种子；同一母题跨镜复用，保证每次画出来是同一副骨架
+     * @param geometry 可查询的几何约束（基线、纵横比、关键锚点），用于跨镜对位
      */
-    public record Motif(String id, String name, String drawing, List<String> states) {
-        public Motif { states = states == null ? List.of() : List.copyOf(states); }
+    public record Motif(String id, String name, String drawing, List<String> states, Long seed, String geometry) {
+        public Motif {
+            states = states == null ? List.of() : List.copyOf(states);
+        }
+
+        /** 兼容旧冻结产物：没有 seed/geometry 时按文本画法执行。 */
+        public Motif(String id, String name, String drawing, List<String> states) {
+            this(id, name, drawing, states, null, null);
+        }
     }
 
     /** 片级视觉方向，不绑定题材或线级皮肤。 */
@@ -427,6 +485,29 @@ public final class CreativeContracts {
         });
     }
 
+    /**
+     * 钩子方案的可复核检查。导演阶段直接调用它，写稿阶段就退回不合格的开场，而不是渲染完再发现。
+     * 只在 {@link #HOOK_MIN_TOTAL} 上卡总分；单项分留给复盘解释，不单独判死。
+     */
+    public static void validateHookPlan(HookPlan plan) {
+        require(plan != null, "HookPlan: 缺少钩子方案");
+        require(plan.type() != null && HookPlan.TYPES.contains(plan.type()),
+            "HookPlan: type 不在五种钩子类型内（counterintuitive/number_shock/identity_callout/conflict/"
+                + "visual_spectacle），当前 " + plan.type());
+        require(text(plan.firstFramePromise()), "HookPlan: 缺少第一帧承诺 firstFramePromise");
+        require(text(plan.curiosityGap()), "HookPlan: 缺少好奇缺口 curiosityGap");
+        require(text(plan.hookText()), "HookPlan: 缺少前 3 秒字幕 hookText");
+        require(plan.hookText().length() <= 40, "HookPlan: hookText 超过 40 字，前 3 秒读不完");
+        require(plan.score() != null, "HookPlan: 缺少五维评分 score");
+        HookPlan.HookScore score = plan.score();
+        require(scoreRange(score.specificity()) && scoreRange(score.address()) && scoreRange(score.stakes())
+                && scoreRange(score.curiosity()) && scoreRange(score.brevity()),
+            "HookPlan: 五维评分必须是 0–5 的整数（specificity/address/stakes/curiosity/brevity）");
+        require(score.total() >= HOOK_MIN_TOTAL,
+            "HookPlan: 钩子总分 " + score.total() + " 低于门槛 " + HOOK_MIN_TOTAL
+                + "/25，请把第一帧承诺写具体、把代价或好奇缺口写清楚，或把句子缩短");
+    }
+
     /** 验证导演输入的引用闭合、字幕与视听时轴边界；外部素材在物化阶段另行验证。 */
     public static void validate(KnowledgeBrief knowledge, CreativeBrief brief, VisualBible visual, MusicMap music,
                                 Storyboard storyboard) {
@@ -447,6 +528,10 @@ public final class CreativeContracts {
         require(brief.storyGrammarId() == null || STORY_GRAMMARS.contains(brief.storyGrammarId()),
             "CreativeBrief: storyGrammarId 不在八种叙事语法白名单内（mystery/dilemma/mechanism/story-journey/"
                 + "challenge/investigation/comparison/scale-journey），当前 " + brief.storyGrammarId());
+        // 钩子方案：旧冻结产物没有该字段（null）不判死；新片由导演侧强制必填。
+        if (brief.hookPlan() != null) {
+            validateHookPlan(brief.hookPlan());
+        }
         OutputProfile profile = outputProfile(brief.outputProfileId());
         story.values().forEach(beat -> require(text(beat.purpose()) && text(beat.audienceEmotion()), "叙事拍为空：" + beat.id()));
         // 曲线形状只告警不拒绝：一次节奏不理想毁掉整条产线不划算，先看真跑里的出现率再决定要不要升级。
@@ -920,20 +1005,36 @@ public final class CreativeContracts {
         return composition != null && SIDE_BY_SIDE.matcher(composition).find();
     }
 
-    /** 新分镜须在开场取样窗口内留出动作证据；旧冻结分镜仍可按实际可见部分回放。 */
+    /**
+     * 新分镜须在开场取样窗口内留出动作证据；旧冻结分镜仍可按实际可见部分回放。
+     *
+     * <p>开场边界镜（起点已在截止点前不足一个证据窗口）不参与本项：它在 12s 内只剩不到
+     * {@link #ACTION_EVIDENCE_MS}，任何动作都必然落在开场后；把它当开场镜只会要求
+     * 「动作在镜头开始前发生」。这类镜头交给开场后的正常审片，不再按开场动作判死。
+     *
+     * <p>跨过截止点的长镜头只要求窗口内至少有一个可见动作结果，不要求整镜所有动作都挤进
+     * 12s：真跑 math 里 s4 从 9.3s 开始、第三段动作在 12.8s，前两段已经给了开场证据，
+     * 按「所有动作」判会把正常的长镜头每轮打回。
+     */
     public static void validateOpeningActions(Storyboard storyboard) {
         for (ShotPlan shot : storyboard.shots()) {
-            if (shot.startMs() >= OPENING_MS) {
+            if (shot.startMs() >= OPENING_MS - ACTION_EVIDENCE_MS) {
                 break;
             }
             int latest = Math.min(shot.endMs(), OPENING_MS) - ACTION_EVIDENCE_MS;
+            boolean evidenced = false;
             for (VisualAction action : shot.actions()) {
                 if (action == shot.actions().getLast() && isHoldAction(action)) {
                     continue;
                 }
-                require(action.timeMs() <= latest, "Storyboard." + shot.shotId() + ": 开场动作「"
+                if (action.timeMs() <= latest) {
+                    evidenced = true;
+                    continue;
+                }
+                require(evidenced, "Storyboard." + shot.shotId() + ": 开场动作「"
                     + action.description() + "」开始于 " + action.timeMs() + "ms，最迟须在 " + latest
                     + "ms 开始以留出 " + ACTION_EVIDENCE_MS + "ms 展示结果；需要晚揭示则移到开场后的镜头");
+                break;
             }
         }
     }
@@ -1144,6 +1245,7 @@ public final class CreativeContracts {
     }
 
     private static boolean text(String value) { return value != null && !value.isBlank(); }
+    private static boolean scoreRange(int value) { return value >= 0 && value <= 5; }
     private static boolean fraction(double value) { return value >= 0 && value <= 1; }
     private static boolean token(String value) { return value != null && value.matches("[A-Za-z0-9][A-Za-z0-9_.-]{0,79}"); }
 
@@ -1167,6 +1269,11 @@ public final class CreativeContracts {
             return null;
         }
         int budget = (int) Math.floor((durationMs - CAPTION_LEAD_MS) * CAPTION_CHARS_PER_SECOND / 1000.0);
+        // 与 validate 的 ceil 对齐：floor 预算在边界上会多算 1 字，按 ceil 读速就差 1ms 被判超。
+        while (budget >= 4
+            && CAPTION_LEAD_MS + (int) Math.ceil(budget * 1000.0 / CAPTION_CHARS_PER_SECOND) > durationMs) {
+            budget--;
+        }
         if (budget < 4 || caption.length() <= budget) {
             return caption;
         }
