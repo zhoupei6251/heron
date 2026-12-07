@@ -23,10 +23,15 @@ public final class ArticleV2Gate {
         Pattern.compile("综上所述"), Pattern.compile("不难发现"), Pattern.compile("众所周知"),
         Pattern.compile("不得不说"), Pattern.compile("让我们一起"), Pattern.compile("本文将"),
         Pattern.compile("我们可以看到"), Pattern.compile("赋能"), Pattern.compile("抓手"),
-        Pattern.compile("颠覆"), Pattern.compile("革命性"), Pattern.compile("前所未有"));
+        Pattern.compile("颠覆"), Pattern.compile("革命性"), Pattern.compile("前所未有"),
+        // playbook「AI 味黑名单」：自问自答、伪深度路标、模糊权威、假对比。
+        Pattern.compile("这意味着"), Pattern.compile("更深一层"), Pattern.compile("归根结底"),
+        Pattern.compile("说到底"), Pattern.compile("专家指出"), Pattern.compile("研究表明"),
+        Pattern.compile("很多人说"), Pattern.compile("业内人士"), Pattern.compile("毋庸置疑"),
+        Pattern.compile("不是[^。！？；\\n]{1,20}而是"), Pattern.compile("你以为[^。！？；\\n]{1,20}其实"));
     private static final Set<String> SKELETONS = Set.of("热点解读", "对比拆解", "清单指南", "痛点解法");
     private static final Set<String> TOPICS = Set.of("technology", "life", "knowledge");
-    private static final int MAX_AI_SLOP = 4;
+    private static final int MAX_AI_SLOP = 2;
 
     public Report evaluate(ArticleDocument document, EvidenceSnapshot snapshot, ClaimLedger ledger,
                            JsonNode plan) {
@@ -47,17 +52,22 @@ public final class ArticleV2Gate {
         check(checks, issues, "title_no_clickbait", clickbait.isEmpty(),
             clickbait.isEmpty() ? "标题无标题党词" : "标题含标题党词：" + clickbait);
 
+        // playbook：标题前 16 字应出现主体或数字。只作为可观测信号，不单独卡死整篇。
+        boolean leadConcrete = leadIsConcrete(title);
+        checks.add(new Check("title_lead_concrete", leadConcrete,
+            leadConcrete ? "标题前 16 字含数字或英文主体" : "标题前 16 字未出现数字或英文主体（启发式，仅观测）"));
+
         List<ArticleDocument.ArticleBlock> body = document.bodyBlocks();
         int bodyLength = body.stream().mapToInt(b -> b.text().codePointCount(0, b.text().length())).sum();
         check(checks, issues, "body_length",
             bodyLength >= options.minBodyChars() && bodyLength <= options.maxBodyChars(),
             "正文 " + bodyLength + " 字，要求 " + options.minBodyChars() + "-" + options.maxBodyChars());
-        check(checks, issues, "body_blocks", body.size() >= 4 && body.size() <= 8,
-            "正文 " + body.size() + " 段，要求 4-8 段");
+        check(checks, issues, "body_blocks", body.size() >= 6 && body.size() <= 8,
+            "正文 " + body.size() + " 段，要求 6-8 段");
         for (int i = 0; i < body.size(); i++) {
             int length = body.get(i).text().codePointCount(0, body.get(i).text().length());
-            if (length < 40 || length > 320) {
-                issues.add("第 " + (i + 1) + " 段长度 " + length + " 字，超出 40-320");
+            if (length < 100 || length > 320) {
+                issues.add("第 " + (i + 1) + " 段长度 " + length + " 字，超出 100-320");
             }
         }
 
@@ -101,12 +111,41 @@ public final class ArticleV2Gate {
             check(checks, issues, "editorial_intent",
                 !plan.path("angle").asString("").isBlank() && !plan.path("promise").asString("").isBlank(),
                 "策划必须给出角度和读者承诺");
+            checkEndingQuestion(body, plan, checks, issues);
         } else {
             issues.add("缺少策划案，无法确认题材、骨架和读者承诺");
         }
 
         return new Report(issues.isEmpty(), List.copyOf(issues), List.copyOf(checks),
             ledger.supportedClaims(), ledger.unsupportedClaims(), ledger.coveredBlocks(), ledger.totalBodyBlocks());
+    }
+
+    private static boolean leadIsConcrete(String title) {
+        String lead = title.codePoints().limit(16)
+            .collect(StringBuilder::new, StringBuilder::appendCodePoint, StringBuilder::append)
+            .toString();
+        return lead.codePoints().anyMatch(Character::isDigit) || lead.matches(".*[A-Za-z]{2,}.*");
+    }
+
+    /**
+     * 结尾契约：策划给了 {@code ending_question}，正文最后一段就必须用它收尾。
+     *
+     * <p>比较前去掉空白和常见标点，取尾部 10 个字做包含判断，允许模型保留原句但调整标点的写法。
+     */
+    private static void checkEndingQuestion(List<ArticleDocument.ArticleBlock> body, JsonNode plan,
+                                            List<Check> checks, List<String> issues) {
+        String expected = normalize(plan.path("ending_question").asString(""));
+        if (expected.isBlank()) {
+            return;
+        }
+        String tail = body.isEmpty() ? "" : normalize(body.getLast().text());
+        String probe = expected.length() > 10 ? expected.substring(expected.length() - 10) : expected;
+        check(checks, issues, "ending_question", tail.contains(probe),
+            tail.contains(probe) ? "结尾沿用编辑简报的收束问题" : "结尾未使用编辑简报的 ending_question 原句");
+    }
+
+    private static String normalize(String text) {
+        return text.replaceAll("[\\s，。！？；：、“”‘’\"'（）()]", "");
     }
 
     private static void checkInlineVisuals(ArticleDocument document, List<Check> checks, List<String> issues) {
@@ -142,15 +181,15 @@ public final class ArticleV2Gate {
     public record Options(int minBodyChars, int maxBodyChars, int minTitleChars, int maxTitleChars,
                           int minSourceChars) {
         public Options {
-            minBodyChars = minBodyChars <= 0 ? 800 : minBodyChars;
-            maxBodyChars = maxBodyChars <= 0 ? 1500 : maxBodyChars;
-            minTitleChars = minTitleChars <= 0 ? 12 : minTitleChars;
-            maxTitleChars = maxTitleChars <= 0 ? 32 : maxTitleChars;
+            minBodyChars = minBodyChars <= 0 ? 1300 : minBodyChars;
+            maxBodyChars = maxBodyChars <= 0 ? 2200 : maxBodyChars;
+            minTitleChars = minTitleChars <= 0 ? 18 : minTitleChars;
+            maxTitleChars = maxTitleChars <= 0 ? 30 : maxTitleChars;
             minSourceChars = minSourceChars <= 0 ? 350 : minSourceChars;
         }
 
         public static Options defaults() {
-            return new Options(800, 1500, 12, 32, 350);
+            return new Options(1300, 2200, 18, 30, 350);
         }
     }
 

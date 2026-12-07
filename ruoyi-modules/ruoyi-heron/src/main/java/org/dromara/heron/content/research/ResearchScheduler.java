@@ -3,14 +3,13 @@ package org.dromara.heron.content.research;
 import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
 import org.dromara.heron.api.IResearchTaskService;
+import org.dromara.heron.kernel.schedule.HeronScheduleRegistry;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
+import java.time.Duration;
 import java.util.List;
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.TimeUnit;
 
 /**
  * 研究任务的数据库驱动调度。
@@ -35,18 +34,17 @@ public class ResearchScheduler {
     public static final int BATCH = 4;
 
     private final ObjectProvider<IResearchTaskService> tasks;
-    private final ScheduledExecutorService scheduler;
+    private final HeronScheduleRegistry schedule;
 
-    public ResearchScheduler(ObjectProvider<IResearchTaskService> tasks,
-                             @Qualifier("scheduledExecutorService") ScheduledExecutorService scheduler) {
+    public ResearchScheduler(ObjectProvider<IResearchTaskService> tasks, HeronScheduleRegistry schedule) {
         this.tasks = tasks;
-        this.scheduler = scheduler;
+        this.schedule = schedule;
     }
 
     /** 注册每 30 秒一拍：先收尾失联的取消，再把可领取任务递给执行位；真正的领取竞争在 {@code run} 里。 */
     @PostConstruct
     public void start() {
-        scheduler.scheduleWithFixedDelay(this::tick, POLL_SECONDS, POLL_SECONDS, TimeUnit.SECONDS);
+        schedule.fixedDelay("research-task", Duration.ofSeconds(POLL_SECONDS), this::tick);
         log.info("Heron 研究调度器已启用");
     }
 

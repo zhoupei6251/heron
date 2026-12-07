@@ -356,10 +356,10 @@ heron:
     # 头条图文 V2 是当前唯一生产契约，不设关闭开关；真实发布仍由 heron.news.auto.live-* 独立控制。
     toutiao:
       v2:
-        min-body-chars: 800
-        max-body-chars: 1500
-        min-title-chars: 12
-        max-title-chars: 32
+        min-body-chars: 1300
+        max-body-chars: 2200
+        min-title-chars: 18
+        max-title-chars: 30
         min-source-chars: 350
         # 只裁剪模型输入，Claim 与审计始终使用完整正文。
         max-model-source-chars: ${HERON_ARTICLE_TOUTIAO_V2_MAX_MODEL_SOURCE_CHARS:14000}

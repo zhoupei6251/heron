@@ -1,12 +1,14 @@
 package org.dromara.heron.distribution.publish;
 
+import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
 import org.dromara.heron.domain.HeronNewsPublishAttempt;
+import org.dromara.heron.kernel.schedule.HeronScheduleRegistry;
 import org.dromara.heron.persistence.mapper.HeronNewsPublishAttemptMapper;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -24,12 +26,31 @@ import java.util.List;
 public class PublishReconciler {
 
     private final HeronNewsPublishAttemptMapper attempts;
+    private final HeronScheduleRegistry schedule;
     private final int staleHours;
 
+    /** 扫描间隔（毫秒）；字段默认值让单测直接 new 出来也能注册。 */
+    @Value("${heron.publish.reconcile-interval-ms:3600000}")
+    private long intervalMs = 3_600_000L;
+
+    /** 首次扫描前的等待（毫秒），避免启动瞬间和别的初始化抢 DB。 */
+    @Value("${heron.publish.reconcile-initial-delay-ms:60000}")
+    private long initialDelayMs = 60_000L;
+
     public PublishReconciler(HeronNewsPublishAttemptMapper attempts,
+                             HeronScheduleRegistry schedule,
                              @Value("${heron.publish.reconcile-stale-hours:24}") int staleHours) {
         this.attempts = attempts;
+        this.schedule = schedule;
         this.staleHours = Math.max(1, staleHours);
+    }
+
+    @PostConstruct
+    public void start() {
+        schedule.fixedDelay("publish-reconcile",
+            Duration.ofMillis(Math.max(0L, initialDelayMs)),
+            Duration.ofMillis(Math.max(1L, intervalMs)),
+            this::scan);
     }
 
     /**
@@ -38,8 +59,6 @@ public class PublishReconciler {
      * <p>只读：查到后逐条 WARN，带 attemptId、candidateId、versionId 与停留时长，
      * 运维据此去平台后台核对，而不是让系统猜。
      */
-    @Scheduled(fixedDelayString = "${heron.publish.reconcile-interval-ms:3600000}",
-        initialDelayString = "${heron.publish.reconcile-initial-delay-ms:60000}")
     public int scan() {
         LocalDateTime before = LocalDateTime.now().minusHours(staleHours);
         List<HeronNewsPublishAttempt> stale = attempts.staleActive(before);

@@ -17,9 +17,11 @@ import org.dromara.heron.api.IProductionDomain;
 import org.dromara.heron.api.IProductionObjectScope;
 import org.dromara.heron.api.IProductionDomainView;
 import org.dromara.heron.content.dataset.DatasetScriptContract;
+import org.dromara.heron.content.profile.AccountProfileService;
 import org.dromara.heron.api.contract.NewsScriptContract;
 import org.dromara.heron.distribution.publish.PublishInventoryService;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -69,6 +71,12 @@ public class NewsProductionDomain implements IProductionDomain, IProductionObjec
     private final ProductionArtifactService artifacts;
     private final HeronProductionProperties properties;
     private final ObjectProvider<Clock> clocks;
+    /** 跨图文/Vibe 的账号画像服务；可选注入，旧链路无画像时制作单不写画像引用。 */
+    @Autowired(required = false)
+    private AccountProfileService accountProfiles;
+    /** Topic 决策账号读取；可选注入，非 Topic 入口不使用。 */
+    @Autowired(required = false)
+    private HeronTopicDecisionMapper topicDecisionMapper;
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
@@ -130,7 +138,8 @@ public class NewsProductionDomain implements IProductionDomain, IProductionObjec
      * <p>完整制片 Agent 接入后可替换本方法，历史快照无 {@code productionBrief} 仍可读。
      */
     static ProductionBrief productionBriefFrozen(HeronNewsWork work, EditorialSelection selection,
-                                               ProductionBizType source, String kind) {
+                                               ProductionBizType source, String kind,
+                                               AccountProfileRef accountProfile) {
         String title = work.getTitle() == null ? "" : work.getTitle().strip();
         String angle = selection != null && selection.storyAngle() != null ? selection.storyAngle().strip() : "";
         String question = !title.isBlank() ? title : angle.isBlank() ? "（待制片补全观众问题）" : angle;
@@ -163,7 +172,28 @@ public class NewsProductionDomain implements IProductionDomain, IProductionObjec
         };
         ProductionBrief.ExpressionHints hints = preference == null ? null
             : new ProductionBrief.ExpressionHints(preference, List.of());
-        return new ProductionBrief(question, evidence, must, hints);
+        return new ProductionBrief(question, evidence, must, hints, accountProfile);
+    }
+
+    /**
+     * 解析本次制作单冻结的账号画像引用；Topic 入口从冻结决策取账号，其余旧链路无账号则返回 null。
+     * 画像缺失或读取异常不阻断生产，制作单不写画像键，行为与旧快照一致。
+     */
+    private AccountProfileRef resolveAccountProfile(ProductionSubmitBo command) {
+        if (accountProfiles == null) return null;
+        String accountId = null;
+        if (command.topic() != null && topicDecisionMapper != null) {
+            HeronTopicDecision decision = topicDecisionMapper.selectById(command.topic().decisionId());
+            if (decision != null) accountId = decision.getAccountId();
+        }
+        if (accountId == null || accountId.isBlank()) return null;
+        try {
+            var snapshot = accountProfiles.resolveActive(accountId);
+            return snapshot == null ? null : snapshot.ref();
+        } catch (RuntimeException e) {
+            log.warn("制作单账号画像读取失败 accountId={} reason={}", accountId, e.getClass().getSimpleName());
+            return null;
+        }
     }
 
     /** 纯手工证据单独标记，混合来源仍按新闻引用处理。 */
@@ -326,7 +356,7 @@ public class NewsProductionDomain implements IProductionDomain, IProductionObjec
             }
             snapshot.put("sourceType", sourceTypeOf(source, JsonUtils.getJsonMapper().readTree(candidate.getEvidence())));
             snapshot.put("creativeMode", CreativeDirector.MODE);
-            Map<String, Object> brief = productionBriefFrozen(work, selection, source, kind).toMap();
+            Map<String, Object> brief = productionBriefFrozen(work, selection, source, kind, resolveAccountProfile(command)).toMap();
             if (brief != null) {
                 // 制作单闸：证据 pending 不开拍（业务设计 §5）；在冻结前拒绝，不占用版本号与任务行。
                 if (ProductionBrief.hasPendingEvidence(brief)) {

@@ -15,20 +15,20 @@ import org.dromara.heron.kernel.run.ProductionRecoveryService;
 import org.dromara.heron.kernel.run.RunCompletionService;
 import org.dromara.heron.kernel.run.RunFailureService;
 import org.dromara.heron.kernel.run.StageOutputCache;
+import org.dromara.heron.kernel.schedule.HeronScheduleRegistry;
 import org.dromara.heron.kernel.support.ProductionArtifactService;
 import org.dromara.heron.kernel.support.ProductionProcessService;
 import org.dromara.heron.kernel.support.ProductionUsageService;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.ApplicationContext;
 
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
+import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -60,7 +60,7 @@ public class DagRunWorker {
     private final RunCompletionService completion;
     private final RunFailureService failure;
     private final StageOutputCache stageCache;
-    private final ScheduledExecutorService scheduler;
+    private final HeronScheduleRegistry schedule;
     private final ExecutorService workers = new ThreadPoolExecutor(2, 2, 0, TimeUnit.MILLISECONDS,
         new ArrayBlockingQueue<>(2), runnable -> {
             Thread thread = new Thread(runnable, "heron-dag-worker");
@@ -81,7 +81,7 @@ public class DagRunWorker {
                         RunCompletionService completion,
                         RunFailureService failure,
                         StageOutputCache stageCache,
-                        @Qualifier("scheduledExecutorService") ScheduledExecutorService scheduler) {
+                        HeronScheduleRegistry schedule) {
         this.pipelines = pipelines;
         this.execution = execution;
         this.processes = processes;
@@ -92,12 +92,12 @@ public class DagRunWorker {
         this.completion = completion;
         this.failure = failure;
         this.stageCache = stageCache;
-        this.scheduler = scheduler;
+        this.schedule = schedule;
     }
 
     @PostConstruct
     public void start() {
-        scheduler.scheduleWithFixedDelay(this::tick, 0, POLL_SECONDS, TimeUnit.SECONDS);
+        schedule.fixedDelay("production-dag-worker", Duration.ZERO, Duration.ofSeconds(POLL_SECONDS), this::tick);
         log.info("Heron DAG worker 已启用 workerId={}", workerId);
     }
 
@@ -191,7 +191,8 @@ public class DagRunWorker {
     private void execute(ProductionRunVo run, HeronRunTask first, IProductionPipeline pipeline) {
         Thread worker = Thread.currentThread();
         var current = new java.util.concurrent.atomic.AtomicReference<>(first);
-        ScheduledFuture<?> heartbeat = scheduler.scheduleAtFixedRate(() -> {
+        ScheduledFuture<?> heartbeat = schedule.repeating("production-dag-worker-heartbeat",
+            Duration.ofSeconds(HEARTBEAT_SECONDS), () -> {
             try {
                 HeronRunTask task = current.get();
                 if (!execution.heartbeat(run.taskId(), run.runToken())
@@ -204,7 +205,7 @@ public class DagRunWorker {
                 processes.stopAndConfirm(run);
                 worker.interrupt();
             }
-        }, HEARTBEAT_SECONDS, HEARTBEAT_SECONDS, TimeUnit.SECONDS);
+        });
 
         boolean applied = false;
         HeronRunTask task = first;

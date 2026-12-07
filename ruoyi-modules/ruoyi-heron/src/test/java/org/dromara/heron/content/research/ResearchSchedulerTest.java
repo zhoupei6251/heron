@@ -2,12 +2,12 @@ package org.dromara.heron.content.research;
 
 import org.dromara.heron.api.IResearchTaskService;
 import org.dromara.heron.content.research.ResearchScheduler;
+import org.dromara.heron.kernel.schedule.HeronScheduleRegistry;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
 
 import java.util.List;
-import java.util.concurrent.ScheduledExecutorService;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -35,7 +35,7 @@ class ResearchSchedulerTest {
         when(service.resolveAbandonedCancels()).thenReturn(1);
         when(service.claimableIds(anyInt())).thenReturn(List.of(7L, 8L));
 
-        new ResearchScheduler(provider(service), mock(ScheduledExecutorService.class)).tick();
+        new ResearchScheduler(provider(service), mock(HeronScheduleRegistry.class)).tick();
 
         var order = inOrder(service);
         order.verify(service).resolveAbandonedCancels();
@@ -51,7 +51,7 @@ class ResearchSchedulerTest {
         ObjectProvider<IResearchTaskService> provider = mock(ObjectProvider.class);
         when(provider.getIfAvailable()).thenReturn(null);
 
-        assertDoesNotThrow(() -> new ResearchScheduler(provider, mock(ScheduledExecutorService.class)).tick());
+        assertDoesNotThrow(() -> new ResearchScheduler(provider, mock(HeronScheduleRegistry.class)).tick());
     }
 
     /** 一条失败不该把这一拍剩下的任务一起丢掉。 */
@@ -61,7 +61,7 @@ class ResearchSchedulerTest {
         IResearchTaskService service = mock(IResearchTaskService.class);
         when(service.claimableIds(anyInt())).thenThrow(new IllegalStateException("db down"));
 
-        new ResearchScheduler(provider(service), mock(ScheduledExecutorService.class)).tick();
+        new ResearchScheduler(provider(service), mock(HeronScheduleRegistry.class)).tick();
 
         verify(service).resolveAbandonedCancels();
     }

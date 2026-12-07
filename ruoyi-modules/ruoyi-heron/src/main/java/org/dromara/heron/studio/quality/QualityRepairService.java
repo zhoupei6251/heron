@@ -25,6 +25,7 @@ import org.dromara.heron.content.knowledge.KnowledgeScriptAuthor;
 import org.dromara.heron.api.contract.NewsScriptContract;
 import org.dromara.heron.content.trend.TrendContract;
 import org.dromara.heron.api.IProductionDomainView;
+import org.dromara.heron.kernel.schedule.HeronScheduleRegistry;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Service;
@@ -35,6 +36,7 @@ import tools.jackson.databind.node.ObjectNode;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -43,8 +45,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.TimeUnit;
 
 /**
  * 审稿修复的执行环：拿报告 → 定向改稿 → 重跑整条流水线 → 复检 → 不过则回滚。
@@ -91,7 +91,7 @@ public class QualityRepairService {
     private final KnowledgeScriptAuthor knowledgeAuthor;
     private final DatasetScriptAuthor datasetAuthor;
     private final Environment environment;
-    private final ScheduledExecutorService scheduler;
+    private final HeronScheduleRegistry schedule;
 
     /** 本进程内已经尝试过的版本：同一版本只试一次，失败了也不在下一轮再烧一条流水线。 */
     private final Set<Long> attempted = ConcurrentHashMap.newKeySet();
@@ -101,7 +101,7 @@ public class QualityRepairService {
                                 @Qualifier("newsModelScriptAuthor") NewsScriptAuthor author,
                                 KnowledgeScriptAuthor knowledgeAuthor,
                                 DatasetScriptAuthor datasetAuthor, Environment environment,
-                                @Qualifier("scheduledExecutorService") ScheduledExecutorService scheduler) {
+                                HeronScheduleRegistry schedule) {
         this.versionMapper = versionMapper;
         this.workMapper = workMapper;
         this.production = production;
@@ -110,7 +110,7 @@ public class QualityRepairService {
         this.knowledgeAuthor = knowledgeAuthor;
         this.datasetAuthor = datasetAuthor;
         this.environment = environment;
-        this.scheduler = scheduler;
+        this.schedule = schedule;
     }
 
     /**
@@ -124,7 +124,7 @@ public class QualityRepairService {
             log.info("审稿修复扫描未启用（{} 未打开）；修复链路只能由显式调用触发", ENABLED_KEY);
             return;
         }
-        scheduler.scheduleWithFixedDelay(this::sweep, POLL_SECONDS, POLL_SECONDS, TimeUnit.SECONDS);
+        schedule.fixedDelay("quality-repair", Duration.ofSeconds(POLL_SECONDS), this::sweep);
         log.info("审稿修复扫描已启用：每 {} 秒检查一次可修报告", POLL_SECONDS);
     }
 

@@ -62,6 +62,32 @@ public class TopicDecisionService {
         if (resolvedAngle == null || resolvedAngle.isBlank()) {
             throw new HeronBusinessException(400, "topic_decision_angle", "决策必须给出角度");
         }
+
+        // 自洽校验：产品线硬门、来源类型 ↔ routeKey、账号画像版本都必须与冻结快照一致；
+        // 不能只改一行 line 就把被另一条线硬门否决的主题放行。
+        ObjectNode explanation = parseExplanation(item.getScoreExplanation());
+        ObjectNode lines = explanation.has("lines") && explanation.get("lines").isObject()
+            ? (ObjectNode) explanation.get("lines") : null;
+        String sourceType = explanation.path("sourceType").asText(null);
+        String accountProfileVersion = explanation.path("accountProfileVersion").asText(null);
+        if (lines != null) {
+            tools.jackson.databind.JsonNode lineResult = lines.get(normalizedLine);
+            if (lineResult == null || !lineResult.isObject()) {
+                throw new HeronBusinessException(400, "topic_decision_line_unknown", "快照项没有该产品线的评分结果");
+            }
+            if (!lineResult.path("gatePassed").asBoolean(false)) {
+                String gateReject = lineResult.path("rejectCode").asText("");
+                throw new HeronBusinessException(409, "topic_decision_line_gate_failed",
+                    "该主题未通过 " + normalizedLine + " 线硬门：" + gateReject);
+            }
+        }
+        String routeKey = TopicFeatureScorer.routeKey(normalizedLine, sourceType);
+        // 旧格式快照没有 lines 块与 sourceType 记录：保留既有路径，不新增阻断；新格式才做强校验。
+        if (lines != null && "VIDEO".equals(normalizedLine) && routeKey == null) {
+            throw new HeronBusinessException(400, "topic_decision_route_mismatch",
+                "来源类型与视频产品线不匹配：" + Objects.toString(sourceType, "UNKNOWN"));
+        }
+
         String angleHash = TopicNormalizer.angleHash(resolvedAngle);
         HeronTopicDecision existing = decisions.selectOne(QueryBuilder.lambda(HeronTopicDecision.class)
             .eq(HeronTopicDecision::getSnapshotItemId, itemId)
@@ -90,6 +116,9 @@ public class TopicDecisionService {
         reason.put("itemDecision", item.getDecision());
         reason.put("rejectCode", Objects.toString(item.getRejectCode(), ""));
         reason.put("line", normalizedLine);
+        reason.put("routeKey", Objects.toString(routeKey, ""));
+        reason.put("sourceType", Objects.toString(sourceType, ""));
+        reason.put("accountProfileVersion", Objects.toString(accountProfileVersion, ""));
         reason.put("accountId", accountId);
         reason.set("scoreExplanation", parse(item.getScoreExplanation()));
         decision.setReasonJson(reason.toString());
@@ -145,6 +174,16 @@ public class TopicDecisionService {
         // 评分建议只是推荐线，不是生产许可：同一主题的 ARTICLE/VIDEO 由账号和角度分别决策，
         // 两线都引用同一不可变快照；只有 HOLD/REJECT 才否决全部线。
         return "ARTICLE".equals(itemDecision) || "VIDEO".equals(itemDecision) ? "ELIGIBLE" : "HOLD";
+    }
+
+    private static ObjectNode parseExplanation(String json) {
+        if (json == null || json.isBlank()) return JSON.createObjectNode();
+        try {
+            tools.jackson.databind.JsonNode node = JSON.readTree(json);
+            return node.isObject() ? (ObjectNode) node : JSON.createObjectNode();
+        } catch (RuntimeException e) {
+            return JSON.createObjectNode();
+        }
     }
 
     private static tools.jackson.databind.JsonNode parse(String json) {

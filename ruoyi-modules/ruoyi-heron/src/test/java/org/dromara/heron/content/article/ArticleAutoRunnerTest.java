@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.dromara.heron.config.properties.ArticleAutoProperties;
+import org.dromara.heron.content.article.application.ArticlePublishAdmissionService;
 import org.dromara.heron.content.topic.TopicArticleConsumer;
 import org.dromara.heron.domain.HeronArticleAutoRun;
 import org.dromara.heron.domain.HeronArticleVersion;
@@ -53,7 +54,7 @@ class ArticleAutoRunnerTest {
         var runner = new ArticleAutoRunner(policy, runs, mock(HeronNewsCandidateMapper.class),
             mock(HeronNewsSourceMapper.class), mock(HeronArticleWorkMapper.class), mock(HeronArticleVersionMapper.class),
             mock(NewsSourceFetcher.class), mock(ArticleAutoContent.class), mock(ArticleBundleService.class),
-            mock(ArticleSandboxPublisher.class), mock(ToutiaoArticleWorker.class), tx);
+            mock(ArticleSandboxPublisher.class), mock(ToutiaoArticleWorker.class), tx, null, mock(ArticlePublishAdmissionService.class));
         var field = ArticleAutoRunner.class.getDeclaredField("topicConsumer");
         field.setAccessible(true);
         field.set(runner, consumer);
@@ -82,7 +83,7 @@ class ArticleAutoRunnerTest {
         when(runs.insert(any(HeronArticleAutoRun.class))).thenThrow(new DuplicateKeyException("slot"));
         var runner = new ArticleAutoRunner(policy, runs, candidates, mock(HeronNewsSourceMapper.class),
             mock(HeronArticleWorkMapper.class), mock(HeronArticleVersionMapper.class), mock(NewsSourceFetcher.class),
-            mock(ArticleAutoContent.class), mock(ArticleBundleService.class), mock(ArticleSandboxPublisher.class), worker, tx);
+            mock(ArticleAutoContent.class), mock(ArticleBundleService.class), mock(ArticleSandboxPublisher.class), worker, tx, null, mock(ArticlePublishAdmissionService.class));
         runner.tick(LocalDateTime.of(2026,12,3,4,0));
         verifyNoInteractions(candidates, worker);
     }
@@ -147,7 +148,7 @@ class ArticleAutoRunnerTest {
             assertEquals("submitting", stages.getLast());
             return new ToutiaoArticleWorker.Result("submitted", null, null, "{}");
         });
-        var runner = new ArticleAutoRunner(policy, runs, candidates, sources, works, versions, fetcher, author, assembler, sandbox, worker, tx);
+        var runner = new ArticleAutoRunner(policy, runs, candidates, sources, works, versions, fetcher, author, assembler, sandbox, worker, tx, null, mock(ArticlePublishAdmissionService.class));
         runner.tick(LocalDateTime.of(2026,12,3,4,0));
         assertEquals(List.of("failed:生产中断，未进入外部提交；不补发该槽位", "ready", "submitting", "submitted"), stages);
         verify(worker, times(1)).invoke(any(), eq(article.toString()), eq(false));

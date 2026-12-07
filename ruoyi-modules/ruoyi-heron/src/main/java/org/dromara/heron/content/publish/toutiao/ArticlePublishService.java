@@ -7,7 +7,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.dromara.common.mybatis.core.query.QueryBuilder;
 import org.dromara.heron.config.properties.ArticlePublishProperties;
 import org.dromara.heron.content.article.application.ArticleArtifactService;
-import org.dromara.heron.content.article.application.ArticleReviewService;
+import org.dromara.heron.content.article.application.ArticlePublishAdmissionService;
 import org.dromara.heron.content.article.v2.ArticleDocument;
 import org.dromara.heron.domain.HeronArticleProject;
 import org.dromara.heron.domain.HeronArticlePublication;
@@ -27,6 +27,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 
 /** Prepare / Submit / Reconcile / Resolve；UNKNOWN 不自动重发。 */
@@ -40,7 +41,7 @@ public class ArticlePublishService {
     private final HeronArticlePublicationMapper publications;
     private final HeronArticleVersionMapper versions;
     private final HeronArticleProjectMapper projects;
-    private final ArticleReviewService reviews;
+    private final ArticlePublishAdmissionService admission;
     private final ArticleArtifactService artifacts;
     private final ArticlePublishTransport transport;
     private final ArticlePublishProperties policy;
@@ -51,17 +52,13 @@ public class ArticlePublishService {
         if (version.getProjectId() == null) throw new HeronBusinessException(409, "article_publish_project", "旧版稿件没有 V2 项目");
         HeronArticleProject project = projects.selectById(version.getProjectId());
         if (project == null) throw new HeronBusinessException(404, "article_project_not_found", "图文项目不存在");
-        ArticleReviewService.QualityDecision quality = reviews.decision(versionId);
-        if (!quality.publishAllowed()) {
-            throw new HeronBusinessException(409, "article_publish_not_ready",
-                "QualityDecision 未通过，当前状态：" + quality.finalStatus());
-        }
+        admission.requireEligible(versionId, version.getContentSha256(),
+            ArticlePublishAdmissionService.Channel.MANUAL);
         ArticleDocument document = ArticleDocument.fromLegacy(JSON.readTree(version.getContentSnapshot()));
         if (document.title().isBlank() || document.cover() == null || !document.cover().hasAsset()) {
             throw new HeronBusinessException(409, "article_publish_payload", "发布载荷缺少标题或可发布封面");
         }
-        String payloadHash = DigestUtil.sha256Hex((document.canonicalJson() + "\n" + accountAlias + "\n"
-            + document.title()).getBytes(StandardCharsets.UTF_8));
+        String payloadHash = payloadHash(document, accountAlias);
         String requestId = UUID.nameUUIDFromBytes((version.getProjectId() + "|" + versionId + "|"
             + accountAlias + "|" + payloadHash).getBytes(StandardCharsets.UTF_8)).toString();
         HeronArticlePublishAttempt existing = attempts.selectOne(QueryBuilder.lambda(HeronArticlePublishAttempt.class)
@@ -109,9 +106,12 @@ public class ArticlePublishService {
         if (!"PREPARED".equals(attempt.getStatus())) {
             throw new HeronBusinessException(409, "article_publish_state", "只有 PREPARED 可提交，当前：" + attempt.getStatus());
         }
-        transport.preflight(attempt.getAccountAlias());
         HeronArticleVersion version = version(attempt.getVersionId());
         ArticleDocument document = ArticleDocument.fromLegacy(JSON.readTree(version.getContentSnapshot()));
+        admission.requireEligible(version.getId(), version.getContentSha256(),
+            ArticlePublishAdmissionService.Channel.MANUAL);
+        verifyAttemptPayload(attempt, document);
+        transport.preflight(attempt.getAccountAlias());
         LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
         HeronArticlePublishAttempt patch = new HeronArticlePublishAttempt();
         patch.setStatus("SUBMITTING");
@@ -146,9 +146,11 @@ public class ArticlePublishService {
         if (!"UNKNOWN".equals(attempt.getStatus()) && !"SUBMITTING".equals(attempt.getStatus())) {
             throw new HeronBusinessException(409, "article_publish_state", "只有 UNKNOWN 或 SUBMITTING 可对账");
         }
-        transport.preflight(attempt.getAccountAlias());
         HeronArticleVersion version = version(attempt.getVersionId());
         ArticleDocument document = ArticleDocument.fromLegacy(JSON.readTree(version.getContentSnapshot()));
+        // 对账不是新提交，但载荷已变化时必须交人工处理，不能拿新正文查询旧 requestId。
+        verifyAttemptPayload(attempt, document);
+        transport.preflight(attempt.getAccountAlias());
         LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
         HeronArticlePublishAttempt patch = new HeronArticlePublishAttempt();
         patch.setStatus("RECONCILING");
@@ -267,6 +269,20 @@ public class ArticlePublishService {
         publication.setCreateTime(publishedAt);
         publication.setUpdateTime(publishedAt);
         publications.insert(publication);
+    }
+
+    private static String payloadHash(ArticleDocument document, String accountAlias) {
+        return DigestUtil.sha256Hex((document.canonicalJson() + "\n" + accountAlias + "\n"
+            + document.title()).getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static void verifyAttemptPayload(HeronArticlePublishAttempt attempt, ArticleDocument document) {
+        String currentHash = payloadHash(document, attempt.getAccountAlias());
+        if (!Objects.equals(attempt.getPayloadHash(), currentHash)
+            || !Objects.equals(attempt.getTitle(), document.title())) {
+            throw new HeronBusinessException(409, "article_publish_payload_changed",
+                "prepare 后稿件内容已变化，必须重新准备发布载荷");
+        }
     }
 
     private HeronArticleVersion version(long versionId) {

@@ -8,6 +8,7 @@ import org.dromara.common.mybatis.core.page.PageQuery;
 import org.dromara.common.mybatis.core.query.QueryBuilder;
 import org.dromara.heron.config.properties.ArticleAutoProperties;
 import org.dromara.heron.config.properties.ArticleV2Properties;
+import org.dromara.heron.content.article.application.ArticlePublishAdmissionService;
 import org.dromara.heron.content.article.application.ArticleV2ProjectionService;
 import org.dromara.heron.content.article.v2.ArticleV2AuditService;
 import org.dromara.heron.content.topic.TopicArticleConsumer;
@@ -15,19 +16,21 @@ import org.dromara.heron.domain.*;
 import org.dromara.heron.persistence.mapper.*;
 import org.dromara.heron.api.contract.NewsArticleBody;
 import org.dromara.heron.content.source.NewsSourceFetcher;
+import org.dromara.heron.kernel.schedule.HeronScheduleRegistry;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.dao.DuplicateKeyException;
-import org.springframework.scheduling.annotation.EnableScheduling;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.json.JsonMapper;
 
+import jakarta.annotation.PostConstruct;
 import java.net.URI;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
@@ -38,7 +41,6 @@ import java.util.Set;
 /** 图文自动槽位：只用已有采集池，先取证后生产，外部提交前落账。 */
 @Slf4j
 @Service
-@EnableScheduling
 @EnableConfigurationProperties(ArticleAutoProperties.class)
 public class ArticleAutoRunner {
     private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -58,6 +60,11 @@ public class ArticleAutoRunner {
     private final ArticleSandboxPublisher sandbox;
     private final ToutiaoArticleWorker worker;
     private final TransactionTemplate tx;
+    private final HeronScheduleRegistry schedule;
+    private final ArticlePublishAdmissionService publishAdmission;
+    /** 自动槽位 cron；默认 {@code "-"} 表示不注册，只有部署显式配置才跑。 */
+    @Value("${heron.news.auto.cron:-}")
+    private String autoCron = "-";
     /** 旧构造签名保留给单元测试；Spring 运行时注入 V2 审计服务。 */
     @Autowired(required = false)
     private ArticleV2AuditService v2Audits;
@@ -71,7 +78,8 @@ public class ArticleAutoRunner {
     public ArticleAutoRunner(ArticleAutoProperties policy, HeronArticleAutoRunMapper runs, HeronNewsCandidateMapper candidates,
                              HeronNewsSourceMapper sources, HeronArticleWorkMapper works, HeronArticleVersionMapper versions,
                              NewsSourceFetcher fetcher, ArticleAutoContent content, ArticleBundleService bundles,
-                             ArticleSandboxPublisher sandbox, ToutiaoArticleWorker worker, PlatformTransactionManager manager) {
+                             ArticleSandboxPublisher sandbox, ToutiaoArticleWorker worker, PlatformTransactionManager manager,
+                             HeronScheduleRegistry schedule, ArticlePublishAdmissionService publishAdmission) {
         this.policy = policy;
         this.runs = runs;
         this.candidates = candidates;
@@ -83,15 +91,17 @@ public class ArticleAutoRunner {
         this.bundles = bundles;
         this.sandbox = sandbox;
         this.worker = worker;
+        this.schedule = schedule;
+        this.publishAdmission = publishAdmission;
         tx = new TransactionTemplate(manager);
         tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
     /** 可配置 UTC+8 Cron，默认不执行；未决外部提交只查结果，不占用新内容或跨槽重发。 */
-    @Scheduled(cron = "${heron.news.auto.cron:-}", zone = "Asia/Shanghai", scheduler = "scheduledExecutorService")
-    public void scheduled() {
-        if (!policy.isEnabled()) return;
-        tick(now().truncatedTo(ChronoUnit.MINUTES));
+    @PostConstruct
+    public void start() {
+        schedule.cron("article-auto", autoCron, ZoneId.of("Asia/Shanghai"),
+            () -> tick(now().truncatedTo(ChronoUnit.MINUTES)));
     }
 
     void tick(LocalDateTime slot) {
@@ -187,6 +197,8 @@ public class ArticleAutoRunner {
             log.info("图文仅进沙箱 runId={} sourceId={} priorSandbox={}", run.getId(), sourceId, approved);
             return;
         }
+        publishAdmission.requireEligible(run.getVersionId(), run.getContentSha256(),
+            ArticlePublishAdmissionService.Channel.AUTOMATIC);
         worker.requireAuthorizedProfile(run.getAccount());
         tx.executeWithoutResult(t -> {
             var work = works.lockById(run.getWorkId());
@@ -195,6 +207,8 @@ public class ArticleAutoRunner {
                 || !enabledSource(sources.selectById(sourceId))) {
                 throw rejected("article_auto_no_longer_eligible", "发布闸：稿件版本或逐源准入已变化");
             }
+            publishAdmission.requireEligible(run.getVersionId(), run.getContentSha256(),
+                ArticlePublishAdmissionService.Channel.AUTOMATIC);
             update(run, resultRow("submitting", "toutiao-browser", null, null, null, null));
         });
         run.setStatus("submitting");
@@ -327,6 +341,7 @@ public class ArticleAutoRunner {
             version.setVersionNo(1);
             version.setContentSnapshot(snapshot);
             version.setContentSha256(bodySha);
+            version.setAuthorIdentity(draft.authorIdentity());
             // 此字段是人工审稿；模型核查的依据独立写自动槽位，不能冒充人工批准。
             version.setReviewStatus("pending");
             audit(version);

@@ -2,6 +2,7 @@ package org.dromara.heron.studio.production;
 
 import org.dromara.heron.kernel.support.ProductionProcessService;
 import org.dromara.heron.kernel.run.ProductionRecoveryService;
+import org.dromara.heron.kernel.schedule.HeronScheduleRegistry;
 import org.dromara.heron.kernel.support.ProductionArtifactService;
 import org.dromara.heron.kernel.support.ProductionUsageService;
 import jakarta.annotation.PostConstruct;
@@ -14,16 +15,15 @@ import org.dromara.heron.domain.vo.ProductionResultVo;
 import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.api.IProductionExecutionService;
 import org.dromara.heron.api.IProductionPipeline;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.ApplicationContext;
 
+import java.time.Duration;
 import java.util.EnumMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.RejectedExecutionException;
-import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -44,7 +44,7 @@ public class ProductionRunner {
     private final ProductionRecoveryService recovery;
     private final ProductionUsageService usage;
     private final ProductionArtifactService artifacts;
-    private final ScheduledExecutorService scheduler;
+    private final HeronScheduleRegistry schedule;
     private final ExecutorService workers = new ThreadPoolExecutor(2, 2, 0, TimeUnit.MILLISECONDS,
         new ArrayBlockingQueue<>(2), runnable -> {
             Thread thread = new Thread(runnable, "heron-production-worker");
@@ -62,8 +62,8 @@ public class ProductionRunner {
                             ProductionRecoveryService recovery,
                             ProductionUsageService usage,
                             ProductionArtifactService artifacts,
-                            @Qualifier("scheduledExecutorService") ScheduledExecutorService scheduler) {
-        this(pipelines, execution, processes, recovery, usage, artifacts, scheduler, false);
+                            HeronScheduleRegistry schedule) {
+        this(pipelines, execution, processes, recovery, usage, artifacts, schedule, false);
     }
 
     public ProductionRunner(ApplicationContext pipelines,
@@ -72,7 +72,7 @@ public class ProductionRunner {
                             ProductionRecoveryService recovery,
                             ProductionUsageService usage,
                             ProductionArtifactService artifacts,
-                            @Qualifier("scheduledExecutorService") ScheduledExecutorService scheduler,
+                            HeronScheduleRegistry schedule,
                             boolean dagEnabled) {
         this.pipelines = pipelines;
         this.execution = execution;
@@ -80,7 +80,7 @@ public class ProductionRunner {
         this.recovery = recovery;
         this.usage = usage;
         this.artifacts = artifacts;
-        this.scheduler = scheduler;
+        this.schedule = schedule;
         this.dagEnabled = dagEnabled;
         for (ProductionBizType type : ProductionBizType.values()) {
             busy.put(type, new AtomicBoolean());
@@ -89,7 +89,7 @@ public class ProductionRunner {
 
     @PostConstruct
     public void start() {
-        scheduler.scheduleWithFixedDelay(this::tick, 0, POLL_SECONDS, TimeUnit.SECONDS);
+        schedule.fixedDelay("production-worker", Duration.ZERO, Duration.ofSeconds(POLL_SECONDS), this::tick);
         log.info("Heron legacy 生产 worker 已启用 dagEnabled={}", dagEnabled);
     }
 
@@ -180,7 +180,8 @@ public class ProductionRunner {
     /** 心跳失败即停止本地执行；终结没落库时再走取消收尾，状态不明不改终态。 */
     private void execute(ProductionRunVo run, IProductionPipeline pipeline) {
         Thread worker = Thread.currentThread();
-        ScheduledFuture<?> heartbeat = scheduler.scheduleAtFixedRate(() -> {
+        ScheduledFuture<?> heartbeat = schedule.repeating("production-worker-heartbeat",
+            Duration.ofSeconds(HEARTBEAT_SECONDS), () -> {
             try {
                 if (!execution.heartbeat(run.taskId(), run.runToken())) {
                     processes.stopAndConfirm(run);
@@ -191,7 +192,7 @@ public class ProductionRunner {
                 processes.stopAndConfirm(run);
                 worker.interrupt();
             }
-        }, HEARTBEAT_SECONDS, HEARTBEAT_SECONDS, TimeUnit.SECONDS);
+        });
 
         boolean applied = false;
         try {

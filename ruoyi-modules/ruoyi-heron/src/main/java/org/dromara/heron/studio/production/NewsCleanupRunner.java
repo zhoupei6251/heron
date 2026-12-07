@@ -2,31 +2,30 @@ package org.dromara.heron.studio.production;
 
 import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Qualifier;
+import org.dromara.heron.kernel.schedule.HeronScheduleRegistry;
 
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.TimeUnit;
+import java.time.Duration;
 
 /**
  * 过期成片定时清理：本地副本保留 15 天，到期由 {@code cleanupExpired} 按版本删除。
- * 发布保护、活动任务与 .keep 都在清理内部判定；任务体不得抛出异常，否则固定延时的 future 会被取消。
+ * 发布保护、活动任务与 .keep 都在清理内部判定；任务体不抛异常（注册表也会兜底），
+ * 固定延时的 future 不会因此被取消。
  */
 @Slf4j
 public class NewsCleanupRunner {
 
     private static final int POLL_SECONDS = 3600;
     private final NewsWorkServiceImpl maintenance;
-    private final ScheduledExecutorService scheduler;
+    private final HeronScheduleRegistry schedule;
 
-    public NewsCleanupRunner(NewsWorkServiceImpl maintenance,
-                             @Qualifier("scheduledExecutorService") ScheduledExecutorService scheduler) {
+    public NewsCleanupRunner(NewsWorkServiceImpl maintenance, HeronScheduleRegistry schedule) {
         this.maintenance = maintenance;
-        this.scheduler = scheduler;
+        this.schedule = schedule;
     }
 
     @PostConstruct
     public void start() {
-        scheduler.scheduleWithFixedDelay(this::tick, POLL_SECONDS, POLL_SECONDS, TimeUnit.SECONDS);
+        schedule.fixedDelay("news-work-cleanup", Duration.ofSeconds(POLL_SECONDS), this::tick);
         log.info("Heron 成片 15 天保留清理调度已启用");
     }
 

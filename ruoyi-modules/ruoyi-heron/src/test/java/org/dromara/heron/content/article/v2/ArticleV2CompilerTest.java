@@ -11,6 +11,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ArticleV2CompilerTest {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
+    private static final ArticleV2Gate.Options LEGACY_SHAPE =
+        new ArticleV2Gate.Options(800, 1500, 12, 32, 350);
     private static final String SOURCE = """
         2026 年 12 月 8 日，桌面同步开始向第一批用户开放。用户在设置页看到“桌面同步”开关，就说明这一批已经覆盖到当前账号。
         第二批开放时间取决于网络情况，官方没有给出固定日期。设置页没有开关时，继续等待即可，不需要重装程序。
@@ -51,14 +53,21 @@ class ArticleV2CompilerTest {
         ObjectNode article = validArticle();
         ((ObjectNode) article.path("paragraphs").path(1))
             .put("text", article.path("paragraphs").path(1).path("text").asString() + "全程只要 450 天。");
-        var compiled = new ArticleV2Compiler().compile("https://example.test/news", SOURCE, article, validPlan());
+        var compiled = new ArticleV2Compiler().compile("https://example.test/news", SOURCE, article, validPlan(), LEGACY_SHAPE);
         assertFalse(compiled.pass());
         assertTrue(compiled.gate().issues().stream().anyMatch(issue -> issue.contains("450")));
     }
 
     @Test
-    void supportedArticlePassesDeterministicGate() {
+    void defaultGateRequiresLongFormEvenWhenClaimsAreSupported() {
         var compiled = new ArticleV2Compiler().compile("https://example.test/news", SOURCE, validArticle(), validPlan());
+        assertFalse(compiled.pass());
+        assertTrue(compiled.gate().issues().stream().anyMatch(issue -> issue.contains("1300")));
+    }
+
+    @Test
+    void supportedArticlePassesDeterministicGate() {
+        var compiled = new ArticleV2Compiler().compile("https://example.test/news", SOURCE, validArticle(), validPlan(), LEGACY_SHAPE);
         assertTrue(compiled.pass(), () -> String.join("；", compiled.gate().issues()));
         assertTrue(compiled.ledger().supportedClaims() > 0);
         // 覆盖率是风险指标而非放行条件；有效文章允许部分段落覆盖不足，但不能因此产生无证据事实 Claim。
@@ -66,6 +75,40 @@ class ArticleV2CompilerTest {
             .filter(claim -> !ArticleClaim.TYPE_BLOCK_COVERAGE.equals(claim.type()))
             .allMatch(ArticleClaim::supported));
         assertTrue(compiled.auditJson().path("pass").asBoolean());
+    }
+
+    @Test
+    void fakeContrastAndSelfAnswerAreCountedAsSlop() {
+        var compiled = new ArticleV2Compiler().compile("https://example.test/news", SOURCE,
+            articleWith("这不是技术问题，而是排期问题。这不是网络问题，而是账号问题。"
+                + "这意味着什么？意味着没有人为入口负责。业内人士的说法也一样。研究表明，用户会反复刷新设置页。"),
+            validPlan(), LEGACY_SHAPE);
+        var slop = compiled.gate().checks().stream()
+            .filter(check -> "ai_slop".equals(check.id())).findFirst().orElseThrow();
+        assertTrue(slop.detail().contains("命中 5 处"), slop::detail);
+        assertFalse(slop.pass());
+    }
+
+    @Test
+    void endingQuestionMustCloseTheArticleWhenPlanProvidesOne() {
+        ObjectNode plan = validPlan().put("ending_question", "你的设置页现在有桌面同步开关吗");
+        var missing = new ArticleV2Compiler().compile("https://example.test/news", SOURCE, validArticle(), plan, LEGACY_SHAPE);
+        assertFalse(missing.gate().checks().stream()
+            .filter(check -> "ending_question".equals(check.id())).findFirst().orElseThrow().pass());
+
+        var bound = new ArticleV2Compiler().compile("https://example.test/news", SOURCE,
+            articleWith("看到开关的人可以先在一台设备上打开，再确认另一台能看到同一条修改。你的设置页现在有桌面同步开关吗？"),
+            plan, LEGACY_SHAPE);
+        assertTrue(bound.gate().checks().stream()
+            .filter(check -> "ending_question".equals(check.id())).findFirst().orElseThrow().pass());
+    }
+
+    private static ObjectNode articleWith(String lastParagraph) {
+        ObjectNode article = validArticle();
+        var paragraphs = (tools.jackson.databind.node.ArrayNode) article.path("paragraphs");
+        ((ObjectNode) paragraphs.get(paragraphs.size() - 1)).put("text",
+            "如果设置页一直显示“等待开放”，先确认账号是否登录，再检查客户端版本是否为 3.2。" + lastParagraph);
+        return article;
     }
 
     private static ObjectNode validArticle() {
@@ -99,6 +142,15 @@ class ArticleV2CompilerTest {
                 + "没有看到开关的用户，不必反复检查，等下一次设置页更新即可。账号登录状态和客户端版本都会影响入口显示。"
                 + "设置页没有开关时，继续等待即可，不需要重装程序。两种状态都正常，区别只在开放批次。"
                 + "如果身边有人已经看到入口，也不必借用对方账号，自己的账号状态只能在自己的设置页里确认。");
+        paragraphs.addObject().put("text",
+            "如果设置页一直显示“等待开放”，先确认账号是否登录，再检查客户端版本是否为 3.2。版本低于 3.2 时，"
+                + "设置页不会显示入口，升级后再回来查看。升级前先保存正在编辑的内容，避免安装过程打断手头工作。"
+                + "升级完成后重新打开设置页，看开关是否出现。如果升级后仍没有入口，退出账号再重新登录一次，"
+                + "确认账号和客户端版本都没有问题。");
+        paragraphs.addObject().put("text",
+            "同一账号在多台设备登录时，设备名称会显示在设置页。同步状态从同步中变为已完成，才表示上传结束。"
+                + "等待同步时不要强制关闭客户端，避免上传中断。另一台设备登录同一账号后，先看设备名称，再看同步状态。"
+                + "如果状态长时间没有变化，先检查网络，再重新打开设置页。设置页里的状态是判断同步进度最直接的入口。");
         return article;
     }
 

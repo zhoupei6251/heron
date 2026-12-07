@@ -3,13 +3,13 @@ package org.dromara.heron.content.research;
 import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
 import org.dromara.heron.config.properties.HeronNewsProperties;
+import org.dromara.heron.kernel.schedule.HeronScheduleRegistry;
 import org.springframework.scheduling.support.CronExpression;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.TimeUnit;
 
 /**
  * 数据机会分析的定时入口：配置里有几条 cron 就注册几个。
@@ -24,15 +24,15 @@ public class DataOpportunityRunner {
 
     private final DataOpportunityService opportunities;
     private final HeronNewsProperties news;
-    private final ScheduledExecutorService scheduler;
+    private final HeronScheduleRegistry schedule;
     private final Map<String, CronExpression> crons = new LinkedHashMap<>();
     private final Map<String, LocalDateTime> next = new LinkedHashMap<>();
 
     public DataOpportunityRunner(DataOpportunityService opportunities, HeronNewsProperties news,
-                                 ScheduledExecutorService scheduler) {
+                                 HeronScheduleRegistry schedule) {
         this.opportunities = opportunities;
         this.news = news;
-        this.scheduler = scheduler;
+        this.schedule = schedule;
     }
 
     /** 解析并注册配置里的分析 cron 槽位；没有有效槽位时只记日志，等接口手动触发。 */
@@ -57,7 +57,7 @@ public class DataOpportunityRunner {
             log.info("数据机会分析已启用但没有配置槽位：只能由接口手动触发");
             return;
         }
-        scheduler.scheduleWithFixedDelay(this::tick, POLL_SECONDS, POLL_SECONDS, TimeUnit.SECONDS);
+        schedule.fixedDelay("data-opportunity", Duration.ofSeconds(POLL_SECONDS), this::tick);
         log.info("数据机会分析调度已启用：{} 个槽位", crons.size());
     }
 

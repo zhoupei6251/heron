@@ -22,6 +22,7 @@ import org.dromara.heron.studio.production.ProductionArtifactCleanupRunner;
 import org.dromara.heron.kernel.support.ProductionArtifactService;
 import org.dromara.heron.kernel.support.ProductionProcessService;
 import org.dromara.heron.kernel.run.ProductionRecoveryService;
+import org.dromara.heron.kernel.schedule.HeronScheduleRegistry;
 import org.dromara.heron.studio.production.ProductionRunner;
 import org.dromara.heron.studio.production.DagRunWorker;
 import org.dromara.heron.api.IRunTaskService;
@@ -37,8 +38,6 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.PropertySource;
 import org.springframework.core.env.Environment;
-
-import java.util.concurrent.ScheduledExecutorService;
 
 /**
  * 模块内配置入口，不改动基座 application 配置。
@@ -59,9 +58,8 @@ public class HeronProductionConfiguration {
 
     @Bean
     public ProductionArtifactCleanupRunner productionArtifactCleanupRunner(ProductionArtifactService artifacts,
-                                                                             @Qualifier("scheduledExecutorService")
-                                                                             ScheduledExecutorService scheduler) {
-        return new ProductionArtifactCleanupRunner(artifacts, scheduler);
+                                                                             HeronScheduleRegistry schedule) {
+        return new ProductionArtifactCleanupRunner(artifacts, schedule);
     }
 
     @Bean
@@ -135,9 +133,8 @@ public class HeronProductionConfiguration {
                                              ProductionUsageService usage,
                                              ProductionArtifactService artifacts,
                                              HeronProductionProperties properties,
-                                             @Qualifier("scheduledExecutorService")
-                                             ScheduledExecutorService scheduler) {
-        return new ProductionRunner(pipelines, execution, processes, recovery, usage, artifacts, scheduler,
+                                             HeronScheduleRegistry schedule) {
+        return new ProductionRunner(pipelines, execution, processes, recovery, usage, artifacts, schedule,
             properties.isDagEnabled());
     }
 
@@ -153,9 +150,8 @@ public class HeronProductionConfiguration {
                                      org.dromara.heron.kernel.run.RunCompletionService completion,
                                      org.dromara.heron.kernel.run.RunFailureService failure,
                                      org.dromara.heron.kernel.run.StageOutputCache stageCache,
-                                     @Qualifier("scheduledExecutorService")
-                                     ScheduledExecutorService scheduler) {
+                                     HeronScheduleRegistry schedule) {
         return new DagRunWorker(pipelines, execution, processes, recovery, usage, artifacts, runTasks,
-            completion, failure, stageCache, scheduler);
+            completion, failure, stageCache, schedule);
     }
 }

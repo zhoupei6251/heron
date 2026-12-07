@@ -19,10 +19,17 @@ import java.util.regex.Pattern;
  * 事实由 {@link ArticleAutoContent} 的逐段引文核验负责。</p>
  */
 final class ArticleQualityGate {
-    static final int THRESHOLD = 75;
-    static final int MAX_AI_SMELL = 4;
+    static final int THRESHOLD = 78;
+    static final int MAX_AI_SMELL = 3;
     static final int MIN_TITLE = 18;
     static final int MAX_TITLE = 30;
+    static final int MIN_PARAGRAPHS = 6;
+    static final int MAX_PARAGRAPHS = 8;
+    static final int MIN_BODY = 1300;
+    static final int MAX_BODY = 2200;
+    static final int MIN_PARAGRAPH = 140;
+    static final int MAX_PARAGRAPH = 320;
+    static final int LEAD_MAX = 160;
 
     private static final List<String> CLICKBAIT = List.of(
         "震惊", "重磅", "炸裂", "必看", "紧急", "出大事", "速看", "疯传", "刷屏", "不转不是");
@@ -47,6 +54,15 @@ final class ArticleQualityGate {
         Pattern.compile("完美地"),
         Pattern.compile("极大地"),
         Pattern.compile("深刻地"),
+        // 假对比和伪深度是中文 AI 文案最容易被认出的两种腔调。
+        Pattern.compile("不是[^。！？\\n]{1,40}而是"),
+        Pattern.compile("你以为[^。！？\\n]{0,30}其实"),
+        Pattern.compile("这意味着什么"),
+        Pattern.compile("更深一层"),
+        Pattern.compile("归根结底"),
+        Pattern.compile("说到底"),
+        Pattern.compile("家人们"),
+        Pattern.compile("懂的都懂"),
         // 读者看不到“原文”：这类编辑内部用语泄漏到正文，是最典型的生产线 AI 味。
         Pattern.compile("原文"));
 
@@ -76,10 +92,10 @@ final class ArticleQualityGate {
 
         var paragraphs = article.path("paragraphs");
         int count = paragraphs.size();
-        boolean countHard = count < 4 || count > 6;
+        boolean countHard = count < MIN_PARAGRAPHS || count > MAX_PARAGRAPHS;
         checks.add(new Check("paragraph_count", 8, countHard ? 0 : 1, countHard,
-            "正文 " + count + " 段，目标 4-6 段"));
-        if (countHard) hard.add("正文段数不在 4-6 段");
+            "正文 " + count + " 段，目标 " + MIN_PARAGRAPHS + "-" + MAX_PARAGRAPHS + " 段"));
+        if (countHard) hard.add("正文段数不在 " + MIN_PARAGRAPHS + "-" + MAX_PARAGRAPHS + " 段");
 
         int bodyLength = 0;
         int inRange = 0;
@@ -89,26 +105,36 @@ final class ArticleQualityGate {
             int length = codePoints(text);
             if (i == 0) leadLength = length;
             bodyLength += length;
-            if (length >= 80 && length <= 240) inRange++;
+            if (i == 0) {
+                if (length >= 100 && length <= LEAD_MAX) inRange++;
+            } else if (length >= MIN_PARAGRAPH && length <= MAX_PARAGRAPH) {
+                inRange++;
+            }
         }
         double paragraphValue = count == 0 ? 0 : (double) inRange / count;
-        boolean paragraphHard = count > 0 && (inRange == 0 || bodyLength < 600 || bodyLength > 1800);
+        boolean paragraphHard = count > 0 && inRange == 0;
         checks.add(new Check("paragraph_length", 8, paragraphValue, paragraphHard,
-            "段长合规 " + inRange + "/" + count + "，正文 " + bodyLength + " 字"));
-        if (paragraphHard) hard.add("段落长度或正文体量明显失控");
+            "段长合规 " + inRange + "/" + count + "，目标 " + MIN_PARAGRAPH + "-" + MAX_PARAGRAPH + " 字"));
+        if (paragraphHard) hard.add("没有一段落在合规段长区间");
 
-        boolean bodyHard = bodyLength < 800 || bodyLength > 1500;
+        boolean bodyHard = bodyLength < MIN_BODY || bodyLength > MAX_BODY;
         checks.add(new Check("body_length", 8, bodyHard ? 0 : 1, bodyHard,
-            "正文 " + bodyLength + " 字，目标 800-1500 字"));
-        if (bodyHard) hard.add("正文不在 800-1500 字");
+            "正文 " + bodyLength + " 字，要求 " + MIN_BODY + "-" + MAX_BODY + " 字（目标 1400 以上）"));
+        if (bodyHard) hard.add("正文不在 " + MIN_BODY + "-" + MAX_BODY + " 字");
 
-        checks.add(new Check("lead_length", 7, leadLength <= 120 ? 1 : leadLength <= 160 ? 0.6 : 0,
-            leadLength > 200, "首段 " + leadLength + " 字，目标不超过 120 字"));
+        checks.add(new Check("lead_length", 7, leadLength <= LEAD_MAX ? 1 : leadLength <= LEAD_MAX + 20 ? 0.6 : 0,
+            leadLength > LEAD_MAX + 40, "首段 " + leadLength + " 字，目标不超过 " + LEAD_MAX + " 字"));
 
         String body = body(article);
         boolean readerStake = body.contains("你") || body.contains("您");
         checks.add(new Check("reader_stake", 5, readerStake ? 1 : 0, false,
             readerStake ? "正文写到了读者自己的处境" : "正文没有一处写到读者自己（你/您），利害关系没有落到人身上"));
+        String head = count == 0 ? "" : text(paragraphs.get(0).path("text"))
+            + (count > 1 ? text(paragraphs.get(1).path("text")) : "");
+        boolean earlyStake = List.of("你", "您", "车主", "用户", "司机", "读者", "乘客", "家长")
+            .stream().anyMatch(head::contains);
+        checks.add(new Check("early_stake", 6, earlyStake ? 1 : 0, false,
+            earlyStake ? "前两段写到了具体的人" : "前两段没有具体的人，读者利害出现太晚"));
         List<Integer> sentences = sentences(body);
         double avg = sentences.stream().mapToInt(Integer::intValue).average().orElse(0);
         int max = sentences.stream().mapToInt(Integer::intValue).max().orElse(0);
@@ -117,7 +143,7 @@ final class ArticleQualityGate {
             "平均句长 " + Math.round(avg) + " 字，最长 " + max + " 字"));
 
         int numbers = count(NUMBER, body);
-        checks.add(new Check("concrete_numbers", 10, Math.min(1, numbers / 3.0), numbers < 2,
+        checks.add(new Check("concrete_numbers", 10, Math.min(1, numbers / 4.0), numbers < 2,
             "正文含 " + numbers + " 处数字/比例"));
 
         int slop = aiSlop(body);
@@ -184,8 +210,8 @@ final class ArticleQualityGate {
         int readability = score(quality, "readability");
         int platform = score(quality, "platform_fit");
         int aiSmell = score(quality, "ai_smell");
-        int editorialRaw = hook * 15 + clarity * 15 + specificity * 20 + insight * 15
-            + emotional * 10 + readability * 15 + platform * 10;
+        int editorialRaw = hook * 18 + clarity * 12 + specificity * 18 + insight * 16
+            + emotional * 12 + readability * 14 + platform * 10;
         // AI 味由 >4 的硬闸兜底，不再在编辑分里重复扣分，避免同一问题双重惩罚。
         int editorial = Math.max(0, Math.min(100, editorialRaw / 10));
 
@@ -241,9 +267,10 @@ final class ArticleQualityGate {
     }
 
     private static boolean hasOpeningSignal(String lead) {
-        String head = lead.length() > 80 ? lead.substring(0, 80) : lead;
+        String head = lead.length() > 100 ? lead.substring(0, 100) : lead;
         return NUMBER.matcher(head).find() || LATIN.matcher(head).find()
-            || List.of("但", "却", "反而", "不是", "而是", "然而", "结果", "直到", "仅", "只").stream().anyMatch(head::contains)
+            || List.of("但", "却", "反而", "不是", "而是", "然而", "结果", "直到", "仅", "只",
+                "到了", "发现", "排到", "显示", "停在", "占", "卡在", "等了").stream().anyMatch(head::contains)
             || head.contains("“");
     }
 

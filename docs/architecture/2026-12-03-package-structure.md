@@ -129,7 +129,7 @@ org.dromara.heron
 1. 它是 HTTP/启动装配吗？→ `app`。
 2. 它是跨模块用例接口吗？→ `api`。
 3. 它是实体、BO/VO、枚举、异常或稳定契约吗？→ `domain`。
-4. 它是 Run/Task/Attempt/Event、租约、恢复、成本、产物、资产吗？→ `kernel`。
+4. 它是 Run/Task/Attempt/Event、租约、恢复、成本、产物、资产，或跨域的定时任务注册吗？→ `kernel`。
 5. 它是选题、来源、研究、数据集、知识包、图文、趋势吗？→ `content`。
 6. 它是导演、分镜、渲染、审片、媒体资产吗？→ `studio`。
 7. 它是平台发布、回执、平台指标吗？→ `distribution`。
@@ -163,6 +163,10 @@ agentscope                         -> content.research.agentscope
 
 `RunCompletionService`、`RunFailureService`、`RunRecoveryScheduler`、`ProductionRecoveryService`
 已从 `studio.production` 进一步收口到 `kernel.run`。
+
+`HeronScheduleRegistry`、`HeronScheduleProperties` 放在 `kernel.schedule`：部署级定时任务的注册、
+异常兜底与关停是横切能力，任务体仍留在各自业务包（`content.*` / `studio.*` / `distribution.*`）。
+各包只调用 `schedule.fixedDelay(...)` / `schedule.cron(...)`，不再直接向线程池提交周期任务。
 
 ### 6.1 迁移后的实际体量
 

@@ -23,6 +23,7 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -31,8 +32,15 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
-/** 冻结候选与信号，生成不可变快照；人工改判也生成新快照而不是改旧行。 */
+/**
+ * 冻结候选与信号，生成不可变快照；人工改判也生成新快照而不是改旧行。
+ *
+ * <p>评分顺序：先对有界扫描池里的全部候选分别计算 ARTICLE / VIDEO 两条线的特征与硬门，
+ * 再按产品线各自排序截取配额，最后取并集写 items；不让前 N 条新闻挤掉全部视频候选。
+ * 扫描窗口、扫描上限、是否截断、分线配额与排除原因都冻结进 {@code inputJson} 与项解释。
+ */
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -49,61 +57,59 @@ public class TopicSnapshotService {
 
     @Transactional(rollbackFor = Exception.class)
     public SnapshotView create(List<Long> topicIds, int limit, long actor) {
-        int size = Math.max(1, Math.min(limit <= 0 ? policy.getSnapshotSize() : limit, policy.getMaxSnapshotItems()));
-        var query = QueryBuilder.lambda(HeronTopic.class).eq(HeronTopic::getStatus, "ACTIVE");
+        // limit 参数保留给控制器兼容；候选规模由 scanLimit 与分线配额控制，不再在评分前做全池截断。
+        int scanLimit = Math.max(1, Math.min(policy.getSnapshotScanLimit(), policy.getMaxSnapshotItems()));
+        int articleLimit = Math.max(1, policy.getSnapshotArticleLimit());
+        int videoLimit = Math.max(1, policy.getSnapshotVideoLimit());
+        int windowHours = Math.max(1, policy.getSnapshotScanWindowHours());
+        LocalDateTime windowStart = LocalDateTime.now(ZoneOffset.UTC).minusHours(windowHours);
+
+        var query = QueryBuilder.lambda(HeronTopic.class).eq(HeronTopic::getStatus, "ACTIVE")
+            .ge(HeronTopic::getFirstSeenAt, windowStart);
         if (topicIds != null && !topicIds.isEmpty()) query.in(HeronTopic::getId, topicIds);
-        // 先取完整候选池再评分；旧实现先按 lastSeen 截 50 条，最新但低质的主题会把高质主题挤出池子。
-        // 这里只保留一个安全上限，防止一次冻结把整库读进内存，并在触顶时明确告警。
-        int scanLimit = Math.max(size, policy.getMaxSnapshotItems());
-        query.orderByDesc(HeronTopic::getLastSeenAt).orderByDesc(HeronTopic::getId).last("LIMIT " + scanLimit);
+        // 查询排序必须确定性：事件时间倒序，同分按 ID 倒序；扫描上限只是内存保护，不在评分前截断产品线。
+        query.orderByDesc(HeronTopic::getFirstSeenAt).orderByDesc(HeronTopic::getId).last("LIMIT " + scanLimit);
         List<HeronTopic> pool = topics.selectList(query.build());
         if (pool.isEmpty()) {
             throw new HeronBusinessException(409, "topic_pool_empty", "没有可冻结的活跃主题");
         }
-        if (pool.size() >= scanLimit) {
-            log.warn("Topic 冻结候选触达安全上限 {}，可能存在未参与评分的活跃主题", scanLimit);
+        boolean truncated = pool.size() >= scanLimit;
+        if (truncated) {
+            log.warn("Topic 冻结候选触达扫描上限 {}，存在未参与评分的活跃主题", scanLimit);
         }
+
         Map<Long, List<HeronTopicSource>> sourcesByTopic = loadSources(pool);
         Map<Long, List<HeronTopicSignal>> signalsByTopic = loadSignals(pool);
-        Map<Long, TopicFeatureScorer.Result> scored = new LinkedHashMap<>();
+        List<ScoredCandidate> scored = new ArrayList<>();
         for (HeronTopic topic : pool) {
-            scored.put(topic.getId(), scorer.score(topic,
-                sourcesByTopic.getOrDefault(topic.getId(), List.of()),
-                signalsByTopic.getOrDefault(topic.getId(), List.of())));
+            List<HeronTopicSource> sourceList = sourcesByTopic.getOrDefault(topic.getId(), List.of());
+            List<HeronTopicSignal> signalList = signalsByTopic.getOrDefault(topic.getId(), List.of());
+            scored.add(new ScoredCandidate(topic, sourceList, signalList,
+                scorer.scoreForLine("ARTICLE", topic, sourceList, signalList),
+                scorer.scoreForLine("VIDEO", topic, sourceList, signalList)));
         }
+
+        // 分线独立截取配额：先过硬门与适配分排序，再各自取前 N。
+        List<ScoredCandidate> articleSelected = selectLine(scored, true, articleLimit);
+        List<ScoredCandidate> videoSelected = selectLine(scored, false, videoLimit);
+        Map<Long, ScoredCandidate> byTopic = new LinkedHashMap<>();
+        for (ScoredCandidate candidate : scored) byTopic.put(candidate.topic().getId(), candidate);
+        Set<Long> articleIds = Set.copyOf(articleSelected.stream().map(c -> c.topic().getId()).toList());
+        Set<Long> videoIds = Set.copyOf(videoSelected.stream().map(c -> c.topic().getId()).toList());
 
         ObjectNode input = JSON.createObjectNode();
         input.put("strategyVersion", policy.getStrategyVersion());
         input.put("scorerVersion", TopicFeatureScorer.VERSION);
+        input.put("scanWindowHours", windowHours);
+        input.put("scanLimit", scanLimit);
+        input.put("articleLimit", articleLimit);
+        input.put("videoLimit", videoLimit);
+        input.put("truncated", truncated);
         ArrayNode topicArray = input.putArray("topics");
         // hash 输入按 canonicalKey 排序，而不是按查询顺序；同一批主题重新查询必须得到同一 hash。
-        for (HeronTopic topic : pool.stream()
-            .sorted(Comparator.comparing(HeronTopic::getCanonicalKey)).toList()) {
-            TopicFeatureScorer.Result result = scored.get(topic.getId());
-            ObjectNode node = topicArray.addObject();
-            node.put("id", topic.getId()).put("canonicalKey", topic.getCanonicalKey())
-                .put("title", topic.getTitle()).put("category", Objects.toString(topic.getCategory(), ""))
-                .put("lastSeenAt", Objects.toString(topic.getLastSeenAt(), ""))
-                .put("score", result.score()).put("decision", result.decision())
-                .put("rejectCode", Objects.toString(result.rejectCode(), ""));
-            ArrayNode sourceArray = node.putArray("sources");
-            for (HeronTopicSource source : sourcesByTopic.getOrDefault(topic.getId(), List.of()).stream()
-                .sorted(Comparator.comparing(HeronTopicSource::getSourceType)
-                    .thenComparing(HeronTopicSource::getSourceItemId)).toList()) {
-                sourceArray.addObject().put("id", source.getId()).put("sourceType", source.getSourceType())
-                    .put("sourceItemId", source.getSourceItemId()).put("publisher", source.getPublisher())
-                    .put("rankNo", source.getRankNo()).put("bodyStatus", source.getBodyStatus());
-            }
-            ArrayNode signalArray = node.putArray("signals");
-            for (HeronTopicSignal signal : signalsByTopic.getOrDefault(topic.getId(), List.of()).stream()
-                .sorted(Comparator.comparing(HeronTopicSignal::getSignalType)
-                    .thenComparing(HeronTopicSignal::getObservedAt)).toList()) {
-                signalArray.addObject().put("id", signal.getId()).put("type", signal.getSignalType())
-                    .put("observedAt", Objects.toString(signal.getObservedAt(), ""))
-                    .put("raw", signal.getRawValue()).put("normalized", signal.getNormalizedValue())
-                    .put("window", signal.getWindowKey()).put("version", signal.getVersion());
-            }
-            node.set("features", result.features());
+        for (ScoredCandidate candidate : scored.stream()
+            .sorted(Comparator.comparing(c -> c.topic().getCanonicalKey())).toList()) {
+            topicArray.add(buildTopicNode(candidate));
         }
         String canonical = TopicNormalizer.canonicalJson(input);
         String hash = DigestUtil.sha256Hex(canonical);
@@ -117,29 +123,33 @@ public class TopicSnapshotService {
         snapshot.setSnapshotHash(hash);
         snapshot.setInputJson(canonical);
         snapshot.setStrategyVersion(policy.getStrategyVersion());
-        snapshot.setItemCount(pool.size());
+        List<ScoredCandidate> union = new ArrayList<>();
+        for (ScoredCandidate candidate : scored) {
+            if (articleIds.contains(candidate.topic().getId()) || videoIds.contains(candidate.topic().getId())) {
+                union.add(candidate);
+            }
+        }
+        snapshot.setItemCount(union.size());
         snapshot.setCreatedAt(now);
         snapshot.setCreateBy(actor);
         snapshot.setUpdateBy(actor);
         snapshot.setCreateTime(now);
         snapshot.setUpdateTime(now);
         snapshots.insert(snapshot);
-        pool.stream()
-            .sorted(Comparator.comparing((HeronTopic topic) -> scored.get(topic.getId()).score()).reversed()
-                .thenComparing(HeronTopic::getCanonicalKey))
-            .forEach(topic -> insertItem(snapshot.getId(), topic,
-                sourcesByTopic.getOrDefault(topic.getId(), List.of()),
-                scored.get(topic.getId()), actor, now));
-        log.info("Topic 快照已冻结 snapshotId={} items={} hash={}", snapshot.getId(), snapshot.getItemCount(),
-            shortHash(hash));
+
+        union.stream()
+            .sorted(Comparator.comparing((ScoredCandidate c) -> selectedScore(c,
+                    articleIds.contains(c.topic().getId()), videoIds.contains(c.topic().getId()))).reversed()
+                .thenComparing(c -> c.topic().getCanonicalKey()))
+            .forEach(candidate -> insertItem(snapshot.getId(), candidate,
+                articleIds.contains(candidate.topic().getId()), videoIds.contains(candidate.topic().getId()),
+                actor, now));
+        log.info("Topic 快照已冻结 snapshotId={} items={} scan={} truncated={} hash={}", snapshot.getId(),
+            snapshot.getItemCount(), pool.size(), truncated, shortHash(hash));
         return view(snapshot);
     }
 
-    private static String shortHash(String hash) {
-        return hash == null || hash.length() <= 12 ? Objects.toString(hash, "") : hash.substring(0, 12);
-    }
-
-    /** 人工改判生成派生快照；旧快照和旧决策保持可审计。 */
+    /** 人工改判生成派生快照；旧快照和旧决策保持可审计，不回写父快照任何字段。 */
     @Transactional(rollbackFor = Exception.class)
     public SnapshotView manualDecision(long snapshotId, long topicId, String decision, String angle,
                                        String reason, long actor) {
@@ -156,10 +166,14 @@ public class TopicSnapshotService {
         String hash = DigestUtil.sha256Hex(parent.getSnapshotHash() + "|manual|" + topicId + "|" + normalized
             + "|" + Objects.toString(angle, "") + "|" + Objects.toString(reason, "") + "|" + IdUtil.getSnowflakeNextId());
         LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
+
+        ObjectNode parentInput = parseInput(parent.getInputJson());
+        parentInput.put("parentSnapshotId", parent.getId());
+        parentInput.put("manualOverride", true);
         HeronTopicSnapshot snapshot = new HeronTopicSnapshot();
         snapshot.setId(IdUtil.getSnowflakeNextId());
         snapshot.setSnapshotHash(hash);
-        snapshot.setInputJson(parent.getInputJson());
+        snapshot.setInputJson(TopicNormalizer.canonicalJson(parentInput));
         snapshot.setStrategyVersion(parent.getStrategyVersion() + "-manual");
         snapshot.setItemCount(parentItems.size());
         snapshot.setCreatedAt(now);
@@ -203,6 +217,52 @@ public class TopicSnapshotService {
             .orderByDesc(HeronTopicSnapshot::getCreatedAt).last("LIMIT " + Math.max(1, Math.min(limit, 100))).build());
     }
 
+    private static List<ScoredCandidate> selectLine(List<ScoredCandidate> scored, boolean article, int quota) {
+        return scored.stream()
+            .filter(c -> article ? c.article().eligible() : c.video().eligible())
+            .sorted(Comparator.comparing((ScoredCandidate c) -> article ? c.article().score() : c.video().score())
+                .reversed().thenComparing(c -> c.topic().getCanonicalKey()))
+            .limit(quota)
+            .toList();
+    }
+
+    private static BigDecimal selectedScore(ScoredCandidate candidate, boolean articleSelected, boolean videoSelected) {
+        BigDecimal articleScore = articleSelected ? candidate.article().score() : null;
+        BigDecimal videoScore = videoSelected ? candidate.video().score() : null;
+        if (articleScore == null) return videoScore == null ? BigDecimal.ZERO : videoScore;
+        if (videoScore == null) return articleScore;
+        return articleScore.compareTo(videoScore) >= 0 ? articleScore : videoScore;
+    }
+
+    private ObjectNode buildTopicNode(ScoredCandidate candidate) {
+        HeronTopic topic = candidate.topic();
+        ObjectNode node = JSON.createObjectNode();
+        node.put("id", topic.getId()).put("canonicalKey", topic.getCanonicalKey())
+            .put("title", topic.getTitle()).put("category", Objects.toString(topic.getCategory(), ""))
+            .put("eventAt", Objects.toString(eventAt(topic, candidate.sourceList()), ""));
+        ArrayNode sourceArray = node.putArray("sources");
+        candidate.sourceList().stream()
+            .sorted(Comparator.comparing(HeronTopicSource::getSourceType)
+                .thenComparing(HeronTopicSource::getSourceItemId)).toList()
+            .forEach(source -> sourceArray.addObject().put("id", source.getId())
+                .put("sourceType", source.getSourceType()).put("sourceItemId", source.getSourceItemId())
+                .put("publisher", source.getPublisher()).put("rankNo", source.getRankNo())
+                .put("bodyStatus", source.getBodyStatus()));
+        ArrayNode signalArray = node.putArray("signals");
+        candidate.signalList().stream()
+            .sorted(Comparator.comparing(HeronTopicSignal::getSignalType)
+                .thenComparing(HeronTopicSignal::getObservedAt)).toList()
+            .forEach(signal -> signalArray.addObject().put("id", signal.getId())
+                .put("type", signal.getSignalType())
+                .put("observedAt", Objects.toString(signal.getObservedAt(), ""))
+                .put("raw", signal.getRawValue()).put("normalized", signal.getNormalizedValue())
+                .put("window", signal.getWindowKey()).put("version", signal.getVersion()));
+        ObjectNode lines = node.putObject("lines");
+        lines.set("ARTICLE", candidate.article().explanation());
+        lines.set("VIDEO", candidate.video().explanation());
+        return node;
+    }
+
     private SnapshotView view(HeronTopicSnapshot snapshot) {
         List<HeronTopicSnapshotItem> rows = items.selectList(QueryBuilder.lambda(HeronTopicSnapshotItem.class)
             .eq(HeronTopicSnapshotItem::getSnapshotId, snapshot.getId())
@@ -241,30 +301,87 @@ public class TopicSnapshotService {
         return map;
     }
 
-    private void insertItem(long snapshotId, HeronTopic topic, List<HeronTopicSource> sourceList,
-                            TopicFeatureScorer.Result scored, long actor, LocalDateTime now) {
+    private void insertItem(long snapshotId, ScoredCandidate candidate, boolean articleSelected,
+                            boolean videoSelected, long actor, LocalDateTime now) {
+        HeronTopic topic = candidate.topic();
+        TopicFeatureScorer.LineResult article = candidate.article();
+        TopicFeatureScorer.LineResult video = candidate.video();
         HeronTopicSnapshotItem item = new HeronTopicSnapshotItem();
         item.setId(IdUtil.getSnowflakeNextId());
         item.setSnapshotId(snapshotId);
         item.setTopicId(topic.getId());
-        item.setFeaturesJson(scored.features().toString());
-        item.setScore(scored.score());
-        item.setDecision(scored.decision());
-        item.setAngle(scored.angle());
-        item.setReaderPromise(scored.readerPromise());
-        item.setEvidenceBudget(JSON.createObjectNode().put("sourceCount", sourceList.size())
-            .put("fetchedCount", sourceList.stream().filter(s -> "FETCHED".equals(s.getBodyStatus())).count())
+
+        ObjectNode features = JSON.createObjectNode();
+        features.set("ARTICLE", article.features());
+        features.set("VIDEO", video.features());
+        item.setFeaturesJson(features.toString());
+
+        BigDecimal score = selectedScore(candidate, articleSelected, videoSelected);
+        String decision;
+        String rejectCode;
+        if (articleSelected && videoSelected) {
+            decision = article.score().compareTo(video.score()) >= 0 ? "ARTICLE" : "VIDEO";
+            rejectCode = null;
+        } else if (articleSelected) {
+            decision = "ARTICLE";
+            rejectCode = null;
+        } else if (videoSelected) {
+            decision = "VIDEO";
+            rejectCode = null;
+        } else {
+            decision = "HOLD";
+            rejectCode = firstReject(article.rejectCode(), video.rejectCode());
+        }
+        item.setScore(score);
+        item.setDecision(decision);
+        item.setAngle(articleSelected ? article.angle() : video.angle());
+        item.setReaderPromise(articleSelected ? article.readerPromise() : video.readerPromise());
+        item.setEvidenceBudget(JSON.createObjectNode().put("sourceCount", candidate.sourceList().size())
+            .put("fetchedCount", candidate.sourceList().stream().filter(s -> "FETCHED".equals(s.getBodyStatus())).count())
             .toString());
-        item.setVisualPotential(scored.visualPotential());
-        item.setRiskFlags(JSON.valueToTree(scored.riskFlags()).toString());
-        item.setScoreExplanation(scored.explanation().toString());
-        item.setRejectCode(scored.rejectCode());
+        item.setVisualPotential(video.visualPotential());
+        List<String> riskFlags = new ArrayList<>(article.riskFlags());
+        video.riskFlags().forEach(flag -> {
+            if (!riskFlags.contains(flag)) riskFlags.add(flag);
+        });
+        item.setRiskFlags(JSON.valueToTree(riskFlags).toString());
+
+        ObjectNode explanation = JSON.createObjectNode();
+        explanation.put("scorerVersion", TopicFeatureScorer.VERSION);
+        explanation.put("sourceType", article.sourceType());
+        explanation.put("accountProfileVersion", article.accountProfileVersion());
+        ObjectNode lines = explanation.putObject("lines");
+        lines.set("ARTICLE", article.explanation());
+        lines.set("VIDEO", video.explanation());
+        ObjectNode selection = explanation.putObject("selection");
+        selection.put("selectedLine", decision);
+        selection.put("articleRejectCode", Objects.toString(article.rejectCode(), ""));
+        selection.put("videoRejectCode", Objects.toString(video.rejectCode(), ""));
+        selection.put("articleQuota", articleSelected ? "SELECTED" : quotaOrGate(article));
+        selection.put("videoQuota", videoSelected ? "SELECTED" : quotaOrGate(video));
+        item.setScoreExplanation(explanation.toString());
+        item.setRejectCode(rejectCode);
         item.setCreatedAt(now);
         item.setCreateBy(actor);
         item.setUpdateBy(actor);
         item.setCreateTime(now);
         item.setUpdateTime(now);
         items.insert(item);
+    }
+
+    /** 适用但未进配额：TOPIC_LINE_QUOTA_EXCEEDED；硬门未过：沿用线级 rejectCode；不适用记 TOPIC_LINE_NOT_APPLICABLE。 */
+    private static String quotaOrGate(TopicFeatureScorer.LineResult line) {
+        if (line.gatePassed() && !line.eligible()) return "TOPIC_LINE_LOW_SCORE";
+        if (!line.gatePassed()) {
+            return "TOPIC_LINE_NOT_APPLICABLE".equals(line.rejectCode())
+                ? "TOPIC_LINE_NOT_APPLICABLE" : Objects.toString(line.rejectCode(), "TOPIC_LINE_NOT_APPLICABLE");
+        }
+        return "TOPIC_LINE_QUOTA_EXCEEDED";
+    }
+
+    private static String firstReject(String articleReject, String videoReject) {
+        if (articleReject != null && !articleReject.isBlank()) return articleReject;
+        return videoReject;
     }
 
     private static HeronTopicSnapshotItem copyItem(HeronTopicSnapshotItem source) {
@@ -281,6 +398,33 @@ public class TopicSnapshotService {
         copy.setScoreExplanation(source.getScoreExplanation());
         copy.setRejectCode(source.getRejectCode());
         return copy;
+    }
+
+    private static LocalDateTime eventAt(HeronTopic topic, List<HeronTopicSource> sources) {
+        LocalDateTime publishedAt = sources == null ? null : sources.stream()
+            .map(HeronTopicSource::getPublishedAt).filter(Objects::nonNull)
+            .max(LocalDateTime::compareTo).orElse(null);
+        if (publishedAt != null) return publishedAt;
+        return topic.getFirstSeenAt();
+    }
+
+    private ObjectNode parseInput(String json) {
+        if (json == null || json.isBlank()) return JSON.createObjectNode();
+        try {
+            return (ObjectNode) JSON.readTree(json);
+        } catch (RuntimeException e) {
+            return JSON.createObjectNode();
+        }
+    }
+
+    private static String shortHash(String hash) {
+        return hash == null || hash.length() <= 12 ? Objects.toString(hash, "") : hash.substring(0, 12);
+    }
+
+    private record ScoredCandidate(HeronTopic topic, List<HeronTopicSource> sourceList,
+                                   List<HeronTopicSignal> signalList,
+                                   TopicFeatureScorer.LineResult article,
+                                   TopicFeatureScorer.LineResult video) {
     }
 
     public record SnapshotItemView(HeronTopicSnapshotItem item, String topicTitle, String category) {

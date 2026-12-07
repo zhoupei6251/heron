@@ -16,6 +16,9 @@ public class HeronArticleReview extends BaseEntity {
     private Long versionId;
     private String reviewType;
     private String reviewerIdentity;
+    /** MODEL / HUMAN / SYSTEM；历史数据为 LEGACY，不能充当独立审稿来源。 */
+    private String reviewOrigin;
+    /** 是否独立于版本作者，并且与另一条必需审稿链身份不同。 */
     private Boolean independent;
     private String decision;
     private String issuesJson;

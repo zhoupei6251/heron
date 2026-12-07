@@ -1,12 +1,15 @@
 package org.dromara.heron.content.article;
 
 import lombok.extern.slf4j.Slf4j;
+import org.dromara.common.core.utils.StringUtils;
 import org.dromara.heron.api.contract.NewsArticleBody;
 import org.dromara.heron.api.contract.ToutiaoArticleContract;
 import org.dromara.heron.config.properties.ArticleV2Properties;
 import org.dromara.heron.content.article.application.ArticleVoiceService;
 import org.dromara.heron.content.article.v2.ArticleV2Compiler;
 import org.dromara.heron.content.article.v2.ArticleV2Gate;
+import org.dromara.heron.content.profile.AccountProfileService;
+import org.dromara.heron.domain.AccountProfileSnapshot;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.kernel.support.ModelJson;
 import org.dromara.heron.kernel.support.OpenAiModelClient;
@@ -46,16 +49,17 @@ class ArticleAutoContent {
 
     private static final Set<String> TOPICS = Set.of("technology", "life", "knowledge");
     private static final Set<String> TITLE_FORMULAS = Set.of(
-        "数字清单", "反转结论", "对比站队", "疑问悬念", "情绪共鸣", "实用指南");
-    private static final Set<String> SKELETONS = Set.of("热点解读", "对比拆解", "清单指南", "痛点解法");
+        "数字清单", "反转结论", "对比站队", "疑问悬念", "情绪共鸣", "实用指南", "判断分析");
+    private static final Set<String> SKELETONS = Set.of(
+        "热点解读", "对比拆解", "清单指南", "痛点解法", "反差悬念", "机制解释", "冲突推进", "判断分析");
     private static final Set<String> HOOK_TYPES = Set.of("fact", "contrast", "question", "scene");
-    private static final int MIN_PARAGRAPHS = 4;
-    private static final int MAX_PARAGRAPHS = 6;
+    private static final int MIN_PARAGRAPHS = 6;
+    private static final int MAX_PARAGRAPHS = 8;
     private static final int MIN_IMAGE_PARAGRAPHS = 3;
     private static final int MAX_IMAGE_PARAGRAPHS = 4;
-    private static final int LEAD_MAX = 140;
-    private static final int MIN_BODY = 800;
-    private static final int MAX_BODY = 1500;
+    private static final int LEAD_MAX = 160;
+    private static final int MIN_BODY = 1300;
+    private static final int MAX_BODY = 2200;
     private static final int OFFER_LIMIT = 8;
     private static final Pattern DIGITS = Pattern.compile("\\d+[\\d.%年月日天]*");
     private static final Pattern IMAGE_QUERY = Pattern.compile("[a-z0-9][a-z0-9 -]{2,79}");
@@ -81,6 +85,9 @@ class ArticleAutoContent {
     /** 账号文风只在配置了 ACTIVE 版本时注入提示词；单测不注入。 */
     @Autowired(required = false)
     private ArticleVoiceService voiceProfiles;
+    /** 跨图文/Vibe 的版本化账号画像；一次 Run 只解析一次并冻结，单测不注入。 */
+    @Autowired(required = false)
+    private AccountProfileService accountProfiles;
 
     @Autowired
     ArticleAutoContent(OpenAiModelClient llm, ArticleImageSources images) {
@@ -103,12 +110,16 @@ class ArticleAutoContent {
         if (!MODEL.equals(llm.modelName())) throw denied("article_auto_model", "自动图文须使用批准的写作模型");
         String source = source(evidence, bodySelector);
         String modelSource = sourceForModel(source);
-        String draftSystem = voiceAware(DRAFT_SYSTEM, account);
-        String repairSystem = voiceAware(REPAIR_SYSTEM, account);
+        // 一次 Run 只解析一次画像；策划、初稿、修复都消费同一个冻结快照，画像改版不回改本次产出。
+        AccountProfileSnapshot frozenProfile = resolveFrozenProfile(account);
+        String planSystem = frozenProfile != null ? profileAware(PLAN_SYSTEM, frozenProfile) : PLAN_SYSTEM;
+        String draftSystem = frozenProfile != null ? profileAware(DRAFT_SYSTEM, frozenProfile) : voiceAware(DRAFT_SYSTEM, account);
+        String repairSystem = frozenProfile != null ? profileAware(REPAIR_SYSTEM, frozenProfile) : voiceAware(REPAIR_SYSTEM, account);
 
-        JsonNode plan = call(PLAN_SYSTEM, JSON.writeValueAsString(Map.of("topic", title, "body", modelSource)));
+        JsonNode plan = call(planSystem, JSON.writeValueAsString(planInput(title, modelSource, frozenProfile)));
         dump("plan", plan);
         plan = ensurePlan(plan, source);
+        freezeProfileIntoPlan(plan, frozenProfile);
 
         JsonNode draft = call(draftSystem, JSON.writeValueAsString(Map.of(
             "topic", title, "brief", plan, "body", modelSource)));
@@ -179,7 +190,7 @@ class ArticleAutoContent {
             log.info("图文第 {} 轮审核未过，进入定向修复 issues={}", round + 1, issues.size());
             List<String> repairIssues = new ArrayList<>(issues);
             if (issues.stream().anyMatch(item -> item.contains("正文") && item.contains("字"))) {
-                repairIssues.add("正文控制在 850-1100 字；只增删原文已有的事实细节，不加评论。");
+                repairIssues.add("正文控制在 1300-2200 字、6-8 段，目标 1400 字以上；每段补一个原文已有的事实、机制、冲突或读者后果，不要用形容词和同义句凑字数。");
             }
             draft = call(repairSystem, JSON.writeValueAsString(repairPayload(modelSource, plan, draft, repairIssues)));
             draft = ensureDraftShape(draft, modelSource, plan, 1, repairSystem);
@@ -203,6 +214,10 @@ class ArticleAutoContent {
             throw denied("article_auto_quality", "爆款质量闸：" + reason);
         }
         ObjectNode qualityReport = qualityReport(result.article(), plan, review, report, evidence, title, compiled);
+        if (frozenProfile != null) {
+            qualityReport.put("account_profile_version", frozenProfile.version());
+            qualityReport.put("account_profile_hash", frozenProfile.contentHash());
+        }
         return new Result(result.article(), result.picks(), result.reviewQuote(), qualityReport, compiled);
     }
 
@@ -232,9 +247,10 @@ class ArticleAutoContent {
                 log.info("图文初稿结构未过，进入定向修复：{}", e.getMessage());
                 draft = call(repairSystem, JSON.writeValueAsString(repairPayload(source, plan, draft, List.of(
                     e.getMessage(),
-                    "必须满足：标题18-30字；正文4-6段、合计850-1200字（至少 850 字）；每段80-240字；首段不超过140字；3-4个image_query；"
-                        + "title_formula 只能是数字清单|反转结论|对比站队|疑问悬念|情绪共鸣|实用指南；hook_type 只能是 fact|contrast|question|scene，不改就沿用原值；"
-                        + "至少一段回应 brief.counter；最后一段最后一句必须是 brief.ending_question 原句。"))));
+                    "必须满足：标题18-30字；正文6-8段、合计1300-2200字（目标 1400-2200，最低 1300）；每段140-320字；首段100-160字；3-4个image_query；"
+                        + "开头第一句必须是具体事件/数字/反差，第二段必须用事实兑现；每段至少新增一个信息点；"
+                        + "title_formula 只能是数字清单|反转结论|对比站队|疑问悬念|情绪共鸣|实用指南|判断分析；hook_type 只能是 fact|contrast|question|scene，不改就沿用原值；"
+                        + "至少一段回应 brief.counter；给出一个明确判断；最后一段最后一句必须是 brief.ending_question 原句。"))));
                 dump("draft-shape-" + round, draft);
             }
         }
@@ -275,6 +291,61 @@ class ArticleAutoContent {
         }
     }
 
+    /** 解析本次 Run 冻结的账号画像；服务缺失、账号为空或读取异常时返回 null，行为退回旧链路。 */
+    private AccountProfileSnapshot resolveFrozenProfile(String account) {
+        if (accountProfiles == null || account == null || account.isBlank()) return null;
+        try {
+            return accountProfiles.resolveActive(account);
+        } catch (RuntimeException e) {
+            log.warn("账号画像读取失败，沿用默认提示词 account={} reason={}", account, e.getClass().getSimpleName());
+            return null;
+        }
+    }
+
+    /** 策划阶段输入携带读者、栏目、平台约束；画像缺项时不写对应键。 */
+    private String planInput(String title, String modelSource, AccountProfileSnapshot profile) {
+        Map<String, Object> input = new LinkedHashMap<>();
+        input.put("topic", title);
+        input.put("body", modelSource);
+        if (profile != null) {
+            if (StringUtils.isNotBlank(profile.audience())) input.put("audience", profile.audience());
+            if (!profile.platforms().isEmpty()) input.put("platforms", List.copyOf(profile.platforms()));
+            if (!profile.topics().isEmpty()) input.put("topics", List.copyOf(profile.topics()));
+        }
+        return JSON.writeValueAsString(input);
+    }
+
+    /** 把冻结快照拼成提示词约束块；红线只作为禁止项，不作为事实或经历来源。 */
+    private String profileAware(String system, AccountProfileSnapshot profile) {
+        StringBuilder block = new StringBuilder("\n\n---\n\n## 账号画像（冻结版本 ")
+            .append(profile.version()).append("；只约束表达与边界，不新增事实、经历或身份）");
+        if (StringUtils.isNotBlank(profile.audience())) block.append("\n- 读者：").append(profile.audience());
+        if (!profile.platforms().isEmpty()) block.append("\n- 目标平台：").append(String.join("、", profile.platforms()));
+        if (!profile.topics().isEmpty()) block.append("\n- 栏目方向：").append(String.join("、", profile.topics()));
+        if (StringUtils.isNotBlank(profile.voice())) block.append("\n- 表达文风：").append(profile.voice());
+        if (!profile.redLines().isEmpty()) {
+            block.append("\n- 红线（禁止项，不得违反；不得引入原文没有的事实、经历或身份）：");
+            profile.redLines().forEach(red -> block.append("\n  - ").append(red));
+        }
+        return system + block;
+    }
+
+    /** 把冻结版本与哈希写进计划节点；后续画像改版不回改已冻结计划。 */
+    private void freezeProfileIntoPlan(JsonNode plan, AccountProfileSnapshot profile) {
+        if (profile == null || !(plan instanceof ObjectNode node)) return;
+        node.put("account_profile_version", profile.version());
+        node.put("account_profile_hash", profile.contentHash());
+        if (StringUtils.isNotBlank(profile.audience())) node.put("audience", profile.audience());
+        if (!profile.platforms().isEmpty()) {
+            ArrayNode platforms = node.putArray("platforms");
+            profile.platforms().forEach(platforms::add);
+        }
+        if (!profile.topics().isEmpty()) {
+            ArrayNode topics = node.putArray("topics");
+            profile.topics().forEach(topics::add);
+        }
+    }
+
     private ArticleV2Gate.Options v2Options() {
         if (v2Policy == null) return ArticleV2Gate.Options.defaults();
         return new ArticleV2Gate.Options(v2Policy.getMinBodyChars(), v2Policy.getMaxBodyChars(),
@@ -289,11 +360,11 @@ class ArticleAutoContent {
             throw denied("article_auto_topic", "选题闸：题材不在自动白名单");
         }
         int potential = plan.path("viral_potential").asInt(0);
-        if (potential < 6) {
+        if (potential < 7) {
             throw denied("article_auto_topic", "选题闸：爆款潜力不足（" + potential + "/10），不值得占用发布位");
         }
         if (!SKELETONS.contains(plan.path("skeleton").asString(""))) {
-            throw denied("article_auto_plan", "策划闸：结构骨架必须是热点解读、对比拆解、清单指南、痛点解法之一");
+            throw denied("article_auto_plan", "策划闸：结构骨架不在白名单");
         }
         String hook = ArticleQualityGate.normalize(plan.path("hook_fact").asString(""));
         if (hook.length() < 8 || hook.length() > 80 || !ArticleQualityGate.containsQuote(source, hook)) {
@@ -301,19 +372,21 @@ class ArticleAutoContent {
         }
         for (String field : List.of("reader", "promise", "angle", "stakes", "counter")) {
             String value = plan.path(field).asString("").strip();
-            if (value.isEmpty() || value.length() > 100) throw denied("article_auto_plan", "策划闸：" + field + " 缺失或过长");
+            if (value.isEmpty() || value.length() > 100) {
+                throw denied("article_auto_plan", "策划闸：" + field + " 缺失或过长（当前 " + value.length() + " 字，要求 1-100）");
+            }
         }
         String ending = ArticleQualityGate.normalize(plan.path("ending_question").asString("")).replace('?', '？');
         if (ending.length() < 6 || ending.length() > 60 || !ending.contains("？") || ending.contains("怎么看")) {
             throw denied("article_auto_plan", "策划闸：结尾互动问题必须是读者能凭经验回答的具体问句");
         }
         var outline = plan.path("outline");
-        if (!outline.isArray() || outline.size() < 3 || outline.size() > 6) {
-            throw denied("article_auto_plan", "策划闸：结构推进点应为 3-6 条");
+        if (!outline.isArray() || outline.size() < 6 || outline.size() > 8) {
+            throw denied("article_auto_plan", "策划闸：结构推进点应为 6-8 条");
         }
         var titles = plan.path("title_candidates");
-        if (!titles.isArray() || titles.size() < 4 || titles.size() > 8) {
-            throw denied("article_auto_plan", "策划闸：标题候选应为 4-8 条");
+        if (!titles.isArray() || titles.size() < 6 || titles.size() > 8) {
+            throw denied("article_auto_plan", "策划闸：标题候选应为 6-8 条");
         }
         Set<String> seenTitles = new HashSet<>();
         Set<String> seenFormulas = new HashSet<>();
@@ -324,7 +397,7 @@ class ArticleAutoContent {
             String formula = item.path("formula").asString("");
             String quote = ArticleQualityGate.normalize(item.path("evidence_quote").asString(""));
             boolean support = ArticleQualityGate.supportsQuote(source, quote);
-            if (length < 16 || length > 32 || !TITLE_FORMULAS.contains(formula) || !seenTitles.add(text)
+            if (length < 18 || length > 30 || !TITLE_FORMULAS.contains(formula) || !seenTitles.add(text)
                 || quote.length() < 12 || quote.length() > 240 || !support) {
                 throw denied("article_auto_plan", "策划闸：标题候选不合格（第 " + (i + 1)
                     + " 条，长度 " + length + "，公式 " + formula + "，引文可定位 " + support + "）");
@@ -377,11 +450,12 @@ class ArticleAutoContent {
             int length = ArticleQualityGate.codePoints(text);
             bodyLength += length;
             if (text.isEmpty()) throw denied("article_auto_contract", "成稿结构闸：第 " + (i + 1) + " 段不能为空");
-            if (length < 70 || length > 260) {
+            if (i == 0) {
+                if (length < 100 || length > LEAD_MAX) {
+                    throw denied("article_auto_contract", "成稿结构闸：首段长度 " + length + " 字，应为 100-" + LEAD_MAX + " 字");
+                }
+            } else if (length < 140 || length > 320) {
                 throw denied("article_auto_contract", "成稿结构闸：第 " + (i + 1) + " 段长度 " + length + " 字不合规");
-            }
-            if (i == 0 && length > LEAD_MAX) {
-                throw denied("article_auto_contract", "成稿结构闸：首段超过 " + LEAD_MAX + " 字");
             }
             String query = imageQuery(paragraphs.get(i));
             if (query != null) {
@@ -709,6 +783,11 @@ class ArticleAutoContent {
 
     record Result(ObjectNode article, Map<String, ArticleBundleService.Selection> picks, String reviewQuote,
                   ObjectNode qualityReport, ArticleV2Compiler.Compiled v2) {
+        /** 本实现每次请求都显式使用 MODEL，没有静默 fallback。 */
+        String authorIdentity() {
+            return "model:" + MODEL;
+        }
+
         /** 兼容只关心发布物与质量报告的调用方；V2 编译结果可为空。 */
         Result(ObjectNode article, Map<String, ArticleBundleService.Selection> picks, String reviewQuote,
                ObjectNode qualityReport) {

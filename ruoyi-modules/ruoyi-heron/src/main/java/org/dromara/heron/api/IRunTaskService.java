@@ -8,6 +8,7 @@ import org.dromara.heron.domain.vo.RunEventVo;
 import org.dromara.heron.domain.vo.RunGraphVo;
 import org.dromara.heron.domain.vo.RunTaskDetailVo;
 import org.dromara.heron.domain.vo.RunTaskVo;
+import org.dromara.heron.kernel.run.RunPlan;
 
 import java.util.List;
 
@@ -17,11 +18,24 @@ import java.util.List;
 public interface IRunTaskService {
 
     /**
-     * 为一次 Run 建立 11 个阶段节点；重复调用幂等。已有旧单节点的 Run 保持原样。
+     * 为一次 Run 建立阶段节点；重复调用幂等。已有旧单节点的 Run 保持原样。
+     *
+     * <p>兼容入口：内部经 {@code RunPlanRegistry} 解析冻结计划后委托
+     * {@link #planPipelineTask(HeronProductionTask, RunPlan)}。
      *
      * @param run 生产任务 / Run
      */
     void planPipelineTask(HeronProductionTask run);
+
+    /**
+     * 按调用方显式给定的冻结计划规划 Run：同一事务写入 graphVersion、节点行与依赖边；
+     * 重复调用幂等，不重复插节点或边。计划自身的未知上游 / 成环在写入前拒绝；
+     * 已存在节点集合只校验冻结依赖，缺失即抛明确错误，不再隐式补建。
+     *
+     * @param run  生产任务 / Run
+     * @param plan 冻结执行计划
+     */
+    void planPipelineTask(HeronProductionTask run, RunPlan plan);
 
     /**
      * 为一次 Run 建立阶段节点；重复调用幂等。

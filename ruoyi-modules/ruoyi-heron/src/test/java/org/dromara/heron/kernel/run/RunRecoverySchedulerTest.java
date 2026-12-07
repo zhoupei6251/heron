@@ -2,10 +2,9 @@ package org.dromara.heron.kernel.run;
 
 import org.dromara.heron.api.IProductionExecutionService;
 import org.dromara.heron.kernel.run.ProductionRecoveryService;
+import org.dromara.heron.kernel.schedule.HeronScheduleRegistry;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-
-import java.util.concurrent.ScheduledExecutorService;
 
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -18,8 +17,8 @@ class RunRecoverySchedulerTest {
     void tickRunsBothRecoveries() {
         IProductionExecutionService execution = mock(IProductionExecutionService.class);
         ProductionRecoveryService recovery = mock(ProductionRecoveryService.class);
-        ScheduledExecutorService scheduler = mock(ScheduledExecutorService.class);
-        RunRecoveryScheduler scanner = new RunRecoveryScheduler(execution, recovery, scheduler);
+        HeronScheduleRegistry schedule = mock(HeronScheduleRegistry.class);
+        RunRecoveryScheduler scanner = new RunRecoveryScheduler(execution, recovery, schedule);
 
         scanner.tick();
 

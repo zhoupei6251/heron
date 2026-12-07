@@ -12,12 +12,17 @@ import java.util.Map;
  *
  * <p>完整制片 Agent 未落地前，由 {@link org.dromara.heron.studio.production.NewsProductionDomain}
  * 在创意引擎冻结路径按作品标题与选题自动生成最小契约。
+ *
+ * <p>{@code accountProfile} 是创建 Run 前冻结的账号画像引用（账号、版本、内容哈希）；
+ * 旧制作单 JSON 没有该键时解析与 {@link #hasPendingEvidence} 行为不变。画像红线只作为
+ * 创作限制，不进证据清单，不被当成事实引用。
  */
 public record ProductionBrief(
     String question,
     List<EvidenceItem> evidence,
     List<String> mustExplain,
-    ExpressionHints expressionHints
+    ExpressionHints expressionHints,
+    AccountProfileRef accountProfile
 ) {
 
     public record EvidenceItem(String ref, String status, String note) { }
@@ -31,6 +36,12 @@ public record ProductionBrief(
         public ExpressionHints(String preference, List<String> constraints) {
             this(preference, constraints, null);
         }
+    }
+
+    /** 兼容旧调用：没有冻结账号画像引用。 */
+    public ProductionBrief(String question, List<EvidenceItem> evidence,
+                           List<String> mustExplain, ExpressionHints expressionHints) {
+        this(question, evidence, mustExplain, expressionHints, null);
     }
 
     /** 序列化为冻结 JSON 节点；无有效 question 时返回 null（不写键）。 */
@@ -74,6 +85,19 @@ public record ProductionBrief(
                 hints.put("constraints", List.copyOf(expressionHints.constraints()));
             }
             root.put("expressionHints", hints);
+        }
+        if (accountProfile != null && !accountProfile.isBlank()) {
+            Map<String, Object> ref = new LinkedHashMap<>();
+            if (accountProfile.accountId() != null) {
+                ref.put("accountId", accountProfile.accountId());
+            }
+            if (accountProfile.version() != null) {
+                ref.put("version", accountProfile.version());
+            }
+            if (accountProfile.contentHash() != null) {
+                ref.put("contentHash", accountProfile.contentHash());
+            }
+            root.put("accountProfile", ref);
         }
         return root;
     }

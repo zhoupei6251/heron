@@ -29,6 +29,7 @@ import org.dromara.heron.kernel.observability.RunMetrics;
 import org.dromara.heron.kernel.run.RunNodeSpec;
 import org.dromara.heron.kernel.run.RunPlan;
 import org.dromara.heron.kernel.run.RunPlanRegistry;
+import org.dromara.heron.kernel.run.RunPlanValidator;
 import org.dromara.heron.kernel.run.RunProjectAccessRouter;
 import org.dromara.heron.persistence.mapper.HeronProductionTaskMapper;
 import org.dromara.heron.persistence.mapper.HeronRunEventMapper;
@@ -99,6 +100,15 @@ public class RunTaskServiceImpl implements IRunTaskService {
         if (plan == null) {
             return;
         }
+        planPipelineTask(run, plan);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void planPipelineTask(HeronProductionTask run, RunPlan plan) {
+        if (run == null || run.getId() == null || run.getProjectId() == null || plan == null) {
+            return;
+        }
         // 旧 Run 的单个 run.pipeline 节点由旧执行器整条执行，不能再补阶段节点。
         if (runTasks.byRunNode(run.getId(), PIPELINE_NODE) != null) {
             return;
@@ -114,6 +124,9 @@ public class RunTaskServiceImpl implements IRunTaskService {
                 run.getId(), plan.graphVersion(), run.getGraphVersion());
             return;
         }
+        // 计划自校验先于任何写入：未知上游 / 重复节点键 / 成环直接拒绝，不落节点也不落边。
+        RunPlanValidator.validate(plan);
+
         persistGraphVersion(run, plan.graphVersion());
 
         Map<String, HeronRunTask> existing = new HashMap<>();
@@ -147,7 +160,7 @@ public class RunTaskServiceImpl implements IRunTaskService {
             ids.put(node.nodeKey(), task.getId());
             priority += PRIORITY_STEP;
         }
-        linkDependencies(run.getId(), plan, ids);
+        reconcileDependencies(run.getId(), plan, ids, existing.keySet());
         log.info("Run 执行计划已就绪 runId={} graph={} nodes={}", run.getId(), plan.graphVersion(), plan.nodes().size());
     }
 
@@ -163,20 +176,36 @@ public class RunTaskServiceImpl implements IRunTaskService {
         run.setGraphVersion(graphVersion);
     }
 
-    private void linkDependencies(long runId, RunPlan plan, Map<String, Long> ids) {
-        Set<String> linked = new HashSet<>();
+    /**
+     * 依赖边写入与校验分离：
+     * <ul>
+     *   <li>本次新建节点对应的边在规划事务内写入；</li>
+     *   <li>已存在节点集合按冻结计划逐条校验：计划声明的边必须已在依赖表中，缺失即抛明确错误，
+     *       不再像旧实现那样静默跳过、把下游误判成“无上游”可直接 ready；</li>
+     *   <li>重复调用幂等：已存在的边不重复插入，也不二次报错。</li>
+     * </ul>
+     *
+     * @param existingNodeKeys 本次规划前已存在的节点键集合
+     */
+    private void reconcileDependencies(long runId, RunPlan plan, Map<String, Long> ids,
+                                       Set<String> existingNodeKeys) {
+        Set<String> persisted = new HashSet<>();
         for (HeronTaskDependency edge : dependencies.selectByRun(runId)) {
-            linked.add(edge.getTaskId() + ":" + edge.getDependsOnTaskId());
+            persisted.add(edge.getTaskId() + ":" + edge.getDependsOnTaskId());
         }
         for (RunNodeSpec node : plan.nodes()) {
             Long taskId = ids.get(node.nodeKey());
-            if (taskId == null) {
-                continue;
-            }
-            for (String upstream : node.dependsOn()) {
-                Long dependsOn = ids.get(upstream);
-                if (dependsOn == null || linked.contains(taskId + ":" + dependsOn)) {
+            for (String upstreamKey : node.dependsOn()) {
+                Long dependsOn = ids.get(upstreamKey);
+                String edgeKey = taskId + ":" + dependsOn;
+                if (persisted.contains(edgeKey)) {
                     continue;
+                }
+                boolean downstreamIsNew = !existingNodeKeys.contains(node.nodeKey());
+                if (!downstreamIsNew) {
+                    throw new HeronBusinessException(409, "run_task_dependency_missing",
+                        "冻结计划声明的依赖边缺失 runId=" + runId + " node=" + node.nodeKey()
+                            + " upstream=" + upstreamKey);
                 }
                 HeronTaskDependency edge = new HeronTaskDependency();
                 edge.setId(IdUtil.getSnowflakeNextId());
@@ -185,6 +214,7 @@ public class RunTaskServiceImpl implements IRunTaskService {
                 edge.setDependsOnTaskId(dependsOn);
                 edge.setDependencyType("success");
                 dependencies.insert(edge);
+                persisted.add(edgeKey);
             }
         }
     }
@@ -220,6 +250,13 @@ public class RunTaskServiceImpl implements IRunTaskService {
         if (tasks.isEmpty()) {
             return null;
         }
+        HeronProductionTask run = productions.selectById(runId);
+        // 未冻结图（旧单节点 / 首版无 graph_version 的 Run）保持历史语义：只按依赖表判定。
+        RunPlan plan = run != null && run.getGraphVersion() != null ? plans.plan(run) : null;
+        Map<String, HeronRunTask> byNodeKey = new HashMap<>();
+        for (HeronRunTask task : tasks) {
+            byNodeKey.put(task.getNodeKey(), task);
+        }
         Set<Long> succeeded = new HashSet<>();
         for (HeronRunTask task : tasks) {
             if (RunTaskStatus.succeeded.name().equals(task.getStatus())) {
@@ -232,12 +269,44 @@ public class RunTaskServiceImpl implements IRunTaskService {
             if (!RunTaskStatus.queued.name().equals(status) && !RunTaskStatus.ready.name().equals(status)) {
                 continue;
             }
-            List<Long> upstream = dependsOn.getOrDefault(task.getId(), List.of());
+            List<Long> upstream = plan == null
+                ? dependsOn.getOrDefault(task.getId(), List.of())
+                : requiredUpstream(runId, plan, task, byNodeKey, dependsOn);
             if (succeeded.containsAll(upstream)) {
                 return task;
             }
         }
         return null;
+    }
+
+    /**
+     * 冻结图就绪判定：以计划声明的上游为准。
+     *
+     * <p>fail-closed 依据：计划里声明了上游、但依赖表缺边（或上游任务行缺失）时，不能把该节点
+     * 当成“无上游”直接解锁；这里抛明确数据错误，由恢复流程暴露图不一致，而不是静默误调度。
+     */
+    private List<Long> requiredUpstream(long runId, RunPlan plan, HeronRunTask task,
+                                        Map<String, HeronRunTask> byNodeKey,
+                                        Map<Long, List<Long>> persistedEdges) {
+        RunNodeSpec spec = plan.nodes().stream()
+            .filter(node -> node.nodeKey().equals(task.getNodeKey()))
+            .findFirst().orElse(null);
+        if (spec == null) {
+            // 任务行不在冻结计划内：退回已持久化边判定，不替坏图补依赖。
+            return persistedEdges.getOrDefault(task.getId(), List.of());
+        }
+        Set<Long> persisted = new HashSet<>(persistedEdges.getOrDefault(task.getId(), List.of()));
+        List<Long> required = new ArrayList<>();
+        for (String upstreamKey : spec.dependsOn()) {
+            HeronRunTask upstream = byNodeKey.get(upstreamKey);
+            if (upstream == null || !persisted.contains(upstream.getId())) {
+                throw new HeronBusinessException(409, "run_task_dependency_missing",
+                    "冻结计划声明的依赖边缺失 runId=" + runId + " node=" + task.getNodeKey()
+                        + " upstream=" + upstreamKey);
+            }
+            required.add(upstream.getId());
+        }
+        return required;
     }
 
     @Override

@@ -227,10 +227,12 @@ public class ArticleBundleService {
             .append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">")
             .append("<title>").append(title).append("</title><style>").append(CSS).append("</style></head><body><main class=\"page\">")
             .append("<header class=\"masthead\"><div class=\"kicker\">热点图文 · 发布前预览</div><h1>")
-            .append(title).append("</h1><div class=\"meta\"><span>AI 辅助生成</span><span>资料图</span><span>事实核验完成</span>");
+            .append(title).append("</h1><div class=\"meta\"><span>AI 辅助生成</span><span>资料图</span><span>事实链见质量报告</span>");
         if (!grade.isEmpty()) html.append("<span class=\"badge\">质量 ").append(grade).append(" · ").append(score).append("</span>");
         html.append("</div></header>");
-        if (cover != null) {
+        // 封面和正文首图经常是同一张图；预览页再放一次会形成明显的重复，封面只保留一次。
+        boolean coverRepeated = coverId.equals(firstBodyImageId(article));
+        if (cover != null && !coverRepeated) {
             html.append("<figure class=\"cover\"><img src=\"").append(cover.file()).append("\" alt=\"\">")
                 .append("<figcaption>资料图</figcaption></figure>");
         }
@@ -255,6 +257,14 @@ public class ArticleBundleService {
         }
         results.putIfAbsent(article.path("cover_asset_id").asString(), 0);
         return results;
+    }
+
+    private static String firstBodyImageId(JsonNode article) {
+        for (JsonNode paragraph : article.path("paragraphs")) {
+            JsonNode id = paragraph.path("image").path("asset_id");
+            if (id.isString() && !id.asString().isBlank()) return id.asString();
+        }
+        return "";
     }
 
     /** 导出所需的配图展示要素；正文渲染统一走 ArticleMarkdown，保证导出与导入同源。 */

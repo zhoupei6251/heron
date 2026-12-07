@@ -10,6 +10,8 @@ import org.dromara.heron.domain.vo.ProductionResultVo;
 import org.dromara.heron.kernel.support.ProductionArtifactService;
 import org.dromara.heron.kernel.support.ProductionProcessService;
 import org.dromara.heron.kernel.run.ProductionRecoveryService;
+import org.dromara.heron.kernel.schedule.HeronScheduleProperties;
+import org.dromara.heron.kernel.schedule.HeronScheduleRegistry;
 import org.dromara.heron.studio.production.ProductionRunner;
 import org.dromara.heron.kernel.support.ProductionUsageService;
 import org.dromara.heron.support.HeronMysqlTestSupport;
@@ -74,7 +76,7 @@ class ProductionWorkerTest extends HeronMysqlTestSupport {
         loginAs(ADMIN);
         scheduler = Executors.newSingleThreadScheduledExecutor();
         runner = new ProductionRunner(context, executionService, processes, recoveryService,
-            usageService, artifacts, scheduler);
+            usageService, artifacts, new HeronScheduleRegistry(scheduler, new HeronScheduleProperties()));
     }
 
     @AfterEach

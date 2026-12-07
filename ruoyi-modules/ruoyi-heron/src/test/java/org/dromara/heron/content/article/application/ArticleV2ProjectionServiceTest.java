@@ -102,8 +102,8 @@ class ArticleV2ProjectionServiceTest {
         assertEquals(ArticleRunService.STAGES, stages.getAllValues());
         verify(evidence).record(projectId, versionId, actor, compiled);
         verify(visuals).plan(eq(projectId), eq(versionId), eq(document), any(ArticlePlan.class), eq(compiled.ledger()), eq(actor));
-        verify(reviews).submit(eq(versionId), eq("FACT"), anyString(), eq(false), eq("PASS"), any(), eq(version.getContentSha256()), eq(actor));
-        verify(reviews).submit(eq(versionId), eq("EDITORIAL"), anyString(), eq(false), eq("PASS"), any(), eq(version.getContentSha256()), eq(actor));
+        verify(reviews).submitSystemReview(eq(versionId), eq("FACT"), anyString(), eq("PASS"), any(), eq(version.getContentSha256()), eq(actor));
+        verify(reviews).submitSystemReview(eq(versionId), eq("EDITORIAL"), anyString(), eq("PASS"), any(), eq(version.getContentSha256()), eq(actor));
         verify(projects).attachVersion(projectId, versionId, actor);
         verify(versions).updateById(version);
         assertEquals(projectId, version.getProjectId());
@@ -134,7 +134,7 @@ class ArticleV2ProjectionServiceTest {
 
         projection.project(workId, versionId, "fixture", "短标题", compiled.document(), JSON.createObjectNode(), compiled, false, actor);
 
-        verify(reviews).submit(eq(versionId), eq("EDITORIAL"), anyString(), eq(false), eq("CHANGES_REQUESTED"), any(), anyString(), eq(actor));
+        verify(reviews).submitSystemReview(eq(versionId), eq("EDITORIAL"), anyString(), eq("CHANGES_REQUESTED"), any(), anyString(), eq(actor));
     }
 
     @Test

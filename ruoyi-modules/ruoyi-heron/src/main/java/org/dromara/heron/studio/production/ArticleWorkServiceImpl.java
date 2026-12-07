@@ -144,6 +144,7 @@ public class ArticleWorkServiceImpl implements IArticleWorkService {
         version.setVersionNo(versionNo);
         version.setContentSnapshot(snapshot);
         version.setContentSha256(DigestUtil.sha256Hex(bytes));
+        version.setAuthorIdentity("user:" + actor);
         version.setReviewStatus(PENDING);
         version.setCreateBy(actor);
         version.setUpdateBy(actor);

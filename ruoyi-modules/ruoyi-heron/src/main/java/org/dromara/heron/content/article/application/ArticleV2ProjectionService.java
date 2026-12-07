@@ -66,6 +66,8 @@ public class ArticleV2ProjectionService {
         version.setDocumentArtifactId(documentArtifact.getId());
         var activeVoice = voices.active(accountId);
         version.setVoiceProfileVersion(activeVoice == null ? null : activeVoice.getVersion());
+        version.setAccountProfileVersion(blankToNull(plan.accountProfileVersion()));
+        version.setAccountProfileHash(blankToNull(plan.accountProfileHash()));
         version.setUpdateBy(actor);
         version.setUpdateTime(LocalDateTime.now(ZoneOffset.UTC));
         versions.updateById(version);
@@ -79,14 +81,18 @@ public class ArticleV2ProjectionService {
         }
         evidence.record(project.getId(), versionId, actor, compiled);
         visuals.plan(project.getId(), versionId, document, plan, compiled.ledger(), actor);
-        reviews.submit(versionId, "FACT", "auto:deterministic-v2", false, "PASS",
+        reviews.submitSystemReview(versionId, "FACT", "system:deterministic-v2", "PASS",
             JSON.createObjectNode().put("source", "article-v2").set("gate", compiled.qualitySummary()), version.getContentSha256(), actor);
-        reviews.submit(versionId, "EDITORIAL", "auto:model-editorial", false,
+        reviews.submitSystemReview(versionId, "EDITORIAL", "system:model-editorial",
             editorialPass ? "PASS" : "CHANGES_REQUESTED",
             JSON.createObjectNode().put("source", "article-auto-content").put("editorialPass", editorialPass),
             version.getContentSha256(), actor);
         projects.attachVersion(project.getId(), versionId, actor);
         log.info("图文 V2 投影完成 projectId={} runId={} versionId={}", project.getId(), run.getId(), versionId);
         return project;
+    }
+
+    private static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value.strip();
     }
 }

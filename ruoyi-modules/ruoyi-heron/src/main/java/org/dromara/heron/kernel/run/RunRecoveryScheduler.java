@@ -1,18 +1,15 @@
 package org.dromara.heron.kernel.run;
 
 import jakarta.annotation.PostConstruct;
-import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
 import org.dromara.heron.api.IProductionExecutionService;
 import org.dromara.heron.kernel.observability.RunMetrics;
+import org.dromara.heron.kernel.schedule.HeronScheduleRegistry;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.ScheduledFuture;
-import java.util.concurrent.TimeUnit;
+import java.time.Duration;
 
 /**
  * 唯一的恢复扫描器：过期租约回收与 cancelling 收尾只在这里跑。
@@ -29,39 +26,31 @@ public class RunRecoveryScheduler {
 
     private final IProductionExecutionService execution;
     private final ProductionRecoveryService recovery;
-    private final ScheduledExecutorService scheduler;
+    private final HeronScheduleRegistry schedule;
     private final RunMetrics metrics;
-    private ScheduledFuture<?> future;
 
     /** 兼容单测：不导出指标。 */
     public RunRecoveryScheduler(IProductionExecutionService execution,
                                 ProductionRecoveryService recovery,
-                                @Qualifier("scheduledExecutorService") ScheduledExecutorService scheduler) {
-        this(execution, recovery, scheduler, RunMetrics.noop());
+                                HeronScheduleRegistry schedule) {
+        this(execution, recovery, schedule, RunMetrics.noop());
     }
 
     @Autowired
     public RunRecoveryScheduler(IProductionExecutionService execution,
                                 ProductionRecoveryService recovery,
-                                @Qualifier("scheduledExecutorService") ScheduledExecutorService scheduler,
+                                HeronScheduleRegistry schedule,
                                 RunMetrics metrics) {
         this.execution = execution;
         this.recovery = recovery;
-        this.scheduler = scheduler;
+        this.schedule = schedule;
         this.metrics = metrics;
     }
 
     @PostConstruct
     public void start() {
-        future = scheduler.scheduleWithFixedDelay(this::tick, 0, INTERVAL_SECONDS, TimeUnit.SECONDS);
+        schedule.fixedDelay("run-recovery", Duration.ZERO, Duration.ofSeconds(INTERVAL_SECONDS), this::tick);
         log.info("Heron 恢复扫描已启用（本进程唯一实例，每 {} 秒）", INTERVAL_SECONDS);
-    }
-
-    @PreDestroy
-    public void stop() {
-        if (future != null) {
-            future.cancel(false);
-        }
     }
 
     void tick() {

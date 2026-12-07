@@ -12,13 +12,17 @@ import java.util.List;
  * 编辑意图：为什么写、写给谁、用什么叙事。与 ArticleDocument 的内容结构分离。
  *
  * <p>旧 plan JSON 可通过 {@link #fromLegacy(JsonNode)} 适配；新字段不改变旧发布链。
+ * {@code accountProfileVersion}/{@code accountProfileHash} 是创建本次稿件前冻结的账号画像
+ * 引用；读者、栏目、平台约束随计划一起落盘，画像后续改版不回改已冻结计划。
  */
 public record ArticlePlan(String schemaVersion, String topicSnapshotId, String angleHash,
                           String reader, String readerPromise, String thesis, String counterpoint,
                           String narrativeType, String emotionalCurve, List<String> informationGain,
                           List<TitleCandidate> titleCandidates, List<PlanSection> sections,
                           String voiceProfileVersion, List<String> tabooAngles, String endingStrategy,
-                          String category, int viralPotential, String skeleton, String hookFact) {
+                          String category, int viralPotential, String skeleton, String hookFact,
+                          String audience, List<String> topics, List<String> platforms,
+                          String accountProfileVersion, String accountProfileHash) {
 
     public static final String SCHEMA = "heron-article-plan/2";
     private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -39,6 +43,11 @@ public record ArticlePlan(String schemaVersion, String topicSnapshotId, String a
         category = text(category);
         skeleton = text(skeleton);
         hookFact = text(hookFact);
+        audience = text(audience);
+        topics = topics == null ? List.of() : List.copyOf(topics);
+        platforms = platforms == null ? List.of() : List.copyOf(platforms);
+        accountProfileVersion = text(accountProfileVersion);
+        accountProfileHash = text(accountProfileHash);
     }
 
     public record TitleCandidate(String titleId, String type, String text, List<String> claimIds,
@@ -66,7 +75,7 @@ public record ArticlePlan(String schemaVersion, String topicSnapshotId, String a
     public static ArticlePlan fromLegacy(JsonNode plan) {
         if (plan == null || !plan.isObject()) {
             return new ArticlePlan(SCHEMA, "", "", "", "", "", "", "", "", List.of(), List.of(),
-                List.of(), "", List.of(), "", "", 0, "", "");
+                List.of(), "", List.of(), "", "", 0, "", "", "", List.of(), List.of(), "", "");
         }
         List<TitleCandidate> titles = new ArrayList<>();
         JsonNode titleNodes = plan.path("title_candidates");
@@ -95,7 +104,11 @@ public record ArticlePlan(String schemaVersion, String topicSnapshotId, String a
             plan.path("voice_profile_version").asString(""), List.of(),
             plan.path("ending_question").asString(""), plan.path("category").asString(""),
             plan.path("viral_potential").asInt(0), plan.path("skeleton").asString(""),
-            plan.path("hook_fact").asString(""));
+            plan.path("hook_fact").asString(""),
+            plan.path("audience").asString(""),
+            stringList(plan, "topics"), stringList(plan, "platforms"),
+            firstText(plan, "accountProfileVersion", "account_profile_version"),
+            firstText(plan, "accountProfileHash", "account_profile_hash"));
     }
 
     public ObjectNode toJson() {
@@ -135,7 +148,36 @@ public record ArticlePlan(String schemaVersion, String topicSnapshotId, String a
         root.put("viralPotential", viralPotential);
         root.put("skeleton", skeleton);
         root.put("hookFact", hookFact);
+        root.put("audience", audience);
+        ArrayNode topicNodes = root.putArray("topics");
+        topics.forEach(topicNodes::add);
+        ArrayNode platformNodes = root.putArray("platforms");
+        platforms.forEach(platformNodes::add);
+        root.put("accountProfileVersion", accountProfileVersion);
+        root.put("accountProfileHash", accountProfileHash);
         return root;
+    }
+
+    private static List<String> stringList(JsonNode plan, String key) {
+        List<String> values = new ArrayList<>();
+        JsonNode node = plan.path(key);
+        if (node.isArray()) {
+            node.forEach(item -> {
+                String text = item == null ? "" : item.asString("");
+                if (!text.isBlank()) {
+                    values.add(text.strip());
+                }
+            });
+        }
+        return values;
+    }
+
+    private static String firstText(JsonNode plan, String camelKey, String snakeKey) {
+        String camel = plan.path(camelKey).asString("");
+        if (!camel.isBlank()) {
+            return camel;
+        }
+        return plan.path(snakeKey).asString("");
     }
 
     private static String text(String value) {

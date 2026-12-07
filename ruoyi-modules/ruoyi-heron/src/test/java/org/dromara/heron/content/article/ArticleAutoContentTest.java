@@ -1,9 +1,12 @@
 package org.dromara.heron.content.article;
 
 import org.dromara.heron.api.contract.NewsArticleBody;
+import org.dromara.heron.content.profile.AccountProfileService;
+import org.dromara.heron.domain.AccountProfileSnapshot;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.kernel.support.OpenAiModelClient;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -31,12 +34,14 @@ class ArticleAutoContentTest {
         "原文没有要求用户重装程序，也没有要求删除本机记录来触发同步。");
     private static final String SOURCE = String.join(" ", QUOTES);
     private static final List<String> PARAGRAPHS = List.of(
-        QUOTES.get(0) + "对普通用户来说，最直接的判断标准不是版本号，而是设置页有没有出现入口。设置页是唯一需要看的地方，别在论坛里找版本号对照。",
-        QUOTES.get(1) + "分批开放意味着同一时间、同一版本的用户，看到的状态也可能不同。先看设置页，再确认自己是否在首批范围。同一批次里，桌面端和平板端的显示也可能不同步。",
-        QUOTES.get(2) + "如果你经常在飞机上改资料，这个顺序很重要。断网时不必停下来等同步。先本机后合并，也意味着断网期间的修改不会立刻出现在另一台设备上。这也是为什么断网时先保存，等联网后再看另一台设备。",
-        QUOTES.get(3) + "平板端多一步手动开关，少一步检查就可能以为功能坏了。别把两个状态混在一起。桌面端是分批开放，平板端是手动开关，两条路径的检查点不一样。如果平板端没有开关，先确认功能是否已经推到这台设备。",
-        QUOTES.get(4) + "关闭同步和删除本机资料是两件事，原文没有要求用删除来解决问题。如果只是暂时不用同步，关闭开关即可，不必动本机已经保存的内容。关闭之后，本机已经保存的修改仍然在，不会因为关闭同步被清空。",
-        QUOTES.get(5) + " " + QUOTES.get(6) + "把开关状态、联网情况和本机修改分开看，更容易判断问题出在哪一步。如果设置页一直没有状态，先按原文建议保持原样，等下一批开放。下一批什么时候来，原文没有给日期；能确认的只有设置页状态。这一步不需要新账号，也不需要改系统设置。" + ENDING);
+        QUOTES.get(0) + "对普通用户来说，判断标准很直接：打开设置页，看有没有桌面同步入口。入口出现，说明这一批已经轮到当前账号；没有出现，先不要用版本号猜。先看设置页，再确认自己是否在首批范围，别在论坛里找版本号。",
+        QUOTES.get(1) + "先打开设置页核对状态，再判断自己是否在首批范围。同一批次里，桌面端和平板端的显示也可能不同步。如果设置页一直没有状态，先按官方建议保持原有使用习惯，等下一批开放。这一步不需要新账号，也不需要改系统设置。分批开放只是覆盖顺序不同，并不等于功能出了故障。设置页状态比版本号更直接，先看这里即可。",
+        QUOTES.get(2) + "如果你经常在飞机上改资料，这个顺序很重要。断网时不必停下来等同步，先保存本机修改，等联网后再看另一台设备。先本机后合并，也意味着断网期间的修改不会立刻出现在另一台设备上。这也是为什么断网时先保存，等联网后再检查另一台设备。把联网状态和本机修改分开看，更容易判断问题出在哪一步。联网后再对照另一台设备，顺序不会乱。",
+        QUOTES.get(3) + "平板端多一步手动开关，少一步检查就可能以为功能坏了。别把两个状态混在一起：桌面端是分批开放，平板端是手动开关。如果平板端没有开关，先确认功能是否已经推到这台设备。两条路径的检查点不一样，先看开关，再看联网状态。设置页里能看到开关，才说明这台设备已经拿到入口。",
+        QUOTES.get(4) + "关闭同步和删除本机资料是两件事，官方没有要求用删除来解决问题。如果只是暂时不用同步，关闭开关即可，不必动本机已经保存的内容。关闭之后，本机已经保存的修改仍然在，不会因为关闭同步被清空。清理资料前先确认自己要做的是停止同步，还是删除文件。",
+        QUOTES.get(5) + " " + QUOTES.get(6) + "把开关状态、联网情况和本机修改分开看，更容易判断问题出在哪一步。如果设置页一直没有状态，先保持原有使用习惯，等下一批开放。公开说明没有承诺固定的到账时间，也没有公布后续地区名单。",
+        "已经看到入口的用户，可以先在一台设备上打开同步，确认另一台设备能看到同一条修改。没有看到入口的用户，不必反复检查，等下一次设置页更新即可。账号登录状态和客户端版本都会影响入口显示。如果身边有人已经看到入口，不必借用对方账号，自己的账号状态只能在自己的设置页里确认。先确认登录的是常用账号，再检查设置页有没有新的入口。检查时不要连续点击开关，等页面刷新完成再判断。",
+        QUOTES.get(7) + " " + QUOTES.get(8) + " 公开说明没有要求用户重装程序，也没有要求删除本机记录来触发同步。没有看到选项时，先确认登录的是常用账号，再等设置页更新。如果两台设备显示的状态不同，先等同步完成，再重新打开设置页确认。同步过程中不要强制关闭客户端，等状态变为已完成再操作。你手里的设备，设置页里出现同步状态了吗？");
     private static final String TITLE = "12月8日起桌面同步开放，首批用户怎么判断";
 
     private final OpenAiModelClient llm = mock(OpenAiModelClient.class);
@@ -56,7 +61,7 @@ class ArticleAutoContentTest {
     void planDraftAndReviewProduceAQualityCheckedArticle() {
         stub(plan(), draft(), review());
         var result = generate();
-        assertEquals(6, result.article().path("paragraphs").size());
+        assertEquals(8, result.article().path("paragraphs").size());
         assertFalse(result.article().path("paragraphs").path(1).has("image"));
         assertEquals("21", result.picks().get("1").id());
         assertEquals(3, result.picks().values().stream().distinct().count());
@@ -133,10 +138,73 @@ class ArticleAutoContentTest {
             .thenReturn(plan().toString(), draft().toString(), bad.toString(), draft().toString(), review().toString());
         stubImages();
         var result = generate();
-        assertEquals(6, result.article().path("paragraphs").size());
+        assertEquals(8, result.article().path("paragraphs").size());
         assertTrue(result.qualityReport().path("scores").path("pass").asBoolean());
         verify(llm, times(5)).chatWithoutUsage(anyString(), anyString(), eq(ArticleAutoContent.MODEL));
         verify(llm).chatWithoutUsage(contains("定向修复"), contains("开头不够具体"), eq(ArticleAutoContent.MODEL));
+    }
+
+    @Test
+    void frozenProfileSharedAcrossPlanDraftAndRepairStages() throws Exception {
+        AccountProfileService profiles = mock(AccountProfileService.class);
+        when(profiles.resolveActive("fixture")).thenReturn(frozenProfile());
+        injectProfileService(profiles);
+
+        var bad = review();
+        var quality = (ObjectNode) bad.path("quality");
+        quality.put("hook", 2);
+        quality.putArray("must_fix").add("开头不够具体，换成原文里的数字或反差");
+        when(llm.modelName()).thenReturn(ArticleAutoContent.MODEL);
+        when(llm.chatWithoutUsage(anyString(), anyString(), eq(ArticleAutoContent.MODEL)))
+            .thenReturn(plan().toString(), draft().toString(), bad.toString(), draft().toString(), review().toString());
+        stubImages();
+
+        var result = content.generate("同步功能开始开放", body(true), "article", "pexels", "fixture");
+
+        // 一次 Run 只解析一次画像；策划、初稿、修复三个阶段拿到同一冻结版本，审稿系统不带画像块。
+        verify(profiles, times(1)).resolveActive("fixture");
+        ArgumentCaptor<String> systems = ArgumentCaptor.forClass(String.class);
+        verify(llm, times(5)).chatWithoutUsage(systems.capture(), anyString(), eq(ArticleAutoContent.MODEL));
+        assertTrue(systems.getAllValues().get(0).contains("v3"));
+        assertTrue(systems.getAllValues().get(1).contains("v3"));
+        assertTrue(systems.getAllValues().get(3).contains("v3"));
+        assertFalse(systems.getAllValues().get(2).contains("v3"));
+
+        assertEquals("v3", result.qualityReport().path("account_profile_version").asString());
+        assertEquals("hash-x", result.qualityReport().path("account_profile_hash").asString());
+        var planNode = result.qualityReport().path("brief");
+        assertEquals("v3", planNode.path("account_profile_version").asString());
+        assertEquals("hash-x", planNode.path("account_profile_hash").asString());
+        assertEquals("桌面办公读者", planNode.path("audience").asString());
+        assertTrue(planNode.path("platforms").toString().contains("toutiao"));
+        assertTrue(planNode.path("topics").toString().contains("效率工具"));
+    }
+
+    @Test
+    void missingProfileKeepsLegacyOutputWithoutProfileKeys() {
+        when(llm.modelName()).thenReturn(ArticleAutoContent.MODEL);
+        when(llm.chatWithoutUsage(anyString(), anyString(), eq(ArticleAutoContent.MODEL)))
+            .thenReturn(plan().toString(), draft().toString(), review().toString());
+        stubImages();
+
+        var result = content.generate("同步功能开始开放", body(true), "article", "pexels", "fixture");
+
+        assertFalse(result.qualityReport().has("account_profile_version"));
+        assertFalse(result.qualityReport().has("account_profile_hash"));
+        assertFalse(result.qualityReport().path("brief").has("account_profile_version"));
+    }
+
+    private AccountProfileSnapshot frozenProfile() {
+        return new AccountProfileSnapshot("fixture", "v3", "ACTIVE",
+            List.of("toutiao"), "桌面办公读者", List.of("效率工具"),
+            "克制、具体", List.of("不编造用户经历"), "扁平信息图", List.of("数字开场"),
+            List.of("空泛抒情"), "hash-x", null, null);
+    }
+
+    private void injectProfileService(AccountProfileService profiles) throws Exception {
+        var field = ArticleAutoContent.class.getDeclaredField("accountProfiles");
+        field.setAccessible(true);
+        field.set(content, profiles);
     }
 
     private ArticleAutoContent.Result generate() {
@@ -177,10 +245,10 @@ class ArticleAutoContentTest {
         var titles = plan.putArray("title_candidates");
         titles.addObject().put("formula", "数字清单").put("text", TITLE).put("evidence_quote", QUOTES.get(0));
         titles.addObject().put("formula", "疑问悬念").put("text", "桌面同步开始开放，为什么平板端还要手动开").put("evidence_quote", QUOTES.get(3));
-        titles.addObject().put("formula", "实用指南").put("text", "离线改完再联网：桌面同步的正确顺序").put("evidence_quote", QUOTES.get(2));
+        titles.addObject().put("formula", "实用指南").put("text", "离线改完再联网：桌面同步的正确操作顺序").put("evidence_quote", QUOTES.get(2));
         titles.addObject().put("formula", "反转结论").put("text", "不是所有账号都能用：桌面同步的三个状态").put("evidence_quote", QUOTES.get(1));
         titles.addObject().put("formula", "对比站队").put("text", "桌面同步和平板同步，差的不是一个开关").put("evidence_quote", QUOTES.get(3));
-        titles.addObject().put("formula", "情绪共鸣").put("text", "等不到桌面同步入口的人，先别急着重装").put("evidence_quote", QUOTES.get(5));
+        titles.addObject().put("formula", "情绪共鸣").put("text", "等不到桌面同步入口的人，先别急着重装程序").put("evidence_quote", QUOTES.get(5));
         var intents = plan.putArray("image_intents");
         intents.addObject().put("section", 1).put("role", "scene").put("query", "desktop app").put("caption_hint", "资料图：桌面程序界面");
         intents.addObject().put("section", 3).put("role", "contrast").put("query", "tablet settings").put("caption_hint", "资料图：平板设置页面");
@@ -205,7 +273,9 @@ class ArticleAutoContentTest {
         var response = JSON.createObjectNode().put("pass", true).put("title_quote", QUOTES.get(0)).put("cover_paragraph", 1);
         var quotes = response.putArray("paragraph_quotes");
         for (int i = 0; i < PARAGRAPHS.size(); i++) {
-            quotes.add(i == PARAGRAPHS.size() - 1 ? QUOTES.get(5) + " " + QUOTES.get(6) : QUOTES.get(i));
+            quotes.add(i == PARAGRAPHS.size() - 1
+                ? QUOTES.get(7) + " " + QUOTES.get(8)
+                : QUOTES.get(i));
         }
         var chosen = response.putArray("images");
         chosen.addObject().put("paragraph", 1).put("option", 2).put("caption", "资料图：桌面程序界面");

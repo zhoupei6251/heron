@@ -261,7 +261,7 @@ class ArticleWorkServiceTest {
         ObjectNode article = JSON.createObjectNode().put("title", "热点解析").put("cover_asset_id", "1");
         var paragraphs = article.putArray("paragraphs");
         for (int i = 1; i <= 3; i++) {
-            paragraphs.addObject().put("text", "文".repeat(300)).putObject("image")
+            paragraphs.addObject().put("text", "文".repeat(470)).putObject("image")
                 .put("asset_id", Integer.toString(i)).put("caption", "资料图");
         }
         return article;

@@ -65,8 +65,8 @@ public class ArticleStudioController {
     public R<HeronArticleReview> review(@PathVariable long versionId, @RequestBody ReviewRequest request) {
         long actor = access.requireActor();
         requireProject(versions.get(versionId), actor);
-        return R.ok(reviews.submit(versionId, request.reviewType(), request.reviewerIdentity(),
-            request.independent(), request.decision(), request.issues(), request.contentSha256(), actor));
+        return R.ok(reviews.submitHumanReview(versionId, request.reviewType(),
+            request.decision(), request.issues(), request.contentSha256(), actor));
     }
 
     @GetMapping("/versions/{versionId}/reviews")
@@ -119,8 +119,7 @@ public class ArticleStudioController {
     public record RevisionRequest(JsonNode article, String reason) {
     }
 
-    public record ReviewRequest(String reviewType, String reviewerIdentity, boolean independent,
-                                String decision, JsonNode issues, String contentSha256) {
+    public record ReviewRequest(String reviewType, String decision, JsonNode issues, String contentSha256) {
     }
 
     public record VoiceRequest(String accountId, String version, JsonNode rules,

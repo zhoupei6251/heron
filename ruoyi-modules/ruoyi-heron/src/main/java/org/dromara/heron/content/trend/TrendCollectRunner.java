@@ -3,13 +3,13 @@ package org.dromara.heron.content.trend;
 import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
 import org.dromara.heron.config.properties.HeronNewsProperties;
+import org.dromara.heron.kernel.schedule.HeronScheduleRegistry;
 import org.springframework.scheduling.support.CronExpression;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.TimeUnit;
 
 /**
  * 抖音热点采集的定时入口：配置里有几条 cron 就注册几个。
@@ -24,15 +24,15 @@ public class TrendCollectRunner {
 
     private final TrendCollectService collect;
     private final HeronNewsProperties news;
-    private final ScheduledExecutorService scheduler;
+    private final HeronScheduleRegistry schedule;
     private final Map<String, CronExpression> crons = new LinkedHashMap<>();
     private final Map<String, LocalDateTime> next = new LinkedHashMap<>();
 
     public TrendCollectRunner(TrendCollectService collect, HeronNewsProperties news,
-                              ScheduledExecutorService scheduler) {
+                              HeronScheduleRegistry schedule) {
         this.collect = collect;
         this.news = news;
-        this.scheduler = scheduler;
+        this.schedule = schedule;
     }
 
     /** 解析并注册配置里的采集 cron 槽位；没有有效槽位时只记日志，等接口手动触发。 */
@@ -57,7 +57,7 @@ public class TrendCollectRunner {
             log.info("抖音热点采集已启用但没有配置槽位：只能由接口手动触发");
             return;
         }
-        scheduler.scheduleWithFixedDelay(this::tick, POLL_SECONDS, POLL_SECONDS, TimeUnit.SECONDS);
+        schedule.fixedDelay("trend-collect", Duration.ofSeconds(POLL_SECONDS), this::tick);
         log.info("抖音热点采集调度已启用：{} 个槽位", crons.size());
     }
 

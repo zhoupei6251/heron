@@ -13,10 +13,10 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 @ConfigurationProperties(prefix = "heron.article.toutiao.v2")
 public class ArticleV2Properties {
 
-    private int minBodyChars = 800;
-    private int maxBodyChars = 1500;
-    private int minTitleChars = 12;
-    private int maxTitleChars = 32;
+    private int minBodyChars = 1300;
+    private int maxBodyChars = 2200;
+    private int minTitleChars = 18;
+    private int maxTitleChars = 30;
     private int minSourceChars = 350;
     /** 只控制模型输入窗口；证据快照始终使用完整正文。 */
     private int maxModelSourceChars = 14000;

@@ -21,6 +21,8 @@ public class HeronArticleVersion extends BaseEntity {
     /** 精确保留计算内容指纹时使用的 JSON 文本。 */
     private String contentSnapshot;
     private String contentSha256;
+    /** 服务端冻结的作者身份：model:<实际请求模型> 或 user:<用户ID>。 */
+    private String authorIdentity;
     /** pending / sandbox_approved / sandbox_rejected；不是发布准入状态。 */
     private String reviewStatus;
     private String reviewSha256;
@@ -33,4 +35,8 @@ public class HeronArticleVersion extends BaseEntity {
     private Long documentArtifactId;
     private Long previousVersionId;
     private String voiceProfileVersion;
+    /** 创建本次版本前冻结的账号画像版本；旧版本为空。 */
+    private String accountProfileVersion;
+    /** 冻结的账号画像内容哈希；旧版本为空。 */
+    private String accountProfileHash;
 }

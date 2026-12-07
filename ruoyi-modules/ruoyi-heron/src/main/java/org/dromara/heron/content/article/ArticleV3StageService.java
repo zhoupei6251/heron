@@ -165,6 +165,7 @@ public class ArticleV3StageService {
             .put("semanticFactPass", semantic.factPass())
             .put("semanticEditorialPass", semantic.editorialPass())
             .put("contentSha256", DigestUtil.sha256Hex(snapshot.getBytes(StandardCharsets.UTF_8)))
+            .put("authorIdentity", draft.authorIdentity())
             .put("reviewQuote", draft.reviewQuote())
             .put("gatePass", draft.v2().pass());
         ObjectNode picks = out.putObject("picks");
@@ -190,6 +191,7 @@ public class ArticleV3StageService {
 
         JsonNode article = readArtifactJson(input.path("documentArtifactId").asLong(0), "成稿");
         JsonNode plan = readArtifactJson(input.path("planArtifactId").asLong(0), "策划");
+        ArticlePlan planSnapshot = ArticlePlan.fromLegacy(plan);
         JsonNode quality = readArtifactJson(input.path("qualityArtifactId").asLong(0), "质量报告");
         JsonNode snapshotJson = readArtifactJson(input.path("snapshotArtifactId").asLong(0), "证据快照");
         JsonNode auditJson = readArtifactJson(input.path("auditArtifactId").asLong(0), "V2 审计");
@@ -216,6 +218,10 @@ public class ArticleV3StageService {
             work.setUpdateTime(LocalDateTime.now(ZoneOffset.UTC));
             works.insert(work);
         }
+        String authorIdentity = text(input, "authorIdentity");
+        if (authorIdentity.isBlank()) {
+            throw new HeronBusinessException(409, "article_v3_author_missing", "缺少生成阶段的作者身份");
+        }
         HeronArticleVersion version = versions.selectById(versionId);
         if (version == null) {
             version = new HeronArticleVersion();
@@ -224,21 +230,29 @@ public class ArticleV3StageService {
             version.setVersionNo(nextVersionNo(projectId));
             version.setContentSnapshot(article.toString());
             version.setContentSha256(input.path("contentSha256").asString());
+            version.setAuthorIdentity(authorIdentity);
             version.setReviewStatus("pending");
             version.setProjectId(projectId);
             version.setPlanArtifactId(input.path("planArtifactId").asLong());
             version.setDocumentArtifactId(input.path("documentArtifactId").asLong());
+            version.setAccountProfileVersion(blankToNull(planSnapshot.accountProfileVersion()));
+            version.setAccountProfileHash(blankToNull(planSnapshot.accountProfileHash()));
             version.setCreateBy(actor);
             version.setUpdateBy(actor);
             version.setCreateTime(LocalDateTime.now(ZoneOffset.UTC));
             version.setUpdateTime(LocalDateTime.now(ZoneOffset.UTC));
             versions.insert(version);
+        } else if (version.getAuthorIdentity() == null || version.getAuthorIdentity().isBlank()) {
+            version.setAuthorIdentity(authorIdentity);
+            versions.updateById(version);
+        } else if (!authorIdentity.equals(version.getAuthorIdentity())) {
+            throw new HeronBusinessException(409, "article_v3_author_changed", "冻结版本作者身份不一致");
         }
 
         evidence.record(projectId, versionId, actor, compiled);
         // 版本、证据、审计与质量决策必须同事务：没有 audit 行的版本只能停在 NEEDS_REVIEW。
         audits.record(workId, versionId, actor, compiled);
-        visuals.plan(projectId, versionId, document, ArticlePlan.fromLegacy(plan), compiled.ledger(), actor);
+        visuals.plan(projectId, versionId, document, planSnapshot, compiled.ledger(), actor);
         boolean semanticAvailable = semantic.path("available").asBoolean(false);
         boolean factPass = compiled.pass() && semanticAvailable
             && semantic.path("contradicted").asInt(1) == 0 && semantic.path("insufficient").asInt(1) == 0;
@@ -247,15 +261,15 @@ public class ArticleV3StageService {
         ObjectNode factIssues = JSON.createObjectNode().put("gate", compiled.gate().summary())
             .put("semanticAvailable", semanticAvailable);
         factIssues.set("semantic", semantic);
-        reviews.submit(versionId, "FACT", semanticAvailable
-                ? "review:" + semantic.path("model").asString("independent") : "auto:deterministic-v3",
-            semanticAvailable, factPass ? "PASS" : semanticAvailable ? "REJECT" : "UNCALIBRATED",
+        reviews.submitModelReview(versionId, "FACT",
+            semanticAvailable ? semantic.path("model").asString("") : null,
+            factPass ? "PASS" : semanticAvailable ? "REJECT" : "UNCALIBRATED",
             factIssues, version.getContentSha256(), actor);
         ObjectNode editorialIssues = JSON.createObjectNode().put("quality", quality.path("summary").asString(""));
         editorialIssues.set("semanticEditorialIssues", semantic.path("editorialIssues"));
-        reviews.submit(versionId, "EDITORIAL", semanticAvailable
-                ? "review:" + semantic.path("model").asString("independent") : "auto:model-editorial-v3",
-            semanticAvailable, editorialPass ? "PASS" : semanticAvailable ? "CHANGES_REQUESTED" : "UNCALIBRATED",
+        reviews.submitModelReview(versionId, "EDITORIAL",
+            semanticAvailable ? semantic.path("model").asString("") : null,
+            editorialPass ? "PASS" : semanticAvailable ? "CHANGES_REQUESTED" : "UNCALIBRATED",
             editorialIssues, version.getContentSha256(), actor);
         ArticleReviewService.QualityDecision decision = reviews.decision(versionId);
 
@@ -355,5 +369,9 @@ public class ArticleV3StageService {
 
     private static String text(JsonNode input, String field) {
         return Objects.toString(input.path(field).asString(""), "").strip();
+    }
+
+    private static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value.strip();
     }
 }

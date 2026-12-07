@@ -5,13 +5,13 @@ import lombok.extern.slf4j.Slf4j;
 import org.dromara.heron.config.properties.HeronVibeProperties;
 import org.dromara.heron.distribution.publish.PublishScheduler;
 import org.dromara.heron.domain.HeronAutoSlot;
+import org.dromara.heron.kernel.schedule.HeronScheduleRegistry;
 import org.springframework.scheduling.support.CronExpression;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.TimeUnit;
 
 /**
  * 自动产出与发布调度：配置里有几条 cron 就注册几个槽位，每条触发一次「最多产出/发布一条」。
@@ -33,18 +33,18 @@ public class NewsAutoRunner {
     private final NewsAutoService auto;
     private final HeronVibeProperties vibe;
     private final PublishScheduler publisher;
-    private final ScheduledExecutorService scheduler;
+    private final HeronScheduleRegistry schedule;
     private final Map<String, CronExpression> crons = new LinkedHashMap<>();
     private final Map<String, LocalDateTime> next = new LinkedHashMap<>();
     private final Map<String, CronExpression> publishCrons = new LinkedHashMap<>();
     private final Map<String, LocalDateTime> publishNext = new LinkedHashMap<>();
 
     public NewsAutoRunner(NewsAutoService auto, HeronVibeProperties vibe, PublishScheduler publisher,
-                         ScheduledExecutorService scheduler) {
+                         HeronScheduleRegistry schedule) {
         this.auto = auto;
         this.vibe = vibe;
         this.publisher = publisher;
-        this.scheduler = scheduler;
+        this.schedule = schedule;
     }
 
     @PostConstruct
@@ -63,12 +63,12 @@ public class NewsAutoRunner {
             }
         }
         if (!crons.isEmpty()) {
-            scheduler.scheduleWithFixedDelay(this::tickSlots, POLL_SECONDS, POLL_SECONDS, TimeUnit.SECONDS);
+            schedule.fixedDelay("vibe-auto-slot", Duration.ofSeconds(POLL_SECONDS), this::tickSlots);
             log.info("Heron 自动产出调度已启用：{} 个槽位（产出后自动发布：{}）",
                 crons.size(), vibe.getAuto().isPublishAfterProduce() ? "是" : "否");
         }
         if (!publishCrons.isEmpty()) {
-            scheduler.scheduleWithFixedDelay(this::tickPublishSlots, POLL_SECONDS, POLL_SECONDS, TimeUnit.SECONDS);
+            schedule.fixedDelay("vibe-publish-slot", Duration.ofSeconds(POLL_SECONDS), this::tickPublishSlots);
             log.info("Heron 发布调度已启用：{} 个时段（每日最多发布 {} 条）", publishCrons.size(), publishCrons.size());
         }
     }

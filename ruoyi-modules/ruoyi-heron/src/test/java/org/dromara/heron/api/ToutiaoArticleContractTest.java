@@ -32,20 +32,20 @@ class ToutiaoArticleContractTest {
 
     @Test
     void excludesCaptionsAndLeadingSpacesFromBodyLength() {
-        ObjectNode article = article(199, 3);
+        ObjectNode article = article(185, 3);
         ObjectNode first = paragraph(article, 0);
         first.put("text", " ".repeat(200) + first.path("text").asString());
         ((ObjectNode) first.path("image")).put("caption", "图".repeat(10));
-        rejects(article, "paragraphs", "800");
-        assertEquals(List.of(), ToutiaoArticleContract.violations(article(375, 3)));
-        rejects(article(376, 3), "paragraphs", "1500");
+        rejects(article, "paragraphs", "1300");
+        assertEquals(List.of(), ToutiaoArticleContract.violations(article(200, 3)));
+        rejects(article(315, 3), "paragraphs", "2200");
     }
 
     @Test
     void checksBodyImageCountIndependentlyOfCover() {
-        rejects(article(200, 2), "paragraphs", "3–6");
-        rejects(article(200, 7), "paragraphs", "3–6");
-        assertEquals(List.of(), ToutiaoArticleContract.violations(article(200, 6)));
+        rejects(article(200, 2), "paragraphs", "3–4");
+        rejects(article(200, 5), "paragraphs", "3–4");
+        assertEquals(List.of(), ToutiaoArticleContract.violations(article(200, 4)));
     }
 
     @Test
@@ -72,7 +72,7 @@ class ToutiaoArticleContractTest {
         ObjectNode article = article(200, 3).put("original", true);
         paragraphs(article).add("正文");
         rejects(article, "original", "未知");
-        rejects(article, "paragraphs[4]", "对象");
+        rejects(article, "paragraphs[7]", "对象");
     }
 
     @Test
@@ -92,7 +92,7 @@ class ToutiaoArticleContractTest {
     private static ObjectNode article(int paragraphLength, int imageCount) {
         ObjectNode article = JSON.createObjectNode().put("title", "真正的新闻看点").put("cover_asset_id", "9007199254740993");
         ArrayNode paragraphs = article.putArray("paragraphs");
-        for (int i = 0; i < Math.max(4, imageCount); i++) {
+        for (int i = 0; i < Math.max(7, imageCount); i++) {
             ObjectNode paragraph = paragraphs.addObject().put("text", "文".repeat(paragraphLength));
             if (i < imageCount) {
                 paragraph.putObject("image").put("asset_id", Long.toString(9007199254740993L + i)).put("caption", "示意图");

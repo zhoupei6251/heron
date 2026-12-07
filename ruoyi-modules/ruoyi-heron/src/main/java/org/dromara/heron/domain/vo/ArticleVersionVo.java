@@ -17,6 +17,7 @@ public class ArticleVersionVo implements Serializable {
     /** 原样返回供审稿的 JSON 文本，版本列表不加载正文。 */
     private String contentSnapshot;
     private String contentSha256;
+    private String authorIdentity;
     private String reviewStatus;
     private String reviewSha256;
     private Long reviewBy;

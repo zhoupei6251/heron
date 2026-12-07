@@ -24,7 +24,7 @@ class PublishReconcilerTest {
         attempt.setStatus("submitted");
         when(mapper.staleActive(any())).thenReturn(List.of(attempt));
 
-        PublishReconciler reconciler = new PublishReconciler(mapper, 24);
+        PublishReconciler reconciler = new PublishReconciler(mapper, null, 24);
         LocalDateTime before = LocalDateTime.now().minusHours(24);
         assertEquals(1, reconciler.scan());
 
@@ -39,6 +39,6 @@ class PublishReconcilerTest {
     void emptyScanReturnsZero() {
         HeronNewsPublishAttemptMapper mapper = mock(HeronNewsPublishAttemptMapper.class);
         when(mapper.staleActive(any())).thenReturn(List.of());
-        assertEquals(0, new PublishReconciler(mapper, 24).scan());
+        assertEquals(0, new PublishReconciler(mapper, null, 24).scan());
     }
 }

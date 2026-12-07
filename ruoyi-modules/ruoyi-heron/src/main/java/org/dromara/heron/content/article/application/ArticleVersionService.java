@@ -73,6 +73,7 @@ public class ArticleVersionService {
         version.setVersionNo(versionNo);
         version.setContentSnapshot(snapshot);
         version.setContentSha256(DigestUtil.sha256Hex(bytes));
+        version.setAuthorIdentity("user:" + actor);
         version.setReviewStatus("pending");
         version.setProjectId(base.getProjectId());
         version.setPlanArtifactId(base.getPlanArtifactId());

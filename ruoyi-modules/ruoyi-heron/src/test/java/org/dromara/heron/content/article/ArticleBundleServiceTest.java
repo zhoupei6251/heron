@@ -135,7 +135,7 @@ class ArticleBundleServiceTest {
     private static ObjectNode article() {
         var draft = JSON.createObjectNode().put("title", "热点图解").put("cover_asset_id", "1");
         var paragraphs = draft.putArray("paragraphs");
-        for (int i = 1; i <= 3; i++) paragraphs.addObject().put("text", "文".repeat(290) + "<script>")
+        for (int i = 1; i <= 3; i++) paragraphs.addObject().put("text", "文".repeat(470) + "<script>")
             .putObject("image").put("asset_id", Integer.toString(i)).put("caption", "图注");
         return draft;
     }
