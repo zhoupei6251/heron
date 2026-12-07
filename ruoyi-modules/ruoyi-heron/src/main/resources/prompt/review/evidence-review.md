@@ -64,6 +64,8 @@
 - `unverifiable`：片段提到了相关的事，但不足以确认核心断言（数字、程度、因果、时态任一不确定）
 - `unsupported`：片段里完全没有对应内容，核心断言没有依据
 
+`coreFacts` 只评**标题与各段主信息**。如果主信息有据，只是个别句子的推测被写成确定、程度被夸大，仍判 `supported`，用 `MAJOR` 记录那一条；不要把整条稿判成 `unverifiable`。只有主信息本身核不住时，才用 `unverifiable` 或 `unsupported`。
+
 约束：
 
 - `unverifiable` 必须至少给出一条 `MAJOR`

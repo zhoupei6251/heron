@@ -4,13 +4,16 @@ import cn.hutool.core.util.IdUtil;
 import cn.hutool.crypto.digest.DigestUtil;
 import lombok.RequiredArgsConstructor;
 import org.dromara.common.mybatis.core.query.QueryBuilder;
+import org.dromara.heron.config.properties.ArticleQualityProperties;
 import org.dromara.heron.domain.HeronArticleReview;
 import org.dromara.heron.domain.HeronArticleV2Audit;
 import org.dromara.heron.domain.HeronArticleVersion;
 import org.dromara.heron.domain.HeronBusinessException;
+import org.dromara.heron.kernel.observability.RunMetrics;
 import org.dromara.heron.persistence.mapper.HeronArticleReviewMapper;
 import org.dromara.heron.persistence.mapper.HeronArticleV2AuditMapper;
 import org.dromara.heron.persistence.mapper.HeronArticleVersionMapper;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
@@ -32,6 +35,10 @@ public class ArticleReviewService {
     private final HeronArticleReviewMapper reviews;
     private final HeronArticleVersionMapper versions;
     private final HeronArticleV2AuditMapper audits;
+    private final ArticleQualityProperties qualityPolicy;
+
+    @Autowired(required = false)
+    private RunMetrics metrics;
 
     @Transactional(rollbackFor = Exception.class)
     public HeronArticleReview submit(long versionId, String reviewType, String reviewerIdentity,
@@ -91,21 +98,35 @@ public class ArticleReviewService {
         String editorial = status(latest.get("EDITORIAL"));
         String propagation = status(latest.get("PROPAGATION"));
         String human = status(latest.get("HUMAN"));
+        boolean factIndependent = latest.get("FACT") != null
+            && Boolean.TRUE.equals(latest.get("FACT").getIndependent());
+        boolean editorialIndependent = latest.get("EDITORIAL") != null
+            && Boolean.TRUE.equals(latest.get("EDITORIAL").getIndependent());
+        // 只有事实与编辑两条必需链都独立，才够格自动发布；PROPAGATION 由账号策略单列。
+        boolean enforce = qualityPolicy != null && qualityPolicy.enforce();
+        boolean allReviewersIndependent = factIndependent && editorialIndependent;
+        if (enforce && !allReviewersIndependent && metrics != null) {
+            if (!factIndependent) metrics.independentReviewMissing("FACT");
+            if (!editorialIndependent) metrics.independentReviewMissing("EDITORIAL");
+        }
+        boolean propagationUncalibrated = "UNCALIBRATED".equals(propagation) || "MISSING".equals(propagation);
 
+        boolean basePass = "PASS".equals(deterministic) && "PASS".equals(fact) && "PASS".equals(editorial);
+        boolean shadowBlocked = basePass && !allReviewersIndependent;
         String finalStatus;
         if ("FAIL".equals(deterministic) || "REJECT".equals(fact) || "REJECT".equals(human)) {
             finalStatus = "NO_PUBLISH";
         } else if ("CHANGES_REQUESTED".equals(editorial) || "CHANGES_REQUESTED".equals(human)) {
             finalStatus = "NEEDS_REVISION";
-        } else if ("PASS".equals(deterministic) && "PASS".equals(fact) && "PASS".equals(editorial)) {
+        } else if (basePass && (!enforce || allReviewersIndependent)) {
             finalStatus = "PUBLISH_READY";
         } else {
             finalStatus = "NEEDS_REVIEW";
         }
         boolean publishAllowed = "PUBLISH_READY".equals(finalStatus);
         return new QualityDecision(versionId, version.getContentSha256(), deterministic, fact, editorial,
-            propagation, human, finalStatus, publishAllowed, true,
-            !latest.isEmpty() && latest.values().stream().allMatch(r -> Boolean.TRUE.equals(r.getIndependent())));
+            propagation, human, finalStatus, publishAllowed, propagationUncalibrated, allReviewersIndependent,
+            qualityPolicy == null ? "LEGACY" : qualityPolicy.getPublishGateMode(), shadowBlocked);
     }
 
     private static String status(HeronArticleReview review) {
@@ -115,6 +136,7 @@ public class ArticleReviewService {
     public record QualityDecision(long versionId, String contentSha256, String deterministic,
                                   String fact, String editorial, String propagation, String human,
                                   String finalStatus, boolean publishAllowed, boolean propagationUncalibrated,
-                                  boolean allReviewersIndependent) {
+                                  boolean allReviewersIndependent, String publishGateMode,
+                                  boolean shadowBlocked) {
     }
 }

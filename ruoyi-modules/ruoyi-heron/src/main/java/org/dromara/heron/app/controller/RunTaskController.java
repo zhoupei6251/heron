@@ -1,6 +1,7 @@
 package org.dromara.heron.app.controller;
 
 import cn.dev33.satoken.annotation.SaCheckPermission;
+import cn.dev33.satoken.annotation.SaMode;
 import lombok.RequiredArgsConstructor;
 import org.dromara.common.core.domain.R;
 import org.dromara.common.log.annotation.Log;
@@ -41,7 +42,7 @@ public class RunTaskController extends BaseController {
      * @param runId Run ID
      * @return 节点与依赖边
      */
-    @SaCheckPermission("heron:project:query")
+    @SaCheckPermission(value = {"heron:project:query", "heron:articleProject:query"}, mode = SaMode.OR)
     @GetMapping("/runs/{runId}/graph")
     public R<RunGraphVo> graph(@PathVariable long runId) {
         return R.ok(runTasks.graph(runId));
@@ -53,7 +54,7 @@ public class RunTaskController extends BaseController {
      * @param runId Run ID
      * @return 子任务列表
      */
-    @SaCheckPermission("heron:project:query")
+    @SaCheckPermission(value = {"heron:project:query", "heron:articleProject:query"}, mode = SaMode.OR)
     @GetMapping("/runs/{runId}/tasks")
     public R<List<RunTaskVo>> tasks(@PathVariable long runId) {
         return R.ok(runTasks.queryTasks(runId));
@@ -66,7 +67,7 @@ public class RunTaskController extends BaseController {
      * @param afterSeq 上次已读序号，可空
      * @return 事件列表
      */
-    @SaCheckPermission("heron:project:query")
+    @SaCheckPermission(value = {"heron:project:query", "heron:articleProject:query"}, mode = SaMode.OR)
     @GetMapping("/runs/{runId}/events")
     public R<List<RunEventVo>> events(@PathVariable long runId,
                                       @RequestParam(required = false) Long afterSeq) {
@@ -79,7 +80,7 @@ public class RunTaskController extends BaseController {
      * @param taskId 子任务 ID
      * @return 详情
      */
-    @SaCheckPermission("heron:project:query")
+    @SaCheckPermission(value = {"heron:project:query", "heron:articleProject:query"}, mode = SaMode.OR)
     @GetMapping("/tasks/{taskId}")
     public R<RunTaskDetailVo> detail(@PathVariable long taskId) {
         return R.ok(runTasks.queryDetail(taskId));
@@ -91,7 +92,7 @@ public class RunTaskController extends BaseController {
      * @param taskId 子任务 ID
      * @return 重置后的子任务
      */
-    @SaCheckPermission("heron:project:generate")
+    @SaCheckPermission(value = {"heron:project:generate", "heron:articleProject:generate"}, mode = SaMode.OR)
     @Log(title = "重试子任务", businessType = BusinessType.OTHER)
     @RepeatSubmit
     @PostMapping("/tasks/{taskId}/retry")

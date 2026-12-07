@@ -17,6 +17,8 @@ public class HeronTopicSnapshot extends BaseEntity {
     private Long id;
     private String snapshotHash;
     private Long inputArtifactId;
+    /** 完整有序输入 JSON；不依赖 heron_artifact，便于直接复算 hash。 */
+    private String inputJson;
     private String strategyVersion;
     private Integer itemCount;
     private LocalDateTime createdAt;

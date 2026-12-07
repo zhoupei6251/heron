@@ -1,0 +1,158 @@
+package org.dromara.heron.content.topic;
+
+import cn.hutool.core.util.IdUtil;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.dromara.common.mybatis.core.query.QueryBuilder;
+import org.dromara.heron.domain.HeronBusinessException;
+import org.dromara.heron.domain.HeronTopicDecision;
+import org.dromara.heron.domain.HeronTopicSnapshot;
+import org.dromara.heron.domain.HeronTopicSnapshotItem;
+import org.dromara.heron.persistence.mapper.HeronTopicDecisionMapper;
+import org.dromara.heron.persistence.mapper.HeronTopicSnapshotItemMapper;
+import org.dromara.heron.persistence.mapper.HeronTopicSnapshotMapper;
+import org.dromara.heron.kernel.observability.RunMetrics;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
+
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Objects;
+
+/**
+ * 从冻结快照生成按产品线/账号/角度区分的 Decision。
+ *
+ * <p>决策只插入不改写；同一唯一键重复请求返回原决策，避免页面重试产生第二份许可。
+ */
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class TopicDecisionService {
+
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+    private final HeronTopicSnapshotMapper snapshots;
+    private final HeronTopicSnapshotItemMapper items;
+    private final HeronTopicDecisionMapper decisions;
+
+    @Autowired(required = false)
+    private RunMetrics metrics;
+
+    @Transactional(rollbackFor = Exception.class)
+    public HeronTopicDecision decide(long snapshotId, long itemId, String line, String accountId,
+                                     String angle, long actor) {
+        HeronTopicSnapshot snapshot = snapshots.selectById(snapshotId);
+        if (snapshot == null) throw new HeronBusinessException(404, "topic_snapshot_not_found", "选题快照不存在");
+        HeronTopicSnapshotItem item = items.selectById(itemId);
+        if (item == null || !Objects.equals(item.getSnapshotId(), snapshotId)) {
+            throw new HeronBusinessException(404, "topic_snapshot_item_not_found", "快照中没有该主题项");
+        }
+        String normalizedLine = line == null ? "ARTICLE" : line.strip().toUpperCase();
+        if (!List.of("ARTICLE", "VIDEO").contains(normalizedLine)) {
+            throw new HeronBusinessException(400, "topic_decision_line", "产品线必须是 ARTICLE/VIDEO");
+        }
+        if (accountId == null || !accountId.matches("[a-z][a-z0-9-]{0,63}")) {
+            throw new HeronBusinessException(400, "topic_decision_account", "账号别名不合法");
+        }
+        String resolvedAngle = angle == null || angle.isBlank() ? item.getAngle() : angle.strip();
+        if (resolvedAngle == null || resolvedAngle.isBlank()) {
+            throw new HeronBusinessException(400, "topic_decision_angle", "决策必须给出角度");
+        }
+        String angleHash = TopicNormalizer.angleHash(resolvedAngle);
+        HeronTopicDecision existing = decisions.selectOne(QueryBuilder.lambda(HeronTopicDecision.class)
+            .eq(HeronTopicDecision::getSnapshotItemId, itemId)
+            .eq(HeronTopicDecision::getLine, normalizedLine)
+            .eq(HeronTopicDecision::getAccountId, accountId)
+            .eq(HeronTopicDecision::getAngleHash, angleHash).build());
+        if (existing != null) return existing;
+
+        String status = decisionFor(item.getDecision(), normalizedLine, item.getRejectCode());
+        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
+        HeronTopicDecision decision = new HeronTopicDecision();
+        decision.setId(IdUtil.getSnowflakeNextId());
+        decision.setSnapshotId(snapshotId);
+        decision.setSnapshotItemId(itemId);
+        decision.setTopicId(item.getTopicId());
+        decision.setLine(normalizedLine);
+        decision.setAccountId(accountId);
+        decision.setAngle(resolvedAngle);
+        decision.setAngleHash(angleHash);
+        decision.setScore(item.getScore());
+        decision.setDecision(status);
+        decision.setReaderPromise(item.getReaderPromise());
+        decision.setRiskFlags(item.getRiskFlags());
+        ObjectNode reason = JSON.createObjectNode();
+        reason.put("snapshotId", snapshotId).put("snapshotHash", snapshot.getSnapshotHash());
+        reason.put("itemDecision", item.getDecision());
+        reason.put("rejectCode", Objects.toString(item.getRejectCode(), ""));
+        reason.put("line", normalizedLine);
+        reason.put("accountId", accountId);
+        reason.set("scoreExplanation", parse(item.getScoreExplanation()));
+        decision.setReasonJson(reason.toString());
+        decision.setCreateBy(actor);
+        decision.setUpdateBy(actor);
+        decision.setCreateTime(now);
+        decision.setUpdateTime(now);
+        try {
+            decisions.insert(decision);
+        } catch (DuplicateKeyException e) {
+            // 同唯一键并发重试返回先写入的决策，不产生第二份生产许可。
+            HeronTopicDecision winner = decisions.selectOne(QueryBuilder.lambda(HeronTopicDecision.class)
+                .eq(HeronTopicDecision::getSnapshotItemId, itemId)
+                .eq(HeronTopicDecision::getLine, normalizedLine)
+                .eq(HeronTopicDecision::getAccountId, accountId)
+                .eq(HeronTopicDecision::getAngleHash, angleHash).build());
+            if (winner == null) throw e;
+            return winner;
+        }
+        if (metrics != null) metrics.topicSelected(normalizedLine, status);
+        log.info("Topic 决策已冻结 decisionId={} snapshotId={} itemId={} line={} account={} status={}",
+            decision.getId(), snapshotId, itemId, normalizedLine, accountId, status);
+        return decision;
+    }
+
+    public List<HeronTopicDecision> list(long snapshotId) {
+        return decisions.selectList(QueryBuilder.lambda(HeronTopicDecision.class)
+            .eq(HeronTopicDecision::getSnapshotId, snapshotId)
+            .orderByDesc(HeronTopicDecision::getCreateTime).build());
+    }
+
+    public HeronTopicDecision require(long decisionId) {
+        HeronTopicDecision decision = decisions.selectById(decisionId);
+        if (decision == null) throw new HeronBusinessException(404, "topic_decision_not_found", "选题决策不存在");
+        return decision;
+    }
+
+    public HeronTopicDecision requireEligible(long decisionId, String accountId) {
+        HeronTopicDecision decision = require(decisionId);
+        if (!"ELIGIBLE".equals(decision.getDecision())) {
+            throw new HeronBusinessException(409, "topic_decision_not_eligible", "该决策不是 ELIGIBLE，不能进入生产");
+        }
+        if (accountId != null && !accountId.equals(decision.getAccountId())) {
+            throw new HeronBusinessException(409, "topic_decision_account_mismatch", "决策账号与请求账号不一致");
+        }
+        return decision;
+    }
+
+    private static String decisionFor(String itemDecision, String line, String rejectCode) {
+        if ("REJECT".equals(itemDecision)) return "REJECT";
+        if ("HOLD".equals(itemDecision)) return "HOLD";
+        if (rejectCode != null && !rejectCode.isBlank()) return "HOLD";
+        // 评分建议只是推荐线，不是生产许可：同一主题的 ARTICLE/VIDEO 由账号和角度分别决策，
+        // 两线都引用同一不可变快照；只有 HOLD/REJECT 才否决全部线。
+        return "ARTICLE".equals(itemDecision) || "VIDEO".equals(itemDecision) ? "ELIGIBLE" : "HOLD";
+    }
+
+    private static tools.jackson.databind.JsonNode parse(String json) {
+        if (json == null || json.isBlank()) return JSON.createObjectNode();
+        try {
+            return JSON.readTree(json);
+        } catch (RuntimeException e) {
+            return JSON.createObjectNode().put("raw", json);
+        }
+    }
+}

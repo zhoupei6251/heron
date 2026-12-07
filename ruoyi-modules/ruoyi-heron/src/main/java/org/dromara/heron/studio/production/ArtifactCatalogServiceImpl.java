@@ -6,6 +6,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.dromara.common.core.utils.MapstructUtils;
 import org.dromara.heron.domain.HeronAccessException;
 import org.dromara.heron.domain.HeronArtifact;
+import org.dromara.heron.domain.HeronArticleProject;
 import org.dromara.heron.domain.HeronProductionTask;
 import org.dromara.heron.domain.HeronRunTask;
 import org.dromara.heron.domain.HeronVideoProject;
@@ -13,6 +14,7 @@ import org.dromara.heron.domain.vo.ArtifactVo;
 import org.dromara.heron.domain.vo.ProductionArtifactVo;
 import org.dromara.heron.domain.enums.ProductionBizType;
 import org.dromara.heron.persistence.mapper.HeronArtifactMapper;
+import org.dromara.heron.persistence.mapper.HeronArticleProjectMapper;
 import org.dromara.heron.persistence.mapper.HeronProductionTaskMapper;
 import org.dromara.heron.persistence.mapper.HeronVideoProjectMapper;
 import org.dromara.heron.api.IArtifactCatalogService;
@@ -33,6 +35,7 @@ public class ArtifactCatalogServiceImpl implements IArtifactCatalogService {
 
     private final HeronArtifactMapper artifacts;
     private final HeronVideoProjectMapper projects;
+    private final HeronArticleProjectMapper articleProjects;
     private final HeronProductionTaskMapper productions;
     private final HeronAccessService access;
 
@@ -42,6 +45,8 @@ public class ArtifactCatalogServiceImpl implements IArtifactCatalogService {
         if (task == null || result == null || result.isEmpty()) {
             return;
         }
+        HeronProductionTask run = productions.selectById(task.getRunId());
+        String projectType = run == null || run.getProjectType() == null ? "VIDEO" : run.getProjectType();
         for (ProductionArtifactVo item : result) {
             if (item == null || item.artifactId() == null || item.sha256() == null) {
                 continue;
@@ -53,6 +58,7 @@ public class ArtifactCatalogServiceImpl implements IArtifactCatalogService {
             row.setId(IdUtil.getSnowflakeNextId());
             row.setArtifactId(item.artifactId());
             row.setProjectId(task.getProjectId());
+            row.setProjectType(projectType);
             row.setRunId(task.getRunId());
             row.setRunTaskId(task.getId());
             row.setVersionId(versionId);
@@ -66,15 +72,23 @@ public class ArtifactCatalogServiceImpl implements IArtifactCatalogService {
             row.setCreateTime(LocalDateTime.now());
             row.setUpdateTime(LocalDateTime.now());
             if (artifacts.insert(row) != 1) {
-                log.warn("产物目录写入失败 runId={} artifactId={}", task.getRunId(), item.artifactId());
+                // 目录登记与 Run 成功在同一个事务：只记日志会让“Run 成功但产物不可检索”的
+                // 部分成功永久留在账本里，必须抛出并整体回滚。
+                throw new org.dromara.heron.domain.HeronBusinessException(503, "artifact_index_failed",
+                    "产物目录写入失败：" + item.artifactId());
             }
         }
     }
 
     @Override
     public List<ArtifactVo> listByProject(long projectId) {
-        requireProject(projectId);
-        return artifacts.selectByProject(projectId).stream()
+        return listByProject(projectId, null);
+    }
+
+    @Override
+    public List<ArtifactVo> listByProject(long projectId, String projectType) {
+        String resolved = requireProject(projectId, projectType);
+        return artifacts.selectByProject(projectId, resolved).stream()
             .map(item -> MapstructUtils.convert(item, ArtifactVo.class)).toList();
     }
 
@@ -84,20 +98,36 @@ public class ArtifactCatalogServiceImpl implements IArtifactCatalogService {
         if (run == null) {
             throw new HeronAccessException();
         }
-        requireProject(run.getProjectId());
+        requireProject(run.getProjectId(), run.getProjectType());
         return artifacts.selectByRun(runId).stream()
             .map(item -> MapstructUtils.convert(item, ArtifactVo.class)).toList();
     }
 
-    private void requireProject(Long projectId) {
+    /**
+     * 解析项目属于哪条产线并做对象权限校验。
+     *
+     * @return 规范化后的 {@code ARTICLE}/{@code VIDEO}
+     */
+    private String requireProject(Long projectId, String projectType) {
         if (projectId == null) {
             throw new HeronAccessException();
         }
-        HeronVideoProject project = projects.selectById(projectId);
-        if (project == null) {
-            throw new HeronAccessException();
+        String type = projectType == null || projectType.isBlank() ? null : projectType.trim().toUpperCase();
+        if (type == null || "VIDEO".equals(type)) {
+            HeronVideoProject project = projects.selectById(projectId);
+            if (project != null) {
+                access.requireObject(project.getOwnerId(), ProductionBizType.vibe_video, "heron:project:query");
+                return "VIDEO";
+            }
         }
-        access.requireObject(project.getOwnerId(), ProductionBizType.vibe_video, "heron:project:query");
+        if (type == null || "ARTICLE".equals(type) || "ARTICLE_V3".equals(type)) {
+            HeronArticleProject project = articleProjects.selectById(projectId);
+            if (project != null) {
+                access.requireObject(project.getCreateBy(), ProductionBizType.article_v3, "heron:articleProject:query");
+                return "ARTICLE";
+            }
+        }
+        throw new HeronAccessException();
     }
 
     private static String fileName(String storageKey, String artifactId) {

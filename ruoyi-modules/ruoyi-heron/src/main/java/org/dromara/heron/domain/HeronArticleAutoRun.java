@@ -24,6 +24,10 @@ public class HeronArticleAutoRun extends BaseEntity {
     private String evidenceSha256;
     private Long workId;
     private Long versionId;
+    /** 共享执行 Run；旧自动线该字段为空。 */
+    private Long executionRunId;
+    /** Topic 决策认领；旧自动线该字段为空。 */
+    private Long topicReservationId;
     private String contentSha256;
     private String bundleSha256;
     /** 服务端生成的不可变 ZIP；不在查询视图返回。 */

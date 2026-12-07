@@ -104,15 +104,22 @@ public class ArticleRunService {
             throw new HeronBusinessException(409, "article_task_not_leaseable", "任务当前状态不可领取");
         }
         LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
-        task.setStatus("RUNNING");
-        task.setLeaseOwner(owner);
-        task.setLeaseUntil(now.plusSeconds(Math.max(30, seconds)));
-        task.setHeartbeatAt(now);
-        task.setAttempt(task.getAttempt() == null ? 1 : task.getAttempt() + 1);
-        task.setStartedAt(task.getStartedAt() == null ? now : task.getStartedAt());
-        task.setUpdateBy(actor);
-        task.setUpdateTime(now);
-        tasks.updateById(task);
+        int affected = tasks.lambda()
+            .set(HeronArticleTask::getStatus, "RUNNING")
+            .set(HeronArticleTask::getLeaseOwner, owner)
+            .set(HeronArticleTask::getLeaseUntil, now.plusSeconds(Math.max(30, seconds)))
+            .set(HeronArticleTask::getHeartbeatAt, now)
+            .set(HeronArticleTask::getAttempt, task.getAttempt() == null ? 1 : task.getAttempt() + 1)
+            .set(HeronArticleTask::getStartedAt, task.getStartedAt() == null ? now : task.getStartedAt())
+            .set(HeronArticleTask::getUpdateBy, actor)
+            .set(HeronArticleTask::getUpdateTime, now)
+            .eq(HeronArticleTask::getId, task.getId())
+            .in(HeronArticleTask::getStatus, "PENDING", "FAILED_RETRYABLE")
+            .updateCount();
+        if (affected != 1) {
+            // 两个执行器同时读到 PENDING 时，只有一个能把任务置为 RUNNING。
+            throw new HeronBusinessException(409, "article_task_lease_conflict", "任务已被其他执行器领取");
+        }
         HeronArticleRun run = requireRun(runId);
         run.setStatus(statusForStage(task.getStage()));
         run.setCurrentStage(task.getStage());
@@ -120,7 +127,7 @@ public class ArticleRunService {
         run.setUpdateBy(actor);
         run.setUpdateTime(now);
         runs.updateById(run);
-        return task;
+        return tasks.selectById(taskId);
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -140,18 +147,43 @@ public class ArticleRunService {
 
     @Transactional(rollbackFor = Exception.class)
     public RunView completeStage(long runId, String stage, Long outputArtifactId, long actor) {
+        return complete(runId, stage, outputArtifactId, actor, true);
+    }
+
+    /**
+     * 历史投影专用：只为已经完成的旧内容补写阶段账本。
+     *
+     * <p>新执行路径禁止使用；保留它是为了旧自动槽位在灰度期仍能读取历史记录。
+     */
+    @Deprecated
+    @Transactional(rollbackFor = Exception.class)
+    public RunView completeHistoricalStage(long runId, String stage, Long outputArtifactId, long actor) {
+        return complete(runId, stage, outputArtifactId, actor, false);
+    }
+
+    private RunView complete(long runId, String stage, Long outputArtifactId, long actor, boolean requireLease) {
         HeronArticleRun run = requireRun(runId);
         HeronArticleTask task = requireStageTask(runId, stage);
         if ("SUCCEEDED".equals(task.getStatus())) return view(runId, actor, true);
+        if (requireLease && !"RUNNING".equals(task.getStatus())) {
+            throw new HeronBusinessException(409, "article_task_not_running", "阶段任务不在运行中，不能直接完成");
+        }
         LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
-        task.setStatus("SUCCEEDED");
-        task.setOutputArtifactId(outputArtifactId);
-        task.setFinishedAt(now);
-        task.setLeaseOwner(null);
-        task.setLeaseUntil(null);
-        task.setUpdateBy(actor);
-        task.setUpdateTime(now);
-        tasks.updateById(task);
+        var update = tasks.lambda()
+            .set(HeronArticleTask::getStatus, "SUCCEEDED")
+            .set(HeronArticleTask::getOutputArtifactId, outputArtifactId)
+            .set(HeronArticleTask::getFinishedAt, now)
+            .set(HeronArticleTask::getLeaseOwner, null)
+            .set(HeronArticleTask::getLeaseUntil, null)
+            .set(HeronArticleTask::getUpdateBy, actor)
+            .set(HeronArticleTask::getUpdateTime, now)
+            .eq(HeronArticleTask::getId, task.getId());
+        if (requireLease) {
+            update.eq(HeronArticleTask::getStatus, "RUNNING");
+        }
+        if (update.updateCount() != 1) {
+            throw new HeronBusinessException(409, "article_task_state_changed", "阶段状态已变化，不能完成");
+        }
 
         int index = STAGES.indexOf(stage);
         String next = index >= 0 && index < STAGES.size() - 1 ? STAGES.get(index + 1) : null;
@@ -220,15 +252,36 @@ public class ArticleRunService {
             throw new HeronBusinessException(409, "article_task_not_retryable", "只有失败任务可以重试");
         }
         LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
-        task.setStatus("PENDING");
-        task.setErrorCode(null);
-        task.setErrorReason(null);
-        task.setLeaseOwner(null);
-        task.setLeaseUntil(null);
-        task.setFinishedAt(null);
-        task.setUpdateBy(actor);
-        task.setUpdateTime(now);
-        tasks.updateById(task);
+        tasks.lambda()
+            .set(HeronArticleTask::getStatus, "PENDING")
+            .set(HeronArticleTask::getErrorCode, null)
+            .set(HeronArticleTask::getErrorReason, null)
+            .set(HeronArticleTask::getLeaseOwner, null)
+            .set(HeronArticleTask::getLeaseUntil, null)
+            .set(HeronArticleTask::getFinishedAt, null)
+            .set(HeronArticleTask::getUpdateBy, actor)
+            .set(HeronArticleTask::getUpdateTime, now)
+            .eq(HeronArticleTask::getId, task.getId())
+            .in(HeronArticleTask::getStatus, "FAILED_RETRYABLE", "FAILED_FINAL")
+            .update();
+        // 重试一个阶段必须让下游重新执行；否则下游仍拿旧输出直接组装。
+        int index = STAGES.indexOf(task.getStage());
+        if (index >= 0 && index < STAGES.size() - 1) {
+            List<String> downstream = STAGES.subList(index + 1, STAGES.size());
+            tasks.lambda()
+                .set(HeronArticleTask::getStatus, "PENDING")
+                .set(HeronArticleTask::getOutputArtifactId, null)
+                .set(HeronArticleTask::getErrorCode, null)
+                .set(HeronArticleTask::getErrorReason, null)
+                .set(HeronArticleTask::getLeaseOwner, null)
+                .set(HeronArticleTask::getLeaseUntil, null)
+                .set(HeronArticleTask::getFinishedAt, null)
+                .set(HeronArticleTask::getUpdateBy, actor)
+                .set(HeronArticleTask::getUpdateTime, now)
+                .eq(HeronArticleTask::getRunId, runId)
+                .in(HeronArticleTask::getStage, downstream)
+                .update();
+        }
         HeronArticleRun run = requireRun(runId);
         run.setStatus(statusForStage(task.getStage()));
         run.setCurrentStage(task.getStage());
@@ -238,7 +291,7 @@ public class ArticleRunService {
         run.setUpdateBy(actor);
         run.setUpdateTime(now);
         runs.updateById(run);
-        return task;
+        return tasks.selectById(task.getId());
     }
 
     @Transactional(rollbackFor = Exception.class)

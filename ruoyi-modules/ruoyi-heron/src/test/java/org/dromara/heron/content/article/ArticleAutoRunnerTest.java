@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.dromara.heron.config.properties.ArticleAutoProperties;
+import org.dromara.heron.content.topic.TopicArticleConsumer;
 import org.dromara.heron.domain.HeronArticleAutoRun;
 import org.dromara.heron.domain.HeronArticleVersion;
 import org.dromara.heron.domain.HeronArticleWork;
@@ -29,6 +30,43 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class ArticleAutoRunnerTest {
+    @Test
+    void topicModeDispatchesFrozenDecisionAndBindsExecutionIds() throws Exception {
+        var policy = new ArticleAutoProperties();
+        policy.setEnabled(true);
+        policy.setAccount("fixture");
+        policy.setOwnerId(1);
+        policy.setSources(Map.of(3L, "article"));
+        var runs = mock(HeronArticleAutoRunMapper.class);
+        var tx = mock(PlatformTransactionManager.class);
+        when(tx.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+        when(runs.insert(any(HeronArticleAutoRun.class))).thenReturn(1);
+        var patches = new ArrayList<HeronArticleAutoRun>();
+        when(runs.update(any(HeronArticleAutoRun.class), any())).thenAnswer(call -> {
+            patches.add(call.getArgument(0));
+            return 1;
+        });
+        var consumer = mock(TopicArticleConsumer.class);
+        when(consumer.enabled("fixture")).thenReturn(true);
+        when(consumer.dispatch("fixture", 1L, "openverse", policy.getSources()))
+            .thenReturn(new TopicArticleConsumer.Dispatch(9L, 10L, 11L, 3L, "主题", "https://example.test/story"));
+        var runner = new ArticleAutoRunner(policy, runs, mock(HeronNewsCandidateMapper.class),
+            mock(HeronNewsSourceMapper.class), mock(HeronArticleWorkMapper.class), mock(HeronArticleVersionMapper.class),
+            mock(NewsSourceFetcher.class), mock(ArticleAutoContent.class), mock(ArticleBundleService.class),
+            mock(ArticleSandboxPublisher.class), mock(ToutiaoArticleWorker.class), tx);
+        var field = ArticleAutoRunner.class.getDeclaredField("topicConsumer");
+        field.setAccessible(true);
+        field.set(runner, consumer);
+
+        runner.tick(LocalDateTime.of(2026, 12, 3, 4, 0));
+
+        var queued = patches.stream().filter(row -> "topic_queued".equals(row.getStatus())).findFirst().orElseThrow();
+        assertEquals(10L, queued.getExecutionRunId());
+        assertEquals(11L, queued.getTopicReservationId());
+        assertEquals(3L, queued.getSourceId());
+        verify(consumer).dispatch("fixture", 1L, "openverse", policy.getSources());
+    }
+
     @Test
     void aDuplicateOrBusySlotDoesNotFetchOrCallThePublisher() {
         var policy = new ArticleAutoProperties();

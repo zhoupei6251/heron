@@ -35,8 +35,12 @@ public class ProductionProcessService {
 
     private static final Set<String> TOOLS = Set.of("node", "ffmpeg", "ffprobe", "python");
     private static final int MAX_OUTPUT_BYTES = 1024 * 1024;
-    private static final int MAX_ARGUMENTS = 64;
-    private static final int MAX_ARGUMENT_LENGTH = 2048;
+    // ffmpeg 音效床按“每条提示一个 -i”组装参数，正常 20+ 镜头就会超过 64；
+    // 上限用于挡住异常调用，不是业务约束，256 仍远低于各平台命令行长度上限。
+    private static final int MAX_ARGUMENTS = 256;
+    // FFmpeg 9 不再支持 -filter_complex_script，音效床滤镜图只能内联；
+    // 单参数上限放宽到 16 KiB，仍低于 Windows 32 KiB 命令行总长。
+    private static final int MAX_ARGUMENT_LENGTH = 16 * 1024;
     private static final int MAX_TIMEOUT_SECONDS = 600;
     private static final int STOP_GRACE_SECONDS = 10;
     private static final int MAX_ENV_VALUE_LENGTH = 4096;

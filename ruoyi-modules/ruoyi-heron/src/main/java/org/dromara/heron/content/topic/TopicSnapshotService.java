@@ -3,6 +3,7 @@ package org.dromara.heron.content.topic;
 import cn.hutool.core.util.IdUtil;
 import cn.hutool.crypto.digest.DigestUtil;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.dromara.common.mybatis.core.query.QueryBuilder;
 import org.dromara.heron.config.properties.TopicEngineProperties;
 import org.dromara.heron.domain.HeronBusinessException;
@@ -32,6 +33,7 @@ import java.util.Map;
 import java.util.Objects;
 
 /** 冻结候选与信号，生成不可变快照；人工改判也生成新快照而不是改旧行。 */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class TopicSnapshotService {
@@ -47,39 +49,64 @@ public class TopicSnapshotService {
 
     @Transactional(rollbackFor = Exception.class)
     public SnapshotView create(List<Long> topicIds, int limit, long actor) {
-        int size = Math.max(1, Math.min(limit <= 0 ? policy.getSnapshotSize() : limit, 200));
+        int size = Math.max(1, Math.min(limit <= 0 ? policy.getSnapshotSize() : limit, policy.getMaxSnapshotItems()));
         var query = QueryBuilder.lambda(HeronTopic.class).eq(HeronTopic::getStatus, "ACTIVE");
         if (topicIds != null && !topicIds.isEmpty()) query.in(HeronTopic::getId, topicIds);
-        query.orderByDesc(HeronTopic::getLastSeenAt).orderByDesc(HeronTopic::getId).last("LIMIT " + size);
+        // 先取完整候选池再评分；旧实现先按 lastSeen 截 50 条，最新但低质的主题会把高质主题挤出池子。
+        // 这里只保留一个安全上限，防止一次冻结把整库读进内存，并在触顶时明确告警。
+        int scanLimit = Math.max(size, policy.getMaxSnapshotItems());
+        query.orderByDesc(HeronTopic::getLastSeenAt).orderByDesc(HeronTopic::getId).last("LIMIT " + scanLimit);
         List<HeronTopic> pool = topics.selectList(query.build());
         if (pool.isEmpty()) {
             throw new HeronBusinessException(409, "topic_pool_empty", "没有可冻结的活跃主题");
         }
+        if (pool.size() >= scanLimit) {
+            log.warn("Topic 冻结候选触达安全上限 {}，可能存在未参与评分的活跃主题", scanLimit);
+        }
         Map<Long, List<HeronTopicSource>> sourcesByTopic = loadSources(pool);
         Map<Long, List<HeronTopicSignal>> signalsByTopic = loadSignals(pool);
+        Map<Long, TopicFeatureScorer.Result> scored = new LinkedHashMap<>();
+        for (HeronTopic topic : pool) {
+            scored.put(topic.getId(), scorer.score(topic,
+                sourcesByTopic.getOrDefault(topic.getId(), List.of()),
+                signalsByTopic.getOrDefault(topic.getId(), List.of())));
+        }
+
         ObjectNode input = JSON.createObjectNode();
         input.put("strategyVersion", policy.getStrategyVersion());
+        input.put("scorerVersion", TopicFeatureScorer.VERSION);
         ArrayNode topicArray = input.putArray("topics");
-        for (HeronTopic topic : pool) {
+        // hash 输入按 canonicalKey 排序，而不是按查询顺序；同一批主题重新查询必须得到同一 hash。
+        for (HeronTopic topic : pool.stream()
+            .sorted(Comparator.comparing(HeronTopic::getCanonicalKey)).toList()) {
+            TopicFeatureScorer.Result result = scored.get(topic.getId());
             ObjectNode node = topicArray.addObject();
             node.put("id", topic.getId()).put("canonicalKey", topic.getCanonicalKey())
-                .put("title", topic.getTitle()).put("category", topic.getCategory())
-                .put("lastSeenAt", Objects.toString(topic.getLastSeenAt(), ""));
+                .put("title", topic.getTitle()).put("category", Objects.toString(topic.getCategory(), ""))
+                .put("lastSeenAt", Objects.toString(topic.getLastSeenAt(), ""))
+                .put("score", result.score()).put("decision", result.decision())
+                .put("rejectCode", Objects.toString(result.rejectCode(), ""));
             ArrayNode sourceArray = node.putArray("sources");
-            for (HeronTopicSource source : sourcesByTopic.getOrDefault(topic.getId(), List.of())) {
+            for (HeronTopicSource source : sourcesByTopic.getOrDefault(topic.getId(), List.of()).stream()
+                .sorted(Comparator.comparing(HeronTopicSource::getSourceType)
+                    .thenComparing(HeronTopicSource::getSourceItemId)).toList()) {
                 sourceArray.addObject().put("id", source.getId()).put("sourceType", source.getSourceType())
                     .put("sourceItemId", source.getSourceItemId()).put("publisher", source.getPublisher())
                     .put("rankNo", source.getRankNo()).put("bodyStatus", source.getBodyStatus());
             }
             ArrayNode signalArray = node.putArray("signals");
-            for (HeronTopicSignal signal : signalsByTopic.getOrDefault(topic.getId(), List.of())) {
+            for (HeronTopicSignal signal : signalsByTopic.getOrDefault(topic.getId(), List.of()).stream()
+                .sorted(Comparator.comparing(HeronTopicSignal::getSignalType)
+                    .thenComparing(HeronTopicSignal::getObservedAt)).toList()) {
                 signalArray.addObject().put("id", signal.getId()).put("type", signal.getSignalType())
                     .put("observedAt", Objects.toString(signal.getObservedAt(), ""))
                     .put("raw", signal.getRawValue()).put("normalized", signal.getNormalizedValue())
                     .put("window", signal.getWindowKey()).put("version", signal.getVersion());
             }
+            node.set("features", result.features());
         }
-        String hash = DigestUtil.sha256Hex(TopicNormalizer.canonicalJson(input));
+        String canonical = TopicNormalizer.canonicalJson(input);
+        String hash = DigestUtil.sha256Hex(canonical);
         HeronTopicSnapshot existing = snapshots.selectOne(QueryBuilder.lambda(HeronTopicSnapshot.class)
             .eq(HeronTopicSnapshot::getSnapshotHash, hash).build());
         if (existing != null) return view(existing);
@@ -88,6 +115,7 @@ public class TopicSnapshotService {
         HeronTopicSnapshot snapshot = new HeronTopicSnapshot();
         snapshot.setId(IdUtil.getSnowflakeNextId());
         snapshot.setSnapshotHash(hash);
+        snapshot.setInputJson(canonical);
         snapshot.setStrategyVersion(policy.getStrategyVersion());
         snapshot.setItemCount(pool.size());
         snapshot.setCreatedAt(now);
@@ -96,11 +124,19 @@ public class TopicSnapshotService {
         snapshot.setCreateTime(now);
         snapshot.setUpdateTime(now);
         snapshots.insert(snapshot);
-        for (HeronTopic topic : pool) {
-            insertItem(snapshot.getId(), topic, sourcesByTopic.getOrDefault(topic.getId(), List.of()),
-                signalsByTopic.getOrDefault(topic.getId(), List.of()), actor, now);
-        }
+        pool.stream()
+            .sorted(Comparator.comparing((HeronTopic topic) -> scored.get(topic.getId()).score()).reversed()
+                .thenComparing(HeronTopic::getCanonicalKey))
+            .forEach(topic -> insertItem(snapshot.getId(), topic,
+                sourcesByTopic.getOrDefault(topic.getId(), List.of()),
+                scored.get(topic.getId()), actor, now));
+        log.info("Topic 快照已冻结 snapshotId={} items={} hash={}", snapshot.getId(), snapshot.getItemCount(),
+            shortHash(hash));
         return view(snapshot);
+    }
+
+    private static String shortHash(String hash) {
+        return hash == null || hash.length() <= 12 ? Objects.toString(hash, "") : hash.substring(0, 12);
     }
 
     /** 人工改判生成派生快照；旧快照和旧决策保持可审计。 */
@@ -123,6 +159,7 @@ public class TopicSnapshotService {
         HeronTopicSnapshot snapshot = new HeronTopicSnapshot();
         snapshot.setId(IdUtil.getSnowflakeNextId());
         snapshot.setSnapshotHash(hash);
+        snapshot.setInputJson(parent.getInputJson());
         snapshot.setStrategyVersion(parent.getStrategyVersion() + "-manual");
         snapshot.setItemCount(parentItems.size());
         snapshot.setCreatedAt(now);
@@ -196,6 +233,8 @@ public class TopicSnapshotService {
     private Map<Long, List<HeronTopicSignal>> loadSignals(List<HeronTopic> pool) {
         List<HeronTopicSignal> all = signals.selectList(QueryBuilder.lambda(HeronTopicSignal.class)
             .in(HeronTopicSignal::getTopicId, pool.stream().map(HeronTopic::getId).toList())
+            // 只取最近 7 天：评分只看当前窗口，历史信号留在库里审计，不拖慢冻结。
+            .ge(HeronTopicSignal::getObservedAt, LocalDateTime.now(ZoneOffset.UTC).minusDays(7))
             .orderByDesc(HeronTopicSignal::getObservedAt).orderByDesc(HeronTopicSignal::getId).build());
         Map<Long, List<HeronTopicSignal>> map = new LinkedHashMap<>();
         all.forEach(signal -> map.computeIfAbsent(signal.getTopicId(), key -> new ArrayList<>()).add(signal));
@@ -203,8 +242,7 @@ public class TopicSnapshotService {
     }
 
     private void insertItem(long snapshotId, HeronTopic topic, List<HeronTopicSource> sourceList,
-                            List<HeronTopicSignal> signalList, long actor, LocalDateTime now) {
-        TopicFeatureScorer.Result scored = scorer.score(topic, sourceList, signalList);
+                            TopicFeatureScorer.Result scored, long actor, LocalDateTime now) {
         HeronTopicSnapshotItem item = new HeronTopicSnapshotItem();
         item.setId(IdUtil.getSnowflakeNextId());
         item.setSnapshotId(snapshotId);

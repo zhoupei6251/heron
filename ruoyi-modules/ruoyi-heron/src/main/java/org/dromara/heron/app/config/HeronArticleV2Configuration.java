@@ -2,10 +2,12 @@ package org.dromara.heron.app.config;
 
 import org.dromara.heron.config.properties.ArticleMetricProperties;
 import org.dromara.heron.config.properties.ArticlePublishProperties;
+import org.dromara.heron.config.properties.ArticleQualityProperties;
 import org.dromara.heron.config.properties.ArticleRunProperties;
 import org.dromara.heron.config.properties.ArticleV2Properties;
 import org.dromara.heron.config.properties.ArticleVisualProperties;
 import org.dromara.heron.config.properties.TopicEngineProperties;
+import org.dromara.heron.config.properties.TopicConsumerProperties;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Configuration;
 
@@ -13,10 +15,12 @@ import org.springframework.context.annotation.Configuration;
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties({
     TopicEngineProperties.class,
+    TopicConsumerProperties.class,
     ArticleV2Properties.class,
     ArticleRunProperties.class,
     ArticleVisualProperties.class,
     ArticlePublishProperties.class,
+    ArticleQualityProperties.class,
     ArticleMetricProperties.class
 })
 public class HeronArticleV2Configuration {

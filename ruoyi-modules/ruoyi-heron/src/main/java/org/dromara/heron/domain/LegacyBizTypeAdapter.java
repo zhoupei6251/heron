@@ -38,6 +38,9 @@ public final class LegacyBizTypeAdapter {
                 ContentBrief.Mode.template, ContentBrief.RiskTier.medium);
             case knowledge_explainer -> new ContentBrief(ContentBrief.Source.knowledge_pack, ContentBrief.Format.video,
                 ContentBrief.Mode.template, ContentBrief.RiskTier.high);
+            // 图文 V3 统一从新闻候选进入，格式是 article；riskTier 取 high，因为要过引用核验与双审。
+            case article_v3 -> new ContentBrief(ContentBrief.Source.news, ContentBrief.Format.article,
+                ContentBrief.Mode.template, ContentBrief.RiskTier.high);
             case vibe_video, music_video -> throw new IllegalArgumentException("统一队列/音乐线没有具体内容来源：" + type);
         };
     }

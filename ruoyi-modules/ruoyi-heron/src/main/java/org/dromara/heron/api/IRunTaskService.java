@@ -78,8 +78,9 @@ public interface IRunTaskService {
      * @param task      子任务
      * @param result    流水线结果
      * @param versionId 交付版本
+     * @return true 表示写回生效；false 表示租约已失效或状态已变化
      */
-    void succeed(HeronRunTask task, ProductionResultVo result, long versionId);
+    boolean succeed(HeronRunTask task, ProductionResultVo result, long versionId);
 
     /**
      * 子任务失败：落错误码与原因、关闭 Attempt、写事件。
@@ -87,15 +88,17 @@ public interface IRunTaskService {
      * @param task   子任务
      * @param code   失败码
      * @param reason 失败原因
+     * @return true 表示写回生效；false 表示租约已失效或状态已变化
      */
-    void fail(HeronRunTask task, String code, String reason);
+    boolean fail(HeronRunTask task, String code, String reason);
 
     /**
      * 子任务取消：置 cancelled，Attempt 记为 interrupted。
      *
      * @param task 子任务
+     * @return true 表示写回生效；false 表示租约已失效或状态已变化
      */
-    void cancelled(HeronRunTask task);
+    boolean cancelled(HeronRunTask task);
 
     /**
      * 查询 Run 的全部子任务。
@@ -147,4 +150,25 @@ public interface IRunTaskService {
      * @param payload   事件载荷 JSON；可为空
      */
     void recordEvent(long runId, Long taskId, String eventType, String payload);
+
+    /**
+     * 解析节点输入：直接上游节点键到其已成功输出的 JSON；无依赖时返回 Run 冻结输入。
+     *
+     * @param taskId 子任务 ID
+     * @return 不可变输入 JSON
+     * @throws org.dromara.heron.domain.HeronBusinessException 直接上游缺少输出
+     */
+    String inputsJson(long taskId);
+
+    /**
+     * @param taskId 子任务 ID
+     * @return 是否存在直接上游；根节点为 false
+     */
+    boolean hasUpstream(long taskId);
+
+    /**
+     * @param taskId 子任务 ID
+     * @return 是否是图中没有下游的终结节点
+     */
+    boolean isTerminal(long taskId);
 }

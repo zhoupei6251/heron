@@ -74,6 +74,31 @@ public class RunMetrics {
             .record(Math.max(0, yuan));
     }
 
+    /** Topic 选择结果：line + decision，用于观察影子与真实切流差异。 */
+    public void topicSelected(String line, String decision) {
+        counter("heron.topic.selected", "line", tag(line), "decision", tag(decision)).increment();
+    }
+
+    /** 子任务 CAS 冲突：两个 Worker 同时领取同一节点。 */
+    public void taskLeaseConflict(String nodeKey) {
+        counter("heron.run.task.cas_conflict", "node", tag(nodeKey)).increment();
+    }
+
+    /** 认领并发/过期/跨项目冲突。 */
+    public void reservationConflict(String reason) {
+        counter("heron.topic.reservation.conflict", "reason", tag(reason)).increment();
+    }
+
+    /** 视觉换图或规划因权利证据失败。 */
+    public void visualRightsFailure(String reason) {
+        counter("heron.article.visual.rights_failure", "reason", tag(reason)).increment();
+    }
+
+    /** ENFORCE 下缺少独立审稿结论。 */
+    public void independentReviewMissing(String reviewType) {
+        counter("heron.article.review.independent_missing", "type", tag(reviewType)).increment();
+    }
+
     private Counter counter(String name, String... tags) {
         return Counter.builder(name).tags(tags).register(registry);
     }

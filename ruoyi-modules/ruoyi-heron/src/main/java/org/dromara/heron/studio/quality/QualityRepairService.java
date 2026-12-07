@@ -149,7 +149,13 @@ public class QualityRepairService {
      * none / model_failed / out_of_scope / no_change / contract_failed / submit_rejected / submitted。
      */
     public record Attempt(String status, long previousVersionId, Long newVersionId,
-                          List<String> changedFields, String detail) {
+                          List<String> changedFields, String detail, String classification) {
+
+        /** 兼容旧调用：未分类不伪造成某个类别。 */
+        public Attempt(String status, long previousVersionId, Long newVersionId,
+                       List<String> changedFields, String detail) {
+            this(status, previousVersionId, newVersionId, changedFields, detail, null);
+        }
     }
 
     /** 一次复检的结论：repaired / rolled_back / not_applied。 */
@@ -249,9 +255,11 @@ public class QualityRepairService {
                 "提交重生产被拒：" + e.getMessage());
         }
         Long newVersionId = receipt == null ? null : receipt.versionId();
-        log.info("审稿修复已提交重生产：版本 {} → 版本 {}", versionId, newVersionId);
+        RepairClassification classification = RepairClassification.fromCriteria(
+            QualityRepairPlanner.criterionIds(repairPlan));
+        log.info("审稿修复已提交重生产：版本 {} → 版本 {}，类别 {}", versionId, newVersionId, classification);
         return new Attempt("submitted", versionId, newVersionId, narrowed.changedFields(),
-            "修复稿已冻结，等待重跑与复检");
+            "修复稿已冻结，等待重跑与复检", classification == null ? null : classification.name());
     }
 
     /**

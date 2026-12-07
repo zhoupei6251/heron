@@ -28,6 +28,12 @@ public class ArticleV2AuditService {
     @Transactional
     public void record(long workId, long versionId, long actor, ArticleV2Compiler.Compiled compiled) {
         if (compiled == null) return;
+        HeronArticleV2Audit existing = audits.selectOne(QueryBuilder.lambda(HeronArticleV2Audit.class)
+            .eq(HeronArticleV2Audit::getVersionId, versionId).build());
+        if (existing != null) {
+            if (compiled.documentSha256().equals(existing.getContentSha256())) return;
+            throw new IllegalStateException("图文 V2 审计已绑定其他内容 versionId=" + versionId);
+        }
         var row = new HeronArticleV2Audit();
         row.setId(IdUtil.getSnowflakeNextId());
         row.setWorkId(workId);

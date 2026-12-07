@@ -307,6 +307,16 @@ public class NewsProductionDomain implements IProductionDomain, IProductionObjec
             throw conflict("news_line_conflict", "提交来源与冻结输入不一致：" + source);
         }
         snapshot.put("kind", kind);
+        // Topic 入口必须把不可变快照、冻结决策和认领一起冻结进 Run 输入；
+        // 只写 workId 会让发布复盘无法证明这条内容来自哪次选题决策。
+        if (command.topic() != null) {
+            var topic = command.topic();
+            snapshot.put("topic", Map.of(
+                "snapshotId", topic.snapshotId(),
+                "snapshotItemId", topic.snapshotItemId(),
+                "decisionId", topic.decisionId(),
+                "reservationId", topic.reservationId()));
+        }
         String preferred = selection != null ? selection.templateId()
             : override != null ? Objects.toString(override.selectionNode().get("templateId"), work.getTemplateKey()) : work.getTemplateKey();
         if (lane == ProductionBizType.vibe_video) {

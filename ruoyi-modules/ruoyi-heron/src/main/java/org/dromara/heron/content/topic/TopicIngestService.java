@@ -84,6 +84,7 @@ public class TopicIngestService {
             source.setRankNo(candidate.rankNo());
             source.setPublishedAt(candidate.publishedAt());
             source.setBodyStatus(normalizeBodyStatus(candidate.bodyStatus()));
+            source.setLegacyCandidateId(candidate.legacyCandidateId());
             source.setCreateBy(actor);
             source.setUpdateBy(actor);
             source.setCreateTime(now);
@@ -95,31 +96,44 @@ public class TopicIngestService {
             }
             source.setRankNo(candidate.rankNo());
             source.setBodyStatus(normalizeBodyStatus(candidate.bodyStatus()));
+            if (candidate.legacyCandidateId() != null) source.setLegacyCandidateId(candidate.legacyCandidateId());
             source.setUpdateBy(actor);
             source.setUpdateTime(now);
             sources.updateById(source);
         }
 
         if (candidate.heat() != null) {
-            recordSignal(topic.getId(), "HEAT", BigDecimal.valueOf(candidate.heat()), "1h", actor, now);
+            BigDecimal previous = previousHeat(topic.getId(), source.getId());
+            recordSignal(topic.getId(), source.getId(), "HEAT", BigDecimal.valueOf(candidate.heat()),
+                Objects.toString(candidate.metricKey(), "heat"), candidate.unit(), "1h", actor, now);
+            if (previous != null) {
+                double delta = candidate.heat() - previous.doubleValue() * 100.0;
+                recordSignal(topic.getId(), source.getId(), "GROWTH", BigDecimal.valueOf(delta),
+                    "heat_delta", candidate.unit(), "1h", actor, now);
+            }
         }
         if (candidate.rankNo() != null) {
-            recordSignal(topic.getId(), "RANK", BigDecimal.valueOf(candidate.rankNo()), "1h", actor, now);
+            recordSignal(topic.getId(), source.getId(), "RANK", BigDecimal.valueOf(candidate.rankNo()),
+                "rank", null, "1h", actor, now);
         }
         log.info("Topic 已接收 canonicalKey={} sourceType={} sourceItemId={}", canonicalKey, sourceType, sourceItemId);
         return topic;
     }
 
-    private void recordSignal(long topicId, String type, BigDecimal raw, String window, long actor, LocalDateTime now) {
+    private void recordSignal(long topicId, Long sourceId, String type, BigDecimal raw, String metricKey,
+                              String unit, String window, long actor, LocalDateTime now) {
         HeronTopicSignal signal = new HeronTopicSignal();
         signal.setId(IdUtil.getSnowflakeNextId());
         signal.setTopicId(topicId);
+        signal.setTopicSourceId(sourceId);
         signal.setSignalType(type);
         signal.setObservedAt(now);
         signal.setRawValue(raw);
         signal.setNormalizedValue(normalize(type, raw));
         signal.setWindowKey(window);
-        signal.setVersion("topic-ingest-v2");
+        signal.setMetricKey(metricKey);
+        signal.setUnit(unit);
+        signal.setVersion("topic-ingest-v3");
         signal.setCreateBy(actor);
         signal.setUpdateBy(actor);
         signal.setCreateTime(now);
@@ -127,10 +141,25 @@ public class TopicIngestService {
         signals.insert(signal);
     }
 
+    /** 同源、同指标、最近 24 小时的 HEAT；缺样本不补零，也不计算增长率。 */
+    private BigDecimal previousHeat(long topicId, long sourceId) {
+        HeronTopicSignal prior = signals.selectOne(QueryBuilder.lambda(HeronTopicSignal.class)
+            .eq(HeronTopicSignal::getTopicId, topicId)
+            .eq(HeronTopicSignal::getTopicSourceId, sourceId)
+            .eq(HeronTopicSignal::getSignalType, "HEAT")
+            .ge(HeronTopicSignal::getObservedAt, LocalDateTime.now(ZoneOffset.UTC).minusHours(24))
+            .orderByDesc(HeronTopicSignal::getObservedAt).orderByDesc(HeronTopicSignal::getId)
+            .last("LIMIT 1").build());
+        return prior == null ? null : prior.getNormalizedValue();
+    }
+
     private static BigDecimal normalize(String type, BigDecimal raw) {
         if (raw == null) return null;
-        double value = "RANK".equals(type) ? 1 - Math.min(raw.doubleValue(), 50) / 50.0
-            : Math.min(raw.doubleValue(), 100) / 100.0;
+        double value = switch (type) {
+            case "RANK" -> 1 - Math.min(raw.doubleValue(), 50) / 50.0;
+            case "GROWTH" -> (raw.doubleValue() + 100.0) / 200.0;
+            default -> Math.min(raw.doubleValue(), 100) / 100.0;
+        };
         return BigDecimal.valueOf(Math.max(0, Math.min(1, value))).setScale(6, RoundingMode.HALF_UP);
     }
 

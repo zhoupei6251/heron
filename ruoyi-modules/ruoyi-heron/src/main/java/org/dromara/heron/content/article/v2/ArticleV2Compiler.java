@@ -34,6 +34,14 @@ public final class ArticleV2Compiler {
     public record Compiled(ArticleDocument document, EvidenceSnapshot snapshot,
                            ClaimLedger ledger, ArticleV2Gate.Report gate) {
 
+        /** 从持久化的 document/snapshot/claims/audit 还原，不重新调用模型。 */
+        public static Compiled restore(ArticleDocument document, tools.jackson.databind.JsonNode snapshotJson,
+                                       tools.jackson.databind.JsonNode claimsJson,
+                                       tools.jackson.databind.JsonNode auditJson) {
+            return new Compiled(document, EvidenceSnapshot.fromJson(snapshotJson),
+                ClaimLedger.fromJson(claimsJson), ArticleV2Gate.Report.fromJson(auditJson));
+        }
+
         public boolean pass() {
             return gate.pass();
         }

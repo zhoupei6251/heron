@@ -572,12 +572,38 @@ public final class VibeStageOrchestrator {
         public Integer repairRounds;
         public String qualityReport;
         public String manifest;
+
+        /**
+         * JSON 显式 null 反序列化成 {@link tools.jackson.databind.node.NullNode}，不是 Java null；
+         * 阶段判断若只看 {@code != null} 会把新闻稿误判成数据线。读入时统一折回 null。
+         */
+        void normalize() {
+            dataset = present(dataset);
+            trend = present(trend);
+            fetchedArtifact = present(fetchedArtifact);
+            gates = present(gates);
+            direction = present(direction);
+            visual = present(visual);
+            openingCandidate = present(openingCandidate);
+            openingScenes = present(openingScenes);
+            openingAnchors = present(openingAnchors);
+            samples = present(samples);
+            finalReview = present(finalReview);
+            repairReviews = present(repairReviews);
+            renderCheck = present(renderCheck);
+        }
+
+        private static JsonNode present(JsonNode value) {
+            return value == null || value.isNull() || value.isMissingNode() ? null : value;
+        }
     }
 
     private State load(Path work, String priorStateJson) {
         if (priorStateJson != null && !priorStateJson.isBlank()) {
             try {
-                return JSON.readValue(priorStateJson, State.class);
+                State state = JSON.readValue(priorStateJson, State.class);
+                state.normalize();
+                return state;
             } catch (RuntimeException e) {
                 throw new HeronBusinessException(409, "stage_state_invalid", "上游阶段状态不可读", e);
             }
@@ -591,7 +617,9 @@ public final class VibeStageOrchestrator {
             return new State();
         }
         try {
-            return JSON.readValue(Files.readString(file, StandardCharsets.UTF_8), State.class);
+            State state = JSON.readValue(Files.readString(file, StandardCharsets.UTF_8), State.class);
+            state.normalize();
+            return state;
         } catch (IOException | RuntimeException e) {
             throw new HeronBusinessException(409, "stage_state_invalid", "阶段状态不可读：" + file, e);
         }

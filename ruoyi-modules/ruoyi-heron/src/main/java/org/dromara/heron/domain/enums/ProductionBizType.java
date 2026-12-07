@@ -19,6 +19,13 @@ public enum ProductionBizType {
     /** Vibe 创意引擎默认执行队列；证据来源在冻结快照 kind/sourceType。 */
     vibe_video,
     /**
+     * 图文共享执行队列：与视频共用 Run/Task/Attempt/Event，但项目、权限和阶段执行器属于图文域。
+     *
+     * <p>它不参与 {@link #videoLanes()}，也不会被 {@link #admissionLane(boolean)} 重映射为
+     * {@code vibe_video}。
+     */
+    article_v3,
+    /**
      * 音乐视频线：当前只有枚举值与容量锁行，没有 domain / pipeline bean。
      *
      * <p>shortcut: 没有菜单种子行，{@code heron:musicVideo:*} 两个权限拿不到，
@@ -37,16 +44,20 @@ public enum ProductionBizType {
 
     /** 新任务按创作引擎开关调度，历史任务仍使用数据库里保存的业务类型。 */
     public ProductionBizType admissionLane(boolean creativeEnabled) {
+        if (this == article_v3) {
+            return this;
+        }
         return creativeEnabled && this != music_video ? vibe_video : this;
     }
 
-    /** 可被统一视频产线消费的具体证据来源。 */
+    /** 可被统一视频产线消费的具体证据来源；图文队列有独立来源。 */
     public String sourceType() {
         return switch (this) {
             case news_explainer -> "news";
             case data_board -> "dataset";
             case trend_insight -> "trend";
             case knowledge_explainer -> "knowledge_pack";
+            case article_v3 -> "article";
             case vibe_video, music_video -> throw new IllegalArgumentException("缺少具体视频来源：" + this);
         };
     }
@@ -61,6 +72,7 @@ public enum ProductionBizType {
             case "data_board" -> data_board;
             case "trend" -> trend_insight;
             case "knowledge_explainer" -> knowledge_explainer;
+            case "article_v3" -> article_v3;
             default -> news_explainer;
         };
     }
@@ -74,7 +86,7 @@ public enum ProductionBizType {
             case data_board -> "data_board";
             case trend_insight -> "trend";
             case knowledge_explainer -> "knowledge_explainer";
-            case news_explainer, music_video -> "article";
+            case news_explainer, music_video, article_v3 -> "article";
             case vibe_video -> throw new IllegalStateException("统一队列类型没有固定内容来源");
         };
     }
@@ -87,13 +99,20 @@ public enum ProductionBizType {
             case trend_insight -> "trendInsightPipeline";
             case knowledge_explainer -> "knowledgeExplainerPipeline";
             case vibe_video -> "vibeVideoPipeline";
+            case article_v3 -> "articleV3Pipeline";
             case music_video -> null;
         };
     }
 
     /** 业务域 bean 名；没有实现就返回 null，提交时按「能力缺失」拒绝。 */
     public String domainBean() {
-        return this == music_video ? null : "newsProductionDomain";
+        if (this == music_video) {
+            return null;
+        }
+        if (this == article_v3) {
+            return "articleProductionDomain";
+        }
+        return "newsProductionDomain";
     }
 
     /**
@@ -102,7 +121,11 @@ public enum ProductionBizType {
      * @return Sa-Token 权限标识
      */
     public String generatePermission() {
-        return this == music_video ? "heron:musicVideo:generate" : "heron:newsWork:generate";
+        return switch (this) {
+            case music_video -> "heron:musicVideo:generate";
+            case article_v3 -> "heron:articleProject:generate";
+            default -> "heron:newsWork:generate";
+        };
     }
 
     /**
@@ -111,6 +134,10 @@ public enum ProductionBizType {
      * @return Sa-Token 权限标识
      */
     public String allPermission() {
-        return this == music_video ? "heron:musicVideo:all" : "heron:newsWork:all";
+        return switch (this) {
+            case music_video -> "heron:musicVideo:all";
+            case article_v3 -> "heron:articleProject:query";
+            default -> "heron:newsWork:all";
+        };
     }
 }

@@ -22,5 +22,8 @@ public class HeronArticleProject extends BaseEntity {
     private Long latestVersionId;
     private Long legacyWorkId;
     private String projectConfig;
+    private Long topicSnapshotId;
+    private Long topicDecisionId;
+    private Long topicReservationId;
     private Long revision;
 }

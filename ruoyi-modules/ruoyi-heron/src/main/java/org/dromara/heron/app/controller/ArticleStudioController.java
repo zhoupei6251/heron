@@ -106,7 +106,8 @@ public class ArticleStudioController {
                                                @RequestBody VisualReplaceRequest request) {
         long actor = access.requireActor();
         requireProject(versions.get(versionId), actor);
-        return R.ok(visuals.replace(versionId, slotId, request.assetId(), request.caption(), actor));
+        return R.ok(visuals.replace(versionId, slotId, request.assetId(), request.caption(),
+            request.rightsStatus(), actor));
     }
 
     private void requireProject(HeronArticleVersion version, long actor) {
@@ -126,6 +127,6 @@ public class ArticleStudioController {
                                Long positiveArtifactId, Long negativeArtifactId) {
     }
 
-    public record VisualReplaceRequest(String assetId, String caption) {
+    public record VisualReplaceRequest(String assetId, String caption, String rightsStatus) {
     }
 }

@@ -37,6 +37,7 @@ class RunCompletionServiceTest {
     @DisplayName("Run 落库成功时，子任务与产物目录一并写入")
     void writesTaskAndCatalogWhenRunApplied() {
         when(execution.succeed(run, result)).thenReturn(true);
+        when(runTasks.succeed(task, result, 3L)).thenReturn(true);
 
         assertTrue(service.complete(run, task, result));
 

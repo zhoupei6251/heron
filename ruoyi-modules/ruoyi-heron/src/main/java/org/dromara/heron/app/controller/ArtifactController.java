@@ -1,6 +1,7 @@
 package org.dromara.heron.app.controller;
 
 import cn.dev33.satoken.annotation.SaCheckPermission;
+import cn.dev33.satoken.annotation.SaMode;
 import lombok.RequiredArgsConstructor;
 import org.dromara.common.core.domain.R;
 import org.dromara.common.web.core.BaseController;
@@ -10,6 +11,7 @@ import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -28,13 +30,15 @@ public class ArtifactController extends BaseController {
     /**
      * 查询项目产物。
      *
-     * @param projectId 项目 ID
+     * @param projectId   项目 ID
+     * @param projectType 可选的产线：ARTICLE / VIDEO；不传时先按视频再按图文解析
      * @return 产物列表
      */
-    @SaCheckPermission("heron:project:query")
+    @SaCheckPermission(value = {"heron:project:query", "heron:articleProject:query"}, mode = SaMode.OR)
     @GetMapping("/projects/{projectId}/artifacts")
-    public R<List<ArtifactVo>> projectArtifacts(@PathVariable long projectId) {
-        return R.ok(artifacts.listByProject(projectId));
+    public R<List<ArtifactVo>> projectArtifacts(@PathVariable long projectId,
+                                                 @RequestParam(required = false) String projectType) {
+        return R.ok(artifacts.listByProject(projectId, projectType));
     }
 
     /**
@@ -43,7 +47,7 @@ public class ArtifactController extends BaseController {
      * @param runId Run ID
      * @return 产物列表
      */
-    @SaCheckPermission("heron:project:query")
+    @SaCheckPermission(value = {"heron:project:query", "heron:articleProject:query"}, mode = SaMode.OR)
     @GetMapping("/runs/{runId}/artifacts")
     public R<List<ArtifactVo>> runArtifacts(@PathVariable long runId) {
         return R.ok(artifacts.listByRun(runId));

@@ -1,6 +1,7 @@
 package org.dromara.heron.app.controller;
 
 import cn.dev33.satoken.annotation.SaCheckPermission;
+import cn.dev33.satoken.annotation.SaMode;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
@@ -11,11 +12,15 @@ import org.dromara.common.log.annotation.Log;
 import org.dromara.common.log.enums.BusinessType;
 import org.dromara.common.mybatis.core.page.PageQuery;
 import org.dromara.heron.content.topic.TopicCandidate;
+import org.dromara.heron.content.topic.TopicArticleLaunchService;
+import org.dromara.heron.content.topic.TopicDecisionService;
 import org.dromara.heron.content.topic.TopicIngestService;
 import org.dromara.heron.content.topic.TopicQueryService;
 import org.dromara.heron.content.topic.TopicReservationService;
 import org.dromara.heron.content.topic.TopicSnapshotService;
+import org.dromara.heron.content.topic.TopicVibeLaunchService;
 import org.dromara.heron.domain.HeronTopic;
+import org.dromara.heron.domain.HeronTopicDecision;
 import org.dromara.heron.domain.HeronTopicReservation;
 import org.dromara.heron.domain.HeronTopicSnapshot;
 import org.dromara.heron.kernel.support.HeronAccessService;
@@ -35,7 +40,10 @@ public class TopicController {
     private final TopicIngestService ingest;
     private final TopicQueryService query;
     private final TopicSnapshotService snapshots;
+    private final TopicDecisionService decisions;
     private final TopicReservationService reservations;
+    private final TopicArticleLaunchService articleLaunches;
+    private final TopicVibeLaunchService vibeLaunches;
     private final HeronAccessService access;
 
     @GetMapping
@@ -84,6 +92,48 @@ public class TopicController {
             input.reason(), actor));
     }
 
+    @GetMapping("/snapshots/{id}/decisions")
+    @SaCheckPermission("heron:topic:query")
+    public R<List<HeronTopicDecision>> snapshotDecisions(@PathVariable long id) {
+        return R.ok(decisions.list(id));
+    }
+
+    @PostMapping("/snapshots/{snapshotId}/items/{itemId}/decisions")
+    @SaCheckPermission("heron:topic:decide")
+    @Log(title = "Topic 决策冻结", businessType = BusinessType.INSERT)
+    public R<HeronTopicDecision> decideItem(@PathVariable long snapshotId, @PathVariable long itemId,
+                                            @Valid @RequestBody ItemDecisionRequest input) {
+        return R.ok(decisions.decide(snapshotId, itemId, input.line(), input.accountId(),
+            input.angle(), access.requireActor()));
+    }
+
+    @PostMapping("/decisions/{id}/reservations")
+    @SaCheckPermission("heron:topic:reserve")
+    @Log(title = "Topic 按决策认领", businessType = BusinessType.INSERT)
+    public R<HeronTopicReservation> claimDecision(@PathVariable long id) {
+        return R.ok(reservations.claimDecision(id, access.requireActor()));
+    }
+
+    @PostMapping("/decisions/{id}/article-runs")
+    @SaCheckPermission(value = {"heron:topic:reserve", "heron:articleProject:generate"}, mode = SaMode.AND)
+    @Log(title = "Topic 启动图文 V3", businessType = BusinessType.INSERT)
+    public R<TopicArticleLaunchService.Launch> launchArticle(@PathVariable long id,
+                                                             @Valid @RequestBody LaunchRequest input) {
+        return R.ok(articleLaunches.launch(id, new TopicArticleLaunchService.Command(input.title(),
+            input.url(), input.selector(), input.sourceId(), input.accountId(), input.provider()),
+            access.requireActor()));
+    }
+
+    @PostMapping("/decisions/{id}/vibe-runs")
+    @SaCheckPermission(value = {"heron:topic:reserve", "heron:newsWork:review"}, mode = SaMode.AND)
+    @Log(title = "Topic 启动 Vibe", businessType = BusinessType.INSERT)
+    public R<TopicVibeLaunchService.Launch> launchVibe(@PathVariable long id,
+                                                       @RequestBody(required = false) VibeLaunchRequest input) {
+        return R.ok(vibeLaunches.launch(id, new TopicVibeLaunchService.Command(
+            input == null ? null : input.title(), input == null ? null : input.sourceId(),
+            input == null ? null : input.url(), input == null ? null : input.accountId()), access.requireActor()));
+    }
+
     @PostMapping("/{id}/reservations")
     @SaCheckPermission("heron:topic:reserve")
     @Log(title = "Topic 认领", businessType = BusinessType.INSERT)
@@ -121,5 +171,19 @@ public class TopicController {
 
     public record ReservationRequest(@Size(max = 24) String line, @NotBlank @Size(max = 64) String accountId,
                                      @Size(max = 500) String angle) {
+    }
+
+    public record ItemDecisionRequest(@Size(max = 16) String line, @NotBlank @Size(max = 64) String accountId,
+                                      @Size(max = 500) String angle) {
+    }
+
+    public record LaunchRequest(@Size(max = 300) String title, @NotBlank @Size(max = 2000) String url,
+                                @NotBlank @Size(max = 300) String selector, Long sourceId,
+                                @NotBlank @Size(max = 64) String accountId, @Size(max = 64) String provider) {
+    }
+
+    public record VibeLaunchRequest(@Size(max = 300) String title, Long sourceId,
+                                    @Size(max = 2000) String url,
+                                    @Size(max = 64) String accountId) {
     }
 }

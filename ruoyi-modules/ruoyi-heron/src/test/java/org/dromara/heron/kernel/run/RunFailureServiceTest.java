@@ -34,6 +34,7 @@ class RunFailureServiceTest {
         ProductionFailureBo failure = new ProductionFailureBo("model_failed", "opening.render",
             "shot-3", "调用超时", true);
         when(execution.fail(run, failure)).thenReturn(true);
+        when(runTasks.fail(task, "external_outcome_unknown", "调用超时")).thenReturn(true);
 
         assertTrue(service.fail(run, task, failure));
 

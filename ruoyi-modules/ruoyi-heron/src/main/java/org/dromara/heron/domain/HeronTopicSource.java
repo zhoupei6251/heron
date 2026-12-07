@@ -25,4 +25,6 @@ public class HeronTopicSource extends BaseEntity {
     private LocalDateTime publishedAt;
     private String bodyStatus;
     private Long rawArtifactId;
+    /** 旧新闻候选 ID，只用于影子对账与回滚去重。 */
+    private Long legacyCandidateId;
 }

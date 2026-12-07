@@ -367,12 +367,24 @@ public class NewsWorkServiceImpl implements INewsWorkService {
     public ProductionReceiptVo generateForAuto(long workId, String requestKey,
                                                EditorialDecision decision,
                                                EditorialSelection selection) {
+        return generateForAuto(workId, requestKey, decision, selection, null);
+    }
+
+    /**
+     * Topic 自动线提交：除编辑决策与线内选择外，再冻结 Topic 快照/决策/认领身份。
+     *
+     * @param topic Topic 身份；旧 Vibe 自动线传 null
+     */
+    public ProductionReceiptVo generateForAuto(long workId, String requestKey,
+                                               EditorialDecision decision,
+                                               EditorialSelection selection,
+                                               ProductionSubmitBo.TopicBinding topic) {
         HeronNewsWork work = workMapper.selectById(workId);
         if (work == null) throw new HeronAccessException();
         if (requestKey == null || !requestKey.matches("[a-zA-Z0-9._:-]{1,64}")) throw invalid("生成请求不合法");
         return production.submit(new ProductionSubmitBo(
             ProductionBizType.fromKind(NewsProductionDomain.kindOf(selection)), workId, requestKey,
-            work.getRevision(), decision, selection));
+            work.getRevision(), decision, selection, null, topic));
     }
 
     /**

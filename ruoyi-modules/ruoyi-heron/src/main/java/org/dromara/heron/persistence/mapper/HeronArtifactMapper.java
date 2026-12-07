@@ -20,8 +20,14 @@ public interface HeronArtifactMapper extends BaseMapperPlus<HeronArtifact, Artif
 
     /** 项目产物列表。 */
     default List<HeronArtifact> selectByProject(long projectId) {
+        return selectByProject(projectId, null);
+    }
+
+    /** 按产线查询项目产物；projectType 为空时保持旧查询行为。 */
+    default List<HeronArtifact> selectByProject(long projectId, String projectType) {
         return selectList(QueryBuilder.lambda(HeronArtifact.class)
             .eq(HeronArtifact::getProjectId, projectId)
+            .eq(projectType != null && !projectType.isBlank(), HeronArtifact::getProjectType, projectType)
             .orderByDesc(HeronArtifact::getCreateTime)
             .build());
     }

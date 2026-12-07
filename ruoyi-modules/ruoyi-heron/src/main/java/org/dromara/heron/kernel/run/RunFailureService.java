@@ -49,12 +49,27 @@ public class RunFailureService {
             return false;
         }
         String code = failure.externalOutcomeUnknown() ? EXTERNAL_UNKNOWN : failure.code();
-        if (task != null) {
-            runTasks.fail(task, code, failure.reason());
+        if (task != null && !runTasks.fail(task, code, failure.reason())) {
+            log.warn("Run 失败收口时子任务写回被拒：阶段租约已失效 taskId={} node={}",
+                run.taskId(), task.getNodeKey());
+            // Run 已失败但子任务仍属别的租约：整体回滚，让新持有者按自己的状态收口。
+            markRollbackOnly();
+            metrics.runCompleted(false, "task_lease_lost");
+            return false;
         }
         metrics.runCompleted(false, code);
         log.warn("Run 已失败收口 taskId={} attempt={} code={} reason={}",
             run.taskId(), run.attemptNo(), code, failure.reason());
         return true;
+    }
+
+    /** 单测可能直接调用本服务而没有事务切面；此时只记录，不制造二次异常。 */
+    private static void markRollbackOnly() {
+        try {
+            org.springframework.transaction.interceptor.TransactionAspectSupport
+                .currentTransactionStatus().setRollbackOnly();
+        } catch (org.springframework.transaction.NoTransactionException e) {
+            log.debug("无活动事务，跳过 rollback-only 标记");
+        }
     }
 }

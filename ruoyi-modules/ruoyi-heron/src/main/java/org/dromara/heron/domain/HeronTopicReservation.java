@@ -16,6 +16,9 @@ public class HeronTopicReservation extends BaseEntity {
     @TableId
     private Long id;
     private Long topicId;
+    private Long snapshotId;
+    private Long snapshotItemId;
+    private Long decisionId;
     private String line;
     private String accountId;
     private String angleHash;

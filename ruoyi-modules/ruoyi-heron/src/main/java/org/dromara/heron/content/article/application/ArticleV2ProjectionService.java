@@ -72,11 +72,13 @@ public class ArticleV2ProjectionService {
 
         HeronArticleRun run = runs.create(project.getId(), "SCHEDULED",
             DigestUtil.sha256Hex(document.canonicalJson().getBytes(StandardCharsets.UTF_8)), actor);
+        // 历史投影：内容在写稿阶段已经完成，这里只补账本，不能伪装成真实阶段执行。
+        log.warn("使用历史投影补写图文阶段 projectId={} versionId={}；新路径应改用 article_v3", project.getId(), versionId);
         for (String stage : ArticleRunService.STAGES) {
-            runs.completeStage(run.getId(), stage, null, actor);
+            runs.completeHistoricalStage(run.getId(), stage, null, actor);
         }
         evidence.record(project.getId(), versionId, actor, compiled);
-        visuals.plan(project.getId(), versionId, document, plan, actor);
+        visuals.plan(project.getId(), versionId, document, plan, compiled.ledger(), actor);
         reviews.submit(versionId, "FACT", "auto:deterministic-v2", false, "PASS",
             JSON.createObjectNode().put("source", "article-v2").set("gate", compiled.qualitySummary()), version.getContentSha256(), actor);
         reviews.submit(versionId, "EDITORIAL", "auto:model-editorial", false,

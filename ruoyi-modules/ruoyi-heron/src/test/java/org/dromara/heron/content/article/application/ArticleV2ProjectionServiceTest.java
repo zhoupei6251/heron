@@ -98,10 +98,10 @@ class ArticleV2ProjectionServiceTest {
             JSON.createObjectNode().put("reader", "关注同步功能的用户"), compiled, true, actor);
 
         ArgumentCaptor<String> stages = ArgumentCaptor.forClass(String.class);
-        verify(runs, times(ArticleRunService.STAGES.size())).completeStage(eq(runId), stages.capture(), isNull(), eq(actor));
+        verify(runs, times(ArticleRunService.STAGES.size())).completeHistoricalStage(eq(runId), stages.capture(), isNull(), eq(actor));
         assertEquals(ArticleRunService.STAGES, stages.getAllValues());
         verify(evidence).record(projectId, versionId, actor, compiled);
-        verify(visuals).plan(eq(projectId), eq(versionId), eq(document), any(ArticlePlan.class), eq(actor));
+        verify(visuals).plan(eq(projectId), eq(versionId), eq(document), any(ArticlePlan.class), eq(compiled.ledger()), eq(actor));
         verify(reviews).submit(eq(versionId), eq("FACT"), anyString(), eq(false), eq("PASS"), any(), eq(version.getContentSha256()), eq(actor));
         verify(reviews).submit(eq(versionId), eq("EDITORIAL"), anyString(), eq(false), eq("PASS"), any(), eq(version.getContentSha256()), eq(actor));
         verify(projects).attachVersion(projectId, versionId, actor);

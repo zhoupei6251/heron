@@ -78,7 +78,9 @@ public final class ArticleV2Gate {
         check(checks, issues, "source_available", snapshot.segments().size() >= 2,
             "原文分为 " + snapshot.segments().size() + " 段");
 
-        ClaimVerifier.Report claims = ClaimVerifier.verify(document, ledger, true);
+        // 覆盖只是风险指标：段落是否“有据”由结构化 Claim 与独立语义复核判断，
+        // 不能用相似词覆盖比例直接证明事实，也不能用它单独卡死整篇。
+        ClaimVerifier.Report claims = ClaimVerifier.verify(document, ledger, snapshot, false);
         check(checks, issues, "claims", claims.pass(),
             claims.pass() ? "Claim 全部有据" : String.join("；", claims.issues().stream().limit(6).toList()));
 
@@ -157,6 +159,23 @@ public final class ArticleV2Gate {
         public Report {
             issues = issues == null ? List.of() : List.copyOf(issues);
             checks = checks == null ? List.of() : List.copyOf(checks);
+        }
+
+        /** 从 auditJson 还原门禁结论；只用于已持久化的同一份编译结果。 */
+        public static Report fromJson(tools.jackson.databind.JsonNode node) {
+            if (node == null || !node.isObject()) {
+                throw new IllegalArgumentException("gate report 不是 JSON 对象");
+            }
+            List<String> issues = new java.util.ArrayList<>();
+            node.path("issues").forEach(issue -> issues.add(issue.asString()));
+            List<Check> checks = new java.util.ArrayList<>();
+            for (tools.jackson.databind.JsonNode item : node.path("checks")) {
+                checks.add(new Check(item.path("id").asString(), item.path("pass").asBoolean(),
+                    item.path("detail").asString()));
+            }
+            return new Report(node.path("pass").asBoolean(), issues, checks,
+                node.path("supportedClaims").asInt(), node.path("unsupportedClaims").asInt(),
+                node.path("coveredBlocks").asInt(), node.path("totalBodyBlocks").asInt());
         }
 
         public String summary() {

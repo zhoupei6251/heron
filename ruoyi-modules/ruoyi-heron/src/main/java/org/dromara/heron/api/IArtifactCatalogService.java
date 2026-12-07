@@ -29,6 +29,15 @@ public interface IArtifactCatalogService {
     List<ArtifactVo> listByProject(long projectId);
 
     /**
+     * 按产线查询项目产物，解决图文/视频项目 ID 分属两张表时的歧义。
+     *
+     * @param projectId   项目 ID
+     * @param projectType {@code ARTICLE} / {@code VIDEO}；为空时保留旧行为
+     * @return 产物列表
+     */
+    List<ArtifactVo> listByProject(long projectId, String projectType);
+
+    /**
      * 查询某次 Run 的产物。
      *
      * @param runId Run ID

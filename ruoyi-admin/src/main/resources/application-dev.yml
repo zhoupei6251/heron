@@ -332,6 +332,14 @@ justauth:
 
 --- # Heron 本机开发覆盖（Windows 直跑渲染，见 docs/plans/2026-11-03-heron-implementation-design.md §4）
 heron:
+  topic:
+    engine:
+      # 三条产线独立切流：LEGACY 保留旧槽位，SHADOW 只观察，TOPIC 才从冻结 Decision 启动共享 Run。
+      # allowlist 为空时即使 TOPIC 也不自动生产，必须按账号逐个灰度。
+      article-consumer-mode: LEGACY
+      vibe-consumer-mode: LEGACY
+      article-account-allowlist: []
+      vibe-account-allowlist: []
   jev:
     # SHADOW 对照开关：只记差异，不进任何分支（见 docs/plans/2026-11-23-jev-assembly-design.md）。
     # 打开后缺 key 会在启动时直接报 jev_not_configured，不会静默降级。

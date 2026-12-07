@@ -65,6 +65,11 @@ public class OpenAiModelClient {
         return request(run, stage, modelName(), systemPrompt, userPrompt);
     }
 
+    /** 指定模型的对话调用，用于与作者模型分离的独立审稿。 */
+    public String chat(ProductionRunVo run, String stage, String model, String systemPrompt, String userPrompt) {
+        return request(run, stage, model, systemPrompt, userPrompt);
+    }
+
     /**
      * 视觉审稿模型名。
      *

@@ -21,6 +21,9 @@ public class HeronArtifact extends BaseEntity {
 
     private Long projectId;
 
+    /** ARTICLE / VIDEO；跨产线目录查询按它区分项目域。 */
+    private String projectType;
+
     private Long runId;
 
     private Long runTaskId;

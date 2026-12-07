@@ -22,6 +22,9 @@ public class HeronProductionTask extends BaseEntity {
 
     private String bizType;
 
+    /** ARTICLE / VIDEO；区分两套 Project 表中可能重复的 ID。 */
+    private String projectType;
+
     private Long bizId;
 
     /** 所属视频项目；M1 之后的新 Run 都应非空。 */

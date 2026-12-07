@@ -11,6 +11,7 @@ import org.dromara.heron.kernel.observability.RunMetrics;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.interceptor.TransactionAspectSupport;
 
 /**
  * Run 终结的唯一入口：把 Run、子任务、产物目录放进同一个事务。
@@ -46,6 +47,9 @@ public class RunCompletionService {
     /**
      * 收口一条 Run。
      *
+     * <p>子任务写回被拒（租约已失效）时，不能保留“Run 已成功、Task 仍在运行”的分叉：
+     * 标记当前事务回滚并返回 false，调用方按执行权失效处理，不再改终态。
+     *
      * @return true 表示 Run 已成功落库；false 表示租约已失效或状态已变化，调用方不应再改终态
      */
     @Transactional(rollbackFor = Exception.class)
@@ -56,11 +60,28 @@ public class RunCompletionService {
             metrics.runCompleted(false, "lease_lost");
             return false;
         }
-        runTasks.succeed(task, result, run.versionId());
+        if (!runTasks.succeed(task, result, run.versionId())) {
+            log.warn("Run 收口失败：阶段节点租约已失效或状态已变化 taskId={} node={}",
+                run.taskId(), task.getNodeKey());
+            // 同一个事务里已经写了 Run 成功，必须整体回滚，避免留下无子任务的成功 Run。
+            markRollbackOnly();
+            metrics.runCompleted(false, "task_lease_lost");
+            return false;
+        }
+        // 产物登记失败会抛异常，与上面的 Run/Task 成功一起回滚。
         catalog.index(task, run.versionId(), result.artifacts());
         metrics.runCompleted(true, null);
-        log.info("Run 已成功收口 taskId={} attempt={} artifacts={}", run.taskId(), run.attemptNo(),
-            result.artifacts() == null ? 0 : result.artifacts().size());
+        log.info("Run 已成功收口 taskId={} attempt={} node={} artifacts={}", run.taskId(), run.attemptNo(),
+            task.getNodeKey(), result.artifacts() == null ? 0 : result.artifacts().size());
         return true;
+    }
+
+    /** 单测可能直接调用本服务而没有事务切面；此时只记录，不制造二次异常。 */
+    private static void markRollbackOnly() {
+        try {
+            TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
+        } catch (org.springframework.transaction.NoTransactionException e) {
+            log.debug("无活动事务，跳过 rollback-only 标记");
+        }
     }
 }

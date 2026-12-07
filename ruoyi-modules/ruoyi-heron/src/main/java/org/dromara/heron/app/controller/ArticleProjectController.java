@@ -12,6 +12,7 @@ import org.dromara.common.log.annotation.Log;
 import org.dromara.common.log.enums.BusinessType;
 import org.dromara.common.mybatis.core.page.PageQuery;
 import org.dromara.common.satoken.utils.LoginHelper;
+import org.dromara.heron.content.article.ArticleV3RunService;
 import org.dromara.heron.content.article.application.ArticleProjectService;
 import org.dromara.heron.content.article.application.ArticleRunService;
 import org.dromara.heron.content.topic.TopicReservationService;
@@ -33,6 +34,7 @@ public class ArticleProjectController {
 
     private final ArticleProjectService projects;
     private final ArticleRunService runs;
+    private final ArticleV3RunService v3Runs;
     private final TopicReservationService reservations;
     private final HeronAccessService access;
 
@@ -50,10 +52,7 @@ public class ArticleProjectController {
     public R<HeronArticleProject> create(@Valid @RequestBody ProjectCreate input) {
         long actor = access.requireActor();
         HeronArticleProject project = projects.create(input.title(), input.accountId(), input.topicId(),
-            input.angle(), input.legacyWorkId(), actor);
-        if (input.reservationId() != null) {
-            reservations.consume(input.reservationId(), project.getId(), actor);
-        }
+            input.angle(), input.legacyWorkId(), input.reservationId(), actor);
         return R.ok(project);
     }
 
@@ -78,6 +77,16 @@ public class ArticleProjectController {
         long actor = access.requireActor();
         projects.get(id, actor, LoginHelper.isSuperAdmin(actor));
         return R.ok(runs.create(id, input.triggerType(), input.inputHash(), actor));
+    }
+
+    @PostMapping("/projects/{id}/v3-runs")
+    @SaCheckPermission("heron:articleProject:generate")
+    @Log(title = "图文 V3 Run 创建", businessType = BusinessType.INSERT)
+    public R<ArticleV3RunService.Receipt> createV3Run(@PathVariable long id,
+                                                      @Valid @RequestBody V3RunCreate input) {
+        long actor = access.requireActor();
+        return R.ok(v3Runs.create(id, new ArticleV3RunService.Command(input.title(), input.url(),
+            input.selector(), input.sourceId(), input.accountId(), input.provider()), actor));
     }
 
     @GetMapping("/runs/{id}")
@@ -118,6 +127,14 @@ public class ArticleProjectController {
 
     public record RunCreate(@Size(max = 24) String triggerType,
                             @NotBlank @Pattern(regexp = "[0-9a-f]{64}") String inputHash) {
+    }
+
+    public record V3RunCreate(@Size(max = 300) String title,
+                              @NotBlank @Size(max = 2000) String url,
+                              @NotBlank @Size(max = 300) String selector,
+                              Long sourceId,
+                              @Size(max = 64) String accountId,
+                              @Size(max = 64) String provider) {
     }
 
     public record StageComplete(Long outputArtifactId) {

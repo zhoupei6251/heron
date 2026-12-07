@@ -338,6 +338,13 @@ justauth:
 # 只有 Vibe 连续 20 条已发布、单条成本/收益可算、发布熔断验证通过后，才由部署侧显式改为 true。
 # 头条图文自动线是下面的 heron.news.auto，两者不是同一个开关；2026-12-04 起按每天 3 槽配置。
 heron:
+  topic:
+    engine:
+      # 生产默认不自动消费 Topic Decision；灰度时只改对应产线模式和账号 allowlist。
+      article-consumer-mode: LEGACY
+      vibe-consumer-mode: LEGACY
+      article-account-allowlist: []
+      vibe-account-allowlist: []
   production:
     article-enabled: false
     # Vibe 视频线总闸：优化完成前保持关闭。

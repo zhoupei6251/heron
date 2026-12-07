@@ -24,4 +24,10 @@ public class HeronTopicSignal extends BaseEntity {
     private String windowKey;
     private String version;
     private String metadataJson;
+    /** 信号所属来源条目；来源级指标不能跨来源直接比较。 */
+    private Long topicSourceId;
+    /** 原始指标键，例如 heat/rank/reads。 */
+    private String metricKey;
+    /** 原始指标单位；缺单位不计算速度或加速度。 */
+    private String unit;
 }

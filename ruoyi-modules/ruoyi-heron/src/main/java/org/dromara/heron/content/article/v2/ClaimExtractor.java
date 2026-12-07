@@ -15,9 +15,7 @@ import java.util.regex.Pattern;
  */
 public final class ClaimExtractor {
 
-    /** 只抽带数字的 token；中文数词不强行解释，避免把“两款”误判成精确数字。 */
-    private static final Pattern NUMBER = Pattern.compile(
-        "\\d{1,4}(?:\\.\\d+)?(?:%|％|万|亿|元|块|天|年|月|日|号|小时|分钟|秒|个|次|款|台|人|岁|GB|MB|TB)?");
+    /** 引语只抽中文双引号内 4~120 字；数字 token 统一交给 {@link NumericTokens} 处理边界。 */
     private static final Pattern QUOTE = Pattern.compile("“([^”\\n]{4,120})”");
     private static final Set<String> DATE_UNITS = Set.of("年", "月", "日", "号");
 
@@ -74,17 +72,20 @@ public final class ClaimExtractor {
                 String claimId = "clm_p" + paragraph + "_cov_" + sequence;
                 if (coverage.sufficient()) {
                     coveredBlocks++;
+                    List<ArticleClaim.ClaimEvidence> evidence = coverage.segmentId().isEmpty() ? List.of()
+                        : List.of(new ArticleClaim.ClaimEvidence(coverage.segmentId(), coverage.start(), coverage.end(),
+                        clip(coverage.quote()), "SUPPORTS"));
                     claims.add(ArticleClaim.supported(claimId, block.blockId(), ArticleClaim.TYPE_BLOCK_COVERAGE,
                         "coverage=" + String.format(java.util.Locale.ROOT, "%.3f", coverage.ratio()),
-                        ArticleClaim.SEVERITY_NORMAL, List.of()));
+                        ArticleClaim.SEVERITY_NORMAL, evidence));
                 } else {
                     claims.add(ArticleClaim.unsupported(claimId, block.blockId(), ArticleClaim.TYPE_BLOCK_COVERAGE,
                         "coverage=" + String.format(java.util.Locale.ROOT, "%.3f", coverage.ratio()),
-                        ArticleClaim.SEVERITY_CRITICAL,
-                        "段落没有足够的原文词面依据（命中 " + coverage.matchedWindows() + "/" + coverage.totalWindows() + " 个窗口）"));
+                        ArticleClaim.SEVERITY_NORMAL,
+                        "段落没有足够的同源原文依据（可定位 " + coverage.matchedChars() + "/" + coverage.totalChars()
+                            + " 字，覆盖 " + String.format(java.util.Locale.ROOT, "%.0f%%", coverage.ratio() * 100) + "）"));
+                    // 覆盖只是风险指标，不直接写成门禁 issue；是否放行由 Claim 与独立语义复核决定。
                     unsupported++;
-                    issues.add("第 " + paragraph + " 段缺少原文依据：命中 " + coverage.matchedWindows()
-                        + "/" + coverage.totalWindows() + " 个连续 8 字窗口");
                 }
             } else {
                 coveredBlocks++;
@@ -125,15 +126,7 @@ public final class ClaimExtractor {
     }
 
     static Set<String> tokens(String text) {
-        Set<String> result = new LinkedHashSet<>();
-        if (text == null) return result;
-        Matcher matcher = NUMBER.matcher(text);
-        while (matcher.find()) {
-            String token = matcher.group();
-            // 纯年份以外的单个数字也保留：价格、比例、数量都可能只写一位。
-            if (!token.isBlank()) result.add(token);
-        }
-        return result;
+        return NumericTokens.extract(text);
     }
 
     static Set<String> quotes(String text) {

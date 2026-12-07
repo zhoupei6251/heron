@@ -61,7 +61,10 @@ class ArticleV2CompilerTest {
         var compiled = new ArticleV2Compiler().compile("https://example.test/news", SOURCE, validArticle(), validPlan());
         assertTrue(compiled.pass(), () -> String.join("；", compiled.gate().issues()));
         assertTrue(compiled.ledger().supportedClaims() > 0);
-        assertEquals(compiled.ledger().totalBodyBlocks(), compiled.ledger().coveredBlocks());
+        // 覆盖率是风险指标而非放行条件；有效文章允许部分段落覆盖不足，但不能因此产生无证据事实 Claim。
+        assertTrue(compiled.ledger().claims().stream()
+            .filter(claim -> !ArticleClaim.TYPE_BLOCK_COVERAGE.equals(claim.type()))
+            .allMatch(ArticleClaim::supported));
         assertTrue(compiled.auditJson().path("pass").asBoolean());
     }
 

@@ -26,4 +26,22 @@ public interface HeronTaskAttemptMapper extends BaseMapperPlus<HeronTaskAttempt,
             .last("LIMIT 1")
             .build());
     }
+
+    /**
+     * 按租约令牌定位本次尝试。
+     *
+     * <p>只按“最新一次”写回会在租约失效后误伤新 Worker 的 Attempt：旧 Worker 迟到时，
+     * 最新尝试已经属于别人。终结必须同时匹配 taskId 与 leaseToken。
+     */
+    default HeronTaskAttempt byLease(long taskId, String leaseToken) {
+        if (leaseToken == null || leaseToken.isBlank()) {
+            return null;
+        }
+        return selectOne(QueryBuilder.lambda(HeronTaskAttempt.class)
+            .eq(HeronTaskAttempt::getTaskId, taskId)
+            .eq(HeronTaskAttempt::getLeaseToken, leaseToken)
+            .orderByDesc(HeronTaskAttempt::getAttemptNo)
+            .last("LIMIT 1")
+            .build());
+    }
 }

@@ -1,6 +1,7 @@
 package org.dromara.heron.app.controller;
 
 import cn.dev33.satoken.annotation.SaCheckPermission;
+import cn.dev33.satoken.annotation.SaMode;
 import org.dromara.common.core.domain.PageResult;
 import org.dromara.common.core.domain.R;
 import org.dromara.common.mybatis.core.page.PageQuery;
@@ -71,7 +72,7 @@ public class ProductionController {
      * @param pageQuery 分页参数
      * @return 任务分页结果
      */
-    @SaCheckPermission("heron:production:list")
+    @SaCheckPermission(value = {"heron:production:list", "heron:articleProject:query"}, mode = SaMode.OR)
     @GetMapping("/list")
     public R<PageResult<ProductionTaskVo>> list(ProductionQueryBo query, PageQuery pageQuery) {
         return R.ok(productionService.queryPageList(query, pageQuery));

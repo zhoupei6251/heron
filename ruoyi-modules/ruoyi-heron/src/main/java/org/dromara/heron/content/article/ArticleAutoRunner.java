@@ -10,6 +10,7 @@ import org.dromara.heron.config.properties.ArticleAutoProperties;
 import org.dromara.heron.config.properties.ArticleV2Properties;
 import org.dromara.heron.content.article.application.ArticleV2ProjectionService;
 import org.dromara.heron.content.article.v2.ArticleV2AuditService;
+import org.dromara.heron.content.topic.TopicArticleConsumer;
 import org.dromara.heron.domain.*;
 import org.dromara.heron.persistence.mapper.*;
 import org.dromara.heron.api.contract.NewsArticleBody;
@@ -44,7 +45,7 @@ public class ArticleAutoRunner {
     private static final int GRAY_COUNT = 3;
     /** 原站正文页先取足量 HTML 再按选择器抽正文，避免 12k 截断把文章尾部切掉。 */
     static final int ARTICLE_MAX_HTML_CODE_POINTS = 60000;
-    private static final Set<String> UNSETTLED = Set.of("submitting", "unknown", "submitted");
+    private static final Set<String> UNSETTLED = Set.of("submitting", "unknown", "submitted", "topic_queued", "topic_running");
     private final ArticleAutoProperties policy;
     private final HeronArticleAutoRunMapper runs;
     private final HeronNewsCandidateMapper candidates;
@@ -63,6 +64,9 @@ public class ArticleAutoRunner {
     /** Spring 运行时把自动槽位投影到 V2 项目、Run、证据、视觉与审稿；单测不注入。 */
     @Autowired(required = false)
     private ArticleV2ProjectionService v2Projects;
+    /** TOPIC 模式的可选消费者；LEGACY 单测不注入，保持旧路径可独立验证。 */
+    @Autowired(required = false)
+    private TopicArticleConsumer topicConsumer;
 
     public ArticleAutoRunner(ArticleAutoProperties policy, HeronArticleAutoRunMapper runs, HeronNewsCandidateMapper candidates,
                              HeronNewsSourceMapper sources, HeronArticleWorkMapper works, HeronArticleVersionMapper versions,
@@ -117,6 +121,10 @@ public class ArticleAutoRunner {
             return;
         }
         try {
+            if (topicConsumer != null && topicConsumer.enabled(account)) {
+                dispatchTopic(run);
+                return;
+            }
             Hit hit = choose(slot);
             if (hit == null) {
                 finish(run, "skipped", null, null, "article_auto_empty_pool", "选题闸：没有符合来源、正文及域名去重条件的热点");
@@ -131,30 +139,7 @@ public class ArticleAutoRunner {
             byte[] archive = bundles.build(draft.article(), draft.picks(), draft.qualityReport());
             if (archive.length > ArticleSandboxPublisher.MAX_BUNDLE_BYTES) throw rejected("article_auto_bundle_large", "成稿包超过 8 MiB");
             freeze(run, hit, evidence, draft, archive);
-            // 两种出口共用 SHA、封面和配图位置闸；沙箱回执绝不记为真实发布。
-            var simulated = sandbox.run(sandboxAttempt(run), archive);
-            long approved = reviewedTrials(account, hit.sourceId());
-            if (!liveAllowed(policy, hit.sourceId(), approved)) {
-                var row = resultRow("sandbox_completed", "sandbox", null, JSON.writeValueAsString(simulated), null, null);
-                move(run, row);
-                log.info("图文仅进沙箱 runId={} sourceId={} priorSandbox={}", run.getId(), hit.sourceId(), approved);
-                return;
-            }
-            worker.requireAuthorizedProfile(account);
-            tx.executeWithoutResult(t -> {
-                var work = works.lockById(run.getWorkId());
-                if (work == null || !Objects.equals(work.getLatestVersionId(), run.getVersionId()) || !policy.isEnabled()
-                    || !liveAllowed(policy, hit.sourceId(), reviewedTrials(account, hit.sourceId()))
-                    || !enabledSource(sources.selectById(hit.sourceId()))) {
-                    throw rejected("article_auto_no_longer_eligible", "发布闸：稿件版本或逐源准入已变化");
-                }
-                update(run, resultRow("submitting", "toutiao-browser", null, null, null, null));
-            });
-            run.setStatus("submitting");
-            // move 已提交；后续超时、异常、崩溃只允许查回执，不能再次点击发布。
-            var result = worker.invoke(run, draft.article().toString(), false);
-            move(run, resultRow(result.status(), "toutiao-browser", result.url(), result.receiptJson(), result.code(), null));
-            log.info("图文真实出口返回 runId={} status={}", run.getId(), result.status());
+            publish(run, draft.article().toString(), hit.sourceId());
         } catch (RuntimeException e) {
             String code = e instanceof HeronBusinessException business ? business.getCode() : "article_auto_failure";
             String reason = e instanceof HeronBusinessException ? e.getMessage() : e.getClass().getSimpleName();
@@ -162,6 +147,61 @@ public class ArticleAutoRunner {
             finish(run, mayHaveSubmitted ? "unknown" : "failed", mayHaveSubmitted ? "toutiao-browser" : null, null, code, reason);
             log.warn("图文槽位中止 runId={} stage={} code={}", run.getId(), mayHaveSubmitted ? "receipt" : "before_submit", code);
         }
+    }
+
+    /** 从 Topic 冻结 Decision 启动共享 V3 Run，并把预约与执行 ID 写回自动槽位。 */
+    private void dispatchTopic(HeronArticleAutoRun run) {
+        var dispatch = topicConsumer.dispatch(run.getAccount(), policy.getOwnerId(), policy.getImageProvider(), policy.getSources());
+        if (dispatch == null) {
+            finish(run, "skipped", null, null, "article_auto_topic_empty",
+                "Topic 闸：当前账号没有可恢复 HTTPS 正文和来源选择器的 ELIGIBLE 决策");
+            return;
+        }
+        var row = resultRow("topic_queued", "topic", null, null, null, null);
+        row.setExecutionRunId(dispatch.runId());
+        row.setTopicReservationId(dispatch.reservationId());
+        row.setSourceId(dispatch.sourceId());
+        row.setEvidenceUrl(dispatch.url());
+        try {
+            row.setEvidenceHost(URI.create(dispatch.url()).getHost());
+        } catch (IllegalArgumentException ignored) {
+            row.setEvidenceHost(null);
+        }
+        move(run, row);
+        run.setExecutionRunId(dispatch.runId());
+        run.setTopicReservationId(dispatch.reservationId());
+        run.setSourceId(dispatch.sourceId());
+        run.setEvidenceUrl(dispatch.url());
+        log.info("图文自动槽位已转 Topic 共享 Run runId={} executionRunId={} projectId={}",
+            run.getId(), dispatch.runId(), dispatch.projectId());
+    }
+
+    /** 沙箱、灰度计数和真实发布只认冻结包与版本指针，Topic/旧池两条入口共用。 */
+    private void publish(HeronArticleAutoRun run, String articleJson, long sourceId) {
+        byte[] archive = run.getArchive();
+        var simulated = sandbox.run(sandboxAttempt(run), archive);
+        long approved = reviewedTrials(run.getAccount(), sourceId);
+        if (!liveAllowed(policy, sourceId, approved)) {
+            var row = resultRow("sandbox_completed", "sandbox", null, JSON.writeValueAsString(simulated), null, null);
+            move(run, row);
+            log.info("图文仅进沙箱 runId={} sourceId={} priorSandbox={}", run.getId(), sourceId, approved);
+            return;
+        }
+        worker.requireAuthorizedProfile(run.getAccount());
+        tx.executeWithoutResult(t -> {
+            var work = works.lockById(run.getWorkId());
+            if (work == null || !Objects.equals(work.getLatestVersionId(), run.getVersionId()) || !policy.isEnabled()
+                || !liveAllowed(policy, sourceId, reviewedTrials(run.getAccount(), sourceId))
+                || !enabledSource(sources.selectById(sourceId))) {
+                throw rejected("article_auto_no_longer_eligible", "发布闸：稿件版本或逐源准入已变化");
+            }
+            update(run, resultRow("submitting", "toutiao-browser", null, null, null, null));
+        });
+        run.setStatus("submitting");
+        // move 已提交；后续超时、异常、崩溃只允许查回执，不能再次点击发布。
+        var result = worker.invoke(run, articleJson, false);
+        move(run, resultRow(result.status(), "toutiao-browser", result.url(), result.receiptJson(), result.code(), null));
+        log.info("图文真实出口返回 runId={} status={}", run.getId(), result.status());
     }
 
     /** 给审核员下载本次冻结的实际包，不重新抓取或组装。 */
@@ -261,6 +301,10 @@ public class ArticleAutoRunner {
         update.setEvidenceUrl(hit.url().toString());
         update.setEvidenceHost(hit.url().getHost());
         move(run, update);
+        run.setCandidateId(hit.candidate().getId());
+        run.setSourceId(hit.sourceId());
+        run.setEvidenceUrl(hit.url().toString());
+        run.setEvidenceHost(hit.url().getHost());
     }
 
     private void freeze(HeronArticleAutoRun run, Hit hit, NewsArticleBody evidence, ArticleAutoContent.Result draft, byte[] bytes) {
@@ -325,6 +369,11 @@ public class ArticleAutoRunner {
     }
 
     private void reconcile(HeronArticleAutoRun run) {
+        if (run.getExecutionRunId() != null
+            && ("topic_queued".equals(run.getStatus()) || "topic_running".equals(run.getStatus()))) {
+            reconcileTopic(run);
+            return;
+        }
         if (!policy.isLiveEnabled() || !policy.getLiveSources().contains(run.getSourceId()) || run.getUpdateTime().plusMinutes(5).isAfter(now())) return;
         try {
             var version = versions.selectById(run.getVersionId());
@@ -334,6 +383,60 @@ public class ArticleAutoRunner {
                 move(run, resultRow(result.status(), "toutiao-browser", result.url(), result.receiptJson(), null, null));
             } else log.info("头条待核对，账号保持锁定 runId={} code={}", run.getId(), result.code());
         } catch (RuntimeException e) { log.warn("头条回执核对未完成 runId={} error={}", run.getId(), e.getClass().getSimpleName()); }
+    }
+
+    /**
+     * 共享 Run 成功后把“已冻结版本 + RENDER 包”回填到自动槽位，再走同一套沙箱/发布闸。
+     * 失败只记录稳定错误码，不复制 Run 内部的阶段细节，避免双份事实。
+     */
+    private void reconcileTopic(HeronArticleAutoRun run) {
+        try {
+            var state = topicConsumer.state(run.getExecutionRunId());
+            if (state == null) {
+                finish(run, "failed", "topic", null, "article_auto_topic_state_missing", "Topic Run 状态不可读");
+                return;
+            }
+            if (state.failureCode() != null || "failed".equals(state.status()) || "cancelled".equals(state.status())
+                || "missing".equals(state.status())) {
+                finish(run, "failed", "topic", null,
+                    state.failureCode() == null ? "article_auto_topic_failed" : state.failureCode(),
+                    "Topic 共享 Run 未成功，自动槽位不生成第二份内容");
+                return;
+            }
+            if (!"succeeded".equals(state.status())) {
+                if ("topic_queued".equals(run.getStatus())) {
+                    move(run, resultRow("topic_running", "topic", null, null, null, null));
+                    log.info("图文自动槽位进入 Topic 共享 Run 执行中 runId={} executionRunId={}",
+                        run.getId(), run.getExecutionRunId());
+                }
+                return;
+            }
+            if (state.versionId() == null || state.content() == null || state.archive() == null) {
+                finish(run, "failed", "topic", null, "article_auto_topic_artifact_missing",
+                    "Topic Run 已成功但冻结版本或 RENDER 包缺失");
+                return;
+            }
+            var row = resultRow("ready", "topic", null, null, null, null);
+            row.setWorkId(state.workId());
+            row.setVersionId(state.versionId());
+            row.setContentSha256(state.contentSha256());
+            row.setBundleSha256(state.bundleSha256());
+            row.setArchive(state.archive());
+            move(run, row);
+            run.setWorkId(state.workId());
+            run.setVersionId(state.versionId());
+            run.setContentSha256(state.contentSha256());
+            run.setBundleSha256(state.bundleSha256());
+            run.setArchive(state.archive());
+            if (run.getSourceId() == null) {
+                finish(run, "failed", "topic", null, "article_auto_topic_source_missing", "Topic 决策缺少来源编号");
+                return;
+            }
+            publish(run, state.content(), run.getSourceId());
+        } catch (RuntimeException e) {
+            log.warn("Topic 自动槽位回填失败 runId={} executionRunId={} error={}",
+                run.getId(), run.getExecutionRunId(), e.getClass().getSimpleName());
+        }
     }
 
     private static HeronArticleSandboxAttempt sandboxAttempt(HeronArticleAutoRun run) {

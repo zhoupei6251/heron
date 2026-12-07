@@ -53,6 +53,8 @@ public final class ProfileRegistry {
             case trend_insight -> "data-investigation";
             case knowledge_explainer -> "knowledge";
             case vibe_video, music_video -> throw invalid("视觉 Profile 需要具体内容来源：" + line);
+            // 图文 V3 的阅读体验由 ArticleDocument 模板决定，不进入视频 Profile 体系。
+            case article_v3 -> throw invalid("图文产线不使用视频 Profile：" + line);
         };
         return landscape ? style + LANDSCAPE : style;
     }

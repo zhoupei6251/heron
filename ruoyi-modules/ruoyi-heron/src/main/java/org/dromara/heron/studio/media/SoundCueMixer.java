@@ -109,7 +109,8 @@ public final class SoundCueMixer {
         } catch (IOException e) {
             throw new HeronBusinessException(503, "news_sound_cue_render_failed", "音效滤镜脚本写入失败", e);
         }
-        command.addAll(List.of("-filter_complex_script", FILTER_SCRIPT, "-map", "[sfx]",
+        // FFmpeg 9 移除了 -filter_complex_script；滤镜图仍落盘做审计，但执行用带内容的内联参数。
+        command.addAll(List.of("-filter_complex", filter.toString(), "-map", "[sfx]",
             "-ar", "48000", "-ac", "2", "-c:a", "pcm_s16le", BED_FILE));
         ProductionProcessVo result = processes.run(run,
             new ProductionProcessBo("ffmpeg", command, work, RENDER_TIMEOUT));

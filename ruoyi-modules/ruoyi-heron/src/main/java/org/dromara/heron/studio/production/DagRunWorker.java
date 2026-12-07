@@ -1,6 +1,7 @@
 package org.dromara.heron.studio.production;
 
 import lombok.extern.slf4j.Slf4j;
+import org.dromara.heron.content.article.ArticleV3StageService;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.HeronRunTask;
 import org.dromara.heron.domain.bo.ProductionFailureBo;
@@ -22,6 +23,7 @@ import org.springframework.context.ApplicationContext;
 
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
@@ -45,7 +47,8 @@ public class DagRunWorker {
 
     private static final int POLL_SECONDS = 5;
     private static final int HEARTBEAT_SECONDS = 10;
-    private static final String PIPELINE_BEAN = "vibeVideoPipeline";
+    private static final tools.jackson.databind.json.JsonMapper JSON =
+        tools.jackson.databind.json.JsonMapper.builder().build();
 
     private final ApplicationContext pipelines;
     private final IProductionExecutionService execution;
@@ -126,53 +129,61 @@ public class DagRunWorker {
         }
         boolean submitted = false;
         try {
-            IProductionPipeline pipeline = pipeline();
-            if (pipeline == null) {
-                return false;
+            // 视频与图文共用同一个 DAG Worker；空队列继续看下一条线，避免两条线互相饿死。
+            for (ProductionBizType type : List.of(ProductionBizType.vibe_video, ProductionBizType.article_v3)) {
+                IProductionPipeline pipeline = pipeline(type);
+                if (pipeline == null) {
+                    continue;
+                }
+                Optional<ProductionRunVo> claimed = execution.claim(type);
+                if (claimed.isEmpty()) {
+                    continue;
+                }
+                submitted = submit(claimed.get(), pipeline);
+                return submitted;
             }
-            Optional<ProductionRunVo> claimed = execution.claim(ProductionBizType.vibe_video);
-            if (claimed.isEmpty()) {
-                return false;
-            }
-            ProductionRunVo claimedRun = claimed.get();
-            // 阶段 DAG 的工作目录跨 attempt 稳定；Run 的 fencing token 与 attemptNo 不变。
-            ProductionRunVo run = new ProductionRunVo(claimedRun.taskId(), claimedRun.bizType(), claimedRun.bizId(),
-                claimedRun.versionId(), claimedRun.attemptNo(), claimedRun.runToken(), claimedRun.inputJson(), true);
-            runTasks.recoverStale(run.taskId(), run.runToken());
-            runTasks.planPipelineTasks(run.taskId());
-            HeronRunTask task = runTasks.nextReady(run.taskId());
-            if (task == null) {
-                log.warn("DAG 领取后没有就绪节点 runId={}", run.taskId());
-                execution.fail(run, new ProductionFailureBo("run_task_missing", null, null,
-                    "Run 没有可执行的阶段节点", false));
-                return false;
-            }
-            HeronRunTask running = runTasks.startAttempt(task.getId(), run, workerId);
-            if (running == null) {
-                log.warn("DAG 子任务启动失败 runId={} taskId={}", run.taskId(), task.getId());
-                execution.fail(run, new ProductionFailureBo("run_task_missing", null, null,
-                    "Run 子任务不存在", false));
-                return false;
-            }
-            try {
-                workers.execute(() -> {
-                    try {
-                        execute(run, running, pipeline);
-                    } finally {
-                        busy.set(false);
-                        slots.release();
-                    }
-                });
-                submitted = true;
-            } catch (RuntimeException e) {
-                log.warn("DAG 本地执行器拒绝提交，等待租约恢复: taskId={}", run.taskId(), e);
-            }
-            return submitted;
+            return false;
         } finally {
             if (!submitted) {
                 busy.set(false);
                 slots.release();
             }
+        }
+    }
+
+    private boolean submit(ProductionRunVo claimedRun, IProductionPipeline pipeline) {
+        // 阶段 DAG 的工作目录跨 attempt 稳定；Run 的 fencing token 与 attemptNo 不变。
+        ProductionRunVo run = new ProductionRunVo(claimedRun.taskId(), claimedRun.bizType(), claimedRun.bizId(),
+            claimedRun.versionId(), claimedRun.attemptNo(), claimedRun.runToken(), claimedRun.inputJson(), true);
+        runTasks.recoverStale(run.taskId(), run.runToken());
+        runTasks.planPipelineTasks(run.taskId());
+        HeronRunTask task = runTasks.nextReady(run.taskId());
+        if (task == null) {
+            log.warn("DAG 领取后没有就绪节点 runId={}", run.taskId());
+            execution.fail(run, new ProductionFailureBo("run_task_missing", null, null,
+                "Run 没有可执行的阶段节点", false));
+            return false;
+        }
+        HeronRunTask running = runTasks.startAttempt(task.getId(), run, workerId);
+        if (running == null) {
+            log.warn("DAG 子任务启动失败 runId={} taskId={}", run.taskId(), task.getId());
+            execution.fail(run, new ProductionFailureBo("run_task_missing", null, null,
+                "Run 子任务不存在", false));
+            return false;
+        }
+        try {
+            workers.execute(() -> {
+                try {
+                    execute(run, running, pipeline);
+                } finally {
+                    busy.set(false);
+                    slots.release();
+                }
+            });
+            return true;
+        } catch (RuntimeException e) {
+            log.warn("DAG 本地执行器拒绝提交，等待租约恢复: taskId={}", run.taskId(), e);
+            return false;
         }
     }
 
@@ -202,8 +213,8 @@ public class DagRunWorker {
             while (task != null) {
                 String nodeKey = task.getNodeKey();
                 boolean legacy = "run.pipeline".equals(nodeKey);
-                ProductionResultVo result = legacy ? pipeline.execute(run) : stage(run, nodeKey, priorState);
-                if (legacy || VibeStageOrchestrator.FINALIZE.equals(nodeKey)) {
+                ProductionResultVo result = legacy ? pipeline.execute(run) : stage(run, task, priorState);
+                if (legacy || VibeStageOrchestrator.FINALIZE.equals(nodeKey) || runTasks.isTerminal(task.getId())) {
                     // 终结前停掉节点心跳，避免 succeeded 清掉 lease 后被误判为执行权失效。
                     current.set(null);
                     applied = completion.complete(run, task, result);
@@ -217,7 +228,9 @@ public class DagRunWorker {
                     break;
                 }
                 current.set(null);
-                runTasks.succeed(task, result, run.versionId());
+                if (!runTasks.succeed(task, result, run.versionId())) {
+                    throw new HeronBusinessException(409, "run_task_lease_lost", "阶段节点租约已失效，停止本地推进");
+                }
                 priorState = result.stateJson();
                 task = null;
                 HeronRunTask next = runTasks.nextReady(run.taskId());
@@ -232,7 +245,9 @@ public class DagRunWorker {
             }
         } catch (HeronBusinessException e) {
             current.set(null);
-            applied = failWithUsage(run, task, e.getCode(), e.getMessage());
+            // 本地租约已失效时不再尝试把 Run 标失败：新 Worker 已经接管，旧执行器只能退出。
+            applied = "run_task_lease_lost".equals(e.getCode())
+                ? false : failWithUsage(run, task, e.getCode(), e.getMessage());
         } catch (Exception e) {
             log.warn("DAG 阶段执行失败: taskId={}", run.taskId(), e);
             current.set(null);
@@ -279,34 +294,56 @@ public class DagRunWorker {
         }
     }
 
-    private IProductionPipeline pipeline() {
+    private IProductionPipeline pipeline(ProductionBizType type) {
+        String bean = type.pipelineBean();
+        if (bean == null) {
+            return null;
+        }
         try {
-            return pipelines.getBean(PIPELINE_BEAN, IProductionPipeline.class);
+            return pipelines.getBean(bean, IProductionPipeline.class);
         } catch (org.springframework.beans.BeansException e) {
             return null;
         }
     }
 
-    /** 阶段执行走持有服务实例的 videoDelivery Bean，而不是无状态的 vibeVideo lambda。 */
-    private ProductionResultVo stage(ProductionRunVo run, String nodeKey, String priorStateJson) {
+    /** 阶段执行：视频走持有服务实例的 videoDelivery，图文走自己的三节点执行器。 */
+    private ProductionResultVo stage(ProductionRunVo run, HeronRunTask task, String priorStateJson) {
         try {
+            if (run.bizType() == ProductionBizType.article_v3) {
+                // 图文节点需要“直接上游键→输出”的完整映射，不能把单上游状态压成一个 State。
+                return pipelines.getBean(ArticleV3StageService.class)
+                    .executeStage(run, task.getNodeKey(), runTasks.inputsJson(task.getId()));
+            }
             return pipelines.getBean("videoDelivery", NewsProductionPipeline.class)
-                .executeStage(run, nodeKey, priorStateJson);
+                .executeStage(run, task.getNodeKey(), priorStateJson);
         } catch (org.springframework.beans.BeansException e) {
-            throw new HeronBusinessException(503, "pipeline_unavailable", "阶段执行器未就绪：" + nodeKey, e);
+            throw new HeronBusinessException(503, "pipeline_unavailable", "阶段执行器未就绪：" + task.getNodeKey(), e);
         }
     }
 
     /**
-     * 从阶段输出缓存找当前节点之前最近一个已成功节点的状态快照。
+     * 从直接上游的输出解析本阶段状态。
      *
-     * <p>进程重启后内存里的 {@code priorState} 会丢；缓存从 DB 的
-     * {@code output_snapshot} 读，不依赖工作目录。
+     * <p>Vibe 每个节点的直接上游只有一个，取它的 {@code output_snapshot} 即可；若图被扩展成
+     * 多上游，则把“节点键 → 输出”整体交给阶段适配器，绝不按优先级猜一个最近状态。
      */
     private String priorState(ProductionRunVo run, HeronRunTask current) {
-        if (current == null) {
+        if (current == null || !runTasks.hasUpstream(current.getId())) {
+            // 根节点从 Run 冻结输入自行构造状态，不能把 inputSnapshot 当成阶段 State。
             return null;
         }
-        return stageCache.priorState(run.taskId(), current.getPriority());
+        String inputs = runTasks.inputsJson(current.getId());
+        if (inputs == null || inputs.isBlank()) {
+            return stageCache.priorState(run.taskId(), current.getPriority());
+        }
+        try {
+            tools.jackson.databind.JsonNode node = JSON.readTree(inputs);
+            if (node.isObject() && node.size() == 1) {
+                return node.properties().iterator().next().getValue().asString();
+            }
+            return inputs;
+        } catch (RuntimeException e) {
+            throw new HeronBusinessException(409, "stage_input_invalid", "阶段输入不可读", e);
+        }
     }
 }

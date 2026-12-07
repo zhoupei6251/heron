@@ -8,8 +8,8 @@ import org.dromara.heron.persistence.mapper.HeronRunEventMapper;
 import org.dromara.heron.persistence.mapper.HeronRunTaskMapper;
 import org.dromara.heron.persistence.mapper.HeronTaskAttemptMapper;
 import org.dromara.heron.persistence.mapper.HeronTaskDependencyMapper;
-import org.dromara.heron.persistence.mapper.HeronVideoProjectMapper;
-import org.dromara.heron.kernel.support.HeronAccessService;
+import org.dromara.heron.kernel.run.RunPlanRegistry;
+import org.dromara.heron.kernel.run.RunProjectAccessRouter;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -63,7 +63,7 @@ class RunTaskServiceNextReadyTest {
         when(dependencies.selectByRun(RUN)).thenReturn(edges);
         return new RunTaskServiceImpl(runTasks, mock(HeronTaskAttemptMapper.class), dependencies,
             mock(HeronRunEventMapper.class), mock(HeronProductionTaskMapper.class),
-            mock(HeronVideoProjectMapper.class), mock(HeronAccessService.class));
+            mock(RunPlanRegistry.class), mock(RunProjectAccessRouter.class));
     }
 
     private HeronRunTask task(long id, String nodeKey, RunTaskStatus status) {
