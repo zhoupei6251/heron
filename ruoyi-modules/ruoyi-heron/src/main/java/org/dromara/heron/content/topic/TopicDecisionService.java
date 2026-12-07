@@ -70,6 +70,11 @@ public class TopicDecisionService {
             ? (ObjectNode) explanation.get("lines") : null;
         String sourceType = explanation.path("sourceType").asText(null);
         String accountProfileVersion = explanation.path("accountProfileVersion").asText(null);
+        String accountProfileHash = explanation.path("accountProfileHash").asText(null);
+        if (accountProfileVersion != null && !accountProfileVersion.isBlank()
+            && !accountProfileVersion.matches("[A-Za-z0-9][A-Za-z0-9_-]{0,31}")) {
+            throw new HeronBusinessException(400, "topic_decision_profile_version", "账号画像版本号不合法");
+        }
         if (lines != null) {
             tools.jackson.databind.JsonNode lineResult = lines.get(normalizedLine);
             if (lineResult == null || !lineResult.isObject()) {
@@ -82,10 +87,17 @@ public class TopicDecisionService {
             }
         }
         String routeKey = TopicFeatureScorer.routeKey(normalizedLine, sourceType);
+        // 产品线 ↔ routeKey 必须自洽：图文线固定 article_v3:article；视频线必须能落到 vibe_video: 段。
         // 旧格式快照没有 lines 块与 sourceType 记录：保留既有路径，不新增阻断；新格式才做强校验。
+        if ("ARTICLE".equals(normalizedLine) && !"article_v3:article".equals(routeKey)) {
+            throw new HeronBusinessException(400, "topic_decision_route_mismatch", "图文产品线路由键不合法");
+        }
         if (lines != null && "VIDEO".equals(normalizedLine) && routeKey == null) {
             throw new HeronBusinessException(400, "topic_decision_route_mismatch",
                 "来源类型与视频产品线不匹配：" + Objects.toString(sourceType, "UNKNOWN"));
+        }
+        if ("VIDEO".equals(normalizedLine) && routeKey != null && !routeKey.startsWith("vibe_video:")) {
+            throw new HeronBusinessException(400, "topic_decision_route_mismatch", "视频产品线路由键不合法");
         }
 
         String angleHash = TopicNormalizer.angleHash(resolvedAngle);
@@ -111,6 +123,10 @@ public class TopicDecisionService {
         decision.setDecision(status);
         decision.setReaderPromise(item.getReaderPromise());
         decision.setRiskFlags(item.getRiskFlags());
+        decision.setRouteKey(routeKey);
+        decision.setSourceType(sourceType);
+        decision.setAccountProfileVersion(accountProfileVersion);
+        decision.setAccountProfileHash(accountProfileHash);
         ObjectNode reason = JSON.createObjectNode();
         reason.put("snapshotId", snapshotId).put("snapshotHash", snapshot.getSnapshotHash());
         reason.put("itemDecision", item.getDecision());

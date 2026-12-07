@@ -43,4 +43,16 @@ public class HeronTopicDecision extends BaseEntity {
     private String riskFlags;
 
     private String reasonJson;
+
+    /** 冻结路由键，如 article_v3:article / vibe_video:news；启动链路按它校验生产路径。 */
+    private String routeKey;
+
+    /** 冻结来源类型，如 NEWS/DATASET/TREND/KNOWLEDGE。 */
+    private String sourceType;
+
+    /** 冻结账号画像版本。 */
+    private String accountProfileVersion;
+
+    /** 冻结账号画像内容哈希。 */
+    private String accountProfileHash;
 }

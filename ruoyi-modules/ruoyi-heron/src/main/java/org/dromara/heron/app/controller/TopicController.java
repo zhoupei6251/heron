@@ -118,9 +118,11 @@ public class TopicController {
     @SaCheckPermission(value = {"heron:topic:reserve", "heron:articleProject:generate"}, mode = SaMode.AND)
     @Log(title = "Topic 启动图文 V3", businessType = BusinessType.INSERT)
     public R<TopicArticleLaunchService.Launch> launchArticle(@PathVariable long id,
-                                                             @Valid @RequestBody LaunchRequest input) {
-        return R.ok(articleLaunches.launch(id, new TopicArticleLaunchService.Command(input.title(),
-            input.url(), input.selector(), input.sourceId(), input.accountId(), input.provider()),
+                                                             @Valid @RequestBody(required = false) LaunchRequest input) {
+        return R.ok(articleLaunches.launch(id, new TopicArticleLaunchService.Command(
+            input == null ? null : input.title(), input == null ? null : input.url(),
+            input == null ? null : input.selector(), input == null ? null : input.sourceId(),
+            input == null ? null : input.accountId(), input == null ? null : input.provider()),
             access.requireActor()));
     }
 
@@ -177,9 +179,13 @@ public class TopicController {
                                       @Size(max = 500) String angle) {
     }
 
-    public record LaunchRequest(@Size(max = 300) String title, @NotBlank @Size(max = 2000) String url,
-                                @NotBlank @Size(max = 300) String selector, Long sourceId,
-                                @NotBlank @Size(max = 64) String accountId, @Size(max = 64) String provider) {
+    /**
+     * 启动请求：路径上的 decisionId 是唯一生产路由权威；body 里的 title/url/selector/sourceId
+     * 只做与冻结快照的一致性校验，不能覆盖冻结证据，也不能改走另一条生产路径。
+     */
+    public record LaunchRequest(@Size(max = 300) String title, @Size(max = 2000) String url,
+                                @Size(max = 300) String selector, Long sourceId,
+                                @Size(max = 64) String accountId, @Size(max = 64) String provider) {
     }
 
     public record VibeLaunchRequest(@Size(max = 300) String title, Long sourceId,

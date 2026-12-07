@@ -9,6 +9,7 @@ import org.dromara.heron.persistence.mapper.HeronTopicSnapshotItemMapper;
 import org.dromara.heron.persistence.mapper.HeronTopicSnapshotMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -146,6 +147,38 @@ class TopicDecisionServiceTest {
         HeronBusinessException ex = assertThrows(HeronBusinessException.class,
             () -> service().decide(10L, 1L, "ARTICLE", "Invalid Account!", "角度", 1L));
         assertEquals("topic_decision_account", ex.getCode());
+        verify(decisions, never()).insert(any(HeronTopicDecision.class));
+    }
+
+    @Test
+    void decisionRowPersistsRouteIdentityColumns() {
+        stubSnapshot(item("ARTICLE", null, "NEWS",
+            lines(line(true, ""), line(false, "TOPIC_VIDEO_NO_VISUAL"))));
+
+        service().decide(10L, 1L, "ARTICLE", "demo-account", "角度", 1L);
+
+        ArgumentCaptor<HeronTopicDecision> captor = ArgumentCaptor.forClass(HeronTopicDecision.class);
+        verify(decisions).insert(captor.capture());
+        HeronTopicDecision inserted = captor.getValue();
+        assertEquals("article_v3:article", inserted.getRouteKey());
+        assertEquals("NEWS", inserted.getSourceType());
+        assertEquals("account-fit-v3", inserted.getAccountProfileVersion());
+    }
+
+    @Test
+    void invalidAccountProfileVersionRejected() {
+        HeronTopicSnapshotItem bad = item("ARTICLE", null, "NEWS",
+            lines(line(true, ""), line(false, "TOPIC_VIDEO_NO_VISUAL")));
+        ObjectNode explanation = JSON.createObjectNode();
+        explanation.put("sourceType", "NEWS");
+        explanation.put("accountProfileVersion", "bad version!");
+        explanation.set("lines", lines(line(true, ""), line(false, "TOPIC_VIDEO_NO_VISUAL")));
+        bad.setScoreExplanation(explanation.toString());
+        stubSnapshot(bad);
+
+        HeronBusinessException ex = assertThrows(HeronBusinessException.class,
+            () -> service().decide(10L, 1L, "ARTICLE", "demo-account", "角度", 1L));
+        assertEquals("topic_decision_profile_version", ex.getCode());
         verify(decisions, never()).insert(any(HeronTopicDecision.class));
     }
 

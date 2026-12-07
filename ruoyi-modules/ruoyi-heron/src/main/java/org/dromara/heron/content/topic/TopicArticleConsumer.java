@@ -8,23 +8,16 @@ import org.dromara.heron.content.article.application.ArticleArtifactService;
 import org.dromara.heron.domain.HeronArticleArtifact;
 import org.dromara.heron.domain.HeronArticleVersion;
 import org.dromara.heron.domain.HeronBusinessException;
-import org.dromara.heron.domain.HeronNewsCandidate;
 import org.dromara.heron.domain.HeronProductionTask;
 import org.dromara.heron.domain.HeronTopic;
 import org.dromara.heron.domain.HeronTopicDecision;
-import org.dromara.heron.domain.HeronTopicSource;
 import org.dromara.heron.persistence.mapper.HeronArticleArtifactMapper;
 import org.dromara.heron.persistence.mapper.HeronArticleVersionMapper;
-import org.dromara.heron.persistence.mapper.HeronNewsCandidateMapper;
 import org.dromara.heron.persistence.mapper.HeronProductionTaskMapper;
 import org.dromara.heron.persistence.mapper.HeronTopicDecisionMapper;
 import org.dromara.heron.persistence.mapper.HeronTopicMapper;
-import org.dromara.heron.persistence.mapper.HeronTopicSourceMapper;
 import org.springframework.stereotype.Service;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.json.JsonMapper;
 
-import java.net.URI;
 import java.util.List;
 import java.util.Map;
 
@@ -34,20 +27,21 @@ import java.util.Map;
  * <p>旧 {@code ArticleAutoRunner} 仍负责槽位、发布开关、沙箱与外部回执；本服务只做
  * “选哪个 Decision、启动哪个 Run、Run 成功后取哪个冻结包”的适配。这样 Topic 选题
  * 与发布协调互不冒充，也不会在消费者里创建第二个 Project。
+ *
+ * <p>来源引用直接取冻结快照对齐后的 {@link TopicSourceRef}，不再为每条候选反查旧
+ * HeronNewsCandidate 证据里的 URL/sourceId；上游来源号与选择器绑定留待 PR6 的 ResearchRef 统一。
  */
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class TopicArticleConsumer {
 
-    private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final int DECISION_SCAN_LIMIT = 30;
 
     private final TopicConsumerProperties policy;
     private final HeronTopicDecisionMapper decisions;
     private final HeronTopicMapper topics;
-    private final HeronTopicSourceMapper sources;
-    private final HeronNewsCandidateMapper candidates;
+    private final TopicFrozenSourceResolver frozenSources;
     private final TopicArticleLaunchService launch;
     private final HeronProductionTaskMapper productions;
     private final HeronArticleVersionMapper versions;
@@ -73,7 +67,7 @@ public class TopicArticleConsumer {
         for (HeronTopicDecision decision : eligible) {
             HeronTopic topic = topics.selectById(decision.getTopicId());
             if (topic == null) continue;
-            SourceRef source = sourceFor(topic.getId(), selectors);
+            SourceRef source = frozenSource(decision, selectors);
             if (source == null) continue;
             try {
                 TopicArticleLaunchService.Launch launched = launch.launch(decision.getId(),
@@ -132,53 +126,23 @@ public class TopicArticleConsumer {
         }
     }
 
-    private SourceRef sourceFor(long topicId, Map<Long, String> selectors) {
-        if (selectors == null || selectors.isEmpty()) return null;
-        List<HeronTopicSource> sourceRows = sources.selectList(QueryBuilder.lambda(HeronTopicSource.class)
-            .eq(HeronTopicSource::getTopicId, topicId)
-            .isNotNull(HeronTopicSource::getUrl)
-            .orderByDesc(HeronTopicSource::getPublishedAt)
-            .orderByDesc(HeronTopicSource::getId)
-            .last("LIMIT 10").build());
-        for (HeronTopicSource source : sourceRows) {
-            Long sourceId = sourceId(source);
-            if (sourceId == null) continue;
-            String selector = selectors.get(sourceId);
+    /**
+     * 从冻结快照对齐来源引用；选择器按上游来源号匹配配置。Topic-only 来源暂无上游来源号时，
+     * 选择器为空，由下游证据门禁拒绝，不在消费者里反查旧候选证据补齐。
+     */
+    private SourceRef frozenSource(HeronTopicDecision decision, Map<Long, String> selectors) {
+        for (TopicSourceRef ref : frozenSources.refs(decision.getTopicId(), decision.getSnapshotItemId())) {
+            if (!TopicFrozenSourceResolver.isHttps(ref.url())) continue;
+            String selector = ref.sourceId() == null || selectors == null ? null : selectors.get(ref.sourceId());
             if (selector == null || selector.isBlank()) continue;
-            try {
-                URI uri = URI.create(source.getUrl());
-                if ("https".equals(uri.getScheme()) && uri.getHost() != null && uri.getUserInfo() == null) {
-                    return new SourceRef(sourceId, source.getUrl(), selector);
-                }
-            } catch (IllegalArgumentException ignored) {
-                // 非法来源不阻断同主题的其他可追溯条目。
-            }
+            return new SourceRef(ref.sourceId(), ref.url(), selector);
         }
         return null;
     }
 
-    /** 旧候选证据里保存原采集 sourceId；TopicSource 本身不复制采集器内部主键。 */
-    private Long sourceId(HeronTopicSource source) {
-        if (source.getLegacyCandidateId() == null) return null;
-        HeronNewsCandidate candidate = candidates.selectById(source.getLegacyCandidateId());
-        if (candidate == null || candidate.getEvidence() == null) return null;
-        try {
-            JsonNode items = JSON.readTree(candidate.getEvidence()).path("items");
-            for (JsonNode item : items) {
-                if (source.getUrl().equals(item.path("sourceUrl").asString(""))) {
-                    long id = item.path("sourceId").asLong(0);
-                    return id > 0 ? id : null;
-                }
-            }
-        } catch (RuntimeException e) {
-            log.debug("Topic 来源候选证据不可解析 sourceId={} reason={}", source.getId(), e.toString());
-        }
-        return null;
-    }
+    private record SourceRef(Long sourceId, String url, String selector) { }
 
-    private record SourceRef(long sourceId, String url, String selector) { }
-
-    public record Dispatch(long projectId, long runId, long reservationId, long sourceId,
+    public record Dispatch(long projectId, long runId, long reservationId, Long sourceId,
                            String title, String url) { }
 
     public record RunState(String status, Long versionId, Long workId, String contentSha256,

@@ -13,5 +13,7 @@ public enum VideoProjectOrigin {
     /** 研究结论：绑定研究记录。 */
     research,
     /** 定时选题：由自动槽位创建。 */
-    scheduled
+    scheduled,
+    /** Topic 冻结决策直接发起的 Vibe 项目。 */
+    topic
 }

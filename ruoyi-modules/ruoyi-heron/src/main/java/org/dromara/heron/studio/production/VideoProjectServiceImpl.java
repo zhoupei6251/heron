@@ -342,6 +342,18 @@ public class VideoProjectServiceImpl implements IVideoProjectService {
         if (run == null) {
             return;
         }
+        if (associationBroken(project.getId(), run)) {
+            // 半关联：活动位指向归属别的项目的 Run，先清掉活动位，不拿它派生项目状态。
+            projects.lambda()
+                .set(HeronVideoProject::getActiveRunId, null)
+                .set(HeronVideoProject::getUpdateTime, LocalDateTime.now())
+                .eq(HeronVideoProject::getId, project.getId())
+                .update();
+            project.setActiveRunId(null);
+            log.warn("项目活动 Run 归属不一致，已清除半关联 projectId={} runId={} runProjectId={}",
+                project.getId(), run.getId(), run.getProjectId());
+            return;
+        }
         String derived = derivedStatus(run.getStatus());
         if (derived == null) {
             return;
@@ -363,6 +375,10 @@ public class VideoProjectServiceImpl implements IVideoProjectService {
         }
         HeronProductionTask run = tasks.selectById(vo.getActiveRunId());
         if (run == null) {
+            return;
+        }
+        if (associationBroken(vo.getId(), run)) {
+            vo.setActiveRunId(null);
             return;
         }
         vo.setActiveRunStatus(run.getStatus());
@@ -398,6 +414,11 @@ public class VideoProjectServiceImpl implements IVideoProjectService {
             chain.set(HeronVideoProject::getActiveRunId, run.getId());
         }
         chain.update();
+    }
+
+    /** 项目活动位与 Run.projectId 双向一致；Run 归属别的项目即视为半关联。 */
+    private boolean associationBroken(long projectId, HeronProductionTask run) {
+        return run.getProjectId() != null && !Long.valueOf(projectId).equals(run.getProjectId());
     }
 
     private String derivedStatus(String runStatus) {

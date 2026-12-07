@@ -51,4 +51,19 @@ public class HeronVideoProject extends BaseEntity {
 
     /** 显式 CAS 乐观锁。 */
     @Version private Long revision;
+
+    /** 冻结选题快照；手工项目为空。 */
+    private Long topicSnapshotId;
+
+    /** 选题决策；手工项目为空。 */
+    private Long topicDecisionId;
+
+    /** 消费的选题认领；手工项目为空。 */
+    private Long topicReservationId;
+
+    /** 决策归属账号别名；手工项目为空。 */
+    private String accountId;
+
+    /** 选题角度摘要；手工项目为空。 */
+    private String angleHash;
 }
