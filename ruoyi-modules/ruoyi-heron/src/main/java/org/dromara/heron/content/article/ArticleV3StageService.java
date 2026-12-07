@@ -16,7 +16,10 @@ import org.dromara.heron.content.article.v2.ArticleDocument;
 import org.dromara.heron.content.article.v2.ArticlePlan;
 import org.dromara.heron.content.article.v2.ArticleV2Compiler;
 import org.dromara.heron.content.article.v2.ArticleV2AuditService;
-import org.dromara.heron.content.source.NewsSourceFetcher;
+import org.dromara.heron.content.research.ArticleResearchPackage;
+import org.dromara.heron.content.research.ResearchFetchService;
+import org.dromara.heron.content.research.ResearchOutcome;
+import org.dromara.heron.content.research.SourceType;
 import org.dromara.heron.domain.HeronArticleArtifact;
 import org.dromara.heron.domain.HeronArticleProject;
 import org.dromara.heron.domain.HeronArticleVersion;
@@ -60,9 +63,8 @@ public class ArticleV3StageService {
     public static final String NODE_GENERATE = "content.generate";
     public static final String NODE_ASSEMBLE = "bundle.assemble";
     private static final JsonMapper JSON = JsonMapper.builder().build();
-    private static final int MAX_HTML_CODE_POINTS = 60000;
 
-    private final NewsSourceFetcher fetcher;
+    private final ResearchFetchService researchFetch;
     private final ArticleAutoContent content;
     private final ArticleBundleService bundles;
     private final ArticleArtifactService artifacts;
@@ -90,40 +92,62 @@ public class ArticleV3StageService {
         };
     }
 
-    /** 取证：只抓一次正文并冻结为 RAW_SOURCE，后续节点不得再读实时网页。 */
+    /**
+     * 取证：按冻结 {@link org.dromara.heron.content.research.ResearchRef} 选来源适配器。
+     * 只有新闻适配器会抓一次正文并冻结为 RAW_SOURCE；数据集/趋势/知识包读既有快照或本地包，
+     * 不发起 HTML 网页抓取。后续节点不得再读实时网页。
+     */
     private ProductionResultVo research(ProductionRunVo run, JsonNode input) {
         long projectId = run.bizId();
-        String title = text(input, "title");
-        String url = text(input, "url");
-        String selector = text(input, "selector");
-        if (title.isBlank() || url.isBlank() || selector.isBlank()) {
-            throw new HeronBusinessException(400, "article_v3_research_input", "取证缺少 title/url/selector");
-        }
         long actor = input.path("ownerId").asLong(input.path("actorId").asLong(0));
-        NewsArticleBody body = fetcher.fetchArticle(java.net.URI.create(url), true, MAX_HTML_CODE_POINTS);
-        if (body == null || body.url() == null || body.html() == null || body.html().isBlank()) {
-            throw new HeronBusinessException(409, "article_v3_source_empty", "正文取证为空");
+        ResearchOutcome outcome = researchFetch.fetchFromInput(input);
+        ArticleResearchPackage pkg = outcome.pkg();
+
+        if (SourceType.isNews(pkg.sourceType())) {
+            String selector = text(input, "selector");
+            if (text(input, "title").isBlank() || pkg.ref().url() == null || selector.isBlank()) {
+                throw new HeronBusinessException(400, "article_v3_research_input", "取证缺少 title/url/selector");
+            }
+            if (!pkg.newsBodyReadable()) {
+                throw new HeronBusinessException(409, "article_v3_source_empty", "正文取证为空");
+            }
+            if (!"https".equals(java.net.URI.create(pkg.ref().url()).getScheme())) {
+                throw new HeronBusinessException(409, "article_v3_source_url", "正文取证闸：来源没有 HTTPS 正文地址");
+            }
         }
-        if (!"https".equals(java.net.URI.create(body.url()).getScheme())) {
-            throw new HeronBusinessException(409, "article_v3_source_url", "正文取证闸：来源没有 HTTPS 正文地址");
-        }
-        HeronArticleArtifact raw = artifacts.storeText(projectId, null, run.taskId(), null, "RAW_SOURCE",
-            body.html(), JSON.createObjectNode().put("sourceUrl", body.url())
-                .put("htmlSha256", body.htmlSha256()).toString(), actor);
+
+        String payload = pkg.bodyHtml() != null ? pkg.bodyHtml() : JSON.writeValueAsString(pkg);
+        String artifactKind = SourceType.isNews(pkg.sourceType()) ? "RAW_SOURCE" : "RESEARCH_PACKAGE";
+        HeronArticleArtifact raw = artifacts.storeText(projectId, null, run.taskId(), null, artifactKind,
+            payload, JSON.createObjectNode().put("sourceType", pkg.sourceType())
+                .put("sourceSha256", pkg.contentHash()).toString(), actor);
+
         ObjectNode out = JSON.createObjectNode();
-        out.put("title", title).put("sourceUrl", body.url()).put("sourceSha256", body.htmlSha256())
-            .put("sourceArtifactId", raw.getId()).put("selector", selector)
-            .put("sourceId", input.path("sourceId").asLong(0))
-            .put("accountId", text(input, "accountId"))
-            .put("ownerId", actor)
-            .put("provider", text(input, "provider"));
-        log.info("图文 V3 取证完成 projectId={} taskId={} sourceArtifactId={}", projectId, run.taskId(), raw.getId());
+        out.put("title", pkg.title() != null ? pkg.title() : text(input, "title"));
+        out.put("sourceType", pkg.sourceType());
+        out.put("sourceUrl", pkg.ref().url());
+        out.put("sourceSha256", pkg.contentHash());
+        out.put("sourceArtifactId", raw.getId());
+        out.put("selector", text(input, "selector"));
+        out.put("sourceId", input.path("sourceId").asLong(0));
+        out.put("accountId", text(input, "accountId"));
+        out.put("ownerId", actor);
+        out.put("provider", text(input, "provider"));
+        out.set("researchRef", pkg.ref().toJson());
+        log.info("图文 V3 取证完成 projectId={} taskId={} sourceType={} sourceArtifactId={}",
+            projectId, run.taskId(), pkg.sourceType(), raw.getId());
         return result(out);
     }
 
     /** 生成：模型、质量闸与 V2 编译只跑一次，输出产物引用而不是把全文塞进任务快照。 */
     private ProductionResultVo generate(ProductionRunVo run, JsonNode input) {
         long projectId = run.bizId();
+        // 非新闻研究包在专属写作证据闸落地前直接退稿，不把快照/知识条目套进新闻正文提示词。
+        String sourceType = SourceType.normalize(input.path("sourceType").asString(SourceType.NEWS));
+        if (!SourceType.isNews(sourceType)) {
+            throw new HeronBusinessException(409, "article_v3_source_unsupported:" + sourceType,
+                "该来源类型的正文写作证据闸尚未落地: " + sourceType);
+        }
         long sourceArtifactId = input.path("sourceArtifactId").asLong(0);
         if (sourceArtifactId <= 0) throw new HeronBusinessException(409, "article_v3_research_missing", "缺少取证产物");
         long actor = input.path("ownerId").asLong(0);

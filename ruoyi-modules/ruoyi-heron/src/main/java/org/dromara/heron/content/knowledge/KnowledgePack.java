@@ -150,6 +150,11 @@ public final class KnowledgePack {
         return digest;
     }
 
+    /** manifest 显式标记过期/废弃；过期包在研究路由层直接排除，不进正文写作。 */
+    public boolean isExpired() {
+        return manifest.path("expired").asBoolean(false) || manifest.path("deprecated").asBoolean(false);
+    }
+
     /** 按选题时定下的 entryId 取条目；任何一条对不上都拒，不拿相近的条目顶替。 */
     public List<Entry> require(List<String> entryIds) {
         if (entryIds == null || entryIds.isEmpty()) {

@@ -1,8 +1,12 @@
 package org.dromara.heron.content.article;
 
+import cn.hutool.crypto.digest.DigestUtil;
 import lombok.extern.slf4j.Slf4j;
 import org.dromara.common.core.utils.StringUtils;
 import org.dromara.heron.api.contract.NewsArticleBody;
+import org.dromara.heron.content.research.ArticleResearchPackage;
+import org.dromara.heron.content.research.EvidenceItem;
+import org.dromara.heron.content.research.SourceType;
 import org.dromara.heron.api.contract.ToutiaoArticleContract;
 import org.dromara.heron.config.properties.ArticleV2Properties;
 import org.dromara.heron.content.article.application.ArticleVoiceService;
@@ -100,7 +104,28 @@ class ArticleAutoContent {
         this.repairRounds = Math.max(0, Math.min(3, repairRounds));
     }
 
-    /** 无完整正文、审核不通过、质量不过线或配图无法核验时退稿。 */
+    /** 以研究包为唯一写作输入：非新闻来源在证据闸落地前明确拒绝，不套新闻提示词。 */
+    Result generate(String title, ArticleResearchPackage pkg, String bodySelector, String provider) {
+        return generate(title, pkg, bodySelector, provider, null);
+    }
+
+    /** 自动槽位带上账号；数据集/趋势/知识包在对应专属证据闸落地前直接退稿，不生成正文。 */
+    Result generate(String title, ArticleResearchPackage pkg, String bodySelector, String provider, String account) {
+        if (pkg == null) throw denied("article_auto_package", "研究包为空");
+        if (!SourceType.isNews(pkg.sourceType())) {
+            throw denied("article_auto_source_unsupported:" + pkg.sourceType(),
+                "该来源类型的正文写作证据闸尚未落地，不套用新闻提示词: " + pkg.sourceType());
+        }
+        if (!pkg.newsBodyReadable()) {
+            throw denied("article_auto_body_unreadable", "新闻正文不可读: " + pkg.bodyStatus());
+        }
+        return generate(title, toLegacyBody(pkg), bodySelector, provider, account);
+    }
+
+    /**
+     * 兼容适配器：旧 {@link NewsArticleBody} 入口。先落成新闻研究包，再进入同一写作路径；
+     * 新链路应直接传 {@link ArticleResearchPackage}，此入口只服务尚未切换的旧调用方。
+     */
     Result generate(String title, NewsArticleBody evidence, String bodySelector, String provider) {
         return generate(title, evidence, bodySelector, provider, null);
     }
@@ -270,6 +295,17 @@ class ArticleAutoContent {
         if (source.length() < 350) throw denied("article_auto_source_short", "正文取证闸：原页缺乏可用正文，不能按热榜摘要写作");
         // 证据链必须使用完整正文；模型输入窗口另行裁剪，不能拿裁剪后的文本当唯一事实源。
         return source;
+    }
+
+    /** 新闻研究包适配回旧正文契约：正文、链接、抓取时间与原文哈希随包保留。 */
+    private NewsArticleBody toLegacyBody(ArticleResearchPackage pkg) {
+        String htmlSha256 = pkg.evidence().stream()
+            .filter(item -> "url".equals(item.kind()))
+            .map(EvidenceItem::body)
+            .filter(value -> value != null && !value.isBlank())
+            .findFirst()
+            .orElseGet(() -> DigestUtil.sha256Hex(pkg.bodyHtml()));
+        return new NewsArticleBody(pkg.ref().url(), pkg.fetchedAt(), pkg.bodyHtml(), htmlSha256);
     }
 
     /** 模型上下文窗口策略；只影响提示词，不影响 Claim 和审计用的完整正文。 */
