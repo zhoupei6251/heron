@@ -83,6 +83,10 @@ heron:
     knowledge-sources:
       - source-key: how-to-live-better
         auto: false
+  content:
+    strategy-suggestion:
+      # 策略建议生成总开关：默认关闭；关闭时不生成建议，已审批建议的读取不受影响
+      enabled: false
   publish:
     # 发布出口默认沙箱；真发前改 douyin-cli 并补齐账号、sau 路径与声明。
     adapter: sandbox

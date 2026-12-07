@@ -6,6 +6,7 @@ import org.dromara.common.core.domain.R;
 import org.dromara.common.satoken.utils.LoginHelper;
 import org.dromara.heron.content.article.application.ArticleMetricService;
 import org.dromara.heron.content.article.application.ArticleProjectService;
+import org.dromara.heron.content.strategy.MetricCapturePlanner;
 import org.dromara.heron.domain.HeronArticleMetric;
 import org.dromara.heron.domain.HeronArticlePublication;
 import org.dromara.heron.domain.HeronArticleStrategyStat;
@@ -32,7 +33,21 @@ public class ArticleMetricController {
         HeronArticlePublication publication = metrics.publication(publicationId);
         projects.get(publication.getProjectId(), actor, LoginHelper.isSuperAdmin(actor));
         return R.ok(metrics.capture(publicationId, request.windowKey(), request.metricJson(),
-            request.sourceType(), actor));
+            request.sourceType(), request.rawRef(), actor));
+    }
+
+    /** 24h / 72h / 7d 采集计划时点；只读，不触发采集。 */
+    @GetMapping("/publications/{publicationId}/metrics/plan")
+    @SaCheckPermission("heron:articleMetric:query")
+    public R<List<MetricCapturePlanner.CaptureWindow>> plan(@PathVariable long publicationId) {
+        return R.ok(metrics.planFor(publicationId));
+    }
+
+    /** 图文身份回溯：账号、角度、画像版本、路由键；缺环节标 missing。 */
+    @GetMapping("/publications/{publicationId}/metrics/traceback")
+    @SaCheckPermission("heron:articleMetric:query")
+    public R<ArticleMetricService.ArticleTraceback> traceback(@PathVariable long publicationId) {
+        return R.ok(metrics.traceback(publicationId));
     }
 
     @GetMapping("/publications/{publicationId}/metrics")
@@ -61,6 +76,6 @@ public class ArticleMetricController {
         return R.ok(metrics.strategyStats());
     }
 
-    public record MetricRequest(String windowKey, JsonNode metricJson, String sourceType) {
+    public record MetricRequest(String windowKey, JsonNode metricJson, String sourceType, String rawRef) {
     }
 }

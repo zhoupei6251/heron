@@ -3,15 +3,21 @@ package org.dromara.heron.content.article.application;
 import cn.hutool.core.util.IdUtil;
 import lombok.RequiredArgsConstructor;
 import org.dromara.common.mybatis.core.query.QueryBuilder;
+import org.dromara.heron.content.strategy.MetricCapturePlanner;
+import org.dromara.heron.content.strategy.StrategyDimensions;
 import org.dromara.heron.domain.HeronArticleMetric;
 import org.dromara.heron.domain.HeronArticleProject;
 import org.dromara.heron.domain.HeronArticlePublication;
 import org.dromara.heron.domain.HeronArticleStrategyStat;
+import org.dromara.heron.domain.HeronArticleVersion;
 import org.dromara.heron.domain.HeronBusinessException;
+import org.dromara.heron.domain.HeronTopicDecision;
 import org.dromara.heron.persistence.mapper.HeronArticleMetricMapper;
 import org.dromara.heron.persistence.mapper.HeronArticleProjectMapper;
 import org.dromara.heron.persistence.mapper.HeronArticlePublicationMapper;
 import org.dromara.heron.persistence.mapper.HeronArticleStrategyStatMapper;
+import org.dromara.heron.persistence.mapper.HeronArticleVersionMapper;
+import org.dromara.heron.persistence.mapper.HeronTopicDecisionMapper;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
@@ -40,10 +46,45 @@ public class ArticleMetricService {
     private final HeronArticlePublicationMapper publications;
     private final HeronArticleProjectMapper projects;
     private final HeronArticleStrategyStatMapper stats;
+    private final HeronTopicDecisionMapper decisions;
+    private final HeronArticleVersionMapper articleVersions;
+
+    /** 按发布时间生成 24h / 72h / 7d 三个采集时点；发布事实缺失时拒绝计划。 */
+    public List<MetricCapturePlanner.CaptureWindow> planFor(long publicationId) {
+        HeronArticlePublication publication = publications.selectById(publicationId);
+        if (publication == null) throw new HeronBusinessException(404, "article_publication_not_found", "发布记录不存在");
+        if (publication.getPublishedAt() == null) {
+            throw new HeronBusinessException(400, "article_publication_not_published", "还没有发布时间，无法生成采集计划");
+        }
+        return MetricCapturePlanner.plan(publication.getPublishedAt());
+    }
+
+    /**
+     * 回溯图文身份：Publication → Project → TopicDecision，带上稿件版本的画像版本。
+     * 缺环节的字段标 {@link StrategyDimensions#MISSING}，不猜、不抛错。
+     */
+    public ArticleTraceback traceback(long publicationId) {
+        HeronArticlePublication publication = publications.selectById(publicationId);
+        if (publication == null) throw new HeronBusinessException(404, "article_publication_not_found", "发布记录不存在");
+        HeronArticleProject project = publication.getProjectId() == null ? null : projects.selectById(publication.getProjectId());
+        HeronTopicDecision decision = project != null && project.getTopicDecisionId() != null
+            ? decisions.selectById(project.getTopicDecisionId()) : null;
+        HeronArticleVersion version = publication.getVersionId() == null ? null : articleVersions.selectById(publication.getVersionId());
+
+        String accountId = decision != null && decision.getAccountId() != null ? decision.getAccountId()
+            : project != null ? project.getAccountId() : publication.getAccountId();
+        String angleHash = decision != null && decision.getAngleHash() != null ? decision.getAngleHash()
+            : project != null ? project.getAngleHash() : null;
+        String routeKey = decision == null ? null : decision.getRouteKey();
+        String profileVersion = version == null ? null : version.getAccountProfileVersion();
+        return new ArticleTraceback(publicationId, StrategyDimensions.orMissing(accountId),
+            StrategyDimensions.orMissing(angleHash), StrategyDimensions.orMissing(profileVersion),
+            StrategyDimensions.orMissing(routeKey), decision != null);
+    }
 
     @Transactional(rollbackFor = Exception.class)
     public HeronArticleMetric capture(long publicationId, String windowKey, JsonNode metricJson,
-                                      String sourceType, long actor) {
+                                      String sourceType, String rawRef, long actor) {
         HeronArticlePublication publication = publications.selectById(publicationId);
         if (publication == null) throw new HeronBusinessException(404, "article_publication_not_found", "发布记录不存在");
         String window = windowKey == null ? "" : windowKey.strip();
@@ -61,6 +102,14 @@ public class ArticleMetricService {
             }
         }
         LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
+        String idempotencyKey = MetricCapturePlanner.idempotencyKey("article", publicationId, window,
+            publication.getPublishedAt(), now, source);
+        // 幂等：同窗口同来源同采集时点桶只落一行；重复采集直接返回已有记录。
+        HeronArticleMetric existing = metrics.selectOne(QueryBuilder.lambda(HeronArticleMetric.class)
+            .eq(HeronArticleMetric::getIdempotencyKey, idempotencyKey).last("LIMIT 1").build());
+        if (existing != null) {
+            return existing;
+        }
         HeronArticleMetric row = new HeronArticleMetric();
         row.setId(IdUtil.getSnowflakeNextId());
         row.setPublicationId(publicationId);
@@ -68,6 +117,8 @@ public class ArticleMetricService {
         row.setWindowKey(window);
         row.setMetricJson(metricJson.toString());
         row.setSourceType(source);
+        row.setIdempotencyKey(idempotencyKey);
+        row.setRawRef(rawRef == null ? null : rawRef.strip());
         row.setCreateBy(actor);
         row.setUpdateBy(actor);
         row.setCreateTime(now);
@@ -208,5 +259,10 @@ public class ArticleMetricService {
     }
 
     public record StrategyView(String angleHash, int sampleSize, Map<String, Object> metricStats, String confidence) {
+    }
+
+    /** 图文身份回溯结果；断链字段为 {@link StrategyDimensions#MISSING}。 */
+    public record ArticleTraceback(Long publicationId, String accountId, String angleHash,
+                                   String accountProfileVersion, String routeKey, boolean decisionPresent) {
     }
 }

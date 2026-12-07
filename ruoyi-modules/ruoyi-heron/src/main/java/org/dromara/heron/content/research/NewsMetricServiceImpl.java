@@ -6,6 +6,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.dromara.common.mybatis.core.query.QueryBuilder;
 import org.dromara.heron.config.properties.HeronProductionProperties;
+import org.dromara.heron.content.strategy.MetricCapturePlanner;
 import org.dromara.heron.domain.CreativeContracts;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.HeronNewsMetric;
@@ -38,6 +39,7 @@ import java.util.Set;
 public class NewsMetricServiceImpl implements INewsMetricService {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
+    private static final Set<String> SOURCES = Set.of("API", "EXPORT", "MANUAL");
     private static final int MAX_SUGGESTIONS = 20;
     /** 创作建议只取模型给的主观条目；客观条目的结论是算出来的，不该出现在这一区。 */
     private static final Set<String> MODEL_CLASSES = Set.of("subjective", "hypothesis");
@@ -57,7 +59,26 @@ public class NewsMetricServiceImpl implements INewsMetricService {
         if (version == null) {
             throw new HeronBusinessException(404, "metric_version_missing", "版本不存在");
         }
+        String window = bo.windowKey() == null || bo.windowKey().isBlank()
+            ? MetricCapturePlanner.WINDOW_24H : bo.windowKey().strip();
+        if (!MetricCapturePlanner.isValidWindow(window)) {
+            throw new HeronBusinessException(400, "metric_invalid", "采集窗口必须是 24h / 72h / 7d");
+        }
+        String source = bo.sourceType() == null || bo.sourceType().isBlank()
+            ? "MANUAL" : bo.sourceType().strip().toUpperCase();
+        if (!SOURCES.contains(source)) {
+            throw new HeronBusinessException(400, "metric_invalid", "来源必须是 API / EXPORT / MANUAL");
+        }
         LocalDateTime now = LocalDateTime.now();
+        LocalDateTime fetchedAt = bo.fetchedAt() == null ? now : bo.fetchedAt();
+        String idempotencyKey = MetricCapturePlanner.idempotencyKey("news", bo.versionId(), window,
+            version.getPublishAt(), fetchedAt, source);
+        // 幂等：同窗口同来源同采集时点桶只落一行；重复采集直接返回已有记录。
+        HeronNewsMetric existing = metrics.selectOne(QueryBuilder.lambda(HeronNewsMetric.class)
+            .eq(HeronNewsMetric::getIdempotencyKey, idempotencyKey).last("LIMIT 1").build());
+        if (existing != null) {
+            return toVo(existing);
+        }
         HeronNewsMetric metric = new HeronNewsMetric();
         metric.setId(IdUtil.getSnowflakeNextId());
         metric.setVersionId(bo.versionId());
@@ -68,23 +89,16 @@ public class NewsMetricServiceImpl implements INewsMetricService {
         metric.setLikes(bo.likes());
         metric.setComments(bo.comments());
         metric.setShares(bo.shares());
-        metric.setFetchedAt(bo.fetchedAt() == null ? now : bo.fetchedAt());
+        metric.setFetchedAt(fetchedAt);
+        metric.setWindowKey(window);
+        metric.setSourceType(source);
+        metric.setIdempotencyKey(idempotencyKey);
+        metric.setRawRef(bo.rawRef() == null ? null : bo.rawRef().strip());
         metric.setCreateTime(now);
         if (metrics.insert(metric) != 1) {
             throw new HeronBusinessException(409, "metric_write", "表现记录保存失败");
         }
-        NewsMetricVo vo = new NewsMetricVo();
-        vo.setId(metric.getId());
-        vo.setVersionId(metric.getVersionId());
-        vo.setPlatform(metric.getPlatform());
-        vo.setPlays(metric.getPlays());
-        vo.setCompletionRate(metric.getCompletionRate());
-        vo.setFiveSecondRetention(metric.getFiveSecondRetention());
-        vo.setLikes(metric.getLikes());
-        vo.setComments(metric.getComments());
-        vo.setShares(metric.getShares());
-        vo.setFetchedAt(metric.getFetchedAt());
-        return vo;
+        return toVo(metric);
     }
 
     @Override
@@ -280,6 +294,9 @@ public class NewsMetricServiceImpl implements INewsMetricService {
         vo.setComments(metric.getComments());
         vo.setShares(metric.getShares());
         vo.setFetchedAt(metric.getFetchedAt());
+        vo.setWindowKey(metric.getWindowKey());
+        vo.setSourceType(metric.getSourceType());
+        vo.setRawRef(metric.getRawRef());
         return vo;
     }
 }

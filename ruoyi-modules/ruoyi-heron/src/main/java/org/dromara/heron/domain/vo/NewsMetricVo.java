@@ -32,4 +32,10 @@ public class NewsMetricVo implements Serializable {
     private Long shares;
     /** 采样时间；同一版本取最新一条作为当前表现。 */
     private LocalDateTime fetchedAt;
+    /** 采集窗口：24h / 72h / 7d；旧行为空。 */
+    private String windowKey;
+    /** 来源 API / EXPORT / MANUAL。 */
+    private String sourceType;
+    /** 原始响应引用/摘要，不存大字段。 */
+    private String rawRef;
 }

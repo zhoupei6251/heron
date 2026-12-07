@@ -23,6 +23,9 @@ import java.time.LocalDateTime;
  * @param comments       评论数，非负
  * @param shares         分享数，非负
  * @param fetchedAt      平台侧取数时间；为空时取入库时间
+ * @param windowKey      采集窗口 24h/72h/7d；为空按 24h
+ * @param sourceType     来源 API/EXPORT/MANUAL；为空按 MANUAL
+ * @param rawRef         原始响应引用/摘要，不存大字段
  */
 public record NewsMetricBo(@NotNull Long versionId,
                            @NotBlank @Size(max = 32) String platform,
@@ -32,11 +35,23 @@ public record NewsMetricBo(@NotNull Long versionId,
                            @Min(0) Long likes,
                            @Min(0) Long comments,
                            @Min(0) Long shares,
-                           LocalDateTime fetchedAt) implements Serializable {
+                           LocalDateTime fetchedAt,
+                           String windowKey,
+                           String sourceType,
+                           String rawRef) implements Serializable {
 
-    /** 兼容旧回填请求：没有 5 秒留存。 */
+    /** 兼容旧回填请求：没有 5 秒留存、窗口、来源与引用。 */
     public NewsMetricBo(Long versionId, String platform, Long plays, BigDecimal completionRate,
                         Long likes, Long comments, Long shares, LocalDateTime fetchedAt) {
-        this(versionId, platform, plays, completionRate, null, likes, comments, shares, fetchedAt);
+        this(versionId, platform, plays, completionRate, null, likes, comments, shares, fetchedAt,
+            null, null, null);
+    }
+
+    /** 兼容旧回填请求：带 5 秒留存，没有窗口、来源与引用。 */
+    public NewsMetricBo(Long versionId, String platform, Long plays, BigDecimal completionRate,
+                        BigDecimal fiveSecondRetention, Long likes, Long comments, Long shares,
+                        LocalDateTime fetchedAt) {
+        this(versionId, platform, plays, completionRate, fiveSecondRetention, likes, comments, shares,
+            fetchedAt, null, null, null);
     }
 }

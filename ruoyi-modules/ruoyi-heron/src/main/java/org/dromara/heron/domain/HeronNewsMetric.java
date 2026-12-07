@@ -24,6 +24,14 @@ public class HeronNewsMetric implements Serializable {
     private Long comments;
     private Long shares;
     private LocalDateTime fetchedAt;
+    /** 采集窗口：24h / 72h / 7d；旧行为空。 */
+    private String windowKey;
+    /** 来源 API / EXPORT / MANUAL。 */
+    private String sourceType;
+    /** 幂等键：news:{versionId}:{window}:{时点桶}:{source}。 */
+    private String idempotencyKey;
+    /** 原始响应引用/摘要，不存大字段。 */
+    private String rawRef;
     private Long createBy;
     private LocalDateTime createTime;
 }
