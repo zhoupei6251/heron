@@ -1,6 +1,7 @@
 package org.dromara.heron.app.config;
 
 import org.dromara.heron.config.properties.HeronProductionProperties;
+import org.dromara.heron.config.properties.HeronProductionWorkerProperties;
 import org.dromara.heron.config.properties.HeronNewsProperties;
 import org.dromara.common.core.factory.YmlPropertySourceFactory;
 import org.dromara.heron.content.research.agentscope.agent.DirectorRepairAgent;
@@ -24,6 +25,7 @@ import org.dromara.heron.kernel.support.ProductionProcessService;
 import org.dromara.heron.kernel.run.ProductionRecoveryService;
 import org.dromara.heron.kernel.schedule.HeronScheduleRegistry;
 import org.dromara.heron.studio.production.ProductionRunner;
+import org.dromara.heron.studio.production.ProductionWorkerExecutor;
 import org.dromara.heron.studio.production.DagRunWorker;
 import org.dromara.heron.api.IRunTaskService;
 import org.dromara.heron.studio.production.ReferenceCardService;
@@ -43,7 +45,7 @@ import org.springframework.core.env.Environment;
  * 模块内配置入口，不改动基座 application 配置。
  */
 @Configuration
-@EnableConfigurationProperties(HeronProductionProperties.class)
+@EnableConfigurationProperties({HeronProductionProperties.class, HeronProductionWorkerProperties.class})
 @PropertySource(value = "classpath:heron-production.yml", factory = YmlPropertySourceFactory.class)
 public class HeronProductionConfiguration {
 
@@ -124,6 +126,12 @@ public class HeronProductionConfiguration {
         return delivery.vibeVideo();
     }
 
+    /** 两条生产 Worker 共享的工作执行器：线程模式与并发上限由 heron.production.worker.* 配置。 */
+    @Bean
+    public ProductionWorkerExecutor productionWorkerExecutor(HeronProductionWorkerProperties workerProperties) {
+        return new ProductionWorkerExecutor(workerProperties);
+    }
+
     @Bean
     @ConditionalOnProperty(prefix = "heron.production", name = "worker-enabled", havingValue = "true")
     public ProductionRunner productionRunner(ApplicationContext pipelines,
@@ -133,9 +141,10 @@ public class HeronProductionConfiguration {
                                              ProductionUsageService usage,
                                              ProductionArtifactService artifacts,
                                              HeronProductionProperties properties,
-                                             HeronScheduleRegistry schedule) {
+                                             HeronScheduleRegistry schedule,
+                                             ProductionWorkerExecutor workerExecutor) {
         return new ProductionRunner(pipelines, execution, processes, recovery, usage, artifacts, schedule,
-            properties.isDagEnabled());
+            properties.isDagEnabled(), workerExecutor);
     }
 
     @Bean
@@ -150,8 +159,9 @@ public class HeronProductionConfiguration {
                                      org.dromara.heron.kernel.run.RunCompletionService completion,
                                      org.dromara.heron.kernel.run.RunFailureService failure,
                                      org.dromara.heron.kernel.run.StageOutputCache stageCache,
-                                     HeronScheduleRegistry schedule) {
+                                     HeronScheduleRegistry schedule,
+                                     ProductionWorkerExecutor workerExecutor) {
         return new DagRunWorker(pipelines, execution, processes, recovery, usage, artifacts, runTasks,
-            completion, failure, stageCache, schedule);
+            completion, failure, stageCache, schedule, workerExecutor);
     }
 }

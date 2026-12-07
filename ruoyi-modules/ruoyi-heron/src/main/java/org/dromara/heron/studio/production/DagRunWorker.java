@@ -27,12 +27,8 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.concurrent.ArrayBlockingQueue;
-import java.util.concurrent.ExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.Semaphore;
-import java.util.concurrent.ThreadPoolExecutor;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -61,12 +57,8 @@ public class DagRunWorker {
     private final RunFailureService failure;
     private final StageOutputCache stageCache;
     private final HeronScheduleRegistry schedule;
-    private final ExecutorService workers = new ThreadPoolExecutor(2, 2, 0, TimeUnit.MILLISECONDS,
-        new ArrayBlockingQueue<>(2), runnable -> {
-            Thread thread = new Thread(runnable, "heron-dag-worker");
-            thread.setDaemon(true);
-            return thread;
-        }, new ThreadPoolExecutor.AbortPolicy());
+    /** 与 legacy Worker 共享的工作执行器；线程模式与并发上限由配置决定。 */
+    private final ProductionWorkerExecutor workerExecutor;
     private final AtomicBoolean busy = new AtomicBoolean();
     private final Semaphore slots = new Semaphore(2);
     private final String workerId = UUID.randomUUID().toString();
@@ -82,6 +74,22 @@ public class DagRunWorker {
                         RunFailureService failure,
                         StageOutputCache stageCache,
                         HeronScheduleRegistry schedule) {
+        this(pipelines, execution, processes, recovery, usage, artifacts, runTasks,
+            completion, failure, stageCache, schedule, ProductionWorkerExecutor.defaultPlatform());
+    }
+
+    public DagRunWorker(ApplicationContext pipelines,
+                        IProductionExecutionService execution,
+                        ProductionProcessService processes,
+                        ProductionRecoveryService recovery,
+                        ProductionUsageService usage,
+                        ProductionArtifactService artifacts,
+                        IRunTaskService runTasks,
+                        RunCompletionService completion,
+                        RunFailureService failure,
+                        StageOutputCache stageCache,
+                        HeronScheduleRegistry schedule,
+                        ProductionWorkerExecutor workerExecutor) {
         this.pipelines = pipelines;
         this.execution = execution;
         this.processes = processes;
@@ -93,6 +101,7 @@ public class DagRunWorker {
         this.failure = failure;
         this.stageCache = stageCache;
         this.schedule = schedule;
+        this.workerExecutor = workerExecutor;
     }
 
     @PostConstruct
@@ -103,7 +112,7 @@ public class DagRunWorker {
 
     @PreDestroy
     public void stop() {
-        workers.shutdownNow();
+        // 工作执行器是与 legacy Worker 共享的单例，关停由 ProductionWorkerExecutor 统一收尾，这里不再各自关池。
     }
 
     void tick() {
@@ -172,7 +181,7 @@ public class DagRunWorker {
             return false;
         }
         try {
-            workers.execute(() -> {
+            workerExecutor.execute(ProductionWorkerExecutor.WorkerRole.DAG_RUN, () -> {
                 try {
                     execute(run, running, pipeline);
                 } finally {

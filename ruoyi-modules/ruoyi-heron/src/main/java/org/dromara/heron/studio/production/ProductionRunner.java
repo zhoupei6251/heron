@@ -21,12 +21,8 @@ import java.time.Duration;
 import java.util.EnumMap;
 import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.ArrayBlockingQueue;
-import java.util.concurrent.ExecutorService;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledFuture;
-import java.util.concurrent.ThreadPoolExecutor;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -45,12 +41,8 @@ public class ProductionRunner {
     private final ProductionUsageService usage;
     private final ProductionArtifactService artifacts;
     private final HeronScheduleRegistry schedule;
-    private final ExecutorService workers = new ThreadPoolExecutor(2, 2, 0, TimeUnit.MILLISECONDS,
-        new ArrayBlockingQueue<>(2), runnable -> {
-            Thread thread = new Thread(runnable, "heron-production-worker");
-            thread.setDaemon(true);
-            return thread;
-        }, new ThreadPoolExecutor.AbortPolicy());
+    /** 与 DAG Worker 共享的工作执行器；线程模式与并发上限由配置决定。 */
+    private final ProductionWorkerExecutor workerExecutor;
     private final Map<ProductionBizType, AtomicBoolean> busy = new EnumMap<>(ProductionBizType.class);
     private final java.util.concurrent.Semaphore workerSlots = new java.util.concurrent.Semaphore(4);
     /** DAG 开启后旧 Runner 跳过 vibe_video，避免与 DagRunWorker 抢同一条队列。 */
@@ -74,6 +66,19 @@ public class ProductionRunner {
                             ProductionArtifactService artifacts,
                             HeronScheduleRegistry schedule,
                             boolean dagEnabled) {
+        this(pipelines, execution, processes, recovery, usage, artifacts, schedule, dagEnabled,
+            ProductionWorkerExecutor.defaultPlatform());
+    }
+
+    public ProductionRunner(ApplicationContext pipelines,
+                            IProductionExecutionService execution,
+                            ProductionProcessService processes,
+                            ProductionRecoveryService recovery,
+                            ProductionUsageService usage,
+                            ProductionArtifactService artifacts,
+                            HeronScheduleRegistry schedule,
+                            boolean dagEnabled,
+                            ProductionWorkerExecutor workerExecutor) {
         this.pipelines = pipelines;
         this.execution = execution;
         this.processes = processes;
@@ -82,6 +87,7 @@ public class ProductionRunner {
         this.artifacts = artifacts;
         this.schedule = schedule;
         this.dagEnabled = dagEnabled;
+        this.workerExecutor = workerExecutor;
         for (ProductionBizType type : ProductionBizType.values()) {
             busy.put(type, new AtomicBoolean());
         }
@@ -95,7 +101,7 @@ public class ProductionRunner {
 
     @PreDestroy
     public void stop() {
-        workers.shutdownNow();
+        // 工作执行器是与 DAG Worker 共享的单例，关停由 ProductionWorkerExecutor 统一收尾，这里不再各自关池。
     }
 
     void tick() {
@@ -138,7 +144,7 @@ public class ProductionRunner {
             }
             ProductionRunVo run = claimed.get();
             try {
-                workers.execute(() -> {
+                workerExecutor.execute(ProductionWorkerExecutor.WorkerRole.LEGACY_PRODUCTION, () -> {
                     try {
                         execute(run, pipeline);
                     } finally {

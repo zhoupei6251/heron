@@ -23,6 +23,12 @@ heron:
     news-template: ./data/templates
     # 指向基座 sys_oss_config 的 config_key；留空即本地产物盘模式（渲染工作区与失败证据始终留在本地）
     oss-config-key: null
+    worker:
+      # 生产工作执行器线程模式：PLATFORM 固定平台线程池（默认，与改造前一致）；VIRTUAL 每任务一个虚拟线程
+      # VIRTUAL 下并发仍受 max-concurrent-tasks 许可上限兜底，不会因线程便宜而无界提交
+      thread-mode: PLATFORM
+      # 两条生产 Worker 共享的在飞任务许可上限；PLATFORM 下是跨 Worker 总量，VIRTUAL 下是唯一并发闸
+      max-concurrent-tasks: 4
   news:
     # 头条图文自动线在 heron.news.auto（见 application-*.yml）；这里只放采集与素材默认值。
     collection:
