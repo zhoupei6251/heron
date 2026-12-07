@@ -400,6 +400,13 @@ public final class VibeStageOrchestrator {
             ? NewsCover.create(video.processes(), run, work, finalFile, canvas[0], canvas[1], timeline(state).getFirst())
             : null;
         if (cover != null) {
+            // 封面硬门：三张图都生成不算通过，主文案必须与钩子/首镜同一主体。
+            var hook = plan.direction().creative().body().hookPlan();
+            var coverCheck = AttentionContract.check(hook, plan.storyboard().body().shots(), cover.brief());
+            if (coverCheck.rejected()) {
+                throw new HeronBusinessException(409, coverCheck.code(),
+                    "封面文案与钩子/首镜主体不一致：" + String.join("；", coverCheck.reasons()));
+            }
             gates.add(cover.gate());
         }
         gates.sort((left, right) -> left.gate().compareTo(right.gate()));

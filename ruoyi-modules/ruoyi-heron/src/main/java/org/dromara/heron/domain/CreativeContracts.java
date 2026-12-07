@@ -183,11 +183,25 @@ public final class CreativeContracts {
      * 一个叙事拍。{@code intensity} 是该拍的视觉强度（0 到 1，可空）：悬念、探索、展开、高潮、沉淀
      * 本来就是拍而不是镜头，镜头已经通过 {@code storyBeatRefs} 引用拍，曲线挂在这里不必动 ShotPlan。
      * 旧冻结产物没有该字段，读回为 null，表示不启用曲线规则。
+     *
+     * <p>{@code beatType} 是拍型白名单（setup/escalation/turn/climax/resolution/callout）；
+     * {@code loopBack} 回指更早一拍的 id（首尾呼应）；{@code shareTrigger} 是本拍触发转发/收藏的钩子文案。
+     * 三者都是可选新字段：旧冻结产物读回 null，保持旧判定；只有新 Run 显式带了任一字段，才启用新硬门
+     * （见 {@link #validateBeatEndpoints}），不按 schema 版本一刀切。
      */
-    public record StoryBeat(String id, String purpose, String audienceEmotion, Double intensity) {
+    public record StoryBeat(String id, String purpose, String audienceEmotion, Double intensity,
+                            String beatType, String loopBack, String shareTrigger) {
         public StoryBeat(String id, String purpose, String audienceEmotion) {
             this(id, purpose, audienceEmotion, null);
         }
+
+        public StoryBeat(String id, String purpose, String audienceEmotion, Double intensity) {
+            this(id, purpose, audienceEmotion, intensity, null, null, null);
+        }
+
+        /** 拍型白名单：导演不能自造拍型。 */
+        public static final List<String> BEAT_TYPES =
+            List.of("setup", "escalation", "turn", "climax", "resolution", "callout");
     }
 
     /** 弹药库候选：id 用来引用，一句话摘要让导演选得动——只给 id 时模型等于在猜。 */
@@ -539,6 +553,8 @@ public final class CreativeContracts {
         story.values().forEach(beat -> require(text(beat.purpose()) && text(beat.audienceEmotion()), "叙事拍为空：" + beat.id()));
         // 曲线形状只告警不拒绝：一次节奏不理想毁掉整条产线不划算，先看真跑里的出现率再决定要不要升级。
         arcWarnings(brief.storyBeats()).forEach(warning -> log.warn("{}", warning));
+        // 首尾呼应/转发钩子是新拍字段：旧冻结产物全缺省时保持旧语义；新 Run 带了任一字段才走新硬门。
+        validateBeatEndpoints(brief.storyBeats());
         require(text(visual.artDirection()) && !visual.visualMotifs().isEmpty() && visual.visualMotifs().stream().allMatch(CreativeContracts::text)
             && text(visual.palette()) && text(visual.typography()) && text(visual.motion()) && text(visual.layout())
             && text(visual.continuityRules()), "VisualBible: 缺少母题、风格、运动或安全区");
@@ -996,6 +1012,45 @@ public final class CreativeContracts {
             warnings.add("情绪曲线[振幅]：最高 " + max + "、最低 " + min + "，起伏不足 0.4，整片强度一个样");
         }
         return List.copyOf(warnings);
+    }
+
+    /**
+     * 新拍字段（beatType/loopBack/shareTrigger）的硬门，按字段 presence 启用，不按 schema 版本。
+     *
+     * <p>兼容规则：所有拍的新字段都缺省（null 或空白）= 旧冻结产物，直接返回，判定与改造前一致；
+     * 只要有一拍带了任一新字段，就整片启用新门：
+     * <ul>
+     *   <li>{@code beatType} 非空时必须在 {@link StoryBeat#BEAT_TYPES} 白名单内；</li>
+     *   <li>{@code loopBack} 非空时必须回指一个更早出现的拍 id，不能自指或前指；</li>
+     *   <li>{@code shareTrigger} 非空时必须是非空白文案，不能只给个空壳字段。</li>
+     * </ul>
+     *
+     * @param beats 叙事拍，顺序即叙事顺序
+     */
+    public static void validateBeatEndpoints(List<StoryBeat> beats) {
+        boolean decorated = beats.stream().anyMatch(beat ->
+            text(beat.beatType()) || text(beat.loopBack()) || text(beat.shareTrigger()));
+        if (!decorated) {
+            return;
+        }
+        Map<String, Integer> order = new HashMap<>();
+        for (int i = 0; i < beats.size(); i++) {
+            order.put(beats.get(i).id(), i);
+        }
+        for (StoryBeat beat : beats) {
+            if (text(beat.beatType())) {
+                require(StoryBeat.BEAT_TYPES.contains(beat.beatType()),
+                    "StoryBeat." + beat.id() + ": beatType 不在白名单 " + StoryBeat.BEAT_TYPES + " 内，当前 " + beat.beatType());
+            }
+            if (text(beat.loopBack())) {
+                Integer target = order.get(beat.loopBack());
+                require(target != null && target < order.get(beat.id()),
+                    "StoryBeat." + beat.id() + ": loopBack 必须回指更早出现的拍 id，当前指向 " + beat.loopBack());
+            }
+            if (beat.shareTrigger() != null && !text(beat.shareTrigger())) {
+                require(false, "StoryBeat." + beat.id() + ": shareTrigger 不能是空白文案");
+            }
+        }
     }
 
     /**

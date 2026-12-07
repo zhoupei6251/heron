@@ -7,8 +7,10 @@ import org.dromara.heron.content.research.agentscope.research.ResearchBudget;
 import org.dromara.heron.content.research.agentscope.toolkit.ShotRenderTools;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.vo.ProductionRunVo;
+import org.dromara.heron.kernel.observability.RunMetrics;
 import org.dromara.heron.studio.media.SubtitleBurn;
 import org.dromara.heron.studio.quality.QualityReviewer;
+import org.dromara.heron.studio.quality.RepairClassification;
 import org.dromara.heron.studio.quality.VideoSignalCheck;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -129,6 +131,8 @@ final class CreativeScenes {
     /** 任一范围审片拿不到有效裁决就置位：整片审片不得以 PASS 收尾，否则会漏审一块画面。 */
     private final java.util.concurrent.atomic.AtomicReference<String> reviewParseFailure =
         new java.util.concurrent.atomic.AtomicReference<>();
+    /** 指标出口：契约拒绝、修复类别与出片结果都从这里记录；单测默认 noop。 */
+    private final RunMetrics metrics;
 
     CreativeScenes(ShotDirectorAgent agent, QualityReviewer reviewer, NewsRenderStage render,
                    NewsAudioStage audio, Path references) {
@@ -144,6 +148,13 @@ final class CreativeScenes {
     CreativeScenes(ShotDirectorAgent agent, QualityReviewer reviewer, NewsRenderStage render,
                    NewsAudioStage audio, Path references, boolean resume,
                    Map<String, ReferenceCardService.Card> databaseShelf) {
+        this(agent, reviewer, render, audio, references, resume, databaseShelf, RunMetrics.noop());
+    }
+
+    /** 参考卡走任务快照；HeronKit 脚本仍从原目录装配；指标出口可替换为宿主注入的 RunMetrics。 */
+    CreativeScenes(ShotDirectorAgent agent, QualityReviewer reviewer, NewsRenderStage render,
+                   NewsAudioStage audio, Path references, boolean resume,
+                   Map<String, ReferenceCardService.Card> databaseShelf, RunMetrics metrics) {
         this.agent = agent;
         this.reviewer = reviewer;
         this.render = render;
@@ -151,6 +162,7 @@ final class CreativeScenes {
         this.references = references;
         this.databaseShelf = databaseShelf;
         this.resume = resume;
+        this.metrics = metrics == null ? RunMetrics.noop() : metrics;
         Path kit = kit();
         this.kitHash = kit == null ? "" : ProductionGates.sha256(kit);
     }
@@ -377,7 +389,16 @@ final class CreativeScenes {
         Path opening = candidate.opening();
         Path sheet = candidate.sheet();
         var samples = CreativeReview.openingSamples(previewShots);
-        var result = review(run, "opening", storyboard.id(), plan, previewShots, sheet, samples, renderedImplementations(scenes));
+        // 确定性注意力契约先于模型审片：承诺/钩子/构图/动作/封面是否跨对象兑现，不依赖评委打分。
+        AttentionContract.Result attention = evaluateAttention(plan, previewShots);
+        QualityReport result = attention.rejected()
+            ? contractReport(attention, previewShots, storyboard.id())
+            : review(run, "opening", storyboard.id(), plan, previewShots, sheet, samples, renderedImplementations(scenes));
+        if (attention.rejected()) {
+            metrics.attentionContractRejected(attention.code(),
+                attention.category() == null ? null : attention.category().name());
+        }
+        recordRepairCategory(result);
         reviews.add(freeze("QualityReport", result, ProductionGates.sha256(sheet), scenes.stream().map(Artifact::id).toList()));
         // 开场不再一票否决：REPAIR 且点名了镜头时只重拍被点名的，重混再审；REJECT 或没点名才中止。
         var production = new Result(scenes, reviews, sources, opening);
@@ -411,7 +432,15 @@ final class CreativeScenes {
             // 只重拍点名镜头，但开场闸必须核对这些镜头与未改镜头的接续。
             sheet = render.contactSheet(run, work, opening, work.resolve("opening-" + round + ".png"), samples,
                 candidate.columns(), candidate.rows(), candidate.tileWidth());
-            result = review(run, "opening", storyboard.id(), plan, previewShots, sheet, samples, renderedImplementations(scenes));
+            attention = evaluateAttention(plan, previewShots);
+            result = attention.rejected()
+                ? contractReport(attention, previewShots, storyboard.id())
+                : review(run, "opening", storyboard.id(), plan, previewShots, sheet, samples, renderedImplementations(scenes));
+            if (attention.rejected()) {
+                metrics.attentionContractRejected(attention.code(),
+                    attention.category() == null ? null : attention.category().name());
+            }
+            recordRepairCategory(result);
             reviews.add(freeze("QualityReport", result, ProductionGates.sha256(sheet), scenes.stream().map(Artifact::id).toList()));
             // 熔断：同一镜连续两轮被同一句「看到」点名 = 重拍没有改变审片看到的事实，计划与口径在打架，再拍无益。
             if (sameOpeningComplaint(previous, result)) {
@@ -422,11 +451,44 @@ final class CreativeScenes {
         }
         log.info("创意开场审片 version={} shots={} verdict={}", run.versionId(),
             previewShots.stream().map(ShotPlan::shotId).toList(), result.verdict());
+        // 契约拒绝是确定性硬门：返工预算耗尽后仍不兑现承诺，失败关闭，不把计划级问题留到成片阶段。
+        if (attention.rejected()) {
+            throw new HeronBusinessException(409, attention.code(),
+                "开场注意力契约未通过：" + String.join("；", attention.reasons()));
+        }
         // 解析失败已经写成失败报告：镜头与成片继续生产，整片审片会失败关闭，不在这里中止整个题材。
         if (!REVIEW_PARSE_FAILED.equals(result.qualityType())) {
             requirePass(result);
         }
         return opening;
+    }
+
+    /** 跑确定性注意力契约；旧片无 HookPlan 时契约直接放行。 */
+    private AttentionContract.Result evaluateAttention(CreativeDirector.Plan plan, List<ShotPlan> previewShots) {
+        HookPlan hook = plan.direction().creative().body().hookPlan();
+        return AttentionContract.check(hook, previewShots, null);
+    }
+
+    /** 把契约拒绝写成一份开场 REPAIR 报告：返工目标为全部首镜，进入既有开场返工循环，预算仍由 OPENING_ROUNDS 卡住。 */
+    private QualityReport contractReport(AttentionContract.Result contract, List<ShotPlan> previewShots,
+                                         String storyboardId) {
+        String firstShot = previewShots.stream().map(ShotPlan::shotId).findFirst().orElse(null);
+        List<QualityFinding> findings = contract.reasons().stream()
+            .map(reason -> new QualityFinding(contract.code(), "MAJOR", reason, firstShot, "attention_contract"))
+            .toList();
+        List<String> targets = previewShots.stream().map(ShotPlan::shotId).toList();
+        return new QualityReport(storyboardId, "opening", Verdict.REPAIR, null, findings, targets);
+    }
+
+    /** 按报告首条判据/错误码归类一次镜头修复；分类只归因，不放宽重试预算。 */
+    private void recordRepairCategory(QualityReport report) {
+        if (report == null || report.findings().isEmpty()) {
+            return;
+        }
+        var category = RepairClassification.fromErrorCode(report.findings().getFirst().code());
+        if (category != null) {
+            metrics.shotRepairCategory(category.name());
+        }
     }
 
     /**
@@ -689,6 +751,7 @@ final class CreativeScenes {
                 // 报告与最终异常只写最近一次失败：累积的历史只喂给下一轮，写进报告会让人误以为已修掉的旧问题仍在。
                 var failed = new QualityReport(shot.shotId(), "technical", Verdict.REPAIR, null,
                     List.of(new QualityFinding(e.getCode(), "MAJOR", latest, shot.shotId(), "render")), List.of(shot.shotId()));
+                recordRepairCategory(failed);
                 reviews.add(freeze("QualityReport", failed, Integer.toString(attempt), List.of(plan.storyboard().id())));
                 // 重试不再从零重画：把上一版实际渲染过的画面带回给 Agent 定点修改。
                 // 读卡耗尽（creative_scene_missing）的版本没有新画面，上一版仍然要带；再把迭代留给写码。

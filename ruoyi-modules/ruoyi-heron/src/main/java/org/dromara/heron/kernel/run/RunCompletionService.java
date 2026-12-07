@@ -71,6 +71,8 @@ public class RunCompletionService {
         // 产物登记失败会抛异常，与上面的 Run/Task 成功一起回滚。
         catalog.index(task, run.versionId(), result.artifacts());
         metrics.runCompleted(true, null);
+        // 有效出片计数：有效出片率分子（与 submit 处的 started 成对）。
+        metrics.vibeRunOutcome(run.bizType() == null ? "unknown" : run.bizType().name(), "effective");
         log.info("Run 已成功收口 taskId={} attempt={} node={} artifacts={}", run.taskId(), run.attemptNo(),
             task.getNodeKey(), result.artifacts() == null ? 0 : result.artifacts().size());
         return true;

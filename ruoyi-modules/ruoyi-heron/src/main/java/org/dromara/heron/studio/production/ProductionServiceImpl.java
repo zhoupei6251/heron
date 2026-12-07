@@ -30,6 +30,7 @@ import org.dromara.heron.persistence.mapper.HeronUsageRecordMapper;
 import org.dromara.heron.api.IProductionDomain;
 import org.dromara.heron.api.IProductionService;
 import org.dromara.heron.api.IRunTaskService;
+import org.dromara.heron.kernel.observability.RunMetrics;
 import org.dromara.heron.kernel.support.HeronAccessService;
 import org.springframework.context.ApplicationContext;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -64,6 +65,19 @@ public class ProductionServiceImpl implements IProductionService {
     private final HeronAccessService access;
     private final ProductionNotificationService notifications;
     private final org.dromara.heron.config.properties.HeronProductionProperties properties;
+    private final RunMetrics metrics;
+
+    public ProductionServiceImpl(HeronProductionTaskMapper taskMapper,
+                                HeronProductionLaneMapper laneMapper,
+                                HeronTaskStepMapper stepMapper,
+                                HeronUsageRecordMapper usageMapper,
+                                ApplicationContext domains,
+                                HeronAccessService access,
+                                ProductionNotificationService notifications,
+                                org.dromara.heron.config.properties.HeronProductionProperties properties) {
+        this(taskMapper, laneMapper, stepMapper, usageMapper, domains, access, notifications, properties,
+            RunMetrics.noop());
+    }
 
     @Autowired
     public ProductionServiceImpl(HeronProductionTaskMapper taskMapper,
@@ -73,7 +87,8 @@ public class ProductionServiceImpl implements IProductionService {
                                  ApplicationContext domains,
                                  HeronAccessService access,
                                  ProductionNotificationService notifications,
-                                 org.dromara.heron.config.properties.HeronProductionProperties properties) {
+                                 org.dromara.heron.config.properties.HeronProductionProperties properties,
+                                 RunMetrics metrics) {
         this.taskMapper = taskMapper;
         this.laneMapper = laneMapper;
         this.stepMapper = stepMapper;
@@ -82,6 +97,7 @@ public class ProductionServiceImpl implements IProductionService {
         this.access = access;
         this.notifications = notifications;
         this.properties = properties;
+        this.metrics = metrics == null ? RunMetrics.noop() : metrics;
     }
 
     @Override
@@ -143,6 +159,8 @@ public class ProductionServiceImpl implements IProductionService {
             log.error("生产任务写入失败 taskId={} lane={} bizId={}", taskId, type, command.bizId());
             throw new IllegalStateException("生产任务写入失败");
         }
+        // 启动出片计数：有效出片率分母；只记入队成功的任务，不把准入失败算进来。
+        metrics.vibeRunOutcome(type.name(), "started");
         log.info("生产任务已入队 taskId={} lane={} bizId={} versionId={} requestKey={}",
             taskId, type, command.bizId(), reservation.versionId(), command.requestKey());
         return receipt(task);

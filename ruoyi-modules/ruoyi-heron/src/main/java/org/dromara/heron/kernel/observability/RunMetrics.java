@@ -42,7 +42,8 @@ public class RunMetrics {
         return NOOP;
     }
 
-    static RunMetrics forRegistry(MeterRegistry registry) {
+    /** 绑定指定注册表的实例，供宿主装配与单测断言指标写入。 */
+    public static RunMetrics forRegistry(MeterRegistry registry) {
         return new RunMetrics(registry);
     }
 
@@ -97,6 +98,36 @@ public class RunMetrics {
     /** ENFORCE 下缺少独立审稿结论。 */
     public void independentReviewMissing(String reviewType) {
         counter("heron.article.review.independent_missing", "type", tag(reviewType)).increment();
+    }
+
+    /**
+     * Vibe 首镜注意力契约被拒：按错误码与失败分类归因。
+     *
+     * @param code     契约错误码（attention_promise_subject_missing 等）
+     * @param category 失败分类（DATA/ASSET/NARRATIVE/PROMPT/VISUAL/MODEL），未分类传 null
+     */
+    public void attentionContractRejected(String code, String category) {
+        counter("heron.vibe.attention_contract.rejected", "code", tag(code), "category", tag(category)).increment();
+    }
+
+    /**
+     * Vibe 镜头修复归类：一条返工/修复记录按类别归因，不改变重试预算。
+     *
+     * @param category 失败分类名，未分类传 null
+     */
+    public void shotRepairCategory(String category) {
+        counter("heron.vibe.shot.repair", "category", tag(category)).increment();
+    }
+
+    /**
+     * Vibe 出片结果口径：outcome=started 记启动出片，outcome=effective 记有效出片；
+     * 有效出片率 = effective / started，由面板按两个计数相除得到。
+     *
+     * @param lane    业务线/车道（如 vibe_video）
+     * @param outcome {@code started}（已启动）或 {@code effective}（有效交付）
+     */
+    public void vibeRunOutcome(String lane, String outcome) {
+        counter("heron.vibe.run.outcome", "lane", tag(lane), "outcome", tag(outcome)).increment();
     }
 
     private Counter counter(String name, String... tags) {
