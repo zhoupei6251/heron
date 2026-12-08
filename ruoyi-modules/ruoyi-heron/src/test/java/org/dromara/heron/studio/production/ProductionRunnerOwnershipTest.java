@@ -44,6 +44,16 @@ class ProductionRunnerOwnershipTest {
     }
 
     @Test
+    @DisplayName("DAG 开启后 legacy Runner 也跳过 article_v3，六阶段 Run 只能由 DagRunWorker 领取")
+    void legacyRunnerSkipsDagOwnedArticleLane() {
+        IProductionExecutionService execution = mock(IProductionExecutionService.class);
+        ProductionRunner legacy = runner(true, execution);
+
+        assertFalse(legacy.poll(ProductionBizType.article_v3));
+        verify(execution, never()).claim(eq(ProductionBizType.article_v3));
+    }
+
+    @Test
     @DisplayName("legacy 车道仍由 legacy Runner 领取；无任务时返回 false 不重复领取")
     void legacyRunnerStillClaimsLegacyLaneWhenEmpty() {
         IProductionExecutionService execution = mock(IProductionExecutionService.class);

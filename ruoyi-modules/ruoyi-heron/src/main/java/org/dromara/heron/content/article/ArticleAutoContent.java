@@ -69,6 +69,10 @@ class ArticleAutoContent {
     private static final int OFFER_LIMIT = 8;
     private static final Pattern DIGITS = Pattern.compile("\\d+[\\d.%年月日天]*");
     private static final Pattern IMAGE_QUERY = Pattern.compile("[a-z0-9][a-z0-9 -]{2,79}");
+    /** 事实强度词：草稿出现而证据卡 claim 没有时，说明把原文说满或说偏。 */
+    private static final Pattern CLAIM_STRENGTH = Pattern.compile(
+        "唯一|只有一个|只能|只要|全都|全部|所有|任何|必然|根本|完全|彻底|从未|毫无|绝不|永远"
+            + "|只(?:给|剩|在|靠|把|按|对|做|认|算)|一定(?:能|会|是|得|不)");
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     private static final String PROFILE_SYSTEM = resource("/prompt/toutiao-article/account-profile.md");
@@ -227,7 +231,7 @@ class ArticleAutoContent {
                     issues.addAll(reviewIssues(review));
                 } else {
                     try {
-                        result = materialize(draft, review, source, offers, provider);
+                        result = materialize(draft, plan, review, source, offers, provider);
                         report = quality.evaluate(result.article(), plan, source, review, title);
                         compiled = compiler.compile(evidence.url(), source, result.article(), plan, v2Options());
                         if (report.pass() && compiled.pass()) break;
@@ -263,7 +267,7 @@ class ArticleAutoContent {
             if (issues.stream().anyMatch(item -> item.contains("正文") && item.contains("字"))) {
                 repairIssues.add("正文控制在 1300-2200 字、6-8 段，目标 1400 字以上；每段补一个原文已有的事实、机制、冲突或读者后果，不要用形容词和同义句凑字数。");
             }
-            draft = call(repairSystem, JSON.writeValueAsString(repairPayload(modelSource, plan, draft, repairIssues)));
+            draft = call(repairSystem, JSON.writeValueAsString(repairPayload(modelSource, plan, draft, repairIssues, review)));
             draft = ensureDraftShape(draft, modelSource, plan, 1, repairSystem);
             dump("draft-review-" + round, draft);
             result = null;
@@ -311,7 +315,7 @@ class ArticleAutoContent {
     private JsonNode ensureDraftShape(JsonNode draft, String source, JsonNode plan, int maxRounds, String repairSystem) {
         for (int round = 0; ; round++) {
             try {
-                rejectDraftShape(draft, plan);
+                rejectDraftShape(draft, plan, source);
                 return draft;
             } catch (HeronBusinessException e) {
                 if (round >= maxRounds) throw e;
@@ -325,6 +329,16 @@ class ArticleAutoContent {
                 dump("draft-shape-" + round, draft);
             }
         }
+    }
+
+    private static String defaultCaption(JsonNode plan, int paragraph) {
+        for (var intent : plan.path("image_intents")) {
+            if (intent.path("section").asInt(0) != paragraph) continue;
+            String caption = intent.path("caption_hint").asString("").strip()
+                .replaceFirst("^资料图[：:]\\s*", "");
+            if (!caption.isBlank()) return caption.length() > 40 ? caption.substring(0, 40) : caption;
+        }
+        return "现场示意图";
     }
 
     private static String cleanText(String value) {
@@ -466,6 +480,7 @@ class ArticleAutoContent {
         if (!outline.isArray() || outline.size() < 6 || outline.size() > 8) {
             throw denied("article_auto_plan", "策划闸：结构推进点应为 6-8 条");
         }
+        validateEvidenceCards(plan, outline.size(), source);
         var titles = plan.path("title_candidates");
         if (!titles.isArray() || titles.size() < 6 || titles.size() > 8) {
             throw denied("article_auto_plan", "策划闸：标题候选应为 6-8 条");
@@ -502,7 +517,47 @@ class ArticleAutoContent {
         }
     }
 
-    private void rejectDraftShape(JsonNode draft, JsonNode plan) {
+    /**
+     * 证据卡是策划与写稿之间的事实契约：一段一卡、引文逐字可定位、claim 不得比引文更强。
+     * 对齐 STORM 的“先证据后写作”和 SAFE/FActScore 的原子事实核验，避免初稿先写完再反复退稿。
+     */
+    private static void validateEvidenceCards(JsonNode plan, int outlineSize, String source) {
+        var cards = plan.path("evidence_cards");
+        if (!cards.isArray() || cards.size() != outlineSize) {
+            throw denied("article_auto_plan",
+                "策划闸：evidence_cards 必须与 outline 一一对应（" + outlineSize + " 张）");
+        }
+        for (int i = 0; i < cards.size(); i++) {
+            var card = cards.get(i);
+            String claim = ArticleQualityGate.normalize(card.path("claim").asString(""));
+            String quote = ArticleQualityGate.normalize(card.path("quote").asString(""));
+            if (claim.length() < 8 || claim.length() > 80) {
+                throw denied("article_auto_plan", "策划闸：第 " + (i + 1) + " 张证据卡 claim 应为 8-80 字");
+            }
+            if (quote.length() < 12 || quote.length() > 120 || !ArticleQualityGate.containsQuote(source, quote)) {
+                throw denied("article_auto_plan",
+                    "策划闸：第 " + (i + 1) + " 张证据卡 quote 必须从原文逐字连续摘录 12-120 字");
+            }
+            String stronger = strengthViolation(claim, quote);
+            if (stronger != null) {
+                throw denied("article_auto_plan",
+                    "策划闸：第 " + (i + 1) + " 张证据卡 claim 用了原文没有的强度词「" + stronger + "」");
+            }
+        }
+    }
+
+    /** 返回 text 中第一个无法在 evidence 找到的绝对化强度词；没有则返回 null。 */
+    private static String strengthViolation(String text, String evidence) {
+        var matcher = CLAIM_STRENGTH.matcher(ArticleQualityGate.normalize(text));
+        String normalizedEvidence = ArticleQualityGate.normalize(evidence);
+        while (matcher.find()) {
+            String token = matcher.group();
+            if (!normalizedEvidence.contains(token)) return token;
+        }
+        return null;
+    }
+
+    private void rejectDraftShape(JsonNode draft, JsonNode plan, String source) {
         if ("reject".equals(draft.path("category").asString(""))) {
             throw denied("article_auto_topic", "选题闸：题材不适合自动图文白名单");
         }
@@ -525,6 +580,20 @@ class ArticleAutoContent {
         if (!paragraphs.isArray() || paragraphs.size() < MIN_PARAGRAPHS || paragraphs.size() > MAX_PARAGRAPHS) {
             throw denied("article_auto_contract", "成稿结构闸：段落数应为 " + MIN_PARAGRAPHS + "–" + MAX_PARAGRAPHS);
         }
+        var evidenceCards = plan.path("evidence_cards");
+        if (evidenceCards.isArray() && !evidenceCards.isEmpty() && evidenceCards.size() != paragraphs.size()) {
+            throw denied("article_auto_contract",
+                "成稿结构闸：段落数应与证据卡数量一致（" + evidenceCards.size() + " 段）");
+        }
+        if (evidenceCards.isArray() && !evidenceCards.isEmpty()) {
+            for (int i = 0; i < paragraphs.size(); i++) {
+                int card = paragraphs.get(i).path("card").asInt(0);
+                if (card != i + 1) {
+                    throw denied("article_auto_contract", "成稿证据闸：第 " + (i + 1) + " 段 card 必须为 "
+                        + (i + 1) + "，实际为 " + (card == 0 ? "空" : String.valueOf(card)));
+                }
+            }
+        }
         int imageQueries = 0;
         int bodyLength = 0;
         for (int i = 0; i < paragraphs.size(); i++) {
@@ -538,6 +607,19 @@ class ArticleAutoContent {
                 }
             } else if (length < 140 || length > 320) {
                 throw denied("article_auto_contract", "成稿结构闸：第 " + (i + 1) + " 段长度 " + length + " 字不合规");
+            }
+            if (evidenceCards.isArray() && !evidenceCards.isEmpty()) {
+                String claim = evidenceCards.get(i).path("claim").asString("");
+                String quote = evidenceCards.get(i).path("quote").asString("");
+                if (!ArticleQualityGate.containsQuote(source, quote)) {
+                    throw denied("article_auto_contract", "成稿证据闸：第 " + (i + 1) + " 段证据卡引文无法在原文定位");
+                }
+                String stronger = strengthViolation(text, claim + " " + quote);
+                if (stronger != null) {
+                    throw denied("article_auto_contract", "成稿事实强度闸：第 " + (i + 1)
+                        + " 段使用「" + stronger + "」，该段证据卡只允许「" + claim + "」；原文是「" + quote
+                        + "」。只能写 claim 或更弱的表述，不能写「" + stronger + "」");
+                }
             }
             String query = imageQuery(paragraphs.get(i));
             if (query != null) {
@@ -569,17 +651,30 @@ class ArticleAutoContent {
             String query = imageQuery(part);
             if (query == null) continue;
             int paragraph = i + 1;
-            var found = images.search(provider, query).stream().limit(OFFER_LIMIT).toList();
-            for (String fallback : fallbackQueries(query)) {
-                if (!found.isEmpty()) break;
-                log.warn("图文配图首轮无候选，使用兜底检索 paragraph={} query={} fallback={}", paragraph, query, fallback);
-                found = images.search(provider, fallback).stream().limit(OFFER_LIMIT).toList();
+            var queries = new ArrayList<String>();
+            queries.add(query);
+            queries.addAll(fallbackQueries(query));
+            var found = new ArrayList<ArticleImageSources.Candidate>();
+            HeronBusinessException upstreamFailure = null;
+            for (String candidateQuery : queries) {
+                try {
+                    found = new ArrayList<>(images.search(provider, candidateQuery));
+                    if (!found.isEmpty()) break;
+                    log.warn("图文配图检索无候选 paragraph={} query={}", paragraph, candidateQuery);
+                } catch (HeronBusinessException e) {
+                    // 图源搜索偶发 504/连接失败时继续尝试下一档兜底词；授权、参数等确定性错误直接上抛。
+                    if (!"article_image_upstream".equals(e.getCode())) throw e;
+                    upstreamFailure = e;
+                    log.warn("图文配图检索瞬时失败，继续兜底 paragraph={} query={} reason={}",
+                        paragraph, candidateQuery, e.getMessage());
+                }
             }
             if (found.isEmpty()) {
+                if (upstreamFailure != null) throw upstreamFailure;
                 throw denied("article_auto_image_missing", "配图闸：第 " + paragraph + " 段的图库检索词「" + query
                     + "」没有候选图，换成更通用、可拍摄的英文具体名词（如 charging station、smartphone、office），不要品牌名和抽象词");
             }
-            offers.put(paragraph, found);
+            offers.put(paragraph, found.stream().limit(OFFER_LIMIT).toList());
         }
         return offers;
     }
@@ -595,7 +690,7 @@ class ArticleAutoContent {
     private static List<String> fallbackQueries(String query) {
         var out = new java.util.LinkedHashSet<String>();
         String value = query.toLowerCase();
-        if (value.contains("tesla") || value.contains("charging") || value.contains("electric car")) out.add("electric car charging");
+        if (value.contains("tesla") || value.contains("charging") || value.contains("charger") || value.contains("electric car")) out.add("electric car charging");
         if (value.matches(".*\\bai\\b.*") || value.contains("artificial") || value.contains("robot")) out.add("artificial intelligence");
         if (value.contains("phone") || value.contains("iphone") || value.contains("app")) out.add("smartphone");
         if (value.contains("game") || value.contains("gaming")) out.add("video game");
@@ -626,7 +721,7 @@ class ArticleAutoContent {
         return payload;
     }
 
-    private DraftResult materialize(JsonNode draft, JsonNode review, String source,
+    private DraftResult materialize(JsonNode draft, JsonNode plan, JsonNode review, String source,
                                     Map<Integer, List<ArticleImageSources.Candidate>> offers, String provider) {
         if (!review.path("pass").isBoolean()) {
             log.warn("图文审核返回缺少 pass 字段 review={}", review);
@@ -683,7 +778,29 @@ class ArticleAutoContent {
         }
         if (picks.size() < MIN_IMAGE_PARAGRAPHS || picks.size() > MAX_IMAGE_PARAGRAPHS
             || !picks.containsKey(Integer.toString(coverParagraph))) {
-            throw denied("article_auto_image_review", "配图闸：封面段或图片数量不符合契约");
+            // 图片数量/封面是编排契约，不是事实判断；审核模型漏选时用候选图做确定性补齐，避免整篇因配图元数据退稿。
+            if (!picks.containsKey(Integer.toString(coverParagraph)) && !picks.isEmpty()) {
+                coverParagraph = Integer.parseInt(picks.keySet().iterator().next());
+            }
+            for (var entry : offers.entrySet()) {
+                if (picks.size() >= MIN_IMAGE_PARAGRAPHS) break;
+                int paragraph = entry.getKey();
+                if (captions.containsKey(paragraph) || entry.getValue().isEmpty()) continue;
+                try {
+                    Pick pick = usablePick(entry.getValue(), 1, used, usedHashes, paragraph);
+                    picks.put(Integer.toString(paragraph), pick.selection());
+                    captions.put(paragraph, defaultCaption(plan, paragraph));
+                    rights.put(paragraph, pick.rightsStatus());
+                } catch (HeronBusinessException ignored) {
+                    // 该候选不可用时继续尝试下一段，最终数量不足仍由下面的闸门拦截。
+                }
+            }
+            if (picks.size() < MIN_IMAGE_PARAGRAPHS || picks.size() > MAX_IMAGE_PARAGRAPHS) {
+                throw denied("article_auto_image_review", "配图闸：封面段或图片数量不符合契约");
+            }
+            if (!picks.containsKey(Integer.toString(coverParagraph))) {
+                coverParagraph = Integer.parseInt(picks.keySet().iterator().next());
+            }
         }
         var article = JSON.createObjectNode().put("title", cleanText(draft.path("title").asString("")))
             .put("cover_asset_id", Integer.toString(coverParagraph))
@@ -754,6 +871,22 @@ class ArticleAutoContent {
         String part = label(review.path("part").asString("content"));
         String reason = review.path("reason").asString("");
         if (!reason.isBlank()) issues.add("事实审核未通过（" + part + "）：" + reason);
+        var findings = review.path("fact_findings");
+        if (findings.isArray()) {
+            for (var finding : findings) {
+                int paragraph = finding.path("paragraph").asInt(0);
+                String draft = finding.path("draft").asString("").strip();
+                String source = finding.path("source").asString("").strip();
+                String fix = finding.path("fix").asString("").strip();
+                if (paragraph > 0 && !draft.isBlank()) {
+                    String item = "第 " + paragraph + " 段事实强度问题：草稿「" + draft + "」";
+                    if (!source.isBlank()) item += "；原文「" + source + "」";
+                    if (!fix.isBlank()) item += "；改为「" + fix + "」";
+                    issues.add(item.length() > 300 ? item.substring(0, 300) : item);
+                }
+                if (issues.size() >= 8) break;
+            }
+        }
         var fixes = review.path("quality").path("must_fix");
         if (fixes.isArray()) {
             for (var fix : fixes) {
@@ -768,6 +901,11 @@ class ArticleAutoContent {
     }
 
     private static Map<String, Object> repairPayload(String source, JsonNode plan, JsonNode draft, List<String> issues) {
+        return repairPayload(source, plan, draft, issues, null);
+    }
+
+    private static Map<String, Object> repairPayload(String source, JsonNode plan, JsonNode draft, List<String> issues,
+                                                     JsonNode review) {
         var array = JSON.createArrayNode();
         issues.stream().filter(item -> item != null && !item.isBlank()).distinct().limit(12).forEach(array::add);
         var payload = new LinkedHashMap<String, Object>();
@@ -775,6 +913,17 @@ class ArticleAutoContent {
         payload.put("brief", plan);
         payload.put("draft", draft);
         payload.put("issues", array);
+        if (plan.path("evidence_cards").isArray()) {
+            payload.put("evidence_cards", plan.path("evidence_cards"));
+        }
+        if (review != null) {
+            if (review.path("paragraph_quotes").isArray()) {
+                payload.put("paragraph_quotes", review.path("paragraph_quotes"));
+            }
+            if (review.path("fact_findings").isArray()) {
+                payload.put("fact_findings", review.path("fact_findings"));
+            }
+        }
         return payload;
     }
 

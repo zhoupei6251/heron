@@ -299,6 +299,9 @@ public class ArticleV3StageService {
         out.put("offerCount", offers.size());
         out.put("draftArtifactId", draftArtifactId);
         out.put("draftSha256", value(input.path("draftSha256").asString("")));
+        // 质量审核只依赖 visual.acquire，必须把策划谱系继续传下去，否则审核阶段无法定位 PLAN/DRAFT。
+        out.put("planArtifactId", input.path("planArtifactId").asLong(0));
+        out.put("planSha256", value(input.path("planSha256").asString("")));
         String json = out.toString();
         stageCache.put(projectId, NODE_VISUAL, inputHash, configHash, artifact.getId(), json, actor);
         log.info("图文 V3 视觉候选完成 projectId={} taskId={} visualArtifactId={} offers={}",

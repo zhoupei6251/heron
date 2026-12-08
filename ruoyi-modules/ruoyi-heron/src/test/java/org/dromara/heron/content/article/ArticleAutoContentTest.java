@@ -7,6 +7,7 @@ import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.kernel.support.OpenAiModelClient;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -40,7 +41,7 @@ class ArticleAutoContentTest {
         QUOTES.get(3) + "平板端多一步手动开关，少一步检查就可能以为功能坏了。别把两个状态混在一起：桌面端是分批开放，平板端是手动开关。如果平板端没有开关，先确认功能是否已经推到这台设备。两条路径的检查点不一样，先看开关，再看联网状态。设置页里能看到开关，才说明这台设备已经拿到入口。",
         QUOTES.get(4) + "关闭同步和删除本机资料是两件事，官方没有要求用删除来解决问题。如果只是暂时不用同步，关闭开关即可，不必动本机已经保存的内容。关闭之后，本机已经保存的修改仍然在，不会因为关闭同步被清空。清理资料前先确认自己要做的是停止同步，还是删除文件。",
         QUOTES.get(5) + " " + QUOTES.get(6) + "把开关状态、联网情况和本机修改分开看，更容易判断问题出在哪一步。如果设置页一直没有状态，先保持原有使用习惯，等下一批开放。公开说明没有承诺固定的到账时间，也没有公布后续地区名单。",
-        "已经看到入口的用户，可以先在一台设备上打开同步，确认另一台设备能看到同一条修改。没有看到入口的用户，不必反复检查，等下一次设置页更新即可。账号登录状态和客户端版本都会影响入口显示。如果身边有人已经看到入口，不必借用对方账号，自己的账号状态只能在自己的设置页里确认。先确认登录的是常用账号，再检查设置页有没有新的入口。检查时不要连续点击开关，等页面刷新完成再判断。",
+        "已经看到入口的用户，可以先在一台设备上打开同步，确认另一台设备能看到同一条修改。没有看到入口的用户，不必反复检查，等下一次设置页更新即可。账号登录状态和客户端版本都会影响入口显示。如果身边有人已经看到入口，不必借用对方账号，自己的账号状态要在自己的设置页里确认。先确认登录的是常用账号，再检查设置页有没有新的入口。检查时不要连续点击开关，等页面刷新完成再判断。",
         QUOTES.get(7) + " " + QUOTES.get(8) + " 公开说明没有要求用户重装程序，也没有要求删除本机记录来触发同步。没有看到选项时，先确认登录的是常用账号，再等设置页更新。如果两台设备显示的状态不同，先等同步完成，再重新打开设置页确认。同步过程中不要强制关闭客户端，等状态变为已完成再操作。你手里的设备，设置页里出现同步状态了吗？");
     private static final String TITLE = "12月8日起桌面同步开放，首批用户怎么判断";
 
@@ -78,6 +79,24 @@ class ArticleAutoContentTest {
     }
 
     @Test
+    void fallsBackToNextImageQueryWhenFirstSearchIsTransientlyUnavailable() throws Exception {
+        when(images.search("pexels", "desktop app"))
+            .thenThrow(new HeronBusinessException(502, "article_image_upstream", "图源连接失败"));
+        when(images.search("pexels", "smartphone")).thenReturn(List.of(image("20", "Decorative pattern")));
+        when(images.search("pexels", "tablet settings")).thenReturn(List.of(image("22", "Tablet setup")));
+        when(images.search("pexels", "storage sync")).thenReturn(List.of(image("23", "Storage sync settings")));
+
+        var method = ArticleAutoContent.class.getDeclaredMethod("buildOffers", JsonNode.class, String.class);
+        method.setAccessible(true);
+        @SuppressWarnings("unchecked")
+        var offers = (java.util.Map<Integer, List<ArticleImageSources.Candidate>>) method.invoke(content, draft(), "pexels");
+
+        assertEquals("20", offers.get(1).getFirst().id());
+        verify(images).search("pexels", "desktop app");
+        verify(images).search("pexels", "smartphone");
+    }
+
+    @Test
     void refusesAnOverlongLeadBeforeSearchingForPhotos() {
         var draft = draft();
         ((ObjectNode) draft.path("paragraphs").path(0)).put("text", "很长的开头".repeat(41));
@@ -97,6 +116,23 @@ class ArticleAutoContentTest {
         var error = assertThrows(HeronBusinessException.class, this::generateNoRepair);
         assertEquals("article_auto_review_rejected", error.getCode());
         assertTrue(error.getMessage().contains("第 4 段"));
+    }
+
+    @Test
+    void rejectsAbsoluteClaimThatExceedsItsEvidenceCardBeforeReview() {
+        var draft = draft();
+        var part = (ObjectNode) draft.path("paragraphs").path(2);
+        part.put("text", "这套设计成立的前提只有一个：所有人都按顺序来。" + part.path("text").asString());
+        when(llm.modelName()).thenReturn(ArticleAutoContent.MODEL);
+        when(llm.chatWithoutUsage(anyString(), anyString(), eq(ArticleAutoContent.MODEL)))
+            .thenReturn(plan().toString(), draft.toString());
+
+        var error = assertThrows(HeronBusinessException.class, this::generateNoRepair);
+
+        assertEquals("article_auto_contract", error.getCode());
+        assertTrue(error.getMessage().contains("只有一个"));
+        verify(llm, times(2)).chatWithoutUsage(anyString(), anyString(), eq(ArticleAutoContent.MODEL));
+        verifyNoInteractions(images);
     }
 
     @Test
@@ -239,9 +275,19 @@ class ArticleAutoContentTest {
             .put("counter", "看不到入口不等于功能没上线，只说明这一批还没有轮到")
             .put("ending_question", ENDING);
         var outline = plan.putArray("outline");
-        for (String item : List.of("用开放事实开头", "说明分批范围", "拆解先本机后合并", "对比平板端手动开关", "给出检查顺序", "收束到设置页状态")) {
+        for (String item : List.of("用开放事实开头", "说明分批范围", "拆解先本机后合并", "对比平板端手动开关",
+            "给出检查顺序", "说明关闭同步不等于删除", "收束到设置页状态", "用边界和互动收尾")) {
             outline.add(item);
         }
+        var cards = plan.putArray("evidence_cards");
+        cards.addObject().put("claim", "桌面同步从12月8日起向Windows用户分批开放").put("quote", QUOTES.get(0));
+        cards.addObject().put("claim", "设置页显示可体验状态，看不到说明这一批还没有轮到").put("quote", QUOTES.get(1));
+        cards.addObject().put("claim", "桌面同步先本机后合并，联网后再同步").put("quote", QUOTES.get(2));
+        cards.addObject().put("claim", "平板端仍然要手动打开，功能不会默认启动").put("quote", QUOTES.get(3));
+        cards.addObject().put("claim", "关闭同步只影响后续同步，不影响本机已保存的修改").put("quote", QUOTES.get(4));
+        cards.addObject().put("claim", "首批没有出现选项的用户不需要重装程序").put("quote", QUOTES.get(5));
+        cards.addObject().put("claim", "同步时间取决于网络，原文没有承诺固定到账时间").put("quote", QUOTES.get(6));
+        cards.addObject().put("claim", "公开示例不代表所有账号立即生效").put("quote", QUOTES.get(8));
         var titles = plan.putArray("title_candidates");
         titles.addObject().put("formula", "数字清单").put("text", TITLE).put("evidence_quote", QUOTES.get(0));
         titles.addObject().put("formula", "疑问悬念").put("text", "桌面同步开始开放，为什么平板端还要手动开").put("evidence_quote", QUOTES.get(3));
@@ -261,7 +307,7 @@ class ArticleAutoContentTest {
             .put("title_formula", "数字清单").put("hook_type", "fact");
         var parts = draft.putArray("paragraphs");
         for (int i = 0; i < PARAGRAPHS.size(); i++) {
-            var part = parts.addObject().put("text", PARAGRAPHS.get(i));
+            var part = parts.addObject().put("text", PARAGRAPHS.get(i)).put("card", i + 1);
             if (i == 0) part.put("image_query", "desktop app");
             if (i == 2) part.put("image_query", "tablet settings");
             if (i == 4) part.put("image_query", "storage sync");
