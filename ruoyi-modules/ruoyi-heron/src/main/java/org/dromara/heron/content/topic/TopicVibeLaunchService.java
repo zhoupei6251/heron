@@ -142,7 +142,7 @@ public class TopicVibeLaunchService {
 
         log.info("Topic Vibe 已启动 decisionId={} reservationId={} projectId={} runId={}",
             decisionId, reservation.getId(), project.getId(), receipt.taskId());
-        return new Launch(project.getId(), receipt.taskId(), reservation.getId(), candidate.getId());
+        return new Launch(project.getId(), receipt.taskId(), reservation.getId(), candidate.getId(), false);
     }
 
     private Launch idempotent(HeronVideoProject project) {
@@ -150,7 +150,7 @@ public class TopicVibeLaunchService {
             .findFirst()
             .orElse(null);
         return new Launch(project.getId(), run == null ? null : run.getId(),
-            project.getTopicReservationId(), null);
+            project.getTopicReservationId(), null, true);
     }
 
     private HeronNewsCandidate createCandidate(HeronTopic topic, HeronTopicDecision decision,
@@ -223,6 +223,9 @@ public class TopicVibeLaunchService {
     public record Command(String title, Long sourceId, String url, String accountId) {
     }
 
-    public record Launch(long projectId, long runId, long reservationId, Long candidateId) {
+    /**
+     * @param reused true=复用已有项目/Run（同一决策重复启动，200 幂等）；false=本次新建
+     */
+    public record Launch(long projectId, long runId, long reservationId, Long candidateId, boolean reused) {
     }
 }

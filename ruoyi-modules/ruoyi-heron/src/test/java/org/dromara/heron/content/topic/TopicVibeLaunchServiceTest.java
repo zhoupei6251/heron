@@ -37,7 +37,9 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
@@ -145,9 +147,11 @@ class TopicVibeLaunchServiceTest {
 
         TopicVibeLaunchService.Launch second = service().launch(1001L, null, 1L);
 
+        assertFalse(first.reused());
         assertEquals(first.projectId(), second.projectId());
         assertEquals(9001L, first.runId());
         assertEquals(9001L, second.runId());
+        assertTrue(second.reused());
         verify(videoProjects, org.mockito.Mockito.times(1)).insert(any(HeronVideoProject.class));
         verify(candidates, org.mockito.Mockito.times(1)).insert(any(HeronNewsCandidate.class));
         verify(newsWork, org.mockito.Mockito.times(1)).generateForAuto(anyLong(), any(), any(), any(), any());

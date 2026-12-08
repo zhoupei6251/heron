@@ -21,7 +21,9 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
@@ -133,8 +135,10 @@ class TopicArticleLaunchServiceTest {
 
         assertEquals(6001L, first.projectId());
         assertEquals(7001L, first.runId());
+        assertFalse(first.reused());
         assertEquals(6001L, second.projectId());
         assertEquals(7001L, second.runId());
+        assertTrue(second.reused());
         verify(projects, org.mockito.Mockito.times(1)).create(any(), any(), any(), any(), any(), any(), anyLong());
         verify(runs, org.mockito.Mockito.times(1)).create(anyLong(), any(), anyLong());
         verify(reservations, org.mockito.Mockito.times(1)).claimDecision(1001L, 1L);
@@ -203,6 +207,7 @@ class TopicArticleLaunchServiceTest {
             "冻结标题", "https://example.com/a", "article", 7001L, "tech", "openverse");
         TopicArticleLaunchService.Launch launch = service().launch(1001L, command, 1L);
 
+        assertFalse(launch.reused());
         assertEquals(6001L, launch.projectId());
         ArgumentCaptor<ArticleV3RunService.Command> runCommand =
             ArgumentCaptor.forClass(ArticleV3RunService.Command.class);

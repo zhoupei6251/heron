@@ -93,7 +93,7 @@ public class TopicArticleLaunchService {
 
         log.info("Topic 图文已启动 decisionId={} reservationId={} projectId={} runId={}",
             decisionId, reservation.getId(), project.getId(), receipt.runId());
-        return new Launch(project.getId(), receipt.runId(), reservation.getId());
+        return new Launch(project.getId(), receipt.runId(), reservation.getId(), false);
     }
 
     /** 请求显式选择器优先；缺省回落到图文槽位按来源号配置的默认选择器。 */
@@ -112,7 +112,7 @@ public class TopicArticleLaunchService {
         HeronProductionTask run = productions.selectByProject(project.getId()).stream()
             .findFirst()
             .orElse(null);
-        return new Launch(project.getId(), run == null ? null : run.getId(), project.getTopicReservationId());
+        return new Launch(project.getId(), run == null ? null : run.getId(), project.getTopicReservationId(), true);
     }
 
     /**
@@ -127,6 +127,9 @@ public class TopicArticleLaunchService {
                           String accountId, String provider) {
     }
 
-    public record Launch(long projectId, long runId, long reservationId) {
+    /**
+     * @param reused true=复用已有项目/Run（同一决策重复启动，200 幂等）；false=本次新建
+     */
+    public record Launch(long projectId, long runId, long reservationId, boolean reused) {
     }
 }
