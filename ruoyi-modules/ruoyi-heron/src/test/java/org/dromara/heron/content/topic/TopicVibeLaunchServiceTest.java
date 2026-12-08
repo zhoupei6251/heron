@@ -1,25 +1,40 @@
 package org.dromara.heron.content.topic;
 
 import org.dromara.heron.api.IRunTaskService;
+import org.dromara.heron.api.contract.NewsArticleBody;
+import org.dromara.heron.config.properties.HeronProductionProperties;
+import org.dromara.heron.content.article.NewsModelScriptAuthor;
+import org.dromara.heron.content.source.NewsSourceFetcher;
+import org.dromara.heron.domain.EditorialSelection;
 import org.dromara.heron.domain.HeronNewsCandidate;
 import org.dromara.heron.domain.HeronProductionTask;
 import org.dromara.heron.domain.HeronTopic;
 import org.dromara.heron.domain.HeronTopicDecision;
 import org.dromara.heron.domain.HeronTopicReservation;
 import org.dromara.heron.domain.HeronVideoProject;
+import org.dromara.heron.domain.enums.ProductionBizType;
 import org.dromara.heron.domain.vo.NewsWorkVo;
 import org.dromara.heron.domain.vo.ProductionReceiptVo;
+import org.dromara.heron.domain.vo.ProductionRunVo;
+import org.dromara.heron.kernel.support.OpenAiModelClient;
 import org.dromara.heron.persistence.mapper.HeronNewsCandidateMapper;
 import org.dromara.heron.persistence.mapper.HeronProductionTaskMapper;
 import org.dromara.heron.persistence.mapper.HeronTopicMapper;
 import org.dromara.heron.persistence.mapper.HeronVideoProjectMapper;
+import org.dromara.heron.studio.production.FrozenArticleService;
 import org.dromara.heron.studio.production.NewsWorkServiceImpl;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
+import java.net.URI;
+import java.time.LocalDateTime;
 import java.util.List;
+
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -199,6 +214,99 @@ class TopicVibeLaunchServiceTest {
             () -> service().launch(1001L, command, 1L));
         assertEquals("topic_launch_request_conflict", ex.getCode());
         verify(videoProjects, never()).insert(any(HeronVideoProject.class));
+    }
+
+    @Test
+    @DisplayName("冻结证据引用写证据条目 ID，不写候选 ID（匹配侧只认证据条目）")
+    void selectionEvidenceIdsUseEvidenceEntryIdNotCandidateId() {
+        HeronTopicDecision decision = decision("VIDEO", "vibe_video:news");
+        stubHappyPath(decision, null);
+        when(frozenSources.firstHttps(2001L, 4001L))
+            .thenReturn(new TopicSourceRef("NEWS", "it-b-001", "发布方",
+                "https://example.com/data/business-flow-q3", 7001L));
+
+        ArgumentCaptor<EditorialSelection> selectionCaptor = ArgumentCaptor.forClass(EditorialSelection.class);
+        service().launch(1001L, null, 1L);
+        verify(newsWork).claimForAuto(selectionCaptor.capture(), eq(1L));
+
+        assertEquals(List.of("it-b-001"), selectionCaptor.getValue().sourceEvidenceIds());
+    }
+
+    @Test
+    @DisplayName("新闻写稿链路凭冻结证据越过 news_script_source 并真正调用 stub 模型")
+    void newsScriptPathReachesStubModelWithFrozenEvidence() {
+        HeronTopicDecision decision = decision("VIDEO", "vibe_video:news");
+        stubHappyPath(decision, null);
+        when(frozenSources.firstHttps(2001L, 4001L))
+            .thenReturn(new TopicSourceRef("NEWS", "it-b-001", "发布方",
+                "https://example.com/data/business-flow-q3", 7001L));
+
+        ArgumentCaptor<EditorialSelection> selectionCaptor = ArgumentCaptor.forClass(EditorialSelection.class);
+        ArgumentCaptor<HeronNewsCandidate> candidateCaptor = ArgumentCaptor.forClass(HeronNewsCandidate.class);
+        service().launch(1001L, null, 1L);
+        verify(newsWork).claimForAuto(selectionCaptor.capture(), eq(1L));
+        verify(candidates).insert(candidateCaptor.capture());
+
+        EditorialSelection selection = selectionCaptor.getValue();
+        HeronNewsCandidate candidate = candidateCaptor.getValue();
+
+        JsonMapper JSON = JsonMapper.builder().build();
+        ObjectNode input = JSON.createObjectNode();
+        input.put("title", "冻结标题");
+        ObjectNode selectionNode = input.putObject("selection");
+        selectionNode.set("sourceEvidenceIds", JSON.valueToTree(selection.sourceEvidenceIds()));
+        JsonNode evidence = JSON.readTree(candidate.getEvidence());
+        input.set("evidence", evidence);
+
+        FrozenArticleService articles = new FrozenArticleService(null, new FakeFetcher());
+        StubModelClient model = new StubModelClient(STORYBOARD_SCRIPT);
+        NewsModelScriptAuthor author = new NewsModelScriptAuthor(model, articles,
+            new HeronProductionProperties());
+
+        ProductionRunVo run = new ProductionRunVo(0L, ProductionBizType.news_explainer, 0L, 0L,
+            1, "token", input.toString());
+        JsonNode script = JSON.readTree(author.author(run));
+
+        assertEquals(1, model.calls);
+        assertEquals("金价再创新高", script.path("title").asString());
+    }
+
+    private static final String STORYBOARD_SCRIPT = """
+        {"title":"金价再创新高","closing":"先看后续证据。","source_name":"示例站","scenes":[
+          {"scene_id":"scene_001","lead":"金价站上关键位","body":"最新收于四千美元。","duration_s":10,
+           "scene_type":"headline","beat":"HOOK","on_screen_text":"关键位已站上"},
+          {"scene_id":"scene_002","lead":"涨幅集中在下半年","body":"下半年累计抬升一百美元。","duration_s":10,
+           "scene_type":"text","beat":"EVIDENCE","on_screen_text":"下半年抬升"},
+          {"scene_id":"scene_003","lead":"拐点看下一期斜率","body":"本期数据暂不支持反转。","duration_s":10,
+           "scene_type":"text","beat":"CONCLUSION","on_screen_text":"反转仍待证据"}]}
+        """;
+
+    private static final class FakeFetcher extends NewsSourceFetcher {
+        private FakeFetcher() {
+            super(null, null, null);
+        }
+
+        @Override
+        public NewsArticleBody fetchArticle(URI url, boolean sameHost, int maxCodePoints) {
+            return new NewsArticleBody(url.toString(), LocalDateTime.of(2026, 11, 12, 8, 0),
+                "<html>正文</html>", "a".repeat(64));
+        }
+    }
+
+    private static final class StubModelClient extends OpenAiModelClient {
+        private final String reply;
+        private int calls;
+
+        private StubModelClient(String reply) {
+            super(null, null, null);
+            this.reply = reply;
+        }
+
+        @Override
+        public String chat(ProductionRunVo run, String stage, String systemPrompt, String userPrompt) {
+            calls++;
+            return reply;
+        }
     }
 
 }

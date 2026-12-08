@@ -108,11 +108,11 @@ public class TopicVibeLaunchService {
         project.setRevision(0L);
         videoProjects.insert(project);
 
+        List<String> evidenceIds = evidenceEntryIds(source);
         HeronNewsCandidate candidate = createCandidate(topic, decision, source, actor);
         EditorialSelection selection = new EditorialSelection(
             EditorialSelection.NEWS_EXPLAINER, candidate.getId(), null, true,
-            EditorialSelection.LineStyle.EXPLAINER, decision.getAngle(),
-            List.of(String.valueOf(candidate.getId())));
+            EditorialSelection.LineStyle.EXPLAINER, decision.getAngle(), evidenceIds);
         NewsWorkVo work = newsWork.claimForAuto(selection, actor);
 
         // 认领绑定视频项目；同项目重试幂等，换项目冲突由 reservation.consume 保证。
@@ -178,6 +178,24 @@ public class TopicVibeLaunchService {
             throw new HeronBusinessException(500, "topic_vibe_candidate", "Vibe 候选创建失败");
         }
         return candidate;
+    }
+
+    /**
+     * 证据条目 ID 归一：与 {@code EditorialLineEditor.evidenceIds} 同一口径——优先
+     * {@code sourceItemId}，缺省回落 {@code sourceUrl}。匹配侧（{@code FrozenArticleService}）
+     * 只认这一种证据条目身份；候选 ID 不进 {@code sourceEvidenceIds}，避免两套 ID 双轨错配。
+     */
+    private static List<String> evidenceEntryIds(TopicSourceRef source) {
+        String itemId = source == null ? null : source.sourceItemId();
+        if (itemId != null && !itemId.isBlank()) {
+            return List.of(itemId.strip());
+        }
+        String url = source == null ? null : source.url();
+        if (url != null && !url.isBlank()) {
+            return List.of(url.strip());
+        }
+        throw new HeronBusinessException(400, "topic_vibe_source_evidence_missing",
+            "冻结快照里没有可定位正文的证据条目：请先在选题来源补齐来源条目 ID 或正文链接");
     }
 
     private String evidenceJson(String title, TopicSourceRef source, LocalDateTime now) {
