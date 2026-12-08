@@ -1,5 +1,5 @@
 INSERT INTO heron_production_task (
-  task_id,biz_type,biz_id,version_id,owner_id,actor_id,
+  id,biz_type,biz_id,version_id,owner_id,actor_id,
   request_key,request_hash,input_hash,input_snapshot,
   status,stage,run_token,
   create_dept,create_by,create_time,update_by,update_time
@@ -11,7 +11,7 @@ INSERT INTO heron_production_task (
 );
 
 INSERT INTO heron_usage_record (
-  usage_id,task_id,attempt_no,call_id,stage,provider,model,provider_call_id,
+  id,task_id,attempt_no,call_id,stage,provider,model,provider_call_id,
   status,input_tokens,output_tokens,elapsed_ms,error_code,
   create_dept,create_by,create_time,update_by,update_time
 ) VALUES (

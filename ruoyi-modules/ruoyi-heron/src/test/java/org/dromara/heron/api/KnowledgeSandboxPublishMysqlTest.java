@@ -62,7 +62,7 @@ class KnowledgeSandboxPublishMysqlTest extends NewsMysqlTestSupport {
         var work = maintenance.claimForAuto(selection, OWNER);
         ProductionReceiptVo receipt = maintenance.generateForAuto(work.getId(),
             "auto:knowledge:" + UUID.randomUUID(), decision, selection);
-        ProductionRunVo run = execution.claim(ProductionBizType.news_explainer).orElseThrow();
+        ProductionRunVo run = execution.claim(ProductionBizType.knowledge_explainer).orElseThrow();
         execution.succeed(run, new ProductionResultVo(knowledgeFiles(run), knowledgeResult(run)));
 
         NewsVideoVersionVo published = maintenance.confirmForAuto(work.getId(), receipt.versionId(), OWNER);
@@ -72,9 +72,9 @@ class KnowledgeSandboxPublishMysqlTest extends NewsMysqlTestSupport {
         assertEquals("sandbox", published.getPublishAttempt().getSource());
         assertEquals("published", published.getPublishAttempt().getStatus());
         assertNotNull(jdbc.queryForObject(
-            "SELECT published_at FROM heron_news_candidate WHERE candidate_id=?", LocalDateTime.class, candidateId));
+            "SELECT published_at FROM heron_news_candidate WHERE id=?", LocalDateTime.class, candidateId));
         assertEquals("0", jdbc.queryForObject(
-            "SELECT auto_publish FROM heron_news_work WHERE work_id=?", String.class, work.getId()));
+            "SELECT auto_publish FROM heron_news_work WHERE id=?", String.class, work.getId()));
     }
 
     private long knowledgeCandidate() {
@@ -198,10 +198,17 @@ class KnowledgeSandboxPublishMysqlTest extends NewsMysqlTestSupport {
         String review = JsonUtils.toJsonString(Map.of(
             "schemaVersion", "1.0", "result", "PASS", "issues", List.of(), "repairAttempts", 0,
             "promptVersion", "knowledge-review", "reviewedAt", "2026-11-20T00:00:00"));
+        // 入库存前的视觉闸只认落盘的 screenshot.verdict=pass、frames>0、findings 为空。
+        String qualityReport = JsonUtils.toJsonString(Map.of(
+            "schemaVersion", "quality-review/1", "versionId", run.versionId(), "mode", "final",
+            "reviewedAt", "2026-11-20T00:00:00", "promptVersion", "quality-review-v1",
+            "modelId", "test-model", "criteria", List.of(), "summary", Map.of(), "notes", List.of(),
+            "screenshot", Map.of("verdict", "pass", "frames", 1, "findings", List.of())));
         return JsonUtils.toJsonString(Map.of(
             "script", JsonUtils.parseObject(knowledgeScript(), Object.class),
             "checks", JsonUtils.parseObject(knowledgeChecks(), Object.class),
             "editorialReview", JsonUtils.parseObject(review, Object.class),
+            "qualityReport", JsonUtils.parseObject(qualityReport, Object.class),
             "durationMs", 45_000));
     }
 }

@@ -52,10 +52,10 @@ class ResearchExecutionFencingTest extends HeronMysqlTestSupport {
             // 父类的 DROP 列表只覆盖生产表，研究表由这里自己清；
             // 每个用例都要从空表开始，否则第二个用例会撞「表已存在」
             statement.execute("DROP TABLE IF EXISTS heron_research_task");
-            // 与 script/sql/heron/033+036+037+040 对齐；测试库只建这一张
+            // 与当前实体对齐：V61 主键统一改名 id（FK opportunity_id 等保留 xxx_id）；测试库只建这一张
             statement.execute("""
                 CREATE TABLE heron_research_task (
-                  research_id    bigint       NOT NULL,
+                  id             bigint       NOT NULL,
                   research_no    varchar(32)  NOT NULL,
                   opportunity_id bigint       NULL,
                   owner_id       bigint       NOT NULL,
@@ -85,9 +85,10 @@ class ResearchExecutionFencingTest extends HeronMysqlTestSupport {
                   dedup_key      char(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
                   create_dept    bigint NULL, create_by bigint NULL, create_time datetime(3) NOT NULL,
                   update_by      bigint NULL, update_time datetime(3) NOT NULL,
-                  PRIMARY KEY (research_id),
+                  PRIMARY KEY (id),
                   UNIQUE KEY uk_research_no (research_no),
-                  UNIQUE KEY uk_research_dedup (dedup_key)
+                  UNIQUE KEY uk_research_dedup (dedup_key),
+                  KEY ix_research_claim (status, create_time, id)
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
                 """);
         }
@@ -96,7 +97,7 @@ class ResearchExecutionFencingTest extends HeronMysqlTestSupport {
     private void insertQueued() {
         jdbc.update("""
             INSERT INTO heron_research_task
-              (research_id, research_no, opportunity_id, owner_id, actor_id, goal, grade, status,
+              (id, research_no, opportunity_id, owner_id, actor_id, goal, grade, status,
                attempt_no, session_id, dedup_key, create_time, update_time)
             VALUES (?,?,?,?,?,?,?,?,?,?,?,now(3),now(3))
             """,
@@ -152,7 +153,7 @@ class ResearchExecutionFencingTest extends HeronMysqlTestSupport {
         assertEquals(1, row().getAttemptNo(), "A 应拿到第 1 次执行");
 
         // 租约过期：模拟 A 卡死，被别人回收
-        jdbc.update("UPDATE heron_research_task SET lease_until = ? WHERE research_id = ?",
+        jdbc.update("UPDATE heron_research_task SET lease_until = ? WHERE id = ?",
             LocalDateTime.now().minusMinutes(10), RESEARCH_ID);
 
         IResearchAgent agentB = mock(IResearchAgent.class);
@@ -210,14 +211,14 @@ class ResearchExecutionFencingTest extends HeronMysqlTestSupport {
             "cancelling 期间被领走了，取消等于没生效");
 
         // 执行方失联：租约过期后由调度器收尾成终态
-        jdbc.update("UPDATE heron_research_task SET lease_until = ? WHERE research_id = ?",
+        jdbc.update("UPDATE heron_research_task SET lease_until = ? WHERE id = ?",
             LocalDateTime.now().minusMinutes(10), RESEARCH_ID);
         assertEquals(1, service(mock(IResearchAgent.class)).resolveAbandonedCancels(),
             "失联的取消没有被收尾，这条任务会永远停在 cancelling");
         assertEquals(HeronResearchTask.STATUS_CANCELLED, row().getStatus());
 
         // 重排（requeue 的状态回退效果）后新 attempt 才能领
-        jdbc.update("UPDATE heron_research_task SET status = ? WHERE research_id = ?",
+        jdbc.update("UPDATE heron_research_task SET status = ? WHERE id = ?",
             HeronResearchTask.STATUS_QUEUED, RESEARCH_ID);
         IResearchAgent agentB = mock(IResearchAgent.class);
         when(agentB.research(any())).thenReturn(

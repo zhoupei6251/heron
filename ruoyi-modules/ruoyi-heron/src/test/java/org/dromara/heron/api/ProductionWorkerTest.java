@@ -151,7 +151,7 @@ class ProductionWorkerTest extends HeronMysqlTestSupport {
             "SELECT error_code FROM heron_production_task WHERE biz_id=10", String.class));
         assertEquals("unknown", jdbc.queryForObject(
             "SELECT status FROM heron_usage_record WHERE task_id=("
-                + "SELECT task_id FROM heron_production_task WHERE biz_id=10)", String.class));
+                + "SELECT id FROM heron_production_task WHERE biz_id=10)", String.class));
     }
 
     @Test
@@ -176,7 +176,7 @@ class ProductionWorkerTest extends HeronMysqlTestSupport {
         // 验证 worker 遇到没有 pipeline bean 的线是跳过而不是报错。
         jdbc.update("""
                 INSERT INTO heron_production_task
-                  (task_id,biz_type,biz_id,version_id,owner_id,actor_id,request_key,request_hash,
+                  (id,biz_type,biz_id,version_id,owner_id,actor_id,request_key,request_hash,
                    input_hash,input_snapshot,status,attempt_no,create_dept,create_by,create_time,update_by,update_time)
                 VALUES (?,?,?,?,?,?,?,?,?,?,'queued',0,NULL,?,UTC_TIMESTAMP(3),NULL,UTC_TIMESTAMP(3))
                 """,

@@ -19,6 +19,8 @@ import org.springframework.test.context.ContextConfiguration;
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -45,7 +47,7 @@ public abstract class NewsMysqlTestSupport extends HeronMysqlTestSupport {
         resetSchema();
         clearProductionData();
         try (var connection = dataSource.getConnection(); var statement = connection.createStatement()) {
-            for (String table : List.of("heron_news_publish_attempt", "heron_auto_slot", "heron_video_version", "heron_news_work", "heron_news_candidate", "heron_news_source", "heron_production_context")) {
+            for (String table : List.of("heron_news_publish_attempt", "heron_publish_inventory", "heron_auto_slot", "heron_video_version", "heron_news_work", "heron_news_candidate", "heron_news_source", "heron_production_context")) {
                 statement.execute("DROP TABLE IF EXISTS " + table);
             }
             Path ddl = Path.of("../../script/sql/heron/002-news.sql");
@@ -75,9 +77,14 @@ public abstract class NewsMysqlTestSupport extends HeronMysqlTestSupport {
             ScriptUtils.executeSqlScript(connection, new FileSystemResource(contextDdl));
             ScriptUtils.executeSqlScript(connection, metricDdl());
             ScriptUtils.executeSqlScript(connection, migrationDdl("V47__news_publish_attempt.sql"));
+            // 发布库存池：新版本入池、旧条目置 SUPERSEDED 都走这张表；基线脚本不含它。
+            ScriptUtils.executeSqlScript(connection, migrationDdl("V20261127020000000__publish_inventory.sql"));
             // V49 给版本行加 quality_report / content_profile，给槽位表加 strategy_override；
             // 实体字段已存在而夹具不跑迁移会让整批 SQL 报未知列。
             ScriptUtils.executeSqlScript(connection, migrationDdl("V49__news_quality_and_content_profile.sql"));
+            // 基线脚本停在 V61 之前：实体主键已统一改名 id（V61），隔离库在这里补齐同名重命名，
+            // 与 heron_dev 当前库对齐；外键列（candidate_id / work_id / version_id 等）保留 xxx_id 不动。
+            alignRenamedFixtureSchema(statement);
         }
         var factory = (DefaultListableBeanFactory) context.getBeanFactory();
         ProductionBizType.videoLanes().forEach(line -> factory.destroySingleton(line.pipelineBean()));
@@ -97,6 +104,28 @@ public abstract class NewsMysqlTestSupport extends HeronMysqlTestSupport {
         grantNews(OWNER);
         grantNews(OTHER);
         loginAs(OWNER);
+    }
+
+    /**
+     * 把夹具基线脚本里的旧业务主键重命名为 id（对齐 V61），并补齐基线之后才加入的身份列。
+     * 只作用于 heron_it_ 隔离库；生产库由 Flyway 迁移负责，这里不碰。
+     */
+    private static void alignRenamedFixtureSchema(Statement statement) throws SQLException {
+        record Rename(String table, String oldColumn) { }
+        for (Rename rename : List.of(
+            new Rename("heron_news_source", "source_id"),
+            new Rename("heron_news_candidate", "candidate_id"),
+            new Rename("heron_news_work", "work_id"),
+            new Rename("heron_video_version", "version_id"),
+            new Rename("heron_news_metric", "metric_id"),
+            new Rename("heron_production_context", "context_id"),
+            new Rename("heron_news_publish_attempt", "attempt_id"))) {
+            statement.execute("ALTER TABLE " + rename.table() + " RENAME COLUMN " + rename.oldColumn() + " TO id");
+        }
+        statement.execute("ALTER TABLE heron_video_version ADD COLUMN cover_url varchar(2048) NULL COMMENT '原比例封面预览地址'");
+        statement.execute("ALTER TABLE heron_video_version ADD COLUMN project_id bigint NULL COMMENT '所属视频项目'");
+        statement.execute("ALTER TABLE heron_video_version ADD COLUMN context_id bigint NULL COMMENT '冻结上下文'");
+        statement.execute("ALTER TABLE heron_production_context ADD COLUMN project_id bigint NULL COMMENT '所属视频项目'");
     }
 
     /** 表现表：002 里没有，选题器与归因都读它。 */
@@ -175,11 +204,14 @@ public abstract class NewsMysqlTestSupport extends HeronMysqlTestSupport {
             "schemaVersion", "1.0", "result", "PASS",
             "issues", List.of(), "repairAttempts", 0,
             "promptVersion", "episode-review", "reviewedAt", "2026-11-12T00:00:00"));
-        // 质量报告与内容属性都是「有就更好」：fixture 给一份，让落库路径也被走到
+        // 质量报告与内容属性都是「有就更好」：fixture 给一份，让落库路径也被走到。
+        // 视觉闸（checkVisualPass）只认落盘的 screenshot.verdict=pass、frames>0、findings 为空，
+        // 缺结论会在入库存环节被 fail closed；这里给一份干净的视觉结论。
         String qualityReport = JsonUtils.toJsonString(Map.of(
             "schemaVersion", "quality-review/1", "versionId", run.versionId(), "mode", "final",
             "reviewedAt", "2026-11-19T00:00:00", "promptVersion", "quality-review-v1",
-            "modelId", "test-model", "criteria", List.of(), "summary", Map.of(), "notes", List.of()));
+            "modelId", "test-model", "criteria", List.of(), "summary", Map.of(), "notes", List.of(),
+            "screenshot", Map.of("verdict", "pass", "frames", 1, "findings", List.of())));
         String contentProfile = JsonUtils.toJsonString(Map.of(
             "schemaVersion", "content-profile/1", "hookType", "数字反差",
             "opening", Map.of("shape", "data_first", "hasFact", true, "hasQuestion", false),

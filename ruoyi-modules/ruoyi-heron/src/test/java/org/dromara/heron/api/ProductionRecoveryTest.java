@@ -81,7 +81,7 @@ class ProductionRecoveryTest extends HeronMysqlTestSupport {
         assertEquals("queued", taskStatus(first.taskId()));
         assertNull(runToken(first.taskId()));
         assertEquals(1, jdbc.queryForObject(
-            "SELECT attempt_no FROM heron_production_task WHERE task_id=?", Integer.class, first.taskId()));
+            "SELECT attempt_no FROM heron_production_task WHERE id=?", Integer.class, first.taskId()));
         assertEquals(first.taskId(), jdbc.queryForObject(
             "SELECT active_task FROM heron_test_object WHERE object_id=10", Long.class));
         assertEquals(1, jdbc.queryForObject(
@@ -104,7 +104,7 @@ class ProductionRecoveryTest extends HeronMysqlTestSupport {
 
         assertEquals("failed", taskStatus(first.taskId()));
         assertEquals("production_recovery_blocked", jdbc.queryForObject(
-            "SELECT error_code FROM heron_production_task WHERE task_id=?", String.class, first.taskId()));
+            "SELECT error_code FROM heron_production_task WHERE id=?", String.class, first.taskId()));
         assertNull(jdbc.queryForObject(
             "SELECT active_task FROM heron_test_object WHERE object_id=10", Long.class));
         assertNull(jdbc.queryForObject(
@@ -140,7 +140,7 @@ class ProductionRecoveryTest extends HeronMysqlTestSupport {
 
         assertEquals("failed", taskStatus(run.taskId()));
         assertEquals("external_outcome_unknown", jdbc.queryForObject(
-            "SELECT error_code FROM heron_production_task WHERE task_id=?", String.class, run.taskId()));
+            "SELECT error_code FROM heron_production_task WHERE id=?", String.class, run.taskId()));
         assertNull(jdbc.queryForObject(
             "SELECT active_task FROM heron_test_object WHERE object_id=10", Long.class));
         assertEquals("unknown", jdbc.queryForObject(
@@ -213,11 +213,11 @@ class ProductionRecoveryTest extends HeronMysqlTestSupport {
 
     private String taskStatus(long taskId) {
         return jdbc.queryForObject(
-            "SELECT status FROM heron_production_task WHERE task_id=?", String.class, taskId);
+            "SELECT status FROM heron_production_task WHERE id=?", String.class, taskId);
     }
 
     private String runToken(long taskId) {
         return jdbc.queryForObject(
-            "SELECT run_token FROM heron_production_task WHERE task_id=?", String.class, taskId);
+            "SELECT run_token FROM heron_production_task WHERE id=?", String.class, taskId);
     }
 }

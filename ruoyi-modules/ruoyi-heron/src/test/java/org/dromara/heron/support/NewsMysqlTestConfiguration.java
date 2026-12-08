@@ -12,6 +12,10 @@ import org.dromara.heron.studio.production.NewsWorkServiceImpl;
 import org.dromara.heron.distribution.publish.SandboxPublishAdapter;
 import org.dromara.heron.content.research.NewsMetricServiceImpl;
 import org.dromara.heron.distribution.publish.NewsPublishAttempts;
+import org.dromara.heron.distribution.publish.PublishInventoryService;
+import org.dromara.heron.distribution.publish.PublishInventorySync;
+import org.dromara.heron.studio.quality.QualityFrameService;
+import org.dromara.heron.content.dataset.DatasetFetchService;
 import org.springframework.beans.factory.config.BeanFactoryPostProcessor;
 import org.springframework.beans.factory.support.AbstractBeanDefinition;
 import org.springframework.beans.factory.support.BeanDefinitionRegistry;
@@ -29,7 +33,8 @@ import java.util.List;
 @org.springframework.transaction.annotation.EnableTransactionManagement(proxyTargetClass = true)
 @Import({HeronMysqlTestConfiguration.class, NewsWorkServiceImpl.class, NewsSourceServiceImpl.class,
     NewsSourceFetcher.class, NewsCandidateCollector.class, SandboxPublishAdapter.class,
-    NewsMetricServiceImpl.class, NewsPublishAttempts.class, SpringUtils.class,
+    NewsMetricServiceImpl.class, NewsPublishAttempts.class, PublishInventoryService.class,
+    PublishInventorySync.class, QualityFrameService.class, DatasetFetchService.class, SpringUtils.class,
     org.dromara.heron.studio.production.FrozenContextService.class,
     org.dromara.heron.studio.production.FrozenArticleService.class,
     io.github.linpeilie.mapstruct.MapstructAutoConfiguration.class})

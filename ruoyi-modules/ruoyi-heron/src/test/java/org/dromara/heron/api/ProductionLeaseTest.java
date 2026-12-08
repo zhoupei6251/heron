@@ -120,7 +120,7 @@ class ProductionLeaseTest extends HeronMysqlTestSupport {
         jdbc.update("""
             UPDATE heron_production_task
             SET status='queued',run_token=NULL,lease_until=NULL
-            WHERE task_id=?
+            WHERE id=?
             """, run.taskId());
 
         ProductionRunVo resumed = executionService.claim(ProductionBizType.news_explainer).orElseThrow();
@@ -143,7 +143,7 @@ class ProductionLeaseTest extends HeronMysqlTestSupport {
         jdbc.update("""
             UPDATE heron_production_task
             SET status='running',attempt_no=1,run_token=?,lease_until=?,heartbeat_at=?,started_at=?
-            WHERE task_id=?
+            WHERE id=?
             """, UUID.randomUUID().toString(), expired, expired, expired, secondReceipt.taskId());
 
         newsDomain.setFailLockObjectId(11);
@@ -164,16 +164,16 @@ class ProductionLeaseTest extends HeronMysqlTestSupport {
 
     private LocalDateTime leaseUntil(long taskId) {
         return jdbc.queryForObject(
-            "SELECT lease_until FROM heron_production_task WHERE task_id=?", LocalDateTime.class, taskId);
+            "SELECT lease_until FROM heron_production_task WHERE id=?", LocalDateTime.class, taskId);
     }
 
     private String taskStatus(long taskId) {
         return jdbc.queryForObject(
-            "SELECT status FROM heron_production_task WHERE task_id=?", String.class, taskId);
+            "SELECT status FROM heron_production_task WHERE id=?", String.class, taskId);
     }
 
     private String runToken(long taskId) {
         return jdbc.queryForObject(
-            "SELECT run_token FROM heron_production_task WHERE task_id=?", String.class, taskId);
+            "SELECT run_token FROM heron_production_task WHERE id=?", String.class, taskId);
     }
 }
