@@ -19,6 +19,10 @@ import org.dromara.heron.content.topic.TopicReservationService;
 import org.dromara.heron.domain.HeronArticleProject;
 import org.dromara.heron.domain.HeronArticleRun;
 import org.dromara.heron.domain.HeronArticleTask;
+import org.dromara.heron.domain.bo.ProductionQueryBo;
+import org.dromara.heron.domain.enums.ProductionBizType;
+import org.dromara.heron.domain.vo.ProductionTaskVo;
+import org.dromara.heron.api.IProductionService;
 import org.dromara.heron.kernel.support.HeronAccessService;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
@@ -36,6 +40,7 @@ public class ArticleProjectController {
     private final ArticleRunService runs;
     private final ArticleV3RunService v3Runs;
     private final TopicReservationService reservations;
+    private final IProductionService productionService;
     private final HeronAccessService access;
 
     @GetMapping("/projects")
@@ -68,6 +73,23 @@ public class ArticleProjectController {
     public R<List<HeronArticleRun>> projectRuns(@PathVariable long id) {
         long actor = access.requireActor();
         return R.ok(projects.runs(id, actor, LoginHelper.isSuperAdmin(actor)));
+    }
+
+    /**
+     * 图文项目下的 V3 生产 Run 列表。
+     *
+     * <p>旧 {@code /runs} 是七阶段遗留账本；V3 六阶段任务在 production_task/run_task。
+     * 前端据此展示后端下发阶段，而不是在页面硬编码阶段数量和名称。</p>
+     */
+    @GetMapping("/projects/{id}/v3-runs")
+    @SaCheckPermission("heron:articleProject:query")
+    public R<List<ProductionTaskVo>> projectV3Runs(@PathVariable long id) {
+        long actor = access.requireActor();
+        projects.get(id, actor, LoginHelper.isSuperAdmin(actor));
+        ProductionQueryBo query = new ProductionQueryBo();
+        query.setBizType(ProductionBizType.article_v3);
+        query.setBizId(id);
+        return R.ok(productionService.queryPageList(query, new PageQuery(50, 1)).getRows().stream().toList());
     }
 
     @PostMapping("/projects/{id}/runs")

@@ -45,6 +45,7 @@ import tools.jackson.databind.node.ObjectNode;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -558,8 +559,8 @@ public class RunTaskServiceImpl implements IRunTaskService {
 
     @Override
     public List<RunTaskVo> queryTasks(long runId) {
-        HeronProductionTask run = requireRunScope(runId, queryPermission(runType(runId)));
-        return runTasks.selectByRun(runId).stream().map(this::toVo).toList();
+        requireRunScope(runId, queryPermission(runType(runId)));
+        return taskViews(runId);
     }
 
     @Override
@@ -578,11 +579,45 @@ public class RunTaskServiceImpl implements IRunTaskService {
     @Override
     public RunGraphVo graph(long runId) {
         requireRunScope(runId, queryPermission(runType(runId)));
-        List<RunTaskVo> nodes = runTasks.selectByRun(runId).stream().map(this::toVo).toList();
+        List<RunTaskVo> nodes = taskViews(runId);
         List<RunEdgeVo> edges = dependencies.selectByRun(runId).stream()
             .map(item -> new RunEdgeVo(item.getTaskId(), item.getDependsOnTaskId(), item.getDependencyType()))
             .toList();
         return new RunGraphVo(nodes, edges);
+    }
+
+    /**
+     * 任务视图统一从冻结执行计划补阶段名、说明、顺序和直接上游。
+     *
+     * <p>这些字段不落库，避免改文案时回写历史 Run；旧图或未知节点保持空值，由前端兜底。</p>
+     */
+    private List<RunTaskVo> taskViews(long runId) {
+        HeronProductionTask run = productions.selectById(runId);
+        RunPlan plan = run != null && run.getGraphVersion() != null ? plans.plan(run) : null;
+        Map<String, RunNodeSpec> specs = new HashMap<>();
+        Map<String, Integer> order = new HashMap<>();
+        if (plan != null) {
+            for (int i = 0; i < plan.nodes().size(); i++) {
+                RunNodeSpec spec = plan.nodes().get(i);
+                specs.put(spec.nodeKey(), spec);
+                order.put(spec.nodeKey(), i + 1);
+            }
+        }
+        List<HeronRunTask> tasks = new ArrayList<>(runTasks.selectByRun(runId));
+        tasks.sort(Comparator.comparingInt(task -> order.getOrDefault(task.getNodeKey(), Integer.MAX_VALUE)));
+        List<RunTaskVo> views = new ArrayList<>(tasks.size());
+        for (HeronRunTask task : tasks) {
+            RunTaskVo vo = toVo(task);
+            RunNodeSpec spec = specs.get(task.getNodeKey());
+            if (spec != null) {
+                vo.setNodeLabel(spec.label());
+                vo.setNodeDescription(spec.description());
+                vo.setSequence(order.get(task.getNodeKey()));
+                vo.setDependsOn(spec.dependsOn());
+            }
+            views.add(vo);
+        }
+        return views;
     }
 
     @Override

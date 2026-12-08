@@ -40,25 +40,27 @@ public class ArticleRunPlanProvider implements RunPlanProvider {
     public static final String NODE_FREEZE = "bundle.freeze";
 
     private static final List<RunNodeSpec> V1_NODES = List.of(
-        new RunNodeSpec(NODE_RESEARCH, "article_research", "JAVA", "article.research.fetch", List.of()),
+        new RunNodeSpec(NODE_RESEARCH, "article_research", "JAVA", "article.research.fetch", List.of(),
+            "研究取证", "抓取并冻结新闻正文与来源证据"),
         new RunNodeSpec(NODE_CONTENT, "article_content", "JAVA", "article.content.generate",
-            List.of(NODE_RESEARCH)),
+            List.of(NODE_RESEARCH), "内容生成", "在单节点内完成策划、初稿与配图"),
         new RunNodeSpec(NODE_ASSEMBLE, "article_assemble", "JAVA", "article.bundle.assemble",
-            List.of(NODE_CONTENT))
+            List.of(NODE_CONTENT), "组包", "生成旧版冻结包")
     );
 
     private static final List<RunNodeSpec> V2_NODES = List.of(
-        new RunNodeSpec(NODE_RESEARCH, "article_research", "JAVA", "article.research.fetch", List.of()),
+        new RunNodeSpec(NODE_RESEARCH, "article_research", "JAVA", "article.research.fetch", List.of(),
+            "研究取证", "抓取原文、冻结来源与证据快照"),
         new RunNodeSpec(NODE_PLAN, "article_plan", "JAVA", "article.editorial.plan",
-            List.of(NODE_RESEARCH)),
+            List.of(NODE_RESEARCH), "编辑策划", "决定角度、读者、标题候选与文章结构"),
         new RunNodeSpec(NODE_DRAFT, "article_draft", "JAVA", "article.draft.compose",
-            List.of(NODE_PLAN)),
+            List.of(NODE_PLAN), "初稿撰写", "生成结构化正文并执行结构检查"),
         new RunNodeSpec(NODE_VISUAL, "article_visual", "JAVA", "article.visual.acquire",
-            List.of(NODE_DRAFT)),
+            List.of(NODE_DRAFT), "视觉素材", "按段落视觉意图检索并冻结候选图"),
         new RunNodeSpec(NODE_AUDIT, "article_quality_audit", "JAVA", "article.quality.audit",
-            List.of(NODE_VISUAL)),
+            List.of(NODE_VISUAL), "质量审核", "事实、编辑、语义 Claim 复核与定向修复"),
         new RunNodeSpec(NODE_FREEZE, "article_freeze", "JAVA", "article.bundle.freeze",
-            List.of(NODE_AUDIT))
+            List.of(NODE_AUDIT), "冻结版本", "创建正式版本、审稿记录、视觉槽位与交付包")
     );
 
     private final ArticleV3Properties policy;

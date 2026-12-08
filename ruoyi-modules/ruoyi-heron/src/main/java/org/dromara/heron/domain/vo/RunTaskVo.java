@@ -7,6 +7,7 @@ import org.dromara.heron.domain.HeronRunTask;
 import java.io.Serial;
 import java.io.Serializable;
 import java.time.LocalDateTime;
+import java.util.List;
 
 /** Run 子任务展示对象。 */
 @Data
@@ -20,6 +21,14 @@ public class RunTaskVo implements Serializable {
     private Long runId;
     private Long projectId;
     private String nodeKey;
+    /** 后端执行计划下发的中文阶段名；旧图或未知节点为空。 */
+    private String nodeLabel;
+    /** 后端执行计划下发的阶段职责说明。 */
+    private String nodeDescription;
+    /** 在冻结计划中的顺序，从 1 开始；无计划时为 null。 */
+    private Integer sequence;
+    /** 直接上游节点键，供前端画依赖关系。 */
+    private List<String> dependsOn;
     private String taskType;
     private String executorType;
     private String executorKey;

@@ -20,6 +20,9 @@ class ArticleRunPlanProviderTest {
             "research.fetch", "editorial.plan", "draft.compose", "visual.acquire",
             "quality.audit", "bundle.freeze");
         assertThat(plan.nodes()).allSatisfy(node -> assertThat(node.taskType()).isNotBlank());
+        assertThat(plan.nodes()).extracting(RunNodeSpec::label).containsExactly(
+            "研究取证", "编辑策划", "初稿撰写", "视觉素材", "质量审核", "冻结版本");
+        assertThat(plan.nodes()).allSatisfy(node -> assertThat(node.description()).isNotBlank());
     }
 
     @Test
