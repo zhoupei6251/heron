@@ -346,7 +346,8 @@ heron:
       article-account-allowlist: []
       vibe-account-allowlist: []
       # SHADOW 只并行观察，不改变正式产出；为空表示不启用任何账号的影子对比。
-      article-shadow-account-allowlist: []
+      # 灰度时通过 HERON_ARTICLE_SHADOW_ACCOUNTS 注入逗号分隔账号，不把账号写进仓库。
+      article-shadow-account-allowlist: ${HERON_ARTICLE_SHADOW_ACCOUNTS:}
       vibe-shadow-account-allowlist: []
   production:
     article-enabled: false
