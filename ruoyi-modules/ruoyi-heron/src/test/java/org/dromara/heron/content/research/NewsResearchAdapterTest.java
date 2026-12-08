@@ -2,6 +2,7 @@ package org.dromara.heron.content.research;
 
 import org.dromara.heron.api.contract.NewsArticleBody;
 import org.dromara.heron.content.source.NewsSourceFetcher;
+import org.dromara.heron.domain.HeronBusinessException;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -59,6 +60,19 @@ class NewsResearchAdapterTest {
         SignalDraft rank = outcome.signals().get(1);
         assertEquals("RANK", rank.signalType());
         assertEquals(0, BigDecimal.valueOf(3).compareTo(rank.rawValue()));
+    }
+
+    @Test
+    void expectedSourceHashRejectsChangedPageForShadowComparison() {
+        when(fetcher.fetchArticle(any(URI.class), anyBoolean(), anyInt()))
+            .thenReturn(new NewsArticleBody("https://example.com/a", FIXED, "<p>正文</p>", "sha-new"));
+        ObjectNode input = JSON.createObjectNode();
+        input.put("expectedSourceSha256", "a".repeat(64));
+
+        HeronBusinessException ex = assertThrows(HeronBusinessException.class,
+            () -> adapter.resolve(ResearchRef.news("item-3", "https://example.com/a"), input));
+
+        assertEquals("article_v3_shadow_source_changed", ex.getCode());
     }
 
     @Test

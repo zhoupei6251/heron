@@ -19,6 +19,8 @@ import java.util.regex.Pattern;
  * 事实由 {@link ArticleAutoContent} 的逐段引文核验负责。</p>
  */
 final class ArticleQualityGate {
+    /** 结构闸规则版本；阈值或正则变化时递增，防止阶段缓存复用旧审核结论。 */
+    static final String VERSION = "article-quality-gate/2026-12-08";
     static final int THRESHOLD = 78;
     static final int MAX_AI_SMELL = 3;
     static final int MIN_TITLE = 18;
@@ -66,12 +68,24 @@ final class ArticleQualityGate {
         // 读者看不到“原文”：这类编辑内部用语泄漏到正文，是最典型的生产线 AI 味。
         Pattern.compile("原文"));
 
-    private static final Set<String> STOP_BIGRAMS = Set.of(
+    /** Pattern 自身没有稳定 hashCode，缓存指纹必须用正则文本，不能跨 JVM 漂移。 */
+    private static final String AI_SLOP_FINGERPRINT = String.join("\u0000",
+        AI_SLOP.stream().map(Pattern::pattern).toList());
+
+    static final Set<String> STOP_BIGRAMS = Set.of(
         "这个", "那个", "什么", "怎么", "为何", "如何", "一个", "一种", "已经", "可以", "没有",
         "不是", "就是", "还是", "以及", "因为", "所以", "但是", "如果", "我们", "他们", "你们");
 
     private static final Pattern NUMBER = Pattern.compile("\\d+(?:\\.\\d+)?(?:%|％)?");
     private static final Pattern LATIN = Pattern.compile("[A-Za-z][A-Za-z0-9.+\\-]{2,}");
+
+    /** 结构闸指纹：阈值、点击诱饵词和 AI 腔正则都进入阶段缓存键。 */
+    static String fingerprint() {
+        return VERSION + ":" + THRESHOLD + ":" + MAX_AI_SMELL + ":" + MIN_TITLE + "-" + MAX_TITLE
+            + ":" + MIN_PARAGRAPHS + "-" + MAX_PARAGRAPHS + ":" + MIN_BODY + "-" + MAX_BODY
+            + ":" + MIN_PARAGRAPH + "-" + MAX_PARAGRAPH + ":" + LEAD_MAX
+            + ":" + CLICKBAIT.hashCode() + ":" + AI_SLOP_FINGERPRINT.hashCode();
+    }
 
     Report evaluate(JsonNode article, JsonNode plan, String source, JsonNode review, String candidateTitle) {
         List<Check> checks = new ArrayList<>();

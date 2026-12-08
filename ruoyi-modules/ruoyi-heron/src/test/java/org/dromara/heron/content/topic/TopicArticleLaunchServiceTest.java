@@ -175,7 +175,7 @@ class TopicArticleLaunchServiceTest {
         stubHappyPath(decision, null);
 
         TopicArticleLaunchService.Command command =
-            new TopicArticleLaunchService.Command("别的标题", null, "article", null, "tech", null);
+            new TopicArticleLaunchService.Command("别的标题", null, "article", null, "tech", null, null);
         HeronBusinessException ex = assertThrows(HeronBusinessException.class,
             () -> service().launch(1001L, command, 1L));
         assertEquals("topic_launch_request_conflict", ex.getCode());
@@ -190,7 +190,7 @@ class TopicArticleLaunchServiceTest {
         stubHappyPath(decision, null);
 
         TopicArticleLaunchService.Command command =
-            new TopicArticleLaunchService.Command(null, "https://other.example.com/x", "article", null, "tech", null);
+            new TopicArticleLaunchService.Command(null, "https://other.example.com/x", "article", null, "tech", null, null);
         HeronBusinessException ex = assertThrows(HeronBusinessException.class,
             () -> service().launch(1001L, command, 1L));
         assertEquals("topic_launch_request_conflict", ex.getCode());
@@ -204,7 +204,7 @@ class TopicArticleLaunchServiceTest {
         stubHappyPath(decision, null);
 
         TopicArticleLaunchService.Command command = new TopicArticleLaunchService.Command(
-            "冻结标题", "https://example.com/a", "article", 7001L, "tech", "openverse");
+            "冻结标题", "https://example.com/a", "article", 7001L, "tech", "openverse", null);
         TopicArticleLaunchService.Launch launch = service().launch(1001L, command, 1L);
 
         assertFalse(launch.reused());
@@ -273,7 +273,7 @@ class TopicArticleLaunchServiceTest {
         policy.setSources(Map.of(7001L, "article .article-content"));
 
         TopicArticleLaunchService.Command command = new TopicArticleLaunchService.Command(
-            null, null, "main .article", null, "tech", null);
+            null, null, "main .article", null, "tech", null, null);
         service().launch(1001L, command, 1L);
 
         ArgumentCaptor<ArticleV3RunService.Command> runCommand =

@@ -50,7 +50,8 @@ public class ArticleV3RunService {
         }
         Command effective = command == null ? null : new Command(
             command.title() == null || command.title().isBlank() ? project.getTitle() : command.title(),
-            command.url(), command.selector(), command.sourceId(), command.accountId(), command.provider());
+            command.url(), command.selector(), command.sourceId(), command.accountId(), command.provider(),
+            command.expectedSourceSha256());
         validate(effective);
         String inputJson = inputJson(projectId, project, effective, actor);
         String hash = DigestUtil.sha256Hex(inputJson);
@@ -105,6 +106,8 @@ public class ArticleV3RunService {
         node.put("accountId", command.accountId() == null || command.accountId().isBlank()
             ? project.getAccountId() : command.accountId().strip());
         node.put("provider", command.provider());
+        node.put("expectedSourceSha256", command.expectedSourceSha256() == null
+            ? "" : command.expectedSourceSha256().strip());
         node.put("ownerId", project.getCreateBy() == null ? actor : project.getCreateBy());
         node.put("actorId", actor);
         return node.toString();
@@ -122,6 +125,11 @@ public class ArticleV3RunService {
             || command.selector().strip().length() > MAX_SELECTOR) {
             throw new HeronBusinessException(400, "article_v3_selector", "正文选择器不能为空且不超过 " + MAX_SELECTOR + " 字符");
         }
+        String expected = command.expectedSourceSha256();
+        if (expected != null && !expected.isBlank() && !expected.strip().matches("[0-9a-f]{64}")) {
+            throw new HeronBusinessException(400, "article_v3_expected_source_sha",
+                "对照来源哈希必须是 64 位小写 SHA-256");
+        }
     }
 
     /**
@@ -131,8 +139,10 @@ public class ArticleV3RunService {
      * @param sourceId  来源 ID；可空
      * @param accountId 归属账号；空时用项目账号
      * @param provider  指定模型提供方；可空
+     * @param expectedSourceSha256 SHADOW 对照要求同一份正文响应哈希；普通 Run 为空
      */
-    public record Command(String title, String url, String selector, Long sourceId, String accountId, String provider) {
+    public record Command(String title, String url, String selector, Long sourceId, String accountId, String provider,
+                          String expectedSourceSha256) {
     }
 
     /**

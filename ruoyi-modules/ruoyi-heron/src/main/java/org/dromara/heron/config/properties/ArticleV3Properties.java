@@ -17,4 +17,7 @@ public class ArticleV3Properties {
 
     /** 是否复用已完成阶段的产物；关闭后仍按阶段顺序执行，但每次都重新落产物。 */
     private boolean stageCacheEnabled = true;
+
+    /** 阶段缓存语义版本；阶段实现变化但提示词未变时递增，旧缓存随之失效。 */
+    private String stageCacheSchemaVersion = "article-v3-stage-cache/2";
 }

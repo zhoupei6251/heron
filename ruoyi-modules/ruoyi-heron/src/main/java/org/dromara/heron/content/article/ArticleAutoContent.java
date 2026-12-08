@@ -49,6 +49,8 @@ import java.util.regex.Pattern;
 @Service
 class ArticleAutoContent {
     static final String MODEL = "deepseek/deepseek-v4.1-flash";
+    /** 模型请求参数版本；温度、top_p、最大 token 等默认值变化时递增。 */
+    static final String MODEL_PARAMS_VERSION = "model-params/default";
     static final int REPAIR_ROUNDS = 3;
 
     private static final Set<String> TOPICS = Set.of("technology", "life", "knowledge");
@@ -891,6 +893,11 @@ class ArticleAutoContent {
 
     static String auditPromptVersion() {
         return fingerprint(REVIEW_SYSTEM + "\n" + REPAIR_SYSTEM);
+    }
+
+    /** 修复轮数进入阶段缓存键；配置变化不能复用旧初稿/审核产物。 */
+    int repairRounds() {
+        return repairRounds;
     }
 
     private static String fingerprint(String value) {

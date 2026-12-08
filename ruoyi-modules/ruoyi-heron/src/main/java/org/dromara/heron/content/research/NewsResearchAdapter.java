@@ -43,6 +43,11 @@ public class NewsResearchAdapter implements TopicSourceAdapter {
             throw new HeronBusinessException(400, "research_ref_url", "新闻研究引用缺少正文链接");
         }
         NewsArticleBody body = fetcher.fetchArticle(URI.create(url), true, MAX_CODE_POINTS);
+        String expectedSha = context == null ? "" : context.path("expectedSourceSha256").asString("").strip();
+        if (!expectedSha.isEmpty() && !expectedSha.equals(body.htmlSha256())) {
+            throw new HeronBusinessException(409, "article_v3_shadow_source_changed",
+                "SHADOW 对照正文已变化：LEGACY 取证哈希与当前响应不一致");
+        }
 
         String title = context == null ? null : context.path("title").asString(null);
         String summary = context == null ? null : context.path("summary").asString(null);

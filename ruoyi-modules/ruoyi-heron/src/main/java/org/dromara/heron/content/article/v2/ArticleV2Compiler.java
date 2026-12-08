@@ -16,6 +16,8 @@ import java.nio.charset.StandardCharsets;
 public final class ArticleV2Compiler {
 
     public static final String REPORT_SCHEMA = "heron-article-v2-report/2";
+    /** 编译/审计规则版本；阶段缓存凭据的一部分。 */
+    public static final String VERSION = "article-v2-compiler/2";
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     public Compiled compile(String sourceUrl, String sourceText, JsonNode legacyArticle, JsonNode plan) {

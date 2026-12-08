@@ -63,16 +63,24 @@ public class TopicArticleConsumer {
      */
     public Dispatch dispatch(String account, long actor, String imageProvider, Map<Long, String> selectors) {
         if (!enabled(account)) return null;
-        return dispatchInternal(account, actor, imageProvider, selectors);
+        return dispatchInternal(account, actor, imageProvider, selectors, null, null);
     }
 
-    /** SHADOW 启动：正式产出仍走 LEGACY，本 Run 只用于对照，不参与发布。 */
-    public Dispatch dispatchShadow(String account, long actor, String imageProvider, Map<Long, String> selectors) {
+    /**
+     * SHADOW 启动：正式产出仍走 LEGACY，本 Run 只用于对照，不参与发布。
+     *
+     * <p>requiredSourceUrl 来自 LEGACY 实际取证的同一地址；只允许启动冻结来源与它完全一致的
+     * Decision，避免两边各自选题后把“不同输入”误当成“V3 与 LEGACY 的差异”。</p>
+     */
+    public Dispatch dispatchShadow(String account, long actor, String imageProvider, Map<Long, String> selectors,
+                                   String requiredSourceUrl, String expectedSourceSha256) {
         if (!shadowEnabled(account)) return null;
-        return dispatchInternal(account, actor, imageProvider, selectors);
+        return dispatchInternal(account, actor, imageProvider, selectors,
+            requiredSourceUrl, expectedSourceSha256);
     }
 
-    private Dispatch dispatchInternal(String account, long actor, String imageProvider, Map<Long, String> selectors) {
+    private Dispatch dispatchInternal(String account, long actor, String imageProvider, Map<Long, String> selectors,
+                                      String requiredSourceUrl, String expectedSourceSha256) {
         List<HeronTopicDecision> eligible = decisions.selectList(QueryBuilder.lambda(HeronTopicDecision.class)
             .eq(HeronTopicDecision::getAccountId, account)
             .eq(HeronTopicDecision::getLine, "ARTICLE")
@@ -84,14 +92,15 @@ public class TopicArticleConsumer {
             if (topic == null) continue;
             SourceRef source = frozenSource(decision, selectors);
             if (source == null) continue;
+            if (requiredSourceUrl != null && !requiredSourceUrl.equals(source.url())) continue;
             try {
                 TopicArticleLaunchService.Launch launched = launch.launch(decision.getId(),
                     new TopicArticleLaunchService.Command(topic.getTitle(), source.url(),
-                        source.selector(), source.sourceId(), account, imageProvider), actor);
+                        source.selector(), source.sourceId(), account, imageProvider, expectedSourceSha256), actor);
                 log.info("Topic 自动消费者已启动 account={} decisionId={} projectId={} runId={}",
                     account, decision.getId(), launched.projectId(), launched.runId());
                 return new Dispatch(launched.projectId(), launched.runId(), launched.reservationId(),
-                    source.sourceId(), topic.getTitle(), source.url());
+                    source.sourceId(), topic.getTitle(), source.url(), decision.getId(), decision.getSnapshotItemId());
             } catch (HeronBusinessException e) {
                 // 认领冲突/已被消费属于正常的并发结果；来源错误则继续找下一条。
                 log.debug("Topic 决策暂不可启动 decisionId={} code={} reason={}",
@@ -158,7 +167,7 @@ public class TopicArticleConsumer {
     private record SourceRef(Long sourceId, String url, String selector) { }
 
     public record Dispatch(long projectId, long runId, long reservationId, Long sourceId,
-                           String title, String url) { }
+                           String title, String url, long decisionId, Long snapshotItemId) { }
 
     public record RunState(String status, Long versionId, Long workId, String contentSha256,
                            String bundleSha256, byte[] archive, String content, String failureCode) { }

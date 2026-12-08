@@ -350,6 +350,8 @@ heron:
     v3:
       graph-version: article-v3/2
       stage-cache-enabled: true
+      # 阶段实现语义变化时递增；旧缓存不能掩盖新校验规则
+      stage-cache-schema-version: article-v3-stage-cache/2
   production:
     # PATH 上没有 python3.exe；监护脚本只在 Linux 生效，开发机显式关闭而不是自动降级
     python: python

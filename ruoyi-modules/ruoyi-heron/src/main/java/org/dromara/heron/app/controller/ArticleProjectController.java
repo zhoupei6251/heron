@@ -86,7 +86,7 @@ public class ArticleProjectController {
                                                       @Valid @RequestBody V3RunCreate input) {
         long actor = access.requireActor();
         return R.ok(v3Runs.create(id, new ArticleV3RunService.Command(input.title(), input.url(),
-            input.selector(), input.sourceId(), input.accountId(), input.provider()), actor));
+            input.selector(), input.sourceId(), input.accountId(), input.provider(), null), actor));
     }
 
     @GetMapping("/runs/{id}")

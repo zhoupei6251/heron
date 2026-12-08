@@ -103,4 +103,14 @@ public class ArticleArtifactService {
         if (artifact == null) throw new HeronBusinessException(404, "article_artifact_not_found", "产物不存在");
         return artifact;
     }
+
+    /** 按版本和产物类型取最新一份；冻结重试恢复已有版本时用来找 RENDER 包。 */
+    public HeronArticleArtifact latest(long versionId, String kind) {
+        return artifacts.selectOne(QueryBuilder.lambda(HeronArticleArtifact.class)
+            .eq(HeronArticleArtifact::getVersionId, versionId)
+            .eq(HeronArticleArtifact::getKind, kind)
+            .eq(HeronArticleArtifact::getStatus, "AVAILABLE")
+            .orderByDesc(HeronArticleArtifact::getId)
+            .last("LIMIT 1").build());
+    }
 }

@@ -27,6 +27,8 @@ import java.util.Set;
 @Slf4j
 @Service
 public class ArticleImageSources {
+    /** 图源检索与授权回查规则版本；变化时必须让 visual.acquire 缓存失效。 */
+    public static final String VERSION = "article-image-sources/1";
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final String OPEN = "https://api.openverse.org/v1/images/";
     private static final String PEXELS = "https://api.pexels.com/v1/";

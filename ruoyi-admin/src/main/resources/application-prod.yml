@@ -360,6 +360,8 @@ heron:
     v3:
       graph-version: article-v3/2
       stage-cache-enabled: true
+      # 阶段实现语义变化时递增；旧缓存不能掩盖新校验规则
+      stage-cache-schema-version: article-v3-stage-cache/2
     # 头条图文 V2 是当前唯一生产契约，不设关闭开关；真实发布仍由 heron.news.auto.live-* 独立控制。
     toutiao:
       v2:

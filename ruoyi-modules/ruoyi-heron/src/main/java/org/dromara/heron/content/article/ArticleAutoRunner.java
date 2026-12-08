@@ -138,10 +138,6 @@ public class ArticleAutoRunner {
                 dispatchTopic(run);
                 return;
             }
-            if (topicConsumer != null && topicConsumer.shadowEnabled(account)) {
-                // SHADOW 只并行观察：即使 V3 Run 失败也不阻断 LEGACY 正式产出。
-                dispatchShadow(run);
-            }
             Hit hit = choose(slot);
             if (hit == null) {
                 finish(run, "skipped", null, null, "article_auto_empty_pool", "选题闸：没有符合来源、正文及域名去重条件的热点");
@@ -152,6 +148,9 @@ public class ArticleAutoRunner {
             if (evidence.url() == null || !"https".equals(URI.create(evidence.url()).getScheme())) {
                 throw rejected("article_auto_source_url", "正文取证闸：来源没有可追溯的 HTTPS 正文地址");
             }
+            // SHADOW 必须在 LEGACY 取证之后启动：两边绑定同一 URL 与同一 HTML 哈希，
+            // 否则不同选题/不同页面会被误读成 V3 与 LEGACY 的内容差异。
+            dispatchShadow(run, evidence.url(), evidence.htmlSha256());
             var draft = content.generate(hit.candidate().getTitle(), evidence, hit.selector(), policy.getImageProvider(), policy.getAccount());
             byte[] archive = bundles.build(draft.article(), draft.picks(), draft.qualityReport());
             if (archive.length > ArticleSandboxPublisher.MAX_BUNDLE_BYTES) throw rejected("article_auto_bundle_large", "成稿包超过 8 MiB");
@@ -193,22 +192,35 @@ public class ArticleAutoRunner {
             run.getId(), dispatch.runId(), dispatch.projectId());
     }
 
-    /** SHADOW：并行启动一条 V3 Run 观察差异，但不改变本槽位的 LEGACY 产出与发布路径。 */
-    private void dispatchShadow(HeronArticleAutoRun run) {
+    /** SHADOW：用 LEGACY 刚取到的同一 URL/HTML 哈希启动 V3 对照，不改变本槽位产出与发布路径。 */
+    private void dispatchShadow(HeronArticleAutoRun run, String sourceUrl, String sourceSha256) {
+        if (topicConsumer == null || !topicConsumer.shadowEnabled(run.getAccount())) return;
         try {
             var dispatch = topicConsumer.dispatchShadow(run.getAccount(), policy.getOwnerId(),
-                policy.getImageProvider(), policy.getSources());
+                policy.getImageProvider(), policy.getSources(), sourceUrl, sourceSha256);
             if (dispatch == null) {
-                log.info("SHADOW 没有可启动的 Topic 决策 account={}", run.getAccount());
+                log.info("SHADOW 没有同源 Topic 决策 account={} sourceUrl={}", run.getAccount(), sourceUrl);
                 return;
             }
             var patch = new HeronArticleAutoRun();
             patch.setShadowExecutionRunId(dispatch.runId());
+            ObjectNode seed = JSON.createObjectNode()
+                .put("status", "launched")
+                .put("sameSourceUrl", true)
+                .put("legacyEvidenceUrl", sourceUrl)
+                .put("legacyEvidenceSha256", sourceSha256)
+                .put("shadowDecisionId", dispatch.decisionId())
+                .put("shadowSnapshotItemId", dispatch.snapshotItemId() == null ? 0L : dispatch.snapshotItemId())
+                .put("shadowProjectId", dispatch.projectId())
+                .put("shadowRunId", dispatch.runId())
+                .put("launchedAt", now().toString());
+            patch.setShadowReportJson(seed.toString());
             patch.setUpdateBy(policy.getOwnerId());
             move(run, patch);
             run.setShadowExecutionRunId(dispatch.runId());
-            log.info("图文 SHADOW 已并行启动 runId={} shadowRunId={} projectId={}",
-                run.getId(), dispatch.runId(), dispatch.projectId());
+            run.setShadowReportJson(seed.toString());
+            log.info("图文 SHADOW 已同源启动 runId={} shadowRunId={} decisionId={} sourceSha256={}",
+                run.getId(), dispatch.runId(), dispatch.decisionId(), sourceSha256);
         } catch (RuntimeException e) {
             // SHADOW 是旁路观测，任何失败都不能影响正式 LEGACY 生产。
             log.warn("图文 SHADOW 启动失败，继续 LEGACY runId={} reason={}", run.getId(), e.toString());
@@ -225,7 +237,7 @@ public class ArticleAutoRunner {
         var pending = runs.selectList(QueryBuilder.lambda(HeronArticleAutoRun.class)
             .eq(HeronArticleAutoRun::getAccount, account)
             .isNotNull(HeronArticleAutoRun::getShadowExecutionRunId)
-            .isNull(HeronArticleAutoRun::getShadowReportJson)
+            .like(HeronArticleAutoRun::getShadowReportJson, "%\"status\":\"launched\"%")
             .isNotNull(HeronArticleAutoRun::getVersionId)
             .orderByDesc(HeronArticleAutoRun::getId).last("LIMIT 5").build());
         for (HeronArticleAutoRun run : pending) {
@@ -239,6 +251,14 @@ public class ArticleAutoRunner {
 
     private void compareShadow(HeronArticleAutoRun run) {
         var shadow = topicConsumer.state(run.getShadowExecutionRunId());
+        ObjectNode report = shadowReport(run);
+        if (report == null || !"launched".equals(report.path("status").asString(""))) return;
+        if ("failed".equals(shadow.status()) || "cancelled".equals(shadow.status())) {
+            report.put("status", "failed").put("shadowStatus", shadow.status())
+                .put("shadowFailureCode", shadow.failureCode()).put("completedAt", now().toString());
+            patchShadowReport(run, report);
+            return;
+        }
         if (!"succeeded".equals(shadow.status()) || shadow.content() == null || shadow.versionId() == null) {
             return;
         }
@@ -248,20 +268,40 @@ public class ArticleAutoRunner {
         JsonNode shadowArticle = JSON.readTree(shadow.content());
         String legacyTitle = legacyArticle.path("title").asString("");
         String shadowTitle = shadowArticle.path("title").asString("");
-        ObjectNode report = JSON.createObjectNode();
+        var shadowVersion = versions.selectById(shadow.versionId());
+        report.put("status", "completed");
         report.put("legacyVersionId", legacy.getId()).put("shadowVersionId", shadow.versionId());
+        report.put("legacyContentSha256", legacy.getContentSha256()).put("shadowContentSha256", shadow.contentSha256());
         report.put("legacyTitle", legacyTitle).put("shadowTitle", shadowTitle);
         report.put("titleSimilarity", similarity(legacyTitle, shadowTitle));
         report.put("legacyBodyChars", bodyChars(legacyArticle)).put("shadowBodyChars", bodyChars(shadowArticle));
         report.put("legacyReviewStatus", legacy.getReviewStatus());
-        report.put("shadowContentSha256", shadow.contentSha256());
-        report.put("generatedAt", now().toString());
+        report.put("shadowReviewStatus", shadowVersion == null ? null : shadowVersion.getReviewStatus());
+        report.put("sourceSha256Enforced", true);
+        report.put("completedAt", now().toString());
+        patchShadowReport(run, report);
+        log.info("SHADOW 同源对比完成 runId={} legacyVersion={} shadowVersion={} titleSimilarity={}",
+            run.getId(), legacy.getId(), shadow.versionId(), report.path("titleSimilarity").asDouble());
+    }
+
+    private ObjectNode shadowReport(HeronArticleAutoRun run) {
+        String json = run.getShadowReportJson();
+        if (json == null || json.isBlank()) return null;
+        try {
+            JsonNode node = JSON.readTree(json);
+            return node instanceof ObjectNode object ? object : null;
+        } catch (RuntimeException e) {
+            log.warn("SHADOW 报告不可解析 runId={}", run.getId());
+            return null;
+        }
+    }
+
+    private void patchShadowReport(HeronArticleAutoRun run, ObjectNode report) {
         var patch = new HeronArticleAutoRun();
         patch.setShadowReportJson(report.toString());
         patch.setUpdateBy(policy.getOwnerId());
         move(run, patch);
-        log.info("SHADOW 对比完成 runId={} legacyVersion={} shadowVersion={} titleSimilarity={}",
-            run.getId(), legacy.getId(), shadow.versionId(), report.path("titleSimilarity").asDouble());
+        run.setShadowReportJson(report.toString());
     }
 
     private static int bodyChars(JsonNode article) {

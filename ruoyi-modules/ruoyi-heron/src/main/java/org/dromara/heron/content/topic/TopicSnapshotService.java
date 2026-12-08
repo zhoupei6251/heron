@@ -161,19 +161,34 @@ public class TopicSnapshotService {
         if (parent == null) throw new HeronBusinessException(404, "topic_snapshot_not_found", "选题快照不存在");
         List<HeronTopicSnapshotItem> parentItems = items.selectList(QueryBuilder.lambda(HeronTopicSnapshotItem.class)
             .eq(HeronTopicSnapshotItem::getSnapshotId, snapshotId).build());
-        HeronTopicSnapshotItem target = parentItems.stream().filter(i -> i.getTopicId() == topicId).findFirst()
-            .orElseThrow(() -> new HeronBusinessException(404, "topic_snapshot_item_not_found", "快照中没有该主题"));
-        String hash = DigestUtil.sha256Hex(parent.getSnapshotHash() + "|manual|" + topicId + "|" + normalized
-            + "|" + Objects.toString(angle, "") + "|" + Objects.toString(reason, "") + "|" + IdUtil.getSnowflakeNextId());
-        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
+        if (parentItems.stream().noneMatch(i -> i.getTopicId() == topicId)) {
+            throw new HeronBusinessException(404, "topic_snapshot_item_not_found", "快照中没有该主题");
+        }
+        String cleanAngle = angle == null ? "" : angle.strip();
+        String cleanReason = reason == null ? "" : reason.strip();
 
+        // 人工改判也是可重放输入：父快照、主题、决策、角度、理由和操作者必须完整进入规范化 Hash，
+        // 不能混入随机 Snowflake，否则同一改判重复提交会生成不同快照。
         ObjectNode parentInput = parseInput(parent.getInputJson());
-        parentInput.put("parentSnapshotId", parent.getId());
-        parentInput.put("manualOverride", true);
+        ObjectNode override = parentInput.putObject("manualOverride");
+        override.put("parentSnapshotId", parent.getId());
+        override.put("parentSnapshotHash", Objects.toString(parent.getSnapshotHash(), ""));
+        override.put("topicId", topicId);
+        override.put("decision", normalized);
+        override.put("angle", cleanAngle);
+        override.put("reason", cleanReason);
+        override.put("operatorId", actor);
+        String canonical = TopicNormalizer.canonicalJson(parentInput);
+        String hash = DigestUtil.sha256Hex(canonical);
+        HeronTopicSnapshot existing = snapshots.selectOne(QueryBuilder.lambda(HeronTopicSnapshot.class)
+            .eq(HeronTopicSnapshot::getSnapshotHash, hash).build());
+        if (existing != null) return view(existing);
+
+        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
         HeronTopicSnapshot snapshot = new HeronTopicSnapshot();
         snapshot.setId(IdUtil.getSnowflakeNextId());
         snapshot.setSnapshotHash(hash);
-        snapshot.setInputJson(TopicNormalizer.canonicalJson(parentInput));
+        snapshot.setInputJson(canonical);
         snapshot.setStrategyVersion(parent.getStrategyVersion() + "-manual");
         snapshot.setItemCount(parentItems.size());
         snapshot.setCreatedAt(now);
@@ -193,11 +208,11 @@ public class TopicSnapshotService {
             copy.setUpdateTime(now);
             if (copy.getTopicId() == topicId) {
                 copy.setDecision(normalized);
-                if (angle != null && !angle.isBlank()) copy.setAngle(angle.strip());
+                if (!cleanAngle.isBlank()) copy.setAngle(cleanAngle);
                 copy.setRejectCode("HOLD".equals(normalized) || "REJECT".equals(normalized) ? "TOPIC_MANUAL" : null);
                 ObjectNode explanation = JSON.createObjectNode();
                 explanation.put("manual", true);
-                explanation.put("reason", Objects.toString(reason, ""));
+                explanation.put("reason", cleanReason);
                 explanation.put("parentSnapshotId", parent.getId());
                 copy.setScoreExplanation(explanation.toString());
             }

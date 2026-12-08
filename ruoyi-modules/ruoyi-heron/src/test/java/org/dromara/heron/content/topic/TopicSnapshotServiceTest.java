@@ -185,6 +185,42 @@ class TopicSnapshotServiceTest {
         verify(items, never()).updateById(any(HeronTopicSnapshotItem.class));
     }
 
+    @Test
+    void manualDecisionIsReplayableAndHashCoversOverrideFields() {
+        HeronTopicSnapshot parent = new HeronTopicSnapshot();
+        parent.setId(100L);
+        parent.setSnapshotHash("parent-hash");
+        parent.setInputJson("{}");
+        parent.setStrategyVersion("topic-v3");
+        parent.setItemCount(1);
+        HeronTopicSnapshotItem parentItem = new HeronTopicSnapshotItem();
+        parentItem.setId(200L);
+        parentItem.setSnapshotId(100L);
+        parentItem.setTopicId(55L);
+        parentItem.setDecision("HOLD");
+        parentItem.setScore(new BigDecimal("0.40"));
+        parentItem.setScoreExplanation("{}");
+        when(snapshots.selectById(100L)).thenReturn(parent);
+        when(items.selectList(any())).thenReturn(List.of(parentItem));
+
+        TopicSnapshotService service = service(defaultPolicy());
+        service.manualDecision(100L, 55L, "VIDEO", "新角度", "人工理由", 1L);
+        HeronTopicSnapshot first = capturedSnapshot();
+
+        assertTrue(first.getInputJson().contains("\"topicId\":55"));
+        assertTrue(first.getInputJson().contains("\"decision\":\"VIDEO\""));
+        assertTrue(first.getInputJson().contains("\"angle\":\"新角度\""));
+        assertTrue(first.getInputJson().contains("\"reason\":\"人工理由\""));
+        assertTrue(first.getInputJson().contains("\"operatorId\":1"));
+        assertEquals(cn.hutool.crypto.digest.DigestUtil.sha256Hex(first.getInputJson()), first.getSnapshotHash());
+
+        when(snapshots.selectOne(any())).thenReturn(first);
+        var replay = service.manualDecision(100L, 55L, "VIDEO", "新角度", "人工理由", 1L);
+
+        assertEquals(first.getId(), replay.snapshot().getId());
+        verify(snapshots, org.mockito.Mockito.times(1)).insert(any(HeronTopicSnapshot.class));
+    }
+
     private List<HeronTopicSnapshotItem> captureInsertedItems() {
         org.mockito.ArgumentCaptor<HeronTopicSnapshotItem> captor =
             org.mockito.ArgumentCaptor.forClass(HeronTopicSnapshotItem.class);

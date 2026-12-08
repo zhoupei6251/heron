@@ -82,11 +82,6 @@ public class ArticleV3StageService {
     public static final String NODE_FREEZE = "bundle.freeze";
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
-    /**
-     * 阶段缓存语义版本：阶段代码行为变化但提示词未变时必须手动 bump，
-     * 否则旧缓存会掩盖新逻辑。图版本变化已经包含在 configHash 中。
-     */
-    private static final String STAGE_CACHE_SCHEMA = "article-v3-stage-cache/1";
 
     private final ResearchFetchService researchFetch;
     private final ArticleAutoContent content;
@@ -197,8 +192,9 @@ public class ArticleV3StageService {
             input.path("sourceSha256").asString(""), value(profile == null ? "" : profile.version()),
             value(profile == null ? "" : profile.contentHash()), account));
         String configHash = configHash(NODE_PLAN, ArticleAutoContent.planPromptVersion(),
-            ArticleAutoContent.MODEL, value(profile == null ? "" : profile.version()),
-            value(profile == null ? "" : profile.contentHash()), v2Window());
+            ArticleAutoContent.MODEL, ArticleAutoContent.MODEL_PARAMS_VERSION,
+            value(profile == null ? "" : profile.version()),
+            value(profile == null ? "" : profile.contentHash()), v2PolicyFingerprint());
         Optional<ArticleStageCacheService.Hit> cached = stageCache.find(projectId, NODE_PLAN, inputHash, configHash);
         if (cached.isPresent()) {
             return result(cached.get().outputJson());
@@ -242,7 +238,9 @@ public class ArticleV3StageService {
         String inputHash = hash(String.join("|", "draft.compose", value(input.path("planSha256").asString("")),
             value(input.path("sourceSha256").asString("")), account));
         String configHash = configHash(NODE_DRAFT, ArticleAutoContent.draftPromptVersion(),
-            ArticleAutoContent.MODEL, v2Window(), input.path("accountProfileHash").asString(""));
+            ArticleAutoContent.MODEL, ArticleAutoContent.MODEL_PARAMS_VERSION,
+            String.valueOf(content.repairRounds()), v2PolicyFingerprint(),
+            input.path("accountProfileHash").asString(""));
         Optional<ArticleStageCacheService.Hit> cached = stageCache.find(projectId, NODE_DRAFT, inputHash, configHash);
         if (cached.isPresent()) {
             return result(cached.get().outputJson());
@@ -283,7 +281,7 @@ public class ArticleV3StageService {
         long draftArtifactId = input.path("draftArtifactId").asLong(0);
         String provider = input.path("provider").asString("");
         String inputHash = hash(String.join("|", "visual.acquire", value(input.path("draftSha256").asString("")), provider));
-        String configHash = configHash(NODE_VISUAL, "visual-v1", provider);
+        String configHash = configHash(NODE_VISUAL, ArticleImageSources.VERSION, "visual-v1", provider);
         Optional<ArticleStageCacheService.Hit> cached = stageCache.find(projectId, NODE_VISUAL, inputHash, configHash);
         if (cached.isPresent()) {
             return result(cached.get().outputJson());
@@ -328,10 +326,13 @@ public class ArticleV3StageService {
             draftSha, value(input.path("visualSha256").asString("")), account,
             value(qualityPolicy.getReviewerModel()), value(qualityPolicy.getSemanticPromptVersion())));
         String configHash = configHash(NODE_AUDIT, ArticleAutoContent.auditPromptVersion(),
-            ArticleAutoContent.MODEL, value(qualityPolicy.getReviewerModel()),
+            ArticleAutoContent.MODEL, ArticleAutoContent.MODEL_PARAMS_VERSION,
+            String.valueOf(content.repairRounds()), ArticleQualityGate.fingerprint(),
+            ArticleV2Compiler.VERSION, value(qualityPolicy.getReviewerModel()),
             value(qualityPolicy.getSemanticPromptVersion()), String.valueOf(qualityPolicy.getSemanticBatchSize()),
-            String.valueOf(qualityPolicy.getMaxSemanticClaims()), v2Window(),
-            input.path("accountProfileHash").asString(""));
+            String.valueOf(qualityPolicy.getSemanticBatchAttempts()),
+            String.valueOf(qualityPolicy.getMaxSemanticClaims()), value(qualityPolicy.getPublishGateMode()),
+            v2PolicyFingerprint(), input.path("accountProfileHash").asString(""));
         Optional<ArticleStageCacheService.Hit> cached = stageCache.find(projectId, NODE_AUDIT, inputHash, configHash);
         if (cached.isPresent()) {
             return result(cached.get().outputJson());
@@ -418,6 +419,17 @@ public class ArticleV3StageService {
 
     /** 冻结：生成新版本身份，写证据/审稿/视觉账本并构建 ZIP；重复执行按同一版本恢复。 */
     private ProductionResultVo freeze(ProductionRunVo run, JsonNode input) {
+        HeronProductionTask task = lockTask(run.taskId());
+        if (task.getVersionId() != null) {
+            HeronArticleVersion existing = versions.selectById(task.getVersionId());
+            if (existing != null) {
+                log.info("图文 V3 冻结重试复用已有版本 projectId={} taskId={} versionId={}",
+                    run.bizId(), run.taskId(), existing.getId());
+                return existingFreeze(existing);
+            }
+            log.warn("图文 V3 冻结任务版本指针失效，重新创建 projectId={} taskId={} staleVersionId={}",
+                run.bizId(), run.taskId(), task.getVersionId());
+        }
         long versionId = IdUtil.getSnowflakeNextId();
         long workId = IdUtil.getSnowflakeNextId();
         ObjectNode frozen = ((ObjectNode) input).deepCopy();
@@ -425,6 +437,50 @@ public class ArticleV3StageService {
         log.info("图文 V3 冻结开始 projectId={} taskId={} versionId={} workId={}",
             run.bizId(), run.taskId(), versionId, workId);
         return persist(run, frozen, versionId, workId);
+    }
+
+    /** 锁住执行任务，让同一任务的并发冻结串行；拿到锁后读取的 versionId 才是最新回执。 */
+    private HeronProductionTask lockTask(long taskId) {
+        HeronProductionTask task = productions.selectOne(QueryBuilder.lambda(HeronProductionTask.class)
+            .eq(HeronProductionTask::getId, taskId).last("FOR UPDATE").build());
+        if (task == null) {
+            throw new HeronBusinessException(404, "article_v3_task_not_found", "图文执行任务不存在：" + taskId);
+        }
+        return task;
+    }
+
+    /** 事务已提交但阶段未标记成功时的恢复路径：不再写证据/审稿/视觉，直接返回原版本身份。 */
+    private ProductionResultVo existingFreeze(HeronArticleVersion version) {
+        HeronArticleArtifact bundle = artifacts.latest(version.getId(), "RENDER");
+        ArticleReviewService.QualityDecision decision = reviews.decision(version.getId());
+        JsonNode semantic = latestJson(version.getId(), "SEMANTIC");
+        ObjectNode out = JSON.createObjectNode()
+            .put("versionId", version.getId())
+            .put("workId", version.getWorkId())
+            .put("bundleArtifactId", bundle == null ? 0L : bundle.getId())
+            .put("bundleSha256", bundle == null ? "" : value(bundle.getSha256()))
+            .put("finalStatus", decision == null ? "NEEDS_REVIEW" : decision.finalStatus())
+            .put("publishAllowed", decision != null && decision.publishAllowed())
+            .put("allReviewersIndependent", decision != null && decision.allReviewersIndependent())
+            .put("semanticStatus", semantic == null ? "UNAVAILABLE" : semantic.path("status").asString("UNAVAILABLE"))
+            .put("semanticComplete", semantic != null && semantic.path("complete").asBoolean(false))
+            .put("semanticReviewedClaims", semantic == null ? 0 : semantic.path("reviewedClaims").asInt(0))
+            .put("semanticExpectedClaims", semantic == null ? 0 : semantic.path("expectedClaims").asInt(0))
+            .put("reused", true);
+        return result(out);
+    }
+
+    /** 读取版本下某类最新文本产物；缺失或不可解析时返回 null，恢复路径不因此失败。 */
+    private JsonNode latestJson(long versionId, String kind) {
+        HeronArticleArtifact artifact = artifacts.latest(versionId, kind);
+        if (artifact == null) return null;
+        try {
+            return JSON.readTree(new String(artifacts.read(artifact.getId()), StandardCharsets.UTF_8));
+        } catch (RuntimeException e) {
+            log.warn("图文 V3 冻结恢复读取产物失败 versionId={} kind={} artifactId={}",
+                versionId, kind, artifact.getId());
+            return null;
+        }
     }
 
     /** 生成：过渡图 v1 的一次性生成阶段；新图不再使用。 */
@@ -504,7 +560,9 @@ public class ArticleV3StageService {
     private ProductionResultVo persist(ProductionRunVo run, JsonNode input, long versionId, long workId) {
         long projectId = run.bizId();
         long actor = input.path("ownerId").asLong(0);
-        HeronArticleProject project = projectMapper.selectById(projectId);
+        // 项目行锁把同一项目的版本号分配串行化，避免 nextVersionNo 并发撞唯一键。
+        HeronArticleProject project = projectMapper.selectOne(QueryBuilder.lambda(HeronArticleProject.class)
+            .eq(HeronArticleProject::getId, projectId).last("FOR UPDATE").build());
         if (project == null) throw new HeronBusinessException(404, "article_project_not_found", "图文项目不存在");
 
         JsonNode article = readArtifactJson(input.path("documentArtifactId").asLong(0), "成稿");
@@ -552,6 +610,7 @@ public class ArticleV3StageService {
             version.setAuthorIdentity(authorIdentity);
             version.setReviewStatus("pending");
             version.setProjectId(projectId);
+            version.setProductionTaskId(run.taskId());
             version.setPlanArtifactId(input.path("planArtifactId").asLong());
             version.setDocumentArtifactId(input.path("documentArtifactId").asLong());
             version.setAccountProfileVersion(blankToNull(planSnapshot.accountProfileVersion()));
@@ -748,7 +807,9 @@ public class ArticleV3StageService {
     }
 
     private String configHash(String stage, String... parts) {
-        StringBuilder builder = new StringBuilder(STAGE_CACHE_SCHEMA).append('|').append(stage)
+        StringBuilder builder = new StringBuilder(v3Policy == null
+            ? "article-v3-stage-cache/2" : value(v3Policy.getStageCacheSchemaVersion()))
+            .append('|').append(stage)
             .append("|graph=").append(v3Policy == null ? "" : v3Policy.getGraphVersion());
         for (String part : parts) {
             builder.append('|').append(value(part));
@@ -756,11 +817,11 @@ public class ArticleV3StageService {
         return sha(builder.toString());
     }
 
-    private String v2Window() {
+    private String v2PolicyFingerprint() {
         if (v2Policy == null) return "default";
         return v2Policy.getMinBodyChars() + "-" + v2Policy.getMaxBodyChars() + ":"
             + v2Policy.getMinTitleChars() + "-" + v2Policy.getMaxTitleChars() + ":"
-            + v2Policy.getMinSourceChars();
+            + v2Policy.getMinSourceChars() + ":" + v2Policy.getMaxModelSourceChars();
     }
 
     private static ObjectNode base(JsonNode input) {

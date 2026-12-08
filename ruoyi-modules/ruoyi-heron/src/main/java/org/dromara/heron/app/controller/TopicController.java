@@ -122,7 +122,7 @@ public class TopicController {
         return R.ok(articleLaunches.launch(id, new TopicArticleLaunchService.Command(
             input == null ? null : input.title(), input == null ? null : input.url(),
             input == null ? null : input.selector(), input == null ? null : input.sourceId(),
-            input == null ? null : input.accountId(), input == null ? null : input.provider()),
+            input == null ? null : input.accountId(), input == null ? null : input.provider(), null),
             access.requireActor()));
     }
 

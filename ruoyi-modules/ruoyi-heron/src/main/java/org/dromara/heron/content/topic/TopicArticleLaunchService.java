@@ -89,7 +89,8 @@ public class TopicArticleLaunchService {
 
         var receipt = runs.create(project.getId(), new ArticleV3RunService.Command(
             topic.getTitle(), source.url(), selector, source.sourceId(),
-            decision.getAccountId(), command == null ? null : command.provider()), actor);
+            decision.getAccountId(), command == null ? null : command.provider(),
+            command == null ? null : command.expectedSourceSha256()), actor);
 
         log.info("Topic 图文已启动 decisionId={} reservationId={} projectId={} runId={}",
             decisionId, reservation.getId(), project.getId(), receipt.runId());
@@ -122,9 +123,10 @@ public class TopicArticleLaunchService {
      * @param sourceId  可选来源 ID 一致性校验；不一致拒绝
      * @param accountId 账号；必须与 Decision 一致
      * @param provider  模型提供方；可空
+     * @param expectedSourceSha256 SHADOW 对照要冻结的正文响应哈希；普通启动为空
      */
     public record Command(String title, String url, String selector, Long sourceId,
-                          String accountId, String provider) {
+                          String accountId, String provider, String expectedSourceSha256) {
     }
 
     /**
