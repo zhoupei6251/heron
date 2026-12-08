@@ -19,8 +19,18 @@ public class HeronProductionProperties {
 
     private boolean workerEnabled;
 
-    /** M2 DAG 调度开关：开启后 vibe_video 由 DagRunWorker 接管，旧 Runner 跳过该队列。 */
-    private boolean dagEnabled;
+    /**
+     * M2 DAG 调度开关：开启后 vibe_video / article_v3 由 DagRunWorker 接管，旧 Runner 跳过该队列。
+     *
+     * <p>未显式配置（null）时跟随 {@link #workerEnabled}；显式 {@code true/false} 优先。
+     * 避免 worker 已开、dag 缺省 false 时 DAG 队列半开空转。
+     */
+    private Boolean dagEnabled;
+
+    /** @return DAG 开关：显式配置取显式值，未配置跟随 worker-enabled。 */
+    public boolean isDagEnabled() {
+        return dagEnabled != null ? dagEnabled : workerEnabled;
+    }
 
     /** 统一创意产线准入开关。只影响新任务，历史任务按各自冻结的调度类型执行。 */
     private boolean creativeEngineEnabled;

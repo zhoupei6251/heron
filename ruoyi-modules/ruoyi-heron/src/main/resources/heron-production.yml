@@ -5,6 +5,8 @@ heron:
     news-max-bytes: 209715200
     # 平台门禁未通过前保持关闭，只有受控 Linux 环境显式打开
     worker-enabled: false
+    # DAG 调度开关：未显式配置时跟随 worker-enabled；显式 true/false 优先。
+    # dag-enabled: false
     # Vibe 创意引擎：true 时新任务仅入 vibe_video 队列（证据仍走 kind 适配）；默认关，排空旧队列后再开。详见 docs/plans/2026-12-02-vibe-terminology-and-model-alignment.md Phase C
     creative-engine-enabled: false
     # 新闻文稿证据（kind=article）是否允许进入写稿分支

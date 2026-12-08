@@ -31,6 +31,7 @@ import org.dromara.heron.api.IProductionDomain;
 import org.dromara.heron.api.IProductionService;
 import org.dromara.heron.api.IRunTaskService;
 import org.dromara.heron.kernel.observability.RunMetrics;
+import org.dromara.heron.kernel.run.RunPlanRegistry;
 import org.dromara.heron.kernel.support.HeronAccessService;
 import org.springframework.context.ApplicationContext;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -67,6 +68,17 @@ public class ProductionServiceImpl implements IProductionService {
     private final org.dromara.heron.config.properties.HeronProductionProperties properties;
     private final RunMetrics metrics;
 
+    /** Run 规划服务可选注入：旧测试构造器不传时为空；规划失败只告警，不阻断入队。 */
+    @Autowired(required = false)
+    private IRunTaskService runTasks;
+
+    /** 规划注册表可选注入：审计「有规划器却无 run_task」；旧测试构造器不传时为空。 */
+    @Autowired(required = false)
+    private RunPlanRegistry planRegistry;
+
+    /** 审计命中计数：有规划器但缺 run_task 的 Run 数，供测试与观测。 */
+    private int planMissingSignals;
+
     public ProductionServiceImpl(HeronProductionTaskMapper taskMapper,
                                 HeronProductionLaneMapper laneMapper,
                                 HeronTaskStepMapper stepMapper,
@@ -98,6 +110,30 @@ public class ProductionServiceImpl implements IProductionService {
         this.notifications = notifications;
         this.properties = properties;
         this.metrics = metrics == null ? RunMetrics.noop() : metrics;
+    }
+
+    /**
+     * 入队后审计：登记了执行规划器的生产线却查不到 run_task 时，记 ERROR {@code pipeline_plan_missing}，
+     * 仅作可观测信号，不阻断返回；无规划器的 legacy 线不参与该审计，缺 run_task 不算缺陷。
+     */
+    void auditPlanMissing(ProductionBizType type, long taskId) {
+        if (runTasks == null || planRegistry == null || !planRegistry.supports(type)) {
+            return;
+        }
+        try {
+            List<RunTaskVo> tasks = runTasks.queryTasks(taskId);
+            if (tasks == null || tasks.isEmpty()) {
+                planMissingSignals++;
+                log.error("pipeline_plan_missing taskId={} lane={} 有执行规划器但未生成 run_task", taskId, type);
+            }
+        } catch (RuntimeException e) {
+            log.warn("pipeline_plan_missing 审计查询失败 taskId={} lane={} reason={}", taskId, type, e.toString());
+        }
+    }
+
+    /** @return 本轮入队审计命中「有规划器却无 run_task」的次数 */
+    int planMissingSignals() {
+        return planMissingSignals;
     }
 
     @Override
@@ -161,6 +197,16 @@ public class ProductionServiceImpl implements IProductionService {
         }
         // 启动出片计数：有效出片率分母；只记入队成功的任务，不把准入失败算进来。
         metrics.vibeRunOutcome(type.name(), "started");
+        // 规划入口：有规划器的线入队即落阶段节点；无规划器的 legacy 线保持空操作，
+        // 不强制记账。规划失败只告警，不回滚已入队事实。
+        if (runTasks != null) {
+            try {
+                runTasks.planPipelineTask(task);
+            } catch (RuntimeException e) {
+                log.warn("Run 执行计划落库失败 taskId={} lane={} reason={}", taskId, type, e.toString());
+            }
+        }
+        auditPlanMissing(type, taskId);
         log.info("生产任务已入队 taskId={} lane={} bizId={} versionId={} requestKey={}",
             taskId, type, command.bizId(), reservation.versionId(), command.requestKey());
         return receipt(task);

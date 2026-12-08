@@ -28,6 +28,8 @@ import org.dromara.heron.studio.production.ProductionRunner;
 import org.dromara.heron.studio.production.ProductionWorkerExecutor;
 import org.dromara.heron.studio.production.DagRunWorker;
 import org.dromara.heron.api.IRunTaskService;
+import org.dromara.heron.persistence.mapper.HeronProductionTaskMapper;
+import org.dromara.heron.studio.production.ProductionExecutorStatusReporter;
 import org.dromara.heron.studio.production.ReferenceCardService;
 import org.dromara.heron.kernel.support.ProductionUsageService;
 import org.dromara.heron.studio.quality.QualityReviewer;
@@ -37,6 +39,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.PropertySource;
 import org.springframework.core.env.Environment;
@@ -62,6 +65,13 @@ public class HeronProductionConfiguration {
     public ProductionArtifactCleanupRunner productionArtifactCleanupRunner(ProductionArtifactService artifacts,
                                                                              HeronScheduleRegistry schedule) {
         return new ProductionArtifactCleanupRunner(artifacts, schedule);
+    }
+
+    /** 执行器关闭时启动期显式告警并报真实待执行计数；本身不受 worker/dag 开关条件约束。 */
+    @Bean
+    public ProductionExecutorStatusReporter productionExecutorStatusReporter(HeronProductionProperties properties,
+                                                                               HeronProductionTaskMapper taskMapper) {
+        return new ProductionExecutorStatusReporter(properties, taskMapper);
     }
 
     @Bean
@@ -148,7 +158,7 @@ public class HeronProductionConfiguration {
     }
 
     @Bean
-    @ConditionalOnProperty(prefix = "heron.production", name = {"worker-enabled", "dag-enabled"}, havingValue = "true")
+    @Conditional(DagWorkerEnabledCondition.class)
     public DagRunWorker dagRunWorker(ApplicationContext pipelines,
                                      IProductionExecutionService execution,
                                      ProductionProcessService processes,

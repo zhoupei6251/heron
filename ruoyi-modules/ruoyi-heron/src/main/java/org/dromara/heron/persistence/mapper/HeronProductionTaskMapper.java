@@ -47,6 +47,16 @@ public interface HeronProductionTaskMapper extends BaseMapperPlus<HeronProductio
             .count();
     }
 
+    /** 全部待执行 Run：排队、执行中、取消中；终态（succeeded/failed/cancelled）不计入。 */
+    default long countPending() {
+        return lambda()
+            .in(HeronProductionTask::getStatus,
+                ProductionStatus.queued.name(),
+                ProductionStatus.running.name(),
+                ProductionStatus.cancelling.name())
+            .count();
+    }
+
     /** 项目内已用的最大 Run 序号；无 Run 时返回 0。 */
     default int maxRunNo(long projectId) {
         HeronProductionTask last = selectOne(QueryBuilder.lambda(HeronProductionTask.class)
