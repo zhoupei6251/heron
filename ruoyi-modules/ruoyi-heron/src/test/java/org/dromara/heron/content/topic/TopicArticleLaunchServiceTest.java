@@ -1,5 +1,6 @@
 package org.dromara.heron.content.topic;
 
+import org.dromara.heron.config.properties.ArticleAutoProperties;
 import org.dromara.heron.content.article.ArticleV3RunService;
 import org.dromara.heron.content.article.application.ArticleProjectService;
 import org.dromara.heron.domain.HeronArticleProject;
@@ -17,6 +18,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -41,6 +43,7 @@ class TopicArticleLaunchServiceTest {
     private HeronArticleProjectMapper articleProjects;
     private HeronProductionTaskMapper productions;
     private TopicFrozenSourceResolver frozenSources;
+    private ArticleAutoProperties policy;
 
     @BeforeEach
     void setUp() {
@@ -52,11 +55,12 @@ class TopicArticleLaunchServiceTest {
         articleProjects = mock(HeronArticleProjectMapper.class);
         productions = mock(HeronProductionTaskMapper.class);
         frozenSources = mock(TopicFrozenSourceResolver.class);
+        policy = new ArticleAutoProperties();
     }
 
     private TopicArticleLaunchService service() {
         return new TopicArticleLaunchService(decisions, reservations, topics, projects, runs,
-            articleProjects, productions, frozenSources);
+            articleProjects, productions, frozenSources, policy);
     }
 
     private static HeronTopicDecision decision(String line, String routeKey) {
@@ -120,6 +124,7 @@ class TopicArticleLaunchServiceTest {
     void repeatLaunchReusesProjectAndConsumesOnce() {
         HeronTopicDecision decision = decision("ARTICLE", "article_v3:article");
         stubHappyPath(decision, null);
+        policy.setSources(Map.of(7001L, "article"));
         // 第二次反查命中已有项目
         when(articleProjects.selectOne(any())).thenReturn(null, project(6001L));
 
@@ -207,5 +212,68 @@ class TopicArticleLaunchServiceTest {
         assertEquals("https://example.com/a", input.url());
         assertEquals(7001L, input.sourceId());
         assertEquals("tech", input.accountId());
+    }
+
+    @Test
+    @DisplayName("冻结快照没有 HTTPS 正文来源：返回具名业务码，不泛化成下游 400")
+    void missingFrozenHttpsSourceRejectsWithNamedCode() {
+        HeronTopicDecision decision = decision("ARTICLE", "article_v3:article");
+        when(decisions.requireEligible(eq(1001L), any())).thenReturn(decision);
+        when(topics.selectById(2001L)).thenReturn(topic());
+        when(frozenSources.firstHttps(2001L, 4001L)).thenReturn(null);
+
+        HeronBusinessException ex = assertThrows(HeronBusinessException.class,
+            () -> service().launch(1001L, null, 1L));
+        assertEquals("topic_source_url_missing", ex.getCode());
+        verify(reservations, never()).claimDecision(anyLong(), anyLong());
+        verify(projects, never()).create(any(), any(), any(), any(), any(), any(), anyLong());
+        verify(runs, never()).create(anyLong(), any(), anyLong());
+    }
+
+    @Test
+    @DisplayName("请求与槽位都没给选择器：返回具名业务码，不把 null 传进执行期")
+    void missingSelectorAndNoSlotDefaultRejectsWithNamedCode() {
+        HeronTopicDecision decision = decision("ARTICLE", "article_v3:article");
+        stubHappyPath(decision, null);
+
+        HeronBusinessException ex = assertThrows(HeronBusinessException.class,
+            () -> service().launch(1001L, null, 1L));
+        assertEquals("topic_source_selector_missing", ex.getCode());
+        verify(runs, never()).create(anyLong(), any(), anyLong());
+    }
+
+    @Test
+    @DisplayName("请求缺选择器时用图文槽位配置的默认选择器补齐")
+    void selectorFilledFromSlotDefaultWhenRequestOmits() {
+        HeronTopicDecision decision = decision("ARTICLE", "article_v3:article");
+        stubHappyPath(decision, null);
+        policy.setSources(Map.of(7001L, "article .article-content"));
+
+        TopicArticleLaunchService.Launch launch = service().launch(1001L, null, 1L);
+
+        assertEquals(6001L, launch.projectId());
+        ArgumentCaptor<ArticleV3RunService.Command> runCommand =
+            ArgumentCaptor.forClass(ArticleV3RunService.Command.class);
+        verify(runs).create(eq(6001L), runCommand.capture(), eq(1L));
+        ArticleV3RunService.Command input = runCommand.getValue();
+        assertEquals("https://example.com/a", input.url());
+        assertEquals("article .article-content", input.selector());
+    }
+
+    @Test
+    @DisplayName("请求显式给了选择器时以请求为准，槽位默认值不覆盖执行参数")
+    void requestSelectorWinsOverSlotDefault() {
+        HeronTopicDecision decision = decision("ARTICLE", "article_v3:article");
+        stubHappyPath(decision, null);
+        policy.setSources(Map.of(7001L, "article .article-content"));
+
+        TopicArticleLaunchService.Command command = new TopicArticleLaunchService.Command(
+            null, null, "main .article", null, "tech", null);
+        service().launch(1001L, command, 1L);
+
+        ArgumentCaptor<ArticleV3RunService.Command> runCommand =
+            ArgumentCaptor.forClass(ArticleV3RunService.Command.class);
+        verify(runs).create(eq(6001L), runCommand.capture(), eq(1L));
+        assertEquals("main .article", runCommand.getValue().selector());
     }
 }

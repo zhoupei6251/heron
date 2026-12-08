@@ -3,6 +3,7 @@ package org.dromara.heron.content.topic;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.dromara.common.mybatis.core.query.QueryBuilder;
+import org.dromara.heron.config.properties.ArticleAutoProperties;
 import org.dromara.heron.content.article.ArticleV3RunService;
 import org.dromara.heron.content.article.application.ArticleProjectService;
 import org.dromara.heron.domain.HeronArticleProject;
@@ -14,6 +15,7 @@ import org.dromara.heron.domain.HeronTopicReservation;
 import org.dromara.heron.persistence.mapper.HeronArticleProjectMapper;
 import org.dromara.heron.persistence.mapper.HeronProductionTaskMapper;
 import org.dromara.heron.persistence.mapper.HeronTopicMapper;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -27,6 +29,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Slf4j
 @Service
 @RequiredArgsConstructor
+@EnableConfigurationProperties(ArticleAutoProperties.class)
 public class TopicArticleLaunchService {
 
     private final TopicDecisionService decisions;
@@ -37,6 +40,7 @@ public class TopicArticleLaunchService {
     private final HeronArticleProjectMapper articleProjects;
     private final HeronProductionTaskMapper productions;
     private final TopicFrozenSourceResolver frozenSources;
+    private final ArticleAutoProperties policy;
 
     @Transactional(rollbackFor = Exception.class)
     public Launch launch(long decisionId, Command command, long actor) {
@@ -55,8 +59,7 @@ public class TopicArticleLaunchService {
             return idempotent(existing);
         }
 
-        HeronTopicReservation reservation = reservations.claimDecision(decisionId, actor);
-
+        // URL 一律取冻结来源；请求只做一致性校验，不一致拒绝，不能覆盖冻结证据。
         TopicSourceRef source = frozenSources.firstHttps(decision.getTopicId(), decision.getSnapshotItemId());
         TopicLaunchGuards.requireConsistent("title", command == null ? null : command.title(), topic.getTitle());
         TopicLaunchGuards.requireConsistent("url", command == null ? null : command.url(),
@@ -66,17 +69,43 @@ public class TopicArticleLaunchService {
             requestedSourceId == null ? null : String.valueOf(requestedSourceId),
             source == null || source.sourceId() == null ? null : String.valueOf(source.sourceId()));
 
+        if (source == null || !TopicFrozenSourceResolver.isHttps(source.url())) {
+            throw new HeronBusinessException(400, "topic_source_url_missing",
+                "冻结快照里没有可追溯的 HTTPS 正文来源：请先在选题来源补齐 HTTPS 链接后再启动图文");
+        }
+
+        // 选择器是执行参数、不是冻结证据：请求缺省时用图文槽位按来源号配置的默认值补齐；
+        // 两边都没有就给具名错误码，不能把 null 带到执行期才炸。
+        String selector = resolveSelector(command, source);
+        if (selector == null || selector.isBlank()) {
+            throw new HeronBusinessException(400, "topic_source_selector_missing",
+                "未配置该来源的正文选择器：请在图文自动线来源槽位 heron.news.auto.sources 按来源号补齐选择器后再启动图文");
+        }
+
+        HeronTopicReservation reservation = reservations.claimDecision(decisionId, actor);
+
         HeronArticleProject project = projects.create(topic.getTitle(), decision.getAccountId(),
             topic.getId(), decision.getAngle(), null, reservation.getId(), actor);
 
         var receipt = runs.create(project.getId(), new ArticleV3RunService.Command(
-            topic.getTitle(), source == null ? null : source.url(),
-            command == null ? null : command.selector(), source == null ? null : source.sourceId(),
+            topic.getTitle(), source.url(), selector, source.sourceId(),
             decision.getAccountId(), command == null ? null : command.provider()), actor);
 
         log.info("Topic 图文已启动 decisionId={} reservationId={} projectId={} runId={}",
             decisionId, reservation.getId(), project.getId(), receipt.runId());
         return new Launch(project.getId(), receipt.runId(), reservation.getId());
+    }
+
+    /** 请求显式选择器优先；缺省回落到图文槽位按来源号配置的默认选择器。 */
+    private String resolveSelector(Command command, TopicSourceRef source) {
+        String requested = command == null ? null : command.selector();
+        if (requested != null && !requested.isBlank()) {
+            return requested.strip();
+        }
+        if (source.sourceId() == null || policy.getSources() == null) {
+            return null;
+        }
+        return policy.getSources().get(source.sourceId());
     }
 
     private Launch idempotent(HeronArticleProject project) {
