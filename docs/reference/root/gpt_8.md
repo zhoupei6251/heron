@@ -1027,4 +1027,4 @@ docs.oracle.com+1
 
 
 
-另外，正式改造前要确认 Heron 的 Maven 编译版本、CI 和 Docker 运行镜像都统一使用 JDK 21，避免本地能运行、部署环境却不支持。
+另外，正式改造前要确认 Heron 的 Maven 编译版本、CI 和 Docker 运行镜像都统一使用 JDK 21，避免本地能运行、部署环境却不支持。
