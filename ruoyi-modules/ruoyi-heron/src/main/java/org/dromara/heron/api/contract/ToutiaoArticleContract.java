@@ -10,9 +10,10 @@ import java.util.Set;
 /** 头条号文章成稿的结构闸；不核验事实、图片授权或发布状态。 */
 public final class ToutiaoArticleContract {
 
-    private static final Set<String> ARTICLE_FIELDS = Set.of("title", "paragraphs", "cover_asset_id");
+    private static final Set<String> ARTICLE_FIELDS = Set.of("title", "paragraphs", "cover_asset_id",
+        "cover_rights_status");
     private static final Set<String> PARAGRAPH_FIELDS = Set.of("text", "image");
-    private static final Set<String> IMAGE_FIELDS = Set.of("asset_id", "caption");
+    private static final Set<String> IMAGE_FIELDS = Set.of("asset_id", "caption", "rights_status");
     private static final int MAX_TITLE = 30;
     private static final int MIN_BODY = 1300;
     private static final int MAX_BODY = 2200;

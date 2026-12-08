@@ -2,16 +2,22 @@ package org.dromara.heron.content.article.application;
 
 import cn.hutool.crypto.digest.DigestUtil;
 import lombok.RequiredArgsConstructor;
+import org.dromara.common.mybatis.core.query.QueryBuilder;
 import org.dromara.heron.config.properties.ArticleQualityProperties;
 import org.dromara.heron.domain.HeronArticleProject;
 import org.dromara.heron.domain.HeronArticleVersion;
+import org.dromara.heron.domain.HeronArticleVisual;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.persistence.mapper.HeronArticleProjectMapper;
 import org.dromara.heron.persistence.mapper.HeronArticleVersionMapper;
+import org.dromara.heron.persistence.mapper.HeronArticleVisualMapper;
 import org.springframework.stereotype.Service;
 
 import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * 图文真实发布的唯一质量/版本准入。Sandbox 不经过这里；自动与人工真实出口必须调用同一契约。
@@ -24,6 +30,10 @@ public class ArticlePublishAdmissionService {
     private final HeronArticleProjectMapper projects;
     private final ArticleReviewService reviews;
     private final ArticleQualityProperties qualityPolicy;
+    private final HeronArticleVisualMapper visuals;
+
+    private static final Set<String> PUBLISHABLE_RIGHTS = Set.of(
+        "ALLOWED", "LICENSED", "OWNED", "PUBLIC_DOMAIN", "AUTHORIZED");
 
     public AdmissionDecision evaluate(long versionId, String expectedContentSha256, Channel channel) {
         HeronArticleVersion version = versions.selectById(versionId);
@@ -43,6 +53,10 @@ public class ArticlePublishAdmissionService {
         HeronArticleProject project = projects.selectById(version.getProjectId());
         if (project == null || !Objects.equals(project.getLatestVersionId(), versionId)) {
             return denied(versionId, channel, "article_publish_version_not_current", null);
+        }
+        String visualBlock = visualBlockReason(versionId);
+        if (visualBlock != null) {
+            return denied(versionId, channel, visualBlock, null);
         }
 
         ArticleReviewService.QualityDecision quality = reviews.decision(versionId);
@@ -67,6 +81,25 @@ public class ArticlePublishAdmissionService {
                 "发布准入拒绝：" + decision.wouldBlockReason());
         }
         return decision;
+    }
+
+    /**
+     * 发布前复核视觉版权：版本冻结后再换图、或旧数据没有权利状态时，不能只用“当时组包成功”放行。
+     * 没有素材的槽位（NONE / TYPOGRAPHIC_COVER）不要求授权字段。
+     */
+    private String visualBlockReason(long versionId) {
+        List<HeronArticleVisual> rows = visuals.selectList(QueryBuilder.lambda(HeronArticleVisual.class)
+            .eq(HeronArticleVisual::getVersionId, versionId).build());
+        for (HeronArticleVisual row : rows) {
+            boolean hasAsset = row.getAssetId() != null && !row.getAssetId().isBlank();
+            if (!hasAsset) continue;
+            String rights = row.getRightsStatus() == null ? "UNKNOWN"
+                : row.getRightsStatus().strip().toUpperCase(Locale.ROOT);
+            if (!PUBLISHABLE_RIGHTS.contains(rights)) {
+                return "article_publish_visual_rights_unknown";
+            }
+        }
+        return null;
     }
 
     private static AdmissionDecision denied(long versionId, Channel channel, String reason,

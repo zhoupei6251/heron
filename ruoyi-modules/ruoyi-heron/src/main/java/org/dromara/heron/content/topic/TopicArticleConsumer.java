@@ -52,12 +52,27 @@ public class TopicArticleConsumer {
         return policy.articleTopicEnabled(account);
     }
 
+    /** SHADOW 只允许并行观察，不代表该账号已经切到 V3 生产。 */
+    public boolean shadowEnabled(String account) {
+        return policy.articleShadowEnabled(account);
+    }
+
     /**
      * 在当前账号的 ELIGIBLE 决策中选一条能恢复出 HTTPS 正文和选择器的来源。
      * 已被其他槽位占用的 Decision 会返回 409，继续扫描下一条，不生成第二套内容。
      */
     public Dispatch dispatch(String account, long actor, String imageProvider, Map<Long, String> selectors) {
         if (!enabled(account)) return null;
+        return dispatchInternal(account, actor, imageProvider, selectors);
+    }
+
+    /** SHADOW 启动：正式产出仍走 LEGACY，本 Run 只用于对照，不参与发布。 */
+    public Dispatch dispatchShadow(String account, long actor, String imageProvider, Map<Long, String> selectors) {
+        if (!shadowEnabled(account)) return null;
+        return dispatchInternal(account, actor, imageProvider, selectors);
+    }
+
+    private Dispatch dispatchInternal(String account, long actor, String imageProvider, Map<Long, String> selectors) {
         List<HeronTopicDecision> eligible = decisions.selectList(QueryBuilder.lambda(HeronTopicDecision.class)
             .eq(HeronTopicDecision::getAccountId, account)
             .eq(HeronTopicDecision::getLine, "ARTICLE")

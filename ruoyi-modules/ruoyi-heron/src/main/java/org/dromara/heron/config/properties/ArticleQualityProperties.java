@@ -26,11 +26,26 @@ public class ArticleQualityProperties {
     /** 独立审稿模型；为空时不产生独立结论，ENFORCE 下只能 NEEDS_REVIEW。 */
     private String reviewerModel = DEFAULT_REVIEWER_MODEL;
 
-    /** 单次语义复核最多送给模型的 Claim 数，防止长文撑爆上下文。 */
-    private int maxSemanticClaims = 40;
+    /**
+     * 单批语义复核的 Claim 数；按批覆盖全文，不再用单次调用截断整篇。
+     *
+     * <p>0 或负数按 20 处理，避免配置误写导致所有 Claim 挤进一次请求。
+     */
+    private int semanticBatchSize = 20;
+
+    /** 单批最大调用次数（含首次）；只对超时/瞬时失败重试，批次失败仍按 PARTIAL_REVIEW 收口。 */
+    private int semanticBatchAttempts = 2;
+
+    /**
+     * 语义复核总上限；0 表示不设上限。
+     *
+     * <p>保留它只作为部署侧应急预算。超过上限时必须显式标记 coverage.truncated，
+     * 且不能产出完整事实结论，禁止静默只审前 N 条。
+     */
+    private int maxSemanticClaims = 0;
 
     /** 语义复核提示词版本；变更时写入审稿账本，便于回溯。 */
-    private String semanticPromptVersion = "semantic-claim-v1";
+    private String semanticPromptVersion = "semantic-claim-v2";
 
     public boolean enforce() {
         return "ENFORCE".equalsIgnoreCase(publishGateMode);

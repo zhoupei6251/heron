@@ -340,10 +340,16 @@ heron:
       vibe-consumer-mode: LEGACY
       article-account-allowlist: []
       vibe-account-allowlist: []
+      article-shadow-account-allowlist: []
+      vibe-shadow-account-allowlist: []
   jev:
     # SHADOW 对照开关：只记差异，不进任何分支（见 docs/plans/2026-11-23-jev-assembly-design.md）。
     # 打开后缺 key 会在启动时直接报 jev_not_configured，不会静默降级。
     enabled: true
+  article:
+    v3:
+      graph-version: article-v3/2
+      stage-cache-enabled: true
   production:
     # PATH 上没有 python3.exe；监护脚本只在 Linux 生效，开发机显式关闭而不是自动降级
     python: python

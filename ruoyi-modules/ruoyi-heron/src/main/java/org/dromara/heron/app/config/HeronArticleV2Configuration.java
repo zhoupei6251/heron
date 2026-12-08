@@ -5,6 +5,7 @@ import org.dromara.heron.config.properties.ArticlePublishProperties;
 import org.dromara.heron.config.properties.ArticleQualityProperties;
 import org.dromara.heron.config.properties.ArticleRunProperties;
 import org.dromara.heron.config.properties.ArticleV2Properties;
+import org.dromara.heron.config.properties.ArticleV3Properties;
 import org.dromara.heron.config.properties.ArticleVisualProperties;
 import org.dromara.heron.config.properties.TopicEngineProperties;
 import org.dromara.heron.config.properties.TopicConsumerProperties;
@@ -17,6 +18,7 @@ import org.springframework.context.annotation.Configuration;
     TopicEngineProperties.class,
     TopicConsumerProperties.class,
     ArticleV2Properties.class,
+    ArticleV3Properties.class,
     ArticleRunProperties.class,
     ArticleVisualProperties.class,
     ArticlePublishProperties.class,

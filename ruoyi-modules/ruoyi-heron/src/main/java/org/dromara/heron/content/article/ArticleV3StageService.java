@@ -6,20 +6,26 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.dromara.common.mybatis.core.query.QueryBuilder;
 import org.dromara.heron.api.contract.NewsArticleBody;
+import org.dromara.heron.config.properties.ArticleQualityProperties;
+import org.dromara.heron.config.properties.ArticleV2Properties;
+import org.dromara.heron.config.properties.ArticleV3Properties;
 import org.dromara.heron.content.article.application.ArticleArtifactService;
 import org.dromara.heron.content.article.application.ArticleEvidenceService;
 import org.dromara.heron.content.article.application.ArticleProjectService;
 import org.dromara.heron.content.article.application.ArticleQualityReviewService;
 import org.dromara.heron.content.article.application.ArticleReviewService;
+import org.dromara.heron.content.article.application.ArticleStageCacheService;
 import org.dromara.heron.content.article.application.ArticleVisualService;
 import org.dromara.heron.content.article.v2.ArticleDocument;
 import org.dromara.heron.content.article.v2.ArticlePlan;
-import org.dromara.heron.content.article.v2.ArticleV2Compiler;
 import org.dromara.heron.content.article.v2.ArticleV2AuditService;
+import org.dromara.heron.content.article.v2.ArticleV2Compiler;
+import org.dromara.heron.content.profile.AccountProfileService;
 import org.dromara.heron.content.research.ArticleResearchPackage;
 import org.dromara.heron.content.research.ResearchFetchService;
 import org.dromara.heron.content.research.ResearchOutcome;
 import org.dromara.heron.content.research.SourceType;
+import org.dromara.heron.domain.AccountProfileSnapshot;
 import org.dromara.heron.domain.HeronArticleArtifact;
 import org.dromara.heron.domain.HeronArticleProject;
 import org.dromara.heron.domain.HeronArticleVersion;
@@ -37,8 +43,10 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
@@ -46,13 +54,18 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 
 /**
- * 图文 V3 三节点执行器：research.fetch → content.generate → bundle.assemble。
+ * 图文 V3 阶段执行器。
  *
- * <p>节点只通过直接上游的 output_snapshot 传递身份和产物引用，不传大对象；正文、文档、
- * 证据和冻结包都在 {@link ArticleArtifactService} 中按 SHA 内容寻址。这样进程在任一节点
- * 退出后都能从任务输出恢复，不会重新生成第二个 Project/Version。
+ * <p>过渡图 {@code article-v3/1} 保留 {@code research.fetch → content.generate → bundle.assemble}；
+ * 新图 {@code article-v3/2} 拆成六个真实阶段：
+ * {@code research.fetch → editorial.plan → draft.compose → visual.acquire → quality.audit → bundle.freeze}。
+ *
+ * <p>节点只通过直接上游的 output_snapshot 传递身份和产物引用，不传大对象；正文、计划、初稿、
+ * 视觉候选、文档、证据和冻结包都在 {@link ArticleArtifactService} 中按 SHA 内容寻址。这样进程在
+ * 任一节点退出后都能从任务输出恢复，不会重新生成第二个 Project/Version。
  */
 @Slf4j
 @Service
@@ -62,7 +75,18 @@ public class ArticleV3StageService {
     public static final String NODE_RESEARCH = "research.fetch";
     public static final String NODE_GENERATE = "content.generate";
     public static final String NODE_ASSEMBLE = "bundle.assemble";
+    public static final String NODE_PLAN = "editorial.plan";
+    public static final String NODE_DRAFT = "draft.compose";
+    public static final String NODE_VISUAL = "visual.acquire";
+    public static final String NODE_AUDIT = "quality.audit";
+    public static final String NODE_FREEZE = "bundle.freeze";
+
     private static final JsonMapper JSON = JsonMapper.builder().build();
+    /**
+     * 阶段缓存语义版本：阶段代码行为变化但提示词未变时必须手动 bump，
+     * 否则旧缓存会掩盖新逻辑。图版本变化已经包含在 configHash 中。
+     */
+    private static final String STAGE_CACHE_SCHEMA = "article-v3-stage-cache/1";
 
     private final ResearchFetchService researchFetch;
     private final ArticleAutoContent content;
@@ -79,17 +103,30 @@ public class ArticleV3StageService {
     private final HeronArticleProjectMapper projectMapper;
     private final HeronProductionTaskMapper productions;
     private final PlatformTransactionManager transactionManager;
+    private final AccountProfileService accountProfiles;
+    private final ArticleStageCacheService stageCache;
+    private final ArticleV3Properties v3Policy;
+    private final ArticleQualityProperties qualityPolicy;
+    private final ArticleV2Properties v2Policy;
 
     public ProductionResultVo executeStage(ProductionRunVo run, String nodeKey, String inputJson) {
         JsonNode input = unwrap(readObject(inputJson, "阶段输入不是 JSON 对象"));
         return switch (nodeKey) {
             case NODE_RESEARCH -> research(run, input);
             case NODE_GENERATE -> generate(run, input);
-            // 组装是同一 Bean 内部调用，@Transactional 不会经过代理；这里显式开事务。
-            case NODE_ASSEMBLE -> Objects.requireNonNull(
-                new TransactionTemplate(transactionManager).execute(status -> assemble(run, input)));
+            case NODE_ASSEMBLE -> inTransaction(() -> assemble(run, input));
+            case NODE_PLAN -> plan(run, input);
+            case NODE_DRAFT -> draft(run, input);
+            case NODE_VISUAL -> visual(run, input);
+            case NODE_AUDIT -> audit(run, input);
+            case NODE_FREEZE -> inTransaction(() -> freeze(run, input));
             default -> throw new HeronBusinessException(400, "article_v3_stage_unknown", "未知图文阶段：" + nodeKey);
         };
+    }
+
+    private ProductionResultVo inTransaction(StageCall call) {
+        // 组装/冻结是同一 Bean 内部调用，@Transactional 不会经过代理；这里显式开事务。
+        return Objects.requireNonNull(new TransactionTemplate(transactionManager).execute(status -> call.run()));
     }
 
     /**
@@ -111,14 +148,15 @@ public class ArticleV3StageService {
             if (!pkg.newsBodyReadable()) {
                 throw new HeronBusinessException(409, "article_v3_source_empty", "正文取证为空");
             }
-            if (!"https".equals(java.net.URI.create(pkg.ref().url()).getScheme())) {
+            if (!"https".equals(URI.create(pkg.ref().url()).getScheme())) {
                 throw new HeronBusinessException(409, "article_v3_source_url", "正文取证闸：来源没有 HTTPS 正文地址");
             }
         }
 
         String payload = pkg.bodyHtml() != null ? pkg.bodyHtml() : JSON.writeValueAsString(pkg);
         String artifactKind = SourceType.isNews(pkg.sourceType()) ? "RAW_SOURCE" : "RESEARCH_PACKAGE";
-        HeronArticleArtifact raw = artifacts.storeText(projectId, null, run.taskId(), null, artifactKind,
+        HeronArticleArtifact raw = artifacts.storeText(projectId, null, run.taskId(), null, "RAW_SOURCE".equals(artifactKind)
+                ? "RAW_SOURCE" : "RESEARCH_PACKAGE",
             payload, JSON.createObjectNode().put("sourceType", pkg.sourceType())
                 .put("sourceSha256", pkg.contentHash()).toString(), actor);
 
@@ -128,6 +166,7 @@ public class ArticleV3StageService {
         out.put("sourceUrl", pkg.ref().url());
         out.put("sourceSha256", pkg.contentHash());
         out.put("sourceArtifactId", raw.getId());
+        out.put("fetchedAt", pkg.fetchedAt() == null ? "" : pkg.fetchedAt().toString());
         out.put("selector", text(input, "selector"));
         out.put("sourceId", input.path("sourceId").asLong(0));
         out.put("accountId", text(input, "accountId"));
@@ -139,10 +178,258 @@ public class ArticleV3StageService {
         return result(out);
     }
 
-    /** 生成：模型、质量闸与 V2 编译只跑一次，输出产物引用而不是把全文塞进任务快照。 */
+    /**
+     * 策划：只做选题判断和编辑简报，不写稿、不搜图。
+     *
+     * <p>账号画像在这里按版本冻结；后续阶段只按版本回读，画像改版不会回改本次 Run。
+     */
+    private ProductionResultVo plan(ProductionRunVo run, JsonNode input) {
+        long projectId = run.bizId();
+        long actor = input.path("ownerId").asLong(0);
+        requireNews(input);
+        String title = input.path("title").asString("");
+        String selector = input.path("selector").asString("");
+        String account = input.path("accountId").asString("");
+        long sourceArtifactId = input.path("sourceArtifactId").asLong(0);
+
+        AccountProfileSnapshot profile = profile(account, null);
+        String inputHash = hash(String.join("|", "editorial.plan", title, selector,
+            input.path("sourceSha256").asString(""), value(profile == null ? "" : profile.version()),
+            value(profile == null ? "" : profile.contentHash()), account));
+        String configHash = configHash(NODE_PLAN, ArticleAutoContent.planPromptVersion(),
+            ArticleAutoContent.MODEL, value(profile == null ? "" : profile.version()),
+            value(profile == null ? "" : profile.contentHash()), v2Window());
+        Optional<ArticleStageCacheService.Hit> cached = stageCache.find(projectId, NODE_PLAN, inputHash, configHash);
+        if (cached.isPresent()) {
+            return result(cached.get().outputJson());
+        }
+
+        NewsArticleBody body = body(input, sourceArtifactId);
+        ArticleAutoContent.PlanStage stage = content.planStage(title, body, selector, account, profile);
+        String payload = stage.plan().toString();
+        ObjectNode metadata = JSON.createObjectNode()
+            .put("schema", ArticlePlan.SCHEMA)
+            .put("promptVersion", ArticleAutoContent.planPromptVersion())
+            .put("model", ArticleAutoContent.MODEL);
+        if (profile != null) {
+            metadata.put("accountProfileVersion", profile.version()).put("accountProfileHash", profile.contentHash());
+        }
+        HeronArticleArtifact artifact = artifacts.storeText(projectId, null, run.taskId(), null, "PLAN",
+            payload, metadata.toString(), actor);
+
+        ObjectNode out = base(input);
+        out.put("planArtifactId", artifact.getId());
+        out.put("planSha256", sha(payload));
+        out.put("planPromptVersion", ArticleAutoContent.planPromptVersion());
+        out.put("accountProfileVersion", profile == null ? "" : value(profile.version()));
+        out.put("accountProfileHash", profile == null ? "" : value(profile.contentHash()));
+        String json = out.toString();
+        stageCache.put(projectId, NODE_PLAN, inputHash, configHash, artifact.getId(), json, actor);
+        log.info("图文 V3 策划完成 projectId={} taskId={} planArtifactId={} profile={}",
+            projectId, run.taskId(), artifact.getId(), profile == null ? "none" : profile.version());
+        return result(json);
+    }
+
+    /** 初稿：按冻结计划写结构化正文，执行结构闸和定向修复；不做事实审核和选图。 */
+    private ProductionResultVo draft(ProductionRunVo run, JsonNode input) {
+        long projectId = run.bizId();
+        long actor = input.path("ownerId").asLong(0);
+        requireNews(input);
+        long planArtifactId = input.path("planArtifactId").asLong(0);
+        long sourceArtifactId = input.path("sourceArtifactId").asLong(0);
+        String account = input.path("accountId").asString("");
+
+        String inputHash = hash(String.join("|", "draft.compose", value(input.path("planSha256").asString("")),
+            value(input.path("sourceSha256").asString("")), account));
+        String configHash = configHash(NODE_DRAFT, ArticleAutoContent.draftPromptVersion(),
+            ArticleAutoContent.MODEL, v2Window(), input.path("accountProfileHash").asString(""));
+        Optional<ArticleStageCacheService.Hit> cached = stageCache.find(projectId, NODE_DRAFT, inputHash, configHash);
+        if (cached.isPresent()) {
+            return result(cached.get().outputJson());
+        }
+
+        JsonNode plan = readArtifactJson(planArtifactId, "策划");
+        AccountProfileSnapshot profile = profile(account, input.path("accountProfileVersion").asString(""));
+        NewsArticleBody body = body(input, sourceArtifactId);
+        String source = content.source(body, input.path("selector").asString(""));
+        ArticleAutoContent.PlanStage planned = new ArticleAutoContent.PlanStage(plan, profile, account,
+            source, content.sourceForModel(source));
+
+        JsonNode draft = content.draftStage(input.path("title").asString(""), body, planned);
+        String payload = draft.toString();
+        HeronArticleArtifact artifact = artifacts.storeText(projectId, null, run.taskId(), null, "DRAFT",
+            payload, JSON.createObjectNode().put("promptVersion", ArticleAutoContent.draftPromptVersion())
+                .put("model", ArticleAutoContent.MODEL).toString(), actor);
+
+        ObjectNode out = base(input);
+        out.put("draftArtifactId", artifact.getId());
+        out.put("draftSha256", sha(payload));
+        out.put("planArtifactId", planArtifactId);
+        out.put("planSha256", value(input.path("planSha256").asString("")));
+        out.put("draftPromptVersion", ArticleAutoContent.draftPromptVersion());
+        out.put("accountProfileVersion", profile == null ? "" : value(profile.version()));
+        out.put("accountProfileHash", profile == null ? "" : value(profile.contentHash()));
+        String json = out.toString();
+        stageCache.put(projectId, NODE_DRAFT, inputHash, configHash, artifact.getId(), json, actor);
+        log.info("图文 V3 初稿完成 projectId={} taskId={} draftArtifactId={}",
+            projectId, run.taskId(), artifact.getId());
+        return result(json);
+    }
+
+    /** 视觉候选：按初稿 image_query 搜图并冻结候选清单；最终选图仍由审核阶段完成。 */
+    private ProductionResultVo visual(ProductionRunVo run, JsonNode input) {
+        long projectId = run.bizId();
+        long actor = input.path("ownerId").asLong(0);
+        long draftArtifactId = input.path("draftArtifactId").asLong(0);
+        String provider = input.path("provider").asString("");
+        String inputHash = hash(String.join("|", "visual.acquire", value(input.path("draftSha256").asString("")), provider));
+        String configHash = configHash(NODE_VISUAL, "visual-v1", provider);
+        Optional<ArticleStageCacheService.Hit> cached = stageCache.find(projectId, NODE_VISUAL, inputHash, configHash);
+        if (cached.isPresent()) {
+            return result(cached.get().outputJson());
+        }
+
+        JsonNode draft = readArtifactJson(draftArtifactId, "初稿");
+        Map<Integer, List<ArticleImageSources.Candidate>> offers = content.visualStage(draft, provider);
+        String payload = offersJson(offers);
+        HeronArticleArtifact artifact = artifacts.storeText(projectId, null, run.taskId(), null, "VISUAL",
+            payload, JSON.createObjectNode().put("provider", provider).put("offerCount", offers.size()).toString(), actor);
+
+        ObjectNode out = base(input);
+        out.put("visualArtifactId", artifact.getId());
+        out.put("visualSha256", sha(payload));
+        out.put("offerCount", offers.size());
+        out.put("draftArtifactId", draftArtifactId);
+        out.put("draftSha256", value(input.path("draftSha256").asString("")));
+        String json = out.toString();
+        stageCache.put(projectId, NODE_VISUAL, inputHash, configHash, artifact.getId(), json, actor);
+        log.info("图文 V3 视觉候选完成 projectId={} taskId={} visualArtifactId={} offers={}",
+            projectId, run.taskId(), artifact.getId(), offers.size());
+        return result(json);
+    }
+
+    /**
+     * 质量审核：独立事实审核 + 编辑质量评分 + V2 编译 + 全量 Claim 语义复核。
+     *
+     * <p>同一初稿复用 visual.acquire 的候选；定向修复改动 image_query 时才重新搜图。
+     */
+    private ProductionResultVo audit(ProductionRunVo run, JsonNode input) {
+        long projectId = run.bizId();
+        long actor = input.path("ownerId").asLong(0);
+        requireNews(input);
+        long planArtifactId = input.path("planArtifactId").asLong(0);
+        long draftArtifactId = input.path("draftArtifactId").asLong(0);
+        long visualArtifactId = input.path("visualArtifactId").asLong(0);
+        long sourceArtifactId = input.path("sourceArtifactId").asLong(0);
+        String account = input.path("accountId").asString("");
+        String draftSha = value(input.path("draftSha256").asString(""));
+
+        String inputHash = hash(String.join("|", "quality.audit", value(input.path("planSha256").asString("")),
+            draftSha, value(input.path("visualSha256").asString("")), account,
+            value(qualityPolicy.getReviewerModel()), value(qualityPolicy.getSemanticPromptVersion())));
+        String configHash = configHash(NODE_AUDIT, ArticleAutoContent.auditPromptVersion(),
+            ArticleAutoContent.MODEL, value(qualityPolicy.getReviewerModel()),
+            value(qualityPolicy.getSemanticPromptVersion()), String.valueOf(qualityPolicy.getSemanticBatchSize()),
+            String.valueOf(qualityPolicy.getMaxSemanticClaims()), v2Window(),
+            input.path("accountProfileHash").asString(""));
+        Optional<ArticleStageCacheService.Hit> cached = stageCache.find(projectId, NODE_AUDIT, inputHash, configHash);
+        if (cached.isPresent()) {
+            return result(cached.get().outputJson());
+        }
+
+        JsonNode plan = readArtifactJson(planArtifactId, "策划");
+        JsonNode draft = readArtifactJson(draftArtifactId, "初稿");
+        Map<Integer, List<ArticleImageSources.Candidate>> offers = readOffers(
+            readArtifactJson(visualArtifactId, "视觉候选"));
+        AccountProfileSnapshot profile = profile(account, input.path("accountProfileVersion").asString(""));
+        NewsArticleBody body = body(input, sourceArtifactId);
+        String source = content.source(body, input.path("selector").asString(""));
+        ArticleAutoContent.PlanStage planned = new ArticleAutoContent.PlanStage(plan, profile, account,
+            source, content.sourceForModel(source));
+        ArticleAutoContent.VisualPlanner planner = (candidate, provider) ->
+            draftSha.equals(sha(candidate.toString())) ? offers : content.visualStage(candidate, provider);
+
+        ArticleAutoContent.Result audited = content.auditStage(input.path("title").asString(""), body,
+            planned, draft, planner, input.path("provider").asString(""));
+        if (audited.v2() == null) {
+            throw new HeronBusinessException(409, "article_v3_compile_missing", "生成结果缺少 V2 编译账本");
+        }
+        ArticleQualityReviewService.Result semantic = qualityReview.review(run, audited.v2().document(),
+            audited.v2().ledger(), audited.v2().snapshot());
+
+        String documentJson = audited.article().toString();
+        String qualityJson = audited.qualityReport().toString();
+        String snapshotJson = audited.v2().snapshotJson().toString();
+        String auditJson = audited.v2().auditJson().toString();
+        String semanticJson = semantic.json().toString();
+        HeronArticleArtifact documentArtifact = artifacts.storeText(projectId, null, run.taskId(), null, "DOCUMENT",
+            documentJson, "{\"schema\":\"" + ArticleDocument.SCHEMA + "\"}", actor);
+        HeronArticleArtifact qualityArtifact = artifacts.storeText(projectId, null, run.taskId(), null, "QUALITY",
+            qualityJson, "{\"schema\":\"heron-article-quality/1\"}", actor);
+        HeronArticleArtifact snapshotArtifact = artifacts.storeText(projectId, null, run.taskId(), null, "EVIDENCE_SNAPSHOT",
+            snapshotJson, "{\"segmenterVersion\":\"article-v3\"}", actor);
+        HeronArticleArtifact auditArtifact = artifacts.storeText(projectId, null, run.taskId(), null, "REVIEW",
+            auditJson, "{\"schema\":\"article-v2-audit\"}", actor);
+        HeronArticleArtifact semanticArtifact = artifacts.storeText(projectId, null, run.taskId(), null, "SEMANTIC",
+            semanticJson, "{\"schema\":\"" + ArticleQualityReviewService.SCHEMA + "\"}", actor);
+
+        ObjectNode out = base(input);
+        out.put("planArtifactId", planArtifactId);
+        out.put("planSha256", input.path("planSha256").asString(""));
+        out.put("draftArtifactId", draftArtifactId);
+        out.put("draftSha256", draftSha);
+        out.put("visualArtifactId", visualArtifactId);
+        out.put("visualSha256", input.path("visualSha256").asString(""));
+        out.put("documentArtifactId", documentArtifact.getId());
+        out.put("qualityArtifactId", qualityArtifact.getId());
+        out.put("snapshotArtifactId", snapshotArtifact.getId());
+        out.put("auditArtifactId", auditArtifact.getId());
+        out.put("semanticArtifactId", semanticArtifact.getId());
+        out.put("documentSha256", sha(documentJson));
+        out.put("contentSha256", sha(documentJson));
+        out.put("qualitySha256", sha(qualityJson));
+        out.put("semanticSha256", sha(semanticJson));
+        out.put("semanticStatus", semantic.json().path("status").asString("UNAVAILABLE"));
+        out.put("semanticAvailable", semantic.available());
+        out.put("semanticComplete", semantic.complete());
+        out.put("semanticReviewedClaims", semantic.reviewedClaims());
+        out.put("semanticExpectedClaims", semantic.expectedClaims());
+        out.put("semanticBatchCount", semantic.batchCount());
+        out.put("semanticFailedBatches", semantic.failedBatches());
+        out.put("semanticFactPass", semantic.factPass());
+        out.put("semanticEditorialPass", semantic.editorialPass());
+        out.put("semanticContradicted", semantic.contradicted());
+        out.put("semanticInsufficient", semantic.insufficient());
+        out.put("gatePass", audited.v2().pass());
+        out.put("authorIdentity", audited.authorIdentity());
+        out.put("reviewQuote", audited.reviewQuote());
+        out.put("accountProfileVersion", profile == null ? "" : value(profile.version()));
+        out.put("accountProfileHash", profile == null ? "" : value(profile.contentHash()));
+        ObjectNode picks = out.putObject("picks");
+        audited.picks().forEach((slot, pick) -> picks.putObject(slot)
+            .put("provider", pick.provider()).put("id", pick.id()));
+        String json = out.toString();
+        stageCache.put(projectId, NODE_AUDIT, inputHash, configHash, documentArtifact.getId(), json, actor);
+        log.info("图文 V3 审核完成 projectId={} taskId={} gatePass={} semantic={}/{} complete={} batches={} failed={}",
+            projectId, run.taskId(), audited.v2().pass(), semantic.reviewedClaims(),
+            semantic.expectedClaims(), semantic.complete(), semantic.batchCount(), semantic.failedBatches());
+        return result(json);
+    }
+
+    /** 冻结：生成新版本身份，写证据/审稿/视觉账本并构建 ZIP；重复执行按同一版本恢复。 */
+    private ProductionResultVo freeze(ProductionRunVo run, JsonNode input) {
+        long versionId = IdUtil.getSnowflakeNextId();
+        long workId = IdUtil.getSnowflakeNextId();
+        ObjectNode frozen = ((ObjectNode) input).deepCopy();
+        frozen.put("versionId", versionId).put("workId", workId);
+        log.info("图文 V3 冻结开始 projectId={} taskId={} versionId={} workId={}",
+            run.bizId(), run.taskId(), versionId, workId);
+        return persist(run, frozen, versionId, workId);
+    }
+
+    /** 生成：过渡图 v1 的一次性生成阶段；新图不再使用。 */
     private ProductionResultVo generate(ProductionRunVo run, JsonNode input) {
         long projectId = run.bizId();
-        // 非新闻研究包在专属写作证据闸落地前直接退稿，不把快照/知识条目套进新闻正文提示词。
         String sourceType = SourceType.normalize(input.path("sourceType").asString(SourceType.NEWS));
         if (!SourceType.isNews(sourceType)) {
             throw new HeronBusinessException(409, "article_v3_source_unsupported:" + sourceType,
@@ -151,9 +438,7 @@ public class ArticleV3StageService {
         long sourceArtifactId = input.path("sourceArtifactId").asLong(0);
         if (sourceArtifactId <= 0) throw new HeronBusinessException(409, "article_v3_research_missing", "缺少取证产物");
         long actor = input.path("ownerId").asLong(0);
-        String html = new String(artifacts.read(sourceArtifactId), StandardCharsets.UTF_8);
-        NewsArticleBody body = new NewsArticleBody(input.path("sourceUrl").asString(), LocalDateTime.now(ZoneOffset.UTC),
-            html, input.path("sourceSha256").asString());
+        NewsArticleBody body = body(input, sourceArtifactId);
         ArticleAutoContent.Result draft = content.generate(input.path("title").asString(), body,
             input.path("selector").asString(), input.path("provider").asString(), text(input, "accountId"));
         if (draft.v2() == null) {
@@ -185,7 +470,11 @@ public class ArticleV3StageService {
             .put("planArtifactId", planArtifact.getId()).put("qualityArtifactId", qualityArtifact.getId())
             .put("snapshotArtifactId", snapshotArtifact.getId()).put("auditArtifactId", auditArtifact.getId())
             .put("semanticArtifactId", semanticArtifact.getId())
-            .put("semanticAvailable", semantic.available())
+            .put("semanticStatus", semantic.json().path("status").asString("UNAVAILABLE"))
+            .put("semanticAvailable", semantic.available()).put("semanticComplete", semantic.complete())
+            .put("semanticReviewedClaims", semantic.reviewedClaims())
+            .put("semanticExpectedClaims", semantic.expectedClaims())
+            .put("semanticBatchCount", semantic.batchCount()).put("semanticFailedBatches", semantic.failedBatches())
             .put("semanticFactPass", semantic.factPass())
             .put("semanticEditorialPass", semantic.editorialPass())
             .put("contentSha256", DigestUtil.sha256Hex(snapshot.getBytes(StandardCharsets.UTF_8)))
@@ -199,17 +488,22 @@ public class ArticleV3StageService {
         return result(out);
     }
 
-    /**
-     * 组装：创建唯一 Version，写证据/视觉/审稿账本，构建冻结包。
-     *
-     * <p>versionId 来自上游输出；重复执行组装会按同一 ID 复用已有版本，不会生成第二份。
-     */
-    protected ProductionResultVo assemble(ProductionRunVo run, JsonNode input) {
-        long projectId = run.bizId();
+    /** 组装：过渡图 v1 的冻结阶段；新图由 bundle.freeze 走同一持久化实现。 */
+    private ProductionResultVo assemble(ProductionRunVo run, JsonNode input) {
         long versionId = input.path("versionId").asLong(0);
         long workId = input.path("workId").asLong(0);
-        long actor = input.path("ownerId").asLong(0);
         if (versionId <= 0 || workId <= 0) throw new HeronBusinessException(409, "article_v3_assemble_ref", "缺少版本引用");
+        return persist(run, input, versionId, workId);
+    }
+
+    /**
+     * 版本冻结的唯一持久化实现：创建（或复用）Work/Version，写证据、审计、视觉、审稿和 ZIP。
+     *
+     * <p>versionId 由调用方提供；重复执行冻结阶段会按同一 ID 复用已有版本，不会生成第二份。
+     */
+    private ProductionResultVo persist(ProductionRunVo run, JsonNode input, long versionId, long workId) {
+        long projectId = run.bizId();
+        long actor = input.path("ownerId").asLong(0);
         HeronArticleProject project = projectMapper.selectById(projectId);
         if (project == null) throw new HeronBusinessException(404, "article_project_not_found", "图文项目不存在");
 
@@ -225,6 +519,7 @@ public class ArticleV3StageService {
         ArticleDocument document = ArticleDocument.fromLegacy(article);
         ArticleV2Compiler.Compiled compiled = ArticleV2Compiler.Compiled.restore(document, snapshotJson,
             auditJson.path("claims"), auditJson);
+        String contentSha = sha(article.toString());
 
         HeronArticleWork work = works.selectById(workId);
         if (work == null) {
@@ -253,7 +548,7 @@ public class ArticleV3StageService {
             version.setWorkId(workId);
             version.setVersionNo(nextVersionNo(projectId));
             version.setContentSnapshot(article.toString());
-            version.setContentSha256(input.path("contentSha256").asString());
+            version.setContentSha256(contentSha);
             version.setAuthorIdentity(authorIdentity);
             version.setReviewStatus("pending");
             version.setProjectId(projectId);
@@ -272,29 +567,42 @@ public class ArticleV3StageService {
         } else if (!authorIdentity.equals(version.getAuthorIdentity())) {
             throw new HeronBusinessException(409, "article_v3_author_changed", "冻结版本作者身份不一致");
         }
+        if (!Objects.equals(contentSha, version.getContentSha256())) {
+            throw new HeronBusinessException(409, "article_v3_version_conflict",
+                "冻结版本正文与当前审核产物不一致：" + versionId);
+        }
 
         evidence.record(projectId, versionId, actor, compiled);
         // 版本、证据、审计与质量决策必须同事务：没有 audit 行的版本只能停在 NEEDS_REVIEW。
         audits.record(workId, versionId, actor, compiled);
         visuals.plan(projectId, versionId, document, planSnapshot, compiled.ledger(), actor);
         boolean semanticAvailable = semantic.path("available").asBoolean(false);
-        boolean factPass = compiled.pass() && semanticAvailable
+        boolean semanticComplete = semantic.path("complete").asBoolean(false);
+        boolean factPass = compiled.pass() && semanticAvailable && semanticComplete
             && semantic.path("contradicted").asInt(1) == 0 && semantic.path("insufficient").asInt(1) == 0;
-        boolean editorialPass = compiled.pass() && semanticAvailable
+        boolean editorialPass = compiled.pass() && semanticAvailable && semanticComplete
             && semantic.path("editorialPass").asBoolean(false);
         ObjectNode factIssues = JSON.createObjectNode().put("gate", compiled.gate().summary())
-            .put("semanticAvailable", semanticAvailable);
+            .put("semanticAvailable", semanticAvailable)
+            .put("semanticComplete", semanticComplete)
+            .put("semanticStatus", semantic.path("status").asString("UNAVAILABLE"));
+        factIssues.set("semanticCoverage", semantic.path("coverage"));
         factIssues.set("semantic", semantic);
+        String factDecision = !semanticAvailable ? "UNCALIBRATED"
+            : !semanticComplete ? "UNCALIBRATED"
+            : factPass ? "PASS" : "REJECT";
         reviews.submitModelReview(versionId, "FACT",
             semanticAvailable ? semantic.path("model").asString("") : null,
-            factPass ? "PASS" : semanticAvailable ? "REJECT" : "UNCALIBRATED",
-            factIssues, version.getContentSha256(), actor);
+            factDecision, factIssues, version.getContentSha256(), actor);
         ObjectNode editorialIssues = JSON.createObjectNode().put("quality", quality.path("summary").asString(""));
         editorialIssues.set("semanticEditorialIssues", semantic.path("editorialIssues"));
+        editorialIssues.put("semanticComplete", semanticComplete);
+        editorialIssues.put("semanticStatus", semantic.path("status").asString("UNAVAILABLE"));
+        String editorialDecision = !semanticAvailable || !semanticComplete ? "UNCALIBRATED"
+            : editorialPass ? "PASS" : "CHANGES_REQUESTED";
         reviews.submitModelReview(versionId, "EDITORIAL",
             semanticAvailable ? semantic.path("model").asString("") : null,
-            editorialPass ? "PASS" : semanticAvailable ? "CHANGES_REQUESTED" : "UNCALIBRATED",
-            editorialIssues, version.getContentSha256(), actor);
+            editorialDecision, editorialIssues, version.getContentSha256(), actor);
         ArticleReviewService.QualityDecision decision = reviews.decision(versionId);
 
         byte[] archive = bundles.build(article, picks(input, projectId, versionId), quality);
@@ -312,9 +620,13 @@ public class ArticleV3StageService {
         out.put("versionId", versionId).put("bundleArtifactId", bundle.getId())
             .put("bundleSha256", DigestUtil.sha256Hex(archive))
             .put("finalStatus", decision.finalStatus()).put("publishAllowed", decision.publishAllowed())
-            .put("allReviewersIndependent", decision.allReviewersIndependent());
-        log.info("图文 V3 组装完成 projectId={} taskId={} versionId={} bundleArtifactId={}",
-            projectId, run.taskId(), versionId, bundle.getId());
+            .put("allReviewersIndependent", decision.allReviewersIndependent())
+            .put("semanticStatus", semantic.path("status").asString("UNAVAILABLE"))
+            .put("semanticComplete", semanticComplete)
+            .put("semanticReviewedClaims", semantic.path("reviewedClaims").asInt(0))
+            .put("semanticExpectedClaims", semantic.path("expectedClaims").asInt(0));
+        log.info("图文 V3 冻结完成 projectId={} taskId={} versionId={} bundleArtifactId={} finalStatus={}",
+            projectId, run.taskId(), versionId, bundle.getId(), decision.finalStatus());
         return result(out);
     }
 
@@ -339,6 +651,47 @@ public class ArticleV3StageService {
         return picks;
     }
 
+    private NewsArticleBody body(JsonNode input, long sourceArtifactId) {
+        if (sourceArtifactId <= 0) {
+            throw new HeronBusinessException(409, "article_v3_research_missing", "缺少取证产物");
+        }
+        String html = new String(artifacts.read(sourceArtifactId), StandardCharsets.UTF_8);
+        LocalDateTime fetchedAt = LocalDateTime.now(ZoneOffset.UTC);
+        String frozen = input.path("fetchedAt").asString("");
+        if (!frozen.isBlank()) {
+            try {
+                fetchedAt = LocalDateTime.parse(frozen);
+            } catch (RuntimeException ignored) {
+                // 历史 Run 没有可解析的取证时间时按当前时间继续，正文 SHA 仍是唯一事实边界。
+            }
+        }
+        return new NewsArticleBody(input.path("sourceUrl").asString(), fetchedAt, html,
+            input.path("sourceSha256").asString());
+    }
+
+    private AccountProfileSnapshot profile(String account, String version) {
+        if (account == null || account.isBlank()) return null;
+        if (version != null && version.isBlank()) {
+            // 策划阶段没有冻结画像时，后续阶段也不能临时读取 ACTIVE 版本。
+            return null;
+        }
+        AccountProfileSnapshot snapshot = version == null
+            ? accountProfiles.resolveActive(account) : accountProfiles.resolve(account, version);
+        if (snapshot == null && version != null) {
+            throw new HeronBusinessException(409, "article_v3_profile_missing",
+                "冻结账号画像不存在，不能按当前画像重写：" + account + "@" + version);
+        }
+        return snapshot;
+    }
+
+    private void requireNews(JsonNode input) {
+        String sourceType = SourceType.normalize(input.path("sourceType").asString(SourceType.NEWS));
+        if (!SourceType.isNews(sourceType)) {
+            throw new HeronBusinessException(409, "article_v3_source_unsupported:" + sourceType,
+                "该来源类型的正文写作证据闸尚未落地: " + sourceType);
+        }
+    }
+
     private JsonNode readArtifactJson(long artifactId, String label) {
         if (artifactId <= 0) throw new HeronBusinessException(409, "article_v3_artifact_missing", "缺少" + label + "产物");
         try {
@@ -348,8 +701,86 @@ public class ArticleV3StageService {
         }
     }
 
+    private static String offersJson(Map<Integer, List<ArticleImageSources.Candidate>> offers) {
+        ObjectNode root = JSON.createObjectNode();
+        ObjectNode rows = root.putObject("offers");
+        offers.forEach((paragraph, candidates) -> {
+            ArrayNode array = rows.putArray(Integer.toString(paragraph));
+            for (ArticleImageSources.Candidate candidate : candidates) {
+                array.addObject().put("provider", candidate.provider()).put("id", candidate.id())
+                    .put("title", candidate.title()).put("creator", candidate.creator())
+                    .put("license", candidate.license())
+                    .put("sourcePage", candidate.sourcePage() == null ? "" : candidate.sourcePage().toString());
+            }
+        });
+        return root.toString();
+    }
+
+    private static Map<Integer, List<ArticleImageSources.Candidate>> readOffers(JsonNode node) {
+        Map<Integer, List<ArticleImageSources.Candidate>> offers = new LinkedHashMap<>();
+        JsonNode rows = node.path("offers");
+        if (!rows.isObject()) return offers;
+        rows.properties().forEach(entry -> {
+            List<ArticleImageSources.Candidate> candidates = new java.util.ArrayList<>();
+            for (JsonNode item : entry.getValue()) {
+                candidates.add(new ArticleImageSources.Candidate(item.path("provider").asString(""),
+                    item.path("id").asString(""), item.path("title").asString(""),
+                    item.path("creator").asString(""), item.path("license").asString(""),
+                    uri(item.path("sourcePage").asString(""))));
+            }
+            int paragraph;
+            try {
+                paragraph = Integer.parseInt(entry.getKey());
+            } catch (NumberFormatException e) {
+                return;
+            }
+            offers.put(paragraph, List.copyOf(candidates));
+        });
+        return offers;
+    }
+
+    private static URI uri(String value) {
+        try {
+            return value == null || value.isBlank() ? null : URI.create(value);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    private String configHash(String stage, String... parts) {
+        StringBuilder builder = new StringBuilder(STAGE_CACHE_SCHEMA).append('|').append(stage)
+            .append("|graph=").append(v3Policy == null ? "" : v3Policy.getGraphVersion());
+        for (String part : parts) {
+            builder.append('|').append(value(part));
+        }
+        return sha(builder.toString());
+    }
+
+    private String v2Window() {
+        if (v2Policy == null) return "default";
+        return v2Policy.getMinBodyChars() + "-" + v2Policy.getMaxBodyChars() + ":"
+            + v2Policy.getMinTitleChars() + "-" + v2Policy.getMaxTitleChars() + ":"
+            + v2Policy.getMinSourceChars();
+    }
+
+    private static ObjectNode base(JsonNode input) {
+        ObjectNode out = JSON.createObjectNode();
+        for (String field : List.of("title", "sourceType", "sourceUrl", "sourceSha256", "sourceArtifactId",
+            "fetchedAt", "selector", "sourceId", "accountId", "ownerId", "provider")) {
+            JsonNode value = input.path(field);
+            if (value.isNumber()) out.set(field, value);
+            else out.put(field, value.asString(""));
+        }
+        if (input.has("researchRef")) out.set("researchRef", input.path("researchRef"));
+        return out;
+    }
+
     private static ProductionResultVo result(ObjectNode out) {
         String json = out.toString();
+        return new ProductionResultVo(List.of(), json, json);
+    }
+
+    private static ProductionResultVo result(String json) {
         return new ProductionResultVo(List.of(), json, json);
     }
 
@@ -395,7 +826,24 @@ public class ArticleV3StageService {
         return Objects.toString(input.path(field).asString(""), "").strip();
     }
 
+    private static String value(String value) {
+        return value == null ? "" : value;
+    }
+
+    private static String sha(String value) {
+        return DigestUtil.sha256Hex(value.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static String hash(String value) {
+        return sha(value);
+    }
+
     private static String blankToNull(String value) {
         return value == null || value.isBlank() ? null : value.strip();
+    }
+
+    @FunctionalInterface
+    private interface StageCall {
+        ProductionResultVo run();
     }
 }

@@ -19,4 +19,26 @@ class TopicConsumerPropertiesTest {
         assertThat(properties.articleTopicEnabled("other-account")).isFalse();
         assertThat(properties.vibeTopicEnabled("demo-account")).isFalse();
     }
+
+    @Test
+    void shadowModeUsesItsOwnAllowlistAndNeverCountsAsTopic() {
+        var properties = new TopicConsumerProperties();
+        properties.setArticleConsumerMode("SHADOW");
+        properties.setArticleAccountAllowlist(Set.of("demo-account"));
+        properties.setArticleShadowAccountAllowlist(Set.of("demo-account"));
+
+        assertThat(properties.articleShadowEnabled("demo-account")).isTrue();
+        assertThat(properties.articleShadowEnabled("other-account")).isFalse();
+        assertThat(properties.articleTopicEnabled("demo-account")).isFalse();
+    }
+
+    @Test
+    void shadowAllowlistDoesNotLeakIntoVibe() {
+        var properties = new TopicConsumerProperties();
+        properties.setVibeConsumerMode("SHADOW");
+        properties.setVibeShadowAccountAllowlist(Set.of("demo-account"));
+
+        assertThat(properties.vibeShadowEnabled("demo-account")).isTrue();
+        assertThat(properties.articleShadowEnabled("demo-account")).isFalse();
+    }
 }

@@ -25,7 +25,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 import jakarta.annotation.PostConstruct;
 import java.net.URI;
@@ -117,6 +119,7 @@ public class ArticleAutoRunner {
             reconcile(unsettled);
             return;
         }
+        refreshShadowReports(account);
         releaseStalePreparation(account);
         var run = new HeronArticleAutoRun();
         run.setId(IdUtil.getSnowflakeNextId());
@@ -134,6 +137,10 @@ public class ArticleAutoRunner {
             if (topicConsumer != null && topicConsumer.enabled(account)) {
                 dispatchTopic(run);
                 return;
+            }
+            if (topicConsumer != null && topicConsumer.shadowEnabled(account)) {
+                // SHADOW 只并行观察：即使 V3 Run 失败也不阻断 LEGACY 正式产出。
+                dispatchShadow(run);
             }
             Hit hit = choose(slot);
             if (hit == null) {
@@ -184,6 +191,106 @@ public class ArticleAutoRunner {
         run.setEvidenceUrl(dispatch.url());
         log.info("图文自动槽位已转 Topic 共享 Run runId={} executionRunId={} projectId={}",
             run.getId(), dispatch.runId(), dispatch.projectId());
+    }
+
+    /** SHADOW：并行启动一条 V3 Run 观察差异，但不改变本槽位的 LEGACY 产出与发布路径。 */
+    private void dispatchShadow(HeronArticleAutoRun run) {
+        try {
+            var dispatch = topicConsumer.dispatchShadow(run.getAccount(), policy.getOwnerId(),
+                policy.getImageProvider(), policy.getSources());
+            if (dispatch == null) {
+                log.info("SHADOW 没有可启动的 Topic 决策 account={}", run.getAccount());
+                return;
+            }
+            var patch = new HeronArticleAutoRun();
+            patch.setShadowExecutionRunId(dispatch.runId());
+            patch.setUpdateBy(policy.getOwnerId());
+            move(run, patch);
+            run.setShadowExecutionRunId(dispatch.runId());
+            log.info("图文 SHADOW 已并行启动 runId={} shadowRunId={} projectId={}",
+                run.getId(), dispatch.runId(), dispatch.projectId());
+        } catch (RuntimeException e) {
+            // SHADOW 是旁路观测，任何失败都不能影响正式 LEGACY 生产。
+            log.warn("图文 SHADOW 启动失败，继续 LEGACY runId={} reason={}", run.getId(), e.toString());
+        }
+    }
+
+    /**
+     * 延迟对比：正式槽位已冻结、影子 Run 已成功时生成观测报告。
+     *
+     * <p>不比较“谁更适合发布”，只暴露标题、正文长度和审核状态的差异；对比结果不参与任何门禁。
+     */
+    private void refreshShadowReports(String account) {
+        if (topicConsumer == null) return;
+        var pending = runs.selectList(QueryBuilder.lambda(HeronArticleAutoRun.class)
+            .eq(HeronArticleAutoRun::getAccount, account)
+            .isNotNull(HeronArticleAutoRun::getShadowExecutionRunId)
+            .isNull(HeronArticleAutoRun::getShadowReportJson)
+            .isNotNull(HeronArticleAutoRun::getVersionId)
+            .orderByDesc(HeronArticleAutoRun::getId).last("LIMIT 5").build());
+        for (HeronArticleAutoRun run : pending) {
+            try {
+                compareShadow(run);
+            } catch (RuntimeException e) {
+                log.warn("SHADOW 对比失败 runId={} reason={}", run.getId(), e.toString());
+            }
+        }
+    }
+
+    private void compareShadow(HeronArticleAutoRun run) {
+        var shadow = topicConsumer.state(run.getShadowExecutionRunId());
+        if (!"succeeded".equals(shadow.status()) || shadow.content() == null || shadow.versionId() == null) {
+            return;
+        }
+        var legacy = versions.selectById(run.getVersionId());
+        if (legacy == null) return;
+        JsonNode legacyArticle = JSON.readTree(legacy.getContentSnapshot());
+        JsonNode shadowArticle = JSON.readTree(shadow.content());
+        String legacyTitle = legacyArticle.path("title").asString("");
+        String shadowTitle = shadowArticle.path("title").asString("");
+        ObjectNode report = JSON.createObjectNode();
+        report.put("legacyVersionId", legacy.getId()).put("shadowVersionId", shadow.versionId());
+        report.put("legacyTitle", legacyTitle).put("shadowTitle", shadowTitle);
+        report.put("titleSimilarity", similarity(legacyTitle, shadowTitle));
+        report.put("legacyBodyChars", bodyChars(legacyArticle)).put("shadowBodyChars", bodyChars(shadowArticle));
+        report.put("legacyReviewStatus", legacy.getReviewStatus());
+        report.put("shadowContentSha256", shadow.contentSha256());
+        report.put("generatedAt", now().toString());
+        var patch = new HeronArticleAutoRun();
+        patch.setShadowReportJson(report.toString());
+        patch.setUpdateBy(policy.getOwnerId());
+        move(run, patch);
+        log.info("SHADOW 对比完成 runId={} legacyVersion={} shadowVersion={} titleSimilarity={}",
+            run.getId(), legacy.getId(), shadow.versionId(), report.path("titleSimilarity").asDouble());
+    }
+
+    private static int bodyChars(JsonNode article) {
+        int total = 0;
+        for (JsonNode paragraph : article.path("paragraphs")) {
+            total += paragraph.path("text").asString("").length();
+        }
+        return total;
+    }
+
+    /** 标题字符二元组 Jaccard；只用于观测相似度，不用于任何发布判断。 */
+    private static double similarity(String left, String right) {
+        var a = bigrams(left);
+        var b = bigrams(right);
+        if (a.isEmpty() && b.isEmpty()) return 1.0;
+        if (a.isEmpty() || b.isEmpty()) return 0.0;
+        var intersection = new java.util.HashSet<>(a);
+        intersection.retainAll(b);
+        var union = new java.util.HashSet<>(a);
+        union.addAll(b);
+        return union.isEmpty() ? 0.0 : (double) intersection.size() / union.size();
+    }
+
+    private static java.util.Set<String> bigrams(String value) {
+        var grams = new java.util.HashSet<String>();
+        if (value == null) return grams;
+        String text = value.replaceAll("\\s+", "");
+        for (int i = 0; i + 1 < text.length(); i++) grams.add(text.substring(i, i + 2));
+        return grams;
     }
 
     /** 沙箱、灰度计数和真实发布只认冻结包与版本指针，Topic/旧池两条入口共用。 */

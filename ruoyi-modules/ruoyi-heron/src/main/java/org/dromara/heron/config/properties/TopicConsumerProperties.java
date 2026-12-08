@@ -23,12 +23,33 @@ public class TopicConsumerProperties {
     private Set<String> articleAccountAllowlist = Set.of();
     private Set<String> vibeAccountAllowlist = Set.of();
 
+    /**
+     * SHADOW 专属账号白名单；与 TOPIC allowlist 分开，避免“观察”被误当成“切流”。
+     * SHADOW 只并行启动一条 V3 Run 做对照，正式产出仍走 LEGACY。
+     */
+    private Set<String> articleShadowAccountAllowlist = Set.of();
+    private Set<String> vibeShadowAccountAllowlist = Set.of();
+
     public boolean articleTopicEnabled(String account) {
         return topicEnabled(articleConsumerMode, articleAccountAllowlist, account);
     }
 
     public boolean vibeTopicEnabled(String account) {
         return topicEnabled(vibeConsumerMode, vibeAccountAllowlist, account);
+    }
+
+    public boolean articleShadowEnabled(String account) {
+        return shadowEnabled(articleConsumerMode, articleShadowAccountAllowlist, account);
+    }
+
+    public boolean vibeShadowEnabled(String account) {
+        return shadowEnabled(vibeConsumerMode, vibeShadowAccountAllowlist, account);
+    }
+
+    private static boolean shadowEnabled(String mode, Set<String> allowlist, String account) {
+        return "SHADOW".equalsIgnoreCase(mode == null ? "" : mode.trim())
+            && account != null && !account.isBlank()
+            && allowlist != null && allowlist.contains(account.toLowerCase(Locale.ROOT));
     }
 
     private static boolean topicEnabled(String mode, Set<String> allowlist, String account) {

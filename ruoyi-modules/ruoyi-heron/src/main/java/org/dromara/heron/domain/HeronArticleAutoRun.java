@@ -28,6 +28,10 @@ public class HeronArticleAutoRun extends BaseEntity {
     private Long executionRunId;
     /** Topic 决策认领；旧自动线该字段为空。 */
     private Long topicReservationId;
+    /** SHADOW 模式并行的 V3 执行 Run；正式产出仍走 LEGACY。 */
+    private Long shadowExecutionRunId;
+    /** LEGACY 与 SHADOW 的对比报告；只做观测，不参与发布准入。 */
+    private String shadowReportJson;
     private String contentSha256;
     private String bundleSha256;
     /** 服务端生成的不可变 ZIP；不在查询视图返回。 */

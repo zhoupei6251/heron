@@ -132,25 +132,69 @@ class ArticleAutoContent {
 
     /** 自动槽位带上账号，按 ACTIVE 文风规则约束表达；没有配置时行为与旧链路一致。 */
     Result generate(String title, NewsArticleBody evidence, String bodySelector, String provider, String account) {
-        if (!MODEL.equals(llm.modelName())) throw denied("article_auto_model", "自动图文须使用批准的写作模型");
-        String source = source(evidence, bodySelector);
-        String modelSource = sourceForModel(source);
-        // 一次 Run 只解析一次画像；策划、初稿、修复都消费同一个冻结快照，画像改版不回改本次产出。
-        AccountProfileSnapshot frozenProfile = resolveFrozenProfile(account);
-        String planSystem = frozenProfile != null ? profileAware(PLAN_SYSTEM, frozenProfile) : PLAN_SYSTEM;
-        String draftSystem = frozenProfile != null ? profileAware(DRAFT_SYSTEM, frozenProfile) : voiceAware(DRAFT_SYSTEM, account);
-        String repairSystem = frozenProfile != null ? profileAware(REPAIR_SYSTEM, frozenProfile) : voiceAware(REPAIR_SYSTEM, account);
+        PlanStage planned = planStage(title, evidence, bodySelector, account);
+        JsonNode draft = draftStage(title, evidence, planned);
+        // 旧入口仍是一条命令跑完；V3 DAG 会分别调用 planStage/draftStage/visualStage/auditStage。
+        return auditStage(title, evidence, planned, draft, this::visualStage, provider);
+    }
 
+    /**
+     * 策划阶段：冻结账号画像，产出编辑简报。
+     *
+     * <p>它不再负责写稿和搜图，V3 的 {@code editorial.plan} 节点直接消费本方法。
+     */
+    PlanStage planStage(String title, NewsArticleBody evidence, String selector, String account) {
+        return planStage(title, evidence, selector, account, resolveFrozenProfile(account));
+    }
+
+    /** 使用调用方已冻结的画像执行策划，避免同一 Run 内重复解析出不同版本。 */
+    PlanStage planStage(String title, NewsArticleBody evidence, String selector, String account,
+                        AccountProfileSnapshot frozenProfile) {
+        if (!MODEL.equals(llm.modelName())) throw denied("article_auto_model", "自动图文须使用批准的写作模型");
+        String source = source(evidence, selector);
+        String modelSource = sourceForModel(source);
+        String planSystem = frozenProfile != null ? profileAware(PLAN_SYSTEM, frozenProfile) : PLAN_SYSTEM;
         JsonNode plan = call(planSystem, JSON.writeValueAsString(planInput(title, modelSource, frozenProfile)));
         dump("plan", plan);
         plan = ensurePlan(plan, source);
         freezeProfileIntoPlan(plan, frozenProfile);
+        return new PlanStage(plan, frozenProfile, account, source, modelSource);
+    }
 
+    /**
+     * 初稿阶段：只写正文和配图意图，不搜图、不做事实审核。
+     *
+     * <p>结构闸仍在写稿后立即执行；修复提示词只修结构，避免把图片可用性问题混进写稿阶段。
+     */
+    JsonNode draftStage(String title, NewsArticleBody evidence, PlanStage planned) {
+        String draftSystem = planned.profile() != null
+            ? profileAware(DRAFT_SYSTEM, planned.profile()) : voiceAware(DRAFT_SYSTEM, planned.account());
         JsonNode draft = call(draftSystem, JSON.writeValueAsString(Map.of(
-            "topic", title, "brief", plan, "body", modelSource)));
+            "topic", title, "brief", planned.plan(), "body", planned.modelSource())));
         dump("draft", draft);
-        draft = ensureDraftShape(draft, modelSource, plan, repairRounds, repairSystem);
+        String repairSystem = planned.profile() != null
+            ? profileAware(REPAIR_SYSTEM, planned.profile()) : voiceAware(REPAIR_SYSTEM, planned.account());
+        return ensureDraftShape(draft, planned.modelSource(), planned.plan(), repairRounds, repairSystem);
+    }
 
+    /** 视觉候选：按初稿的 image_query 搜图，返回按段落分组的候选；不做最终选图。 */
+    Map<Integer, List<ArticleImageSources.Candidate>> visualStage(JsonNode draft, String provider) {
+        return buildOffers(draft, provider);
+    }
+
+    /**
+     * 质量审核：事实/编辑审核、质量闸、V2 编译与定向修复。
+     *
+     * <p>{@code visualPlanner} 由调用方提供：同一初稿复用已冻结候选，修复改动 image_query 时才重新搜图，
+     * 避免审核阶段无条件重复图库调用。
+     */
+    Result auditStage(String title, NewsArticleBody evidence, PlanStage planned, JsonNode draft,
+                      VisualPlanner visualPlanner, String provider) {
+        JsonNode plan = planned.plan();
+        String source = planned.source();
+        String modelSource = planned.modelSource();
+        String repairSystem = planned.profile() != null
+            ? profileAware(REPAIR_SYSTEM, planned.profile()) : voiceAware(REPAIR_SYSTEM, planned.account());
         Map<Integer, List<ArticleImageSources.Candidate>> offers = Map.of();
         DraftResult result = null;
         JsonNode review = null;
@@ -162,7 +206,7 @@ class ArticleAutoContent {
             List<String> issues = new ArrayList<>();
             // 搜图放在修复循环内：检索词在图库没有候选时退回让写稿模型换词，而不是整篇报废。
             try {
-                offers = buildOffers(draft, provider);
+                offers = visualPlanner.acquire(draft, provider);
             } catch (HeronBusinessException e) {
                 if (!e.getCode().startsWith("article_auto_")) throw e;
                 failureCode = e.getCode();
@@ -239,9 +283,9 @@ class ArticleAutoContent {
             throw denied("article_auto_quality", "爆款质量闸：" + reason);
         }
         ObjectNode qualityReport = qualityReport(result.article(), plan, review, report, evidence, title, compiled);
-        if (frozenProfile != null) {
-            qualityReport.put("account_profile_version", frozenProfile.version());
-            qualityReport.put("account_profile_hash", frozenProfile.contentHash());
+        if (planned.profile() != null) {
+            qualityReport.put("account_profile_version", planned.profile().version());
+            qualityReport.put("account_profile_hash", planned.profile().contentHash());
         }
         return new Result(result.article(), result.picks(), result.reviewQuote(), qualityReport, compiled);
     }
@@ -285,7 +329,7 @@ class ArticleAutoContent {
         return ArticleQualityGate.normalize(value).replaceAll("\\s+([。！？；，、：])", "$1");
     }
 
-    private String source(NewsArticleBody evidence, String bodySelector) {
+    String source(NewsArticleBody evidence, String bodySelector) {
         String source;
         try {
             source = Jsoup.parse(evidence.html()).select(bodySelector).text().strip();
@@ -309,7 +353,7 @@ class ArticleAutoContent {
     }
 
     /** 模型上下文窗口策略；只影响提示词，不影响 Claim 和审计用的完整正文。 */
-    private String sourceForModel(String source) {
+    String sourceForModel(String source) {
         int max = v2Policy == null ? 14000 : Math.max(4000, v2Policy.getMaxModelSourceChars());
         return source.length() <= max ? source : source.substring(0, max);
     }
@@ -619,6 +663,7 @@ class ArticleAutoContent {
         int coverParagraph = review.path("cover_paragraph").asInt(0);
         var picks = new LinkedHashMap<String, ArticleBundleService.Selection>();
         var captions = new LinkedHashMap<Integer, String>();
+        var rights = new LinkedHashMap<Integer, String>();
         var used = new HashSet<String>();
         var usedHashes = new ArrayList<Long>();
         for (var chosen : review.path("images")) {
@@ -629,21 +674,26 @@ class ArticleAutoContent {
             if (slot == null || option < 1 || option > slot.size() || caption.isEmpty() || caption.length() > 100) {
                 throw denied("article_auto_image_review", "配图闸：第 " + paragraph + " 段选图或图注不合规");
             }
-            picks.put(Integer.toString(paragraph), usablePick(slot, option, used, usedHashes, paragraph));
+            Pick pick = usablePick(slot, option, used, usedHashes, paragraph);
+            picks.put(Integer.toString(paragraph), pick.selection());
             captions.put(paragraph, caption);
+            rights.put(paragraph, pick.rightsStatus());
         }
         if (picks.size() < MIN_IMAGE_PARAGRAPHS || picks.size() > MAX_IMAGE_PARAGRAPHS
             || !picks.containsKey(Integer.toString(coverParagraph))) {
             throw denied("article_auto_image_review", "配图闸：封面段或图片数量不符合契约");
         }
         var article = JSON.createObjectNode().put("title", cleanText(draft.path("title").asString("")))
-            .put("cover_asset_id", Integer.toString(coverParagraph));
+            .put("cover_asset_id", Integer.toString(coverParagraph))
+            .put("cover_rights_status", rights.getOrDefault(coverParagraph, "UNKNOWN"));
         var output = article.putArray("paragraphs");
         for (int i = 0; i < paragraphs.size(); i++) {
             int paragraph = i + 1;
             var node = output.addObject().put("text", cleanText(paragraphs.get(i).path("text").asString("")));
             if (captions.containsKey(paragraph)) {
-                node.putObject("image").put("asset_id", Integer.toString(paragraph)).put("caption", captions.get(paragraph));
+                node.putObject("image").put("asset_id", Integer.toString(paragraph))
+                    .put("caption", captions.get(paragraph))
+                    .put("rights_status", rights.getOrDefault(paragraph, "UNKNOWN"));
             }
         }
         List<String> violations = ToutiaoArticleContract.violations(article);
@@ -657,14 +707,15 @@ class ArticleAutoContent {
      * 模型按视觉选的图可能下载回来是坏文件，或与已选图只差一个裁切；同段顺延到下一张可读且不近似的候选，
      * 避免到组包阶段才被去重闸拒绝、整条自动线白跑。
      */
-    private ArticleBundleService.Selection usablePick(List<ArticleImageSources.Candidate> slot, int option,
-                                                      Set<String> used, List<Long> usedHashes, int paragraph) {
+    private Pick usablePick(List<ArticleImageSources.Candidate> slot, int option,
+                            Set<String> used, List<Long> usedHashes, int paragraph) {
         for (int i = option - 1; i < slot.size(); i++) {
             var candidate = slot.get(i);
             String key = candidate.provider() + ":" + candidate.id();
             if (used.contains(key)) continue;
             try {
                 var image = images.load(candidate.provider(), candidate.id());
+                String rights = image == null ? "UNKNOWN" : rightsStatus(image.license());
                 if (image != null) {
                     long hash = MediaAssetStorage.inspectImage(image.bytes()).differenceHash();
                     if (usedHashes.stream().anyMatch(seen -> Long.bitCount(seen ^ hash) <= 6)) {
@@ -675,13 +726,25 @@ class ArticleAutoContent {
                     usedHashes.add(hash);
                 }
                 used.add(key);
-                return new ArticleBundleService.Selection(candidate.provider(), candidate.id());
+                return new Pick(new ArticleBundleService.Selection(candidate.provider(), candidate.id()), rights);
             } catch (HeronBusinessException e) {
                 log.warn("图文候选图不可用 paragraph={} provider={} id={} reason={}", paragraph,
                     candidate.provider(), candidate.id(), e.getMessage());
             }
         }
         throw denied("article_auto_image_missing", "配图闸：第 " + paragraph + " 段候选图均无法读取或与已选图重复");
+    }
+
+    /** 把图源许可收敛为发布链认识的授权状态；未知一律 UNKNOWN，由发布准入拒绝。 */
+    private static String rightsStatus(String license) {
+        String value = license == null ? "" : license.strip().toUpperCase(java.util.Locale.ROOT);
+        return switch (value) {
+            case "CC0", "PUBLIC_DOMAIN", "PUBLIC DOMAIN" -> "PUBLIC_DOMAIN";
+            case "CC_BY", "CC_BY_SA", "CC-BY", "CC-BY-SA", "PEXELS", "LICENSED" -> "LICENSED";
+            case "OWNED" -> "OWNED";
+            case "AUTHORIZED" -> "AUTHORIZED";
+            default -> "UNKNOWN";
+        };
     }
 
     private static List<String> reviewIssues(JsonNode review) {
@@ -816,6 +879,38 @@ class ArticleAutoContent {
             throw new IllegalStateException("提示词资源不可读 " + path, e);
         }
     }
+
+    /** 提示词指纹进入阶段缓存键；提示词文件变化时自动失效，不依赖人工改版本号。 */
+    static String planPromptVersion() {
+        return fingerprint(PROFILE_SYSTEM + "\n" + PLAN_SYSTEM + "\n" + PLAN_REPAIR_SYSTEM);
+    }
+
+    static String draftPromptVersion() {
+        return fingerprint(PROFILE_SYSTEM + "\n" + DRAFT_SYSTEM + "\n" + REPAIR_SYSTEM);
+    }
+
+    static String auditPromptVersion() {
+        return fingerprint(REVIEW_SYSTEM + "\n" + REPAIR_SYSTEM);
+    }
+
+    private static String fingerprint(String value) {
+        return DigestUtil.sha256Hex(value.getBytes(StandardCharsets.UTF_8)).substring(0, 16);
+    }
+
+    /** 视觉候选提供者：V3 visual.acquire 与首页审核共用，便于复用已冻结候选。 */
+    @FunctionalInterface
+    interface VisualPlanner {
+        Map<Integer, List<ArticleImageSources.Candidate>> acquire(JsonNode draft, String provider);
+    }
+
+    /**
+     * 策划阶段冻结包：计划、账号画像和正文都随阶段输出，后续节点不再重新解析画像或重新选正文。
+     */
+    record PlanStage(JsonNode plan, AccountProfileSnapshot profile, String account,
+                     String source, String modelSource) { }
+
+    /** 一张已核验候选图：Selection 给组包重下载，rightsStatus 给版本冻结和发布准入。 */
+    private record Pick(ArticleBundleService.Selection selection, String rightsStatus) { }
 
     record Result(ObjectNode article, Map<String, ArticleBundleService.Selection> picks, String reviewQuote,
                   ObjectNode qualityReport, ArticleV2Compiler.Compiled v2) {

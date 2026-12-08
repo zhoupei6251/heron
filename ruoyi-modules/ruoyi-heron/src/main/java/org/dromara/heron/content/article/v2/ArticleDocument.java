@@ -99,7 +99,7 @@ public record ArticleDocument(String schemaVersion, String title, List<ArticleBl
                 visualId = "vis_p" + (i + 1);
                 visuals.add(new ArticleVisual(visualId, blockId, ArticleVisual.ROLE_INLINE,
                     ArticleVisual.DECISION_LICENSED_IMAGE, image.path("asset_id").asString(""),
-                    image.path("caption").asString(""), "UNKNOWN", "NONE"));
+                    image.path("caption").asString(""), image.path("rights_status").asString("UNKNOWN"), "NONE"));
             }
             blocks.add(new ArticleBlock(blockId, i == 0 ? "LEAD" : "PARAGRAPH",
                 part.path("text").asString(""), List.of(), visualId));
@@ -107,7 +107,7 @@ public record ArticleDocument(String schemaVersion, String title, List<ArticleBl
         String cover = article.path("cover_asset_id").asString("");
         if (!cover.isBlank()) {
             visuals.add(new ArticleVisual("vis_cover", "cover", ArticleVisual.ROLE_COVER,
-                ArticleVisual.DECISION_LICENSED_IMAGE, cover, "", "UNKNOWN", "NONE"));
+                ArticleVisual.DECISION_LICENSED_IMAGE, cover, "", article.path("cover_rights_status").asString("UNKNOWN"), "NONE"));
         }
         return new ArticleDocument(SCHEMA, title, blocks, visuals, List.of());
     }

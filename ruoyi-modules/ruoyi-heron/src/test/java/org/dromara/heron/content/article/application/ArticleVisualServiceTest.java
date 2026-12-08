@@ -70,6 +70,19 @@ class ArticleVisualServiceTest {
         assertTrue(error.getMessage().contains("p1"));
     }
 
+    @Test
+    void legacyDocumentCarriesAssetRightsIntoVisualFacts() {
+        var article = tools.jackson.databind.json.JsonMapper.builder().build().createObjectNode()
+            .put("title", "标题").put("cover_asset_id", "1").put("cover_rights_status", "LICENSED");
+        article.putArray("paragraphs").addObject().put("text", "正文")
+            .putObject("image").put("asset_id", "1").put("caption", "资料图").put("rights_status", "PUBLIC_DOMAIN");
+
+        var document = ArticleDocument.fromLegacy(article);
+
+        assertEquals("LICENSED", document.cover().rightsStatus());
+        assertEquals("PUBLIC_DOMAIN", document.visuals().getFirst().rightsStatus());
+    }
+
     private ArticleVisualService service(HeronArticleVisualMapper visuals, ArticleArtifactService artifacts,
                                          ArticleVisualProperties policy) {
         return new ArticleVisualService(visuals, artifacts, policy);

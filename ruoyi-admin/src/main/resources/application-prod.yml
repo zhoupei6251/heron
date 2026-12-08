@@ -345,6 +345,9 @@ heron:
       vibe-consumer-mode: LEGACY
       article-account-allowlist: []
       vibe-account-allowlist: []
+      # SHADOW 只并行观察，不改变正式产出；为空表示不启用任何账号的影子对比。
+      article-shadow-account-allowlist: []
+      vibe-shadow-account-allowlist: []
   production:
     article-enabled: false
     # Vibe 视频线总闸：优化完成前保持关闭。
@@ -353,6 +356,10 @@ heron:
     # 定稿产物落 WSL2 本机 MinIO（S3 兼容）；桶名与密钥在 sys_oss_config 的 minio 行里，不进 Git
     oss-config-key: minio
   article:
+    # 图文 V3 执行图：新 Run 默认六阶段；回滚只改 graph-version，不改已创建 Run 的图。
+    v3:
+      graph-version: article-v3/2
+      stage-cache-enabled: true
     # 头条图文 V2 是当前唯一生产契约，不设关闭开关；真实发布仍由 heron.news.auto.live-* 独立控制。
     toutiao:
       v2:

@@ -20,6 +20,8 @@ public class ArticleAutoRunVo implements Serializable {
     private String evidenceSha256;
     private Long workId;
     private Long versionId;
+    private Long shadowExecutionRunId;
+    private String shadowReportJson;
     private String contentSha256;
     private String bundleSha256;
     private String status;
