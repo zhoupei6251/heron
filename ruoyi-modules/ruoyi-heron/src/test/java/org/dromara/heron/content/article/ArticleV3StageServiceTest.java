@@ -179,6 +179,7 @@ class ArticleV3StageServiceTest {
                                                  ArticleQualityProperties quality) {
         return new ArticleV3StageService(
             mock(ResearchFetchService.class),
+            mock(org.dromara.heron.content.source.NewsSourceFetcher.class),
             content,
             mock(ArticleBundleService.class),
             artifacts,

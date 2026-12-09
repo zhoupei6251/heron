@@ -19,13 +19,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class TopicArticleConsumerTest {
 
     @Test
-    void shadowDispatchOnlyStartsDecisionWithLegacySourceUrlAndHash() {
+    void shadowDispatchStartsOnlySameSourceAndKeepsLegacyEditorialTitle() {
         var policy = mock(TopicConsumerProperties.class);
         when(policy.articleShadowEnabled("fixture")).thenReturn(true);
         var decisions = mock(HeronTopicDecisionMapper.class);
@@ -42,25 +43,86 @@ class TopicArticleConsumerTest {
             new TopicSourceRef("NEWS", "a", "publisher", "https://example.com/other", 3L)));
         when(frozen.refs(202L, 222L)).thenReturn(List.of(
             new TopicSourceRef("NEWS", "b", "publisher", "https://example.com/same", 3L)));
-        when(launch.launch(anyLong(), any(), anyLong()))
+        when(launch.launchShadow(anyLong(), any(), anyLong()))
             .thenReturn(new TopicArticleLaunchService.Launch(700L, 800L, 900L, false));
 
-        var consumer = new TopicArticleConsumer(policy, decisions, topics, frozen, launch,
-            mock(HeronProductionTaskMapper.class), mock(HeronArticleVersionMapper.class),
-            mock(HeronArticleArtifactMapper.class), mock(ArticleArtifactService.class));
+        var consumer = consumer(policy, decisions, topics, frozen, launch);
 
-        var dispatch = consumer.dispatchShadow("fixture", 1L, "openverse",
-            Map.of(3L, "article .body"), "https://example.com/same", "a".repeat(64));
+        var dispatch = consumer.dispatchShadow(expectation("https://example.com/same", "article .body",
+            "LEGACY 编辑标题"), 1L, Map.of(3L, "article .body"));
 
         assertThat(dispatch).isNotNull();
         assertThat(dispatch.decisionId()).isEqualTo(22L);
-        assertThat(dispatch.snapshotItemId()).isEqualTo(222L);
+        assertThat(dispatch.matchStatus()).isEqualTo("FULL");
+        assertThat(dispatch.mismatches()).isEmpty();
+        assertThat(dispatch.title()).isEqualTo("LEGACY 编辑标题");
         ArgumentCaptor<TopicArticleLaunchService.Command> command =
             ArgumentCaptor.forClass(TopicArticleLaunchService.Command.class);
-        verify(launch).launch(org.mockito.ArgumentMatchers.eq(22L), command.capture(),
+        verify(launch).launchShadow(org.mockito.ArgumentMatchers.eq(22L), command.capture(),
             org.mockito.ArgumentMatchers.eq(1L));
+        // V3 Run 用 LEGACY 的标题作为编辑输入；项目身份仍是 Topic，两者不在这里混用。
+        assertThat(command.getValue().title()).isEqualTo("LEGACY 编辑标题");
         assertThat(command.getValue().expectedSourceSha256()).isEqualTo("a".repeat(64));
         assertThat(command.getValue().url()).isEqualTo("https://example.com/same");
+    }
+
+    @Test
+    void shadowDispatchSkipsDecisionWithDifferentSelector() {
+        var policy = mock(TopicConsumerProperties.class);
+        when(policy.articleShadowEnabled("fixture")).thenReturn(true);
+        var decisions = mock(HeronTopicDecisionMapper.class);
+        var topics = mock(HeronTopicMapper.class);
+        var frozen = mock(TopicFrozenSourceResolver.class);
+        var launch = mock(TopicArticleLaunchService.class);
+        when(decisions.selectList(any())).thenReturn(List.of(decision(22L, 202L, 222L)));
+        when(topics.selectById(202L)).thenReturn(topic(202L, "同一主题"));
+        when(frozen.refs(202L, 222L)).thenReturn(List.of(
+            new TopicSourceRef("NEWS", "b", "publisher", "https://example.com/same", 3L)));
+
+        var dispatch = consumer(policy, decisions, topics, frozen, launch)
+            .dispatchShadow(expectation("https://example.com/same", "article .other", "标题"),
+                1L, Map.of(3L, "article .body"));
+
+        assertThat(dispatch).isNull();
+        verify(launch, never()).launchShadow(anyLong(), any(), anyLong());
+    }
+
+    @Test
+    void shadowDispatchMarksPartialWhenFormatContractDiffers() {
+        var policy = mock(TopicConsumerProperties.class);
+        when(policy.articleShadowEnabled("fixture")).thenReturn(true);
+        var decisions = mock(HeronTopicDecisionMapper.class);
+        var topics = mock(HeronTopicMapper.class);
+        var frozen = mock(TopicFrozenSourceResolver.class);
+        var launch = mock(TopicArticleLaunchService.class);
+        when(decisions.selectList(any())).thenReturn(List.of(decision(22L, 202L, 222L)));
+        when(topics.selectById(202L)).thenReturn(topic(202L, "同一主题"));
+        when(frozen.refs(202L, 222L)).thenReturn(List.of(
+            new TopicSourceRef("NEWS", "b", "publisher", "https://example.com/same", 3L)));
+        when(launch.launchShadow(anyLong(), any(), anyLong()))
+            .thenReturn(new TopicArticleLaunchService.Launch(700L, 800L, 900L, false));
+        var expectation = new TopicArticleConsumer.ShadowExpectation("fixture", "https://example.com/same",
+            "a".repeat(64), "article .body", "标题", "openverse", "deep-explainer-v1", 3L);
+
+        var dispatch = consumer(policy, decisions, topics, frozen, launch)
+            .dispatchShadow(expectation, 1L, Map.of(3L, "article .body"));
+
+        assertThat(dispatch).isNotNull();
+        assertThat(dispatch.matchStatus()).isEqualTo("PARTIALLY_MATCHED");
+        assertThat(dispatch.mismatches()).containsExactly("formatProfile");
+    }
+
+    private static TopicArticleConsumer consumer(TopicConsumerProperties policy,
+                                                 HeronTopicDecisionMapper decisions, HeronTopicMapper topics,
+                                                 TopicFrozenSourceResolver frozen, TopicArticleLaunchService launch) {
+        return new TopicArticleConsumer(policy, decisions, topics, frozen, launch,
+            mock(HeronProductionTaskMapper.class), mock(HeronArticleVersionMapper.class),
+            mock(HeronArticleArtifactMapper.class), mock(ArticleArtifactService.class));
+    }
+
+    private static TopicArticleConsumer.ShadowExpectation expectation(String url, String selector, String title) {
+        return new TopicArticleConsumer.ShadowExpectation("fixture", url, "a".repeat(64), selector, title,
+            "openverse", TopicArticleConsumer.DEFAULT_FORMAT_PROFILE, 3L);
     }
 
     private static HeronTopicDecision decision(long id, long topicId, long snapshotItemId) {

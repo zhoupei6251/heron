@@ -1,5 +1,6 @@
 package org.dromara.heron.content.topic;
 
+import org.dromara.heron.domain.AccountProfileSnapshot;
 import org.dromara.heron.domain.HeronTopic;
 import org.dromara.heron.domain.HeronTopicSignal;
 import org.dromara.heron.domain.HeronTopicSource;
@@ -24,15 +25,17 @@ import java.util.Set;
  * 确定性选题评分。每个特征都保留原始值、归一化方法和来源；
  * 模型不能补热度数值，也不能覆盖这里的否决条件。
  *
- * <p>v4 起提供按产品线评分入口 {@link #scoreForLine}：先跑“来源能否支持该产品”的硬门，
- * 再算产品适配分；数据/趋势/知识来源没有速度、热度或榜序观测时记为 NOT_APPLICABLE，
- * 从加权中剔除并降低置信度，不以 0 或默认值冒充。
+ * <p>v5 起账号适配度改由真实 {@link AccountProfileSnapshot} 计算：栏目方向、
+ * 历史高表现题材与负例进入适配信号，画像版本与哈希随评分冻结。没有画像时保留
+ * 0.70 的中性值并明确标记 unprofiled，不冒充“已按账号校准”。
  */
 @Component
 public final class TopicFeatureScorer {
-    public static final String VERSION = "topic-score-v4";
-    /** 账号画像版本占位：M4 接入账号画像表后，这里冻结真实画像版本与内容哈希。 */
-    private static final String ACCOUNT_PROFILE_VERSION = "account-fit-v3";
+    public static final String VERSION = "topic-score-v5";
+    /** 账号适配规则的稳定标识；规则变化时递增，并进入快照/决策的说明。 */
+    public static final String ACCOUNT_FIT_METHOD = "account-profile-rules-v1";
+    /** 没有画像时的中性适配值；与 v4 保持一致，避免历史样本不可比。 */
+    public static final double UNPROFILED_ACCOUNT_FIT = 0.70;
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final Set<String> RISK_WORDS = Set.of(
         "医疗", "用药", "诊断", "投资", "股票", "基金", "理财", "未成年", "自杀", "隐私",
@@ -139,8 +142,18 @@ public final class TopicFeatureScorer {
      */
     public LineResult scoreForLine(String line, HeronTopic topic, List<HeronTopicSource> sources,
                                    List<HeronTopicSignal> signals) {
+        return scoreForLine(line, topic, sources, signals, null);
+    }
+
+    /**
+     * 按产品线与账号评分。同一话题在不同账号上应得到不同适配度：
+     * 画像栏目/高表现题材命中加分，负例命中扣分；没有画像时明确记 unprofiled。
+     */
+    public LineResult scoreForLine(String line, HeronTopic topic, List<HeronTopicSource> sources,
+                                   List<HeronTopicSignal> signals, AccountProfileSnapshot profile) {
         String normalizedLine = line == null ? "ARTICLE" : line.strip().toUpperCase(Locale.ROOT);
-        Context ctx = Context.extract(topic, sources, signals);
+        AccountFit accountFit = accountFit(profile, topic);
+        Context ctx = Context.extract(topic, sources, signals, accountFit);
 
         String rejectCode = null;
         boolean gatePassed;
@@ -176,7 +189,18 @@ public final class TopicFeatureScorer {
         explanation.put("line", normalizedLine);
         explanation.put("routeKey", routeKey(normalizedLine, ctx.sourceType()));
         explanation.put("sourceType", ctx.sourceType());
-        explanation.put("accountProfileVersion", ACCOUNT_PROFILE_VERSION);
+        explanation.put("accountProfileVersion", accountFit.profileVersion());
+        explanation.put("accountProfileHash", accountFit.profileHash());
+        explanation.put("accountFitMethod", accountFit.method());
+        ObjectNode fit = explanation.putObject("accountFit");
+        fit.put("score", accountFit.score());
+        fit.put("method", accountFit.method());
+        fit.put("profileVersion", accountFit.profileVersion());
+        fit.put("profileHash", accountFit.profileHash());
+        ArrayNode matched = fit.putArray("matched");
+        accountFit.matched().forEach(matched::add);
+        ArrayNode conflicts = fit.putArray("conflicts");
+        accountFit.conflicts().forEach(conflicts::add);
         explanation.put("finalScore", scored.score());
         explanation.put("gatePassed", gatePassed);
         explanation.put("eligible", eligible);
@@ -212,7 +236,63 @@ public final class TopicFeatureScorer {
             : "看完能判断这件事与自己有什么关系，以及哪些说法目前还没有证据";
         return new LineResult(normalizedLine, scored.score(), gatePassed, rejectCode, eligible,
             features, explanation, decimal(ctx.visual()), ctx.riskFlags(), angle, promise,
-            ctx.sourceType(), ACCOUNT_PROFILE_VERSION);
+            ctx.sourceType(), accountFit.profileVersion());
+    }
+
+    /**
+     * 账号适配度：可解释的规则分，不做“历史爆款=未来爆款”的推断。
+     *
+     * <p>栏目方向命中 +0.18/项（最多 0.30），高表现题材命中 +0.10/项（最多 0.15），
+     * 负例命中 -0.30/项；基础分 0.55。只作为 15% 权重信号使用，不单独决定选题去留。
+     */
+    public static AccountFit accountFit(AccountProfileSnapshot profile, HeronTopic topic) {
+        if (profile == null) {
+            return new AccountFit(UNPROFILED_ACCOUNT_FIT, "unprofiled", "unprofiled", "",
+                List.of(), List.of());
+        }
+        String text = ((topic == null ? "" : nullToEmpty(topic.getTitle())) + " "
+            + (topic == null ? "" : nullToEmpty(topic.getCategory()))).toLowerCase(Locale.ROOT);
+        List<String> matched = new ArrayList<>();
+        List<String> conflicts = new ArrayList<>();
+        double score = 0.55;
+
+        int topicHits = 0;
+        for (String topicTag : profile.topics()) {
+            if (topicTag != null && !topicTag.isBlank() && text.contains(topicTag.toLowerCase(Locale.ROOT))) {
+                topicHits++;
+                matched.add("topic:" + topicTag);
+            }
+        }
+        score += Math.min(0.30, 0.18 * topicHits);
+        // 栏目全不匹配是弱负信号，不是硬拒；题材跨界仍可凭证据与新鲜度过线。
+        if (!profile.topics().isEmpty() && topicHits == 0) score -= 0.10;
+
+        int patternHits = 0;
+        for (String pattern : profile.successfulPatterns()) {
+            if (pattern != null && !pattern.isBlank() && text.contains(pattern.toLowerCase(Locale.ROOT))) {
+                patternHits++;
+                matched.add("pattern:" + pattern);
+            }
+        }
+        score += Math.min(0.15, 0.10 * patternHits);
+
+        for (String negative : profile.negativeExamples()) {
+            if (negative != null && !negative.isBlank() && text.contains(negative.toLowerCase(Locale.ROOT))) {
+                conflicts.add(negative);
+            }
+        }
+        score -= 0.30 * conflicts.size();
+
+        return new AccountFit(clamp(score), ACCOUNT_FIT_METHOD, value(profile.version()),
+            value(profile.contentHash()), List.copyOf(matched), List.copyOf(conflicts));
+    }
+
+    private static String nullToEmpty(String value) {
+        return value == null ? "" : value;
+    }
+
+    private static String value(String value) {
+        return value == null ? "" : value;
     }
 
     /** 产品线 ↔ routeKey 映射；未知来源类型返回 null，由决策层明确拒绝。 */
@@ -247,7 +327,7 @@ public final class TopicFeatureScorer {
                 new DimensionWeight("EVIDENCE_COVERAGE", 0.30, ctx.evidenceCoverage()),
                 new DimensionWeight("SOURCE_BREADTH", 0.15, ctx.breadth()),
                 new DimensionWeight("FRESHNESS", 0.20, ctx.freshness()),
-                new DimensionWeight("ACCOUNT_FIT", 0.15, ctx.accountFit()),
+                new DimensionWeight("ACCOUNT_FIT", 0.15, ctx.accountFit().score()),
                 new DimensionWeight("HEAT_SIGNAL", 0.10, ctx.heat().normalizedOrNull()),
                 new DimensionWeight("GROWTH_SIGNAL", 0.10, ctx.growth().normalizedOrNull()));
 
@@ -284,7 +364,13 @@ public final class TopicFeatureScorer {
             putDimension(features, "DURATION_FIT", durationFit(ctx.evidenceCoverage()),
                 "0.5+0.5*evidence", "evidence");
         } else {
-            putDimension(features, "ACCOUNT_FIT", ctx.accountFit(), "default-v3", "account");
+            ObjectNode account = features.putObject("ACCOUNT_FIT");
+            account.put("status", "APPLICABLE");
+            account.put("normalized", decimal(ctx.accountFit().score()));
+            account.put("method", ctx.accountFit().method());
+            account.put("source", "account_profile.topics|successful_patterns|negative_examples");
+            account.put("profileVersion", ctx.accountFit().profileVersion());
+            account.put("profileHash", ctx.accountFit().profileHash());
         }
         putDimension(features, "SATURATION", ctx.saturation(), "min(1,sources/12)|signal", "topic_source|signal");
         return features;
@@ -376,10 +462,11 @@ public final class TopicFeatureScorer {
 
     private record Context(int sourceCount, int fetched, double breadth, double freshness,
                            double evidenceCoverage, SignalState heat, SignalState growth, SignalState rank,
-                           double visual, double accountFit, double saturation, double signalRisk,
+                           double visual, AccountFit accountFit, double saturation, double signalRisk,
                            List<String> riskFlags, String sourceType, List<NotApplicable> notApplicable) {
 
-        static Context extract(HeronTopic topic, List<HeronTopicSource> sources, List<HeronTopicSignal> signals) {
+        static Context extract(HeronTopic topic, List<HeronTopicSource> sources, List<HeronTopicSignal> signals,
+                              AccountFit accountFit) {
             int sourceCount = sources == null ? 0 : sources.size();
             int fetched = sources == null ? 0 : (int) sources.stream()
                 .filter(s -> "FETCHED".equals(s.getBodyStatus())).count();
@@ -421,7 +508,7 @@ public final class TopicFeatureScorer {
                     BigDecimal.valueOf(clamp(1.0 - bestRank / 50.0)));
             }
             return new Context(sourceCount, fetched, breadth, freshness, evidenceCoverage, heat, growth, rank,
-                visual, 0.70, saturation, signalRisk, risks, sourceType == null ? "UNKNOWN" : sourceType, na);
+                visual, accountFit, saturation, signalRisk, risks, sourceType == null ? "UNKNOWN" : sourceType, na);
         }
 
         private static SignalState signalState(SignalValues observed, String type, List<NotApplicable> na,
@@ -483,6 +570,13 @@ public final class TopicFeatureScorer {
     public record Result(BigDecimal score, String decision, String rejectCode, String angle,
                          String readerPromise, BigDecimal visualPotential, List<String> riskFlags,
                          ObjectNode features, ObjectNode explanation) {
+    }
+
+    /**
+     * 账号适配结果。{@code profileVersion/profileHash} 在评分时冻结，后续画像改版不回改解释。
+     */
+    public record AccountFit(double score, String method, String profileVersion, String profileHash,
+                             List<String> matched, List<String> conflicts) {
     }
 
     /** 单条候选在某一条产品线上的评分结果。 */

@@ -1,0 +1,38 @@
+package org.dromara.heron.content.article;
+
+import org.junit.jupiter.api.Test;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/** 自动格式只做可解释规则：显式指定优先，规则按题材形态落档。 */
+class ArticleFormatSelectorTest {
+
+    @Test
+    void selectsBreakingNewsForUrgentTitle() {
+        assertThat(ArticleFormatSelector.select("突发：某平台宣布下线旧接口", "technology", null))
+            .isEqualTo("breaking-news");
+    }
+
+    @Test
+    void selectsDataStoryForDataAngle() {
+        assertThat(ArticleFormatSelector.select("这组数据说明了什么", "technology", "对比三个季度的增长率"))
+            .isEqualTo("data-story");
+    }
+
+    @Test
+    void selectsPracticalGuideForHowTo() {
+        assertThat(ArticleFormatSelector.select("如何检查家里的充电器", "life", "步骤与避坑清单"))
+            .isEqualTo("practical-guide");
+    }
+
+    @Test
+    void fallsBackToKnowledgeByCategory() {
+        assertThat(ArticleFormatSelector.select("一个冷知识", "knowledge", null)).isEqualTo("knowledge");
+    }
+
+    @Test
+    void fallsBackToStandardWhenNoRuleMatches() {
+        assertThat(ArticleFormatSelector.select("某公司更新了产品页面", "technology", "读者会受什么影响"))
+            .isEqualTo(ArticleFormatProfile.DEFAULT_ID);
+    }
+}

@@ -127,8 +127,45 @@ public class ArticleMetricService {
         return row;
     }
 
-    public List<HeronArticleMetric> list(long publicationId) {
-        return metrics.selectList(QueryBuilder.lambda(HeronArticleMetric.class)
+    /**
+     * 导入平台导出的 CSV：逐行校验归属后按 EXPORT 来源入库，幂等键与手工采集共用。
+     *
+     * <p>单行失败不回滚其他行，但一行都没成功时整体报错，避免“导入成功 0 条”。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public ImportResult importCsv(java.io.InputStream input, long actor, boolean admin) {
+        List<ArticleMetricCsv.Row> rows = ArticleMetricCsv.parse(input);
+        int imported = 0;
+        int skipped = 0;
+        List<String> errors = new ArrayList<>();
+        for (ArticleMetricCsv.Row row : rows) {
+            HeronArticlePublication publication = publications.selectById(row.publicationId());
+            if (publication == null || publication.getProjectId() == null) {
+                errors.add("发布记录不存在：" + row.publicationId());
+                continue;
+            }
+            HeronArticleProject project = projects.selectById(publication.getProjectId());
+            if (project == null || (!admin
+                && (project.getCreateBy() == null || project.getCreateBy() != actor))) {
+                errors.add("无权限导入发布记录：" + row.publicationId());
+                continue;
+            }
+            try {
+                capture(row.publicationId(), row.windowKey(), row.metrics(), "EXPORT", "csv", actor);
+                imported++;
+            } catch (HeronBusinessException e) {
+                skipped++;
+                if (errors.size() < 20) errors.add("发布 " + row.publicationId() + "：" + e.getMessage());
+            }
+        }
+        if (imported == 0) {
+            throw new HeronBusinessException(400, "article_metric_csv",
+                "CSV 没有成功导入任何行：" + String.join("；", errors.stream().limit(5).toList()));
+        }
+        return new ImportResult(imported, skipped, List.copyOf(errors));
+    }
+
+    public List<HeronArticleMetric> list(long publicationId) {        return metrics.selectList(QueryBuilder.lambda(HeronArticleMetric.class)
             .eq(HeronArticleMetric::getPublicationId, publicationId)
             .orderByDesc(HeronArticleMetric::getCapturedAt).build());
     }
@@ -259,6 +296,10 @@ public class ArticleMetricService {
     }
 
     public record StrategyView(String angleHash, int sampleSize, Map<String, Object> metricStats, String confidence) {
+    }
+
+    /** CSV 导入结果：成功、跳过与可读错误；错误最多保留 20 条。 */
+    public record ImportResult(int imported, int skipped, List<String> errors) {
     }
 
     /** 图文身份回溯结果；断链字段为 {@link StrategyDimensions#MISSING}。 */

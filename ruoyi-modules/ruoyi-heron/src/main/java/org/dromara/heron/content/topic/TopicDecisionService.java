@@ -4,11 +4,15 @@ import cn.hutool.core.util.IdUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.dromara.common.mybatis.core.query.QueryBuilder;
+import org.dromara.heron.content.profile.AccountProfileService;
+import org.dromara.heron.domain.AccountProfileSnapshot;
 import org.dromara.heron.domain.HeronBusinessException;
+import org.dromara.heron.domain.HeronTopic;
 import org.dromara.heron.domain.HeronTopicDecision;
 import org.dromara.heron.domain.HeronTopicSnapshot;
 import org.dromara.heron.domain.HeronTopicSnapshotItem;
 import org.dromara.heron.persistence.mapper.HeronTopicDecisionMapper;
+import org.dromara.heron.persistence.mapper.HeronTopicMapper;
 import org.dromara.heron.persistence.mapper.HeronTopicSnapshotItemMapper;
 import org.dromara.heron.persistence.mapper.HeronTopicSnapshotMapper;
 import org.dromara.heron.kernel.observability.RunMetrics;
@@ -17,6 +21,7 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 import java.time.LocalDateTime;
@@ -41,6 +46,11 @@ public class TopicDecisionService {
 
     @Autowired(required = false)
     private RunMetrics metrics;
+    /** 决策时读取主题与账号画像；单测不注入时退回“未画像”的中性适配值。 */
+    @Autowired(required = false)
+    private HeronTopicMapper topics;
+    @Autowired(required = false)
+    private AccountProfileService accountProfiles;
 
     @Transactional(rollbackFor = Exception.class)
     public HeronTopicDecision decide(long snapshotId, long itemId, String line, String accountId,
@@ -62,6 +72,10 @@ public class TopicDecisionService {
         if (resolvedAngle == null || resolvedAngle.isBlank()) {
             throw new HeronBusinessException(400, "topic_decision_angle", "决策必须给出角度");
         }
+        // 账号适配在决策时按该账号的真实画像计算；同一话题在不同账号上可以有不同结论。
+        AccountProfileSnapshot accountProfile = resolveProfile(accountId);
+        HeronTopic accountTopic = topics == null ? null : topics.selectById(item.getTopicId());
+        TopicFeatureScorer.AccountFit accountFit = TopicFeatureScorer.accountFit(accountProfile, accountTopic);
 
         // 自洽校验：产品线硬门、来源类型 ↔ routeKey、账号画像版本都必须与冻结快照一致；
         // 不能只改一行 line 就把被另一条线硬门否决的主题放行。
@@ -109,6 +123,12 @@ public class TopicDecisionService {
         if (existing != null) return existing;
 
         String status = decisionFor(item.getDecision(), normalizedLine, item.getRejectCode());
+        // 适配度极低时只把本账号的决策降为 HOLD，不否决主题本身，也不影响其他账号。
+        if ("ELIGIBLE".equals(status) && accountFit.score() < 0.30) status = "HOLD";
+        if (accountFit.profileHash() != null && !accountFit.profileHash().isBlank()) {
+            accountProfileVersion = accountFit.profileVersion();
+            accountProfileHash = accountFit.profileHash();
+        }
         LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
         HeronTopicDecision decision = new HeronTopicDecision();
         decision.setId(IdUtil.getSnowflakeNextId());
@@ -136,6 +156,15 @@ public class TopicDecisionService {
         reason.put("sourceType", Objects.toString(sourceType, ""));
         reason.put("accountProfileVersion", Objects.toString(accountProfileVersion, ""));
         reason.put("accountId", accountId);
+        reason.put("accountFit", accountFit.score());
+        reason.put("accountFitMethod", accountFit.method());
+        ArrayNode fitMatched = reason.putArray("accountFitMatched");
+        accountFit.matched().forEach(fitMatched::add);
+        ArrayNode fitConflicts = reason.putArray("accountFitConflicts");
+        accountFit.conflicts().forEach(fitConflicts::add);
+        if ("HOLD".equals(status) && "ELIGIBLE".equals(item.getDecision())) {
+            reason.put("accountFitRejectCode", "TOPIC_ACCOUNT_FIT");
+        }
         reason.set("scoreExplanation", parse(item.getScoreExplanation()));
         decision.setReasonJson(reason.toString());
         decision.setCreateBy(actor);
@@ -181,6 +210,18 @@ public class TopicDecisionService {
             throw new HeronBusinessException(409, "topic_decision_account_mismatch", "决策账号与请求账号不一致");
         }
         return decision;
+    }
+
+    private AccountProfileSnapshot resolveProfile(String accountId) {
+        if (accountProfiles == null) return null;
+        try {
+            return accountProfiles.resolveActive(accountId);
+        } catch (RuntimeException e) {
+            // 画像读取失败不阻断选题，但必须留下 unprofiled 的痕迹；不能假装按画像校准过。
+            log.warn("账号画像读取失败，决策按未画像中性值计算 account={} reason={}",
+                accountId, e.getClass().getSimpleName());
+            return null;
+        }
     }
 
     private static String decisionFor(String itemDecision, String line, String rejectCode) {

@@ -17,10 +17,14 @@ import org.dromara.heron.persistence.mapper.HeronProductionTaskMapper;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 
 /**
  * 图文 V3 启动入口：直接创建共享 Run 与三节点任务，不再经过 Video 的 7 段占位链。
@@ -44,14 +48,16 @@ public class ArticleV3RunService {
 
     @Transactional(rollbackFor = Exception.class)
     public Receipt create(long projectId, Command command, long actor) {
-        HeronArticleProject project = projectService.get(projectId, actor, LoginHelper.isSuperAdmin(actor));
+        // 行锁 + 锁后复核：两个请求同时启动同一项目时，后到者会等第一个提交后读到 RUNNING，
+        // 而不是各自读到 DRAFT 后都创建 Run。权限在锁内重新判断，不绕过原有访问控制。
+        HeronArticleProject project = projectService.lockForRun(projectId, actor, LoginHelper.isSuperAdmin(actor));
         if ("RUNNING".equals(project.getStatus())) {
             throw new HeronBusinessException(409, "article_v3_project_busy", "图文项目已有 V3 执行在途");
         }
         Command effective = command == null ? null : new Command(
             command.title() == null || command.title().isBlank() ? project.getTitle() : command.title(),
             command.url(), command.selector(), command.sourceId(), command.accountId(), command.provider(),
-            command.expectedSourceSha256());
+            command.expectedSourceSha256(), command.formatProfile(), command.supplementarySources());
         validate(effective);
         String inputJson = inputJson(projectId, project, effective, actor);
         String hash = DigestUtil.sha256Hex(inputJson);
@@ -96,6 +102,7 @@ public class ArticleV3RunService {
     }
 
     private String inputJson(long projectId, HeronArticleProject project, Command command, long actor) {
+        ArticleFormatProfile format = ArticleFormatProfile.resolve(command.formatProfile());
         ObjectNode node = JSON.createObjectNode();
         node.put("kind", "article");
         node.put("projectId", projectId);
@@ -108,6 +115,18 @@ public class ArticleV3RunService {
         node.put("provider", command.provider());
         node.put("expectedSourceSha256", command.expectedSourceSha256() == null
             ? "" : command.expectedSourceSha256().strip());
+        // 格式在 Run 创建时冻结；后续档案改版不改写已入队的稿子。
+        node.put("formatProfile", format.id());
+        node.put("formatProfileVersion", format.version());
+        node.put("formatProfileHash", format.contentHash());
+        ArrayNode supplements = node.putArray("supplementarySources");
+        for (SourceSpec source : command.supplementarySources()) {
+            supplements.addObject()
+                .put("url", source.url())
+                .put("selector", source.selector())
+                .put("sourceId", source.sourceId() == null ? 0 : source.sourceId())
+                .put("publisher", source.publisher() == null ? "" : source.publisher());
+        }
         node.put("ownerId", project.getCreateBy() == null ? actor : project.getCreateBy());
         node.put("actorId", actor);
         return node.toString();
@@ -130,6 +149,29 @@ public class ArticleV3RunService {
             throw new HeronBusinessException(400, "article_v3_expected_source_sha",
                 "对照来源哈希必须是 64 位小写 SHA-256");
         }
+        // 未知格式在建 Run 前就拒绝，不把 400 留到执行期。
+        ArticleFormatProfile.resolve(command.formatProfile());
+        List<SourceSpec> supplements = command.supplementarySources();
+        if (supplements.size() > 2) {
+            throw new HeronBusinessException(400, "article_v3_supplementary_limit",
+                "补充来源最多 2 个：多来源研究先保证每篇都能被核验，不追求数量");
+        }
+        Set<String> urls = new HashSet<>();
+        urls.add(command.url().strip());
+        for (SourceSpec source : supplements) {
+            if (source == null || source.url() == null || !source.url().strip().matches("https://\\S+")) {
+                throw new HeronBusinessException(400, "article_v3_supplementary_url", "补充来源必须是 HTTPS");
+            }
+            if (source.selector() == null || source.selector().isBlank()
+                || source.selector().strip().length() > MAX_SELECTOR) {
+                throw new HeronBusinessException(400, "article_v3_supplementary_selector",
+                    "补充来源必须提供正文选择器");
+            }
+            if (!urls.add(source.url().strip())) {
+                throw new HeronBusinessException(400, "article_v3_supplementary_duplicate",
+                    "补充来源与主来源或其他补充来源重复：" + source.url());
+            }
+        }
     }
 
     /**
@@ -140,9 +182,32 @@ public class ArticleV3RunService {
      * @param accountId 归属账号；空时用项目账号
      * @param provider  指定模型提供方；可空
      * @param expectedSourceSha256 SHADOW 对照要求同一份正文响应哈希；普通 Run 为空
+     * @param formatProfile 文章格式档案；空时用默认 standard
+     * @param supplementarySources 补充来源（最多 2 个）；空表示单来源
      */
     public record Command(String title, String url, String selector, Long sourceId, String accountId, String provider,
-                          String expectedSourceSha256) {
+                          String expectedSourceSha256, String formatProfile, List<SourceSpec> supplementarySources) {
+        public Command {
+            supplementarySources = supplementarySources == null ? List.of() : List.copyOf(supplementarySources);
+        }
+
+        /** 未指定格式与补充来源的调用方保持原签名。 */
+        public Command(String title, String url, String selector, Long sourceId, String accountId, String provider,
+                       String expectedSourceSha256) {
+            this(title, url, selector, sourceId, accountId, provider, expectedSourceSha256, null, List.of());
+        }
+
+        /** 只指定格式、仍单来源的调用方。 */
+        public Command(String title, String url, String selector, Long sourceId, String accountId, String provider,
+                       String expectedSourceSha256, String formatProfile) {
+            this(title, url, selector, sourceId, accountId, provider, expectedSourceSha256, formatProfile, List.of());
+        }
+    }
+
+    /**
+     * 补充来源：与主来源独立抓取、独立哈希；选择器决定抽到的正文范围。
+     */
+    public record SourceSpec(String url, String selector, Long sourceId, String publisher) {
     }
 
     /**

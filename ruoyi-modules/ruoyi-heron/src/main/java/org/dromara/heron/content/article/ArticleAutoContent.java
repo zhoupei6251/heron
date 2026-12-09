@@ -4,6 +4,7 @@ import cn.hutool.crypto.digest.DigestUtil;
 import lombok.extern.slf4j.Slf4j;
 import org.dromara.common.core.utils.StringUtils;
 import org.dromara.heron.api.contract.NewsArticleBody;
+import org.dromara.heron.content.research.ArticleResearchBrief;
 import org.dromara.heron.content.research.ArticleResearchPackage;
 import org.dromara.heron.content.research.EvidenceItem;
 import org.dromara.heron.content.research.SourceType;
@@ -83,6 +84,8 @@ class ArticleAutoContent {
         + "\n\n---\n\n" + resource("/prompt/toutiao-article/draft-contract.md");
     private static final String REVIEW_SYSTEM = resource("/prompt/toutiao-article/editorial-review.md");
     private static final String REPAIR_SYSTEM = resource("/prompt/toutiao-article/article-repair.md");
+    private static final String RESEARCH_BRIEF_SYSTEM = resource("/prompt/toutiao-article/research-brief.md");
+    static final String RESEARCH_BRIEF_PROMPT_VERSION = "research-brief-v1";
 
     private final OpenAiModelClient llm;
     private final ArticleImageSources images;
@@ -156,15 +159,53 @@ class ArticleAutoContent {
     /** 使用调用方已冻结的画像执行策划，避免同一 Run 内重复解析出不同版本。 */
     PlanStage planStage(String title, NewsArticleBody evidence, String selector, String account,
                         AccountProfileSnapshot frozenProfile) {
+        return planStage(title, evidence, selector, account, frozenProfile, ArticleFormatProfile.standard());
+    }
+
+    /** 使用冻结的账号画像与文章格式执行策划；格式选择在 Run 创建时已经固定。 */
+    PlanStage planStage(String title, NewsArticleBody evidence, String selector, String account,
+                        AccountProfileSnapshot frozenProfile, ArticleFormatProfile format) {
+        return planStage(title, source(evidence, selector), account, frozenProfile, format);
+    }
+
+    /** 直接消费已冻结的研究语料（可能是多来源合并文本），避免重复抽取主来源。 */
+    PlanStage planStage(String title, String source, String account, AccountProfileSnapshot frozenProfile,
+                        ArticleFormatProfile format) {
+        return planStage(title, source, null, account, frozenProfile, format);
+    }
+
+    /** 策划同时消费多来源研究简报：确认事实、冲突与推断只作为编辑依据，不替代原语料。 */
+    PlanStage planStage(String title, String source, String researchBrief, String account,
+                        AccountProfileSnapshot frozenProfile, ArticleFormatProfile format) {
         if (!MODEL.equals(llm.modelName())) throw denied("article_auto_model", "自动图文须使用批准的写作模型");
-        String source = source(evidence, selector);
+        ArticleFormatProfile effectiveFormat = format == null ? ArticleFormatProfile.standard() : format;
         String modelSource = sourceForModel(source);
         String planSystem = frozenProfile != null ? profileAware(PLAN_SYSTEM, frozenProfile) : PLAN_SYSTEM;
-        JsonNode plan = call(planSystem, JSON.writeValueAsString(planInput(title, modelSource, frozenProfile)));
+        planSystem = formatAware(planSystem, effectiveFormat);
+        JsonNode plan = call(planSystem, JSON.writeValueAsString(
+            planInput(title, modelSource, researchBrief, frozenProfile, effectiveFormat)));
         dump("plan", plan);
-        plan = ensurePlan(plan, source);
+        plan = ensurePlan(plan, source, effectiveFormat);
         freezeProfileIntoPlan(plan, frozenProfile);
-        return new PlanStage(plan, frozenProfile, account, source, modelSource);
+        freezeFormatIntoPlan(plan, effectiveFormat);
+        freezeCoverBrief(plan);
+        return new PlanStage(plan, frozenProfile, account, source, modelSource, effectiveFormat);
+    }
+
+    /**
+     * 多来源研究简报：模型只整理冻结语料里的事实与冲突，不补外部知识。
+     *
+     * <p>产物是结构化 JSON；计划阶段把它作为编辑依据。失败时不静默降级，
+     * 否则“多来源研究”会退化成单来源改写而没有任何痕迹。
+     */
+    String researchBriefStage(String corpus, int sourceCount) {
+        if (sourceCount < 1) throw new HeronBusinessException(409, "article_research_brief_empty", "研究简报缺少来源");
+        String modelCorpus = corpus == null ? "" : corpus;
+        int max = 26000;
+        if (modelCorpus.length() > max) modelCorpus = modelCorpus.substring(0, max);
+        JsonNode node = call(RESEARCH_BRIEF_SYSTEM, JSON.writeValueAsString(Map.of(
+            "source_count", sourceCount, "corpus", modelCorpus)));
+        return ArticleResearchBrief.from(node, sourceCount).toJson();
     }
 
     /**
@@ -175,12 +216,15 @@ class ArticleAutoContent {
     JsonNode draftStage(String title, NewsArticleBody evidence, PlanStage planned) {
         String draftSystem = planned.profile() != null
             ? profileAware(DRAFT_SYSTEM, planned.profile()) : voiceAware(DRAFT_SYSTEM, planned.account());
+        draftSystem = formatAware(draftSystem, planned.format());
         JsonNode draft = call(draftSystem, JSON.writeValueAsString(Map.of(
             "topic", title, "brief", planned.plan(), "body", planned.modelSource())));
         dump("draft", draft);
         String repairSystem = planned.profile() != null
             ? profileAware(REPAIR_SYSTEM, planned.profile()) : voiceAware(REPAIR_SYSTEM, planned.account());
-        return ensureDraftShape(draft, planned.modelSource(), planned.plan(), repairRounds, repairSystem);
+        repairSystem = formatAware(repairSystem, planned.format());
+        return ensureDraftShape(draft, planned.modelSource(), planned.plan(), repairRounds, repairSystem,
+            planned.format());
     }
 
     /** 视觉候选：按初稿的 image_query 搜图，返回按段落分组的候选；不做最终选图。 */
@@ -199,8 +243,11 @@ class ArticleAutoContent {
         JsonNode plan = planned.plan();
         String source = planned.source();
         String modelSource = planned.modelSource();
+        ArticleFormatProfile format = planned.format() == null
+            ? ArticleFormatProfile.standard() : planned.format();
         String repairSystem = planned.profile() != null
             ? profileAware(REPAIR_SYSTEM, planned.profile()) : voiceAware(REPAIR_SYSTEM, planned.account());
+        repairSystem = formatAware(repairSystem, format);
         Map<Integer, List<ArticleImageSources.Candidate>> offers = Map.of();
         DraftResult result = null;
         JsonNode review = null;
@@ -232,8 +279,8 @@ class ArticleAutoContent {
                 } else {
                     try {
                         result = materialize(draft, plan, review, source, offers, provider);
-                        report = quality.evaluate(result.article(), plan, source, review, title);
-                        compiled = compiler.compile(evidence.url(), source, result.article(), plan, v2Options());
+                        report = quality.evaluate(result.article(), plan, source, review, title, format.limits());
+                        compiled = compiler.compile(evidence.url(), source, result.article(), plan, v2Options(format));
                         if (report.pass() && compiled.pass()) break;
                         if (!report.pass()) {
                             failureCode = "article_auto_quality";
@@ -265,10 +312,13 @@ class ArticleAutoContent {
             log.info("图文第 {} 轮审核未过，进入定向修复 issues={}", round + 1, issues.size());
             List<String> repairIssues = new ArrayList<>(issues);
             if (issues.stream().anyMatch(item -> item.contains("正文") && item.contains("字"))) {
-                repairIssues.add("正文控制在 1300-2200 字、6-8 段，目标 1400 字以上；每段补一个原文已有的事实、机制、冲突或读者后果，不要用形容词和同义句凑字数。");
+                repairIssues.add("正文控制在 " + format.minBody() + "-" + format.maxBody() + " 字、"
+                    + format.minParagraphs() + "-" + format.maxParagraphs()
+                    + " 段，目标 " + Math.min(format.maxBody(), format.minBody() + 100)
+                    + " 字以上；每段补一个原文已有的事实、机制、冲突或读者后果，不要用形容词和同义句凑字数。");
             }
             draft = call(repairSystem, JSON.writeValueAsString(repairPayload(modelSource, plan, draft, repairIssues, review)));
-            draft = ensureDraftShape(draft, modelSource, plan, 1, repairSystem);
+            draft = ensureDraftShape(draft, modelSource, plan, 1, repairSystem, format);
             dump("draft-review-" + round, draft);
             result = null;
             report = null;
@@ -289,6 +339,9 @@ class ArticleAutoContent {
             throw denied("article_auto_quality", "爆款质量闸：" + reason);
         }
         ObjectNode qualityReport = qualityReport(result.article(), plan, review, report, evidence, title, compiled);
+        qualityReport.put("format_profile_id", format.id());
+        qualityReport.put("format_profile_version", format.version());
+        qualityReport.put("format_profile_hash", format.contentHash());
         if (planned.profile() != null) {
             qualityReport.put("account_profile_version", planned.profile().version());
             qualityReport.put("account_profile_hash", planned.profile().contentHash());
@@ -297,10 +350,10 @@ class ArticleAutoContent {
     }
 
     /** 策划案只修可修的引文/标题问题；题材不被看好时直接退稿，不硬拗。 */
-    private JsonNode ensurePlan(JsonNode plan, String source) {
+    private JsonNode ensurePlan(JsonNode plan, String source, ArticleFormatProfile format) {
         for (int round = 0; ; round++) {
             try {
-                validatePlan(plan, source);
+                validatePlan(plan, source, format);
                 return plan;
             } catch (HeronBusinessException e) {
                 if (!"article_auto_plan".equals(e.getCode()) || round >= 2) throw e;
@@ -312,17 +365,19 @@ class ArticleAutoContent {
         }
     }
 
-    private JsonNode ensureDraftShape(JsonNode draft, String source, JsonNode plan, int maxRounds, String repairSystem) {
+    private JsonNode ensureDraftShape(JsonNode draft, String source, JsonNode plan, int maxRounds, String repairSystem,
+                                      ArticleFormatProfile format) {
+        ArticleFormatProfile effectiveFormat = format == null ? ArticleFormatProfile.standard() : format;
         for (int round = 0; ; round++) {
             try {
-                rejectDraftShape(draft, plan, source);
+                rejectDraftShape(draft, plan, source, effectiveFormat);
                 return draft;
             } catch (HeronBusinessException e) {
                 if (round >= maxRounds) throw e;
                 log.info("图文初稿结构未过，进入定向修复：{}", e.getMessage());
                 draft = call(repairSystem, JSON.writeValueAsString(repairPayload(source, plan, draft, List.of(
                     e.getMessage(),
-                    "必须满足：标题18-30字；正文6-8段、合计1300-2200字（目标 1400-2200，最低 1300）；每段140-320字；首段100-160字；3-4个image_query；"
+                    "必须满足：" + shapeRule(effectiveFormat)
                         + "开头第一句必须是具体事件/数字/反差，第二段必须用事实兑现；每段至少新增一个信息点；"
                         + "title_formula 只能是数字清单|反转结论|对比站队|疑问悬念|情绪共鸣|实用指南|判断分析；hook_type 只能是 fact|contrast|question|scene，不改就沿用原值；"
                         + "至少一段回应 brief.counter；给出一个明确判断；最后一段最后一句必须是 brief.ending_question 原句。"))));
@@ -399,14 +454,27 @@ class ArticleAutoContent {
     }
 
     /** 策划阶段输入携带读者、栏目、平台约束；画像缺项时不写对应键。 */
-    private String planInput(String title, String modelSource, AccountProfileSnapshot profile) {
+    private String planInput(String title, String modelSource, String researchBrief,
+                             AccountProfileSnapshot profile, ArticleFormatProfile format) {
         Map<String, Object> input = new LinkedHashMap<>();
         input.put("topic", title);
         input.put("body", modelSource);
+        if (researchBrief != null && !researchBrief.isBlank()) {
+            input.put("research_brief", researchBrief);
+        }
         if (profile != null) {
             if (StringUtils.isNotBlank(profile.audience())) input.put("audience", profile.audience());
             if (!profile.platforms().isEmpty()) input.put("platforms", List.copyOf(profile.platforms()));
             if (!profile.topics().isEmpty()) input.put("topics", List.copyOf(profile.topics()));
+        }
+        if (format != null && !format.isDefault()) {
+            Map<String, Object> shape = new LinkedHashMap<>();
+            shape.put("id", format.id());
+            shape.put("narrative", format.narrative());
+            shape.put("skeletons", format.skeletons());
+            shape.put("paragraphs", format.minParagraphs() + "-" + format.maxParagraphs());
+            shape.put("body_chars", format.minBody() + "-" + format.maxBody());
+            input.put("format", shape);
         }
         return JSON.writeValueAsString(input);
     }
@@ -442,13 +510,53 @@ class ArticleAutoContent {
         }
     }
 
-    private ArticleV2Gate.Options v2Options() {
-        if (v2Policy == null) return ArticleV2Gate.Options.defaults();
-        return new ArticleV2Gate.Options(v2Policy.getMinBodyChars(), v2Policy.getMaxBodyChars(),
+    /**
+     * 非默认格式才把结构块追加到提示词；默认档案保持原提示词，缓存键和历史行为不变。
+     *
+     * <p>块内明确“优先于上文默认结构”，避免与 draft-contract.md 的示例数字打架。
+     */
+    private String formatAware(String system, ArticleFormatProfile format) {
+        if (format == null || format.isDefault()) return system;
+        return system + "\n\n---\n\n## 本次文章格式（冻结档案 " + format.id()
+            + "；优先于上文默认结构）\n- 叙事：" + format.narrative()
+            + "\n- 允许的结构骨架：" + String.join("、", format.skeletons())
+            + "\n- 段数：" + format.minParagraphs() + "-" + format.maxParagraphs() + " 段"
+            + "\n- 正文：" + format.minBody() + "-" + format.maxBody() + " 字"
+            + "\n- 标题 18-30 字、首段 100-160 字、其余每段 140-320 字、3-4 个 image_query 保持不变。";
+    }
+
+    /** 把冻结格式写进计划节点；后续改档案不回改已冻结计划。 */
+    private void freezeFormatIntoPlan(JsonNode plan, ArticleFormatProfile format) {
+        if (format == null || !(plan instanceof ObjectNode node)) return;
+        node.put("format_profile_id", format.id());
+        node.put("format_profile_version", format.version());
+        node.put("format_profile_hash", format.contentHash());
+    }
+
+    /** 结构修复的硬规则文本；默认档案与历史提示词一致。 */
+    private static String shapeRule(ArticleFormatProfile format) {
+        int target = Math.min(format.maxBody(), format.minBody() + 100);
+        return "标题18-30字；正文" + format.minParagraphs() + "-" + format.maxParagraphs()
+            + "段、合计" + format.minBody() + "-" + format.maxBody() + "字（目标 "
+            + target + " 字以上）；每段140-320字；首段100-160字；3-4个image_query；";
+    }
+
+    private ArticleV2Gate.Options v2Options(ArticleFormatProfile format) {
+        ArticleFormatProfile effective = format == null ? ArticleFormatProfile.standard() : format;
+        if (v2Policy == null) {
+            return new ArticleV2Gate.Options(effective.minBody(), effective.maxBody(), 18, 30, 350);
+        }
+        if (effective.isDefault()) {
+            return new ArticleV2Gate.Options(v2Policy.getMinBodyChars(), v2Policy.getMaxBodyChars(),
+                v2Policy.getMinTitleChars(), v2Policy.getMaxTitleChars(), v2Policy.getMinSourceChars());
+        }
+        // 格式档案决定编辑契约；标题与来源下限仍沿用部署配置。
+        return new ArticleV2Gate.Options(effective.minBody(), effective.maxBody(),
             v2Policy.getMinTitleChars(), v2Policy.getMaxTitleChars(), v2Policy.getMinSourceChars());
     }
 
-    private void validatePlan(JsonNode plan, String source) {
+    private void validatePlan(JsonNode plan, String source, ArticleFormatProfile format) {
+        ArticleFormatProfile effective = format == null ? ArticleFormatProfile.standard() : format;
         if ("reject".equals(plan.path("category").asString(""))) {
             throw denied("article_auto_topic", "选题闸：题材不适合自动图文白名单");
         }
@@ -459,8 +567,10 @@ class ArticleAutoContent {
         if (potential < 7) {
             throw denied("article_auto_topic", "选题闸：爆款潜力不足（" + potential + "/10），不值得占用发布位");
         }
-        if (!SKELETONS.contains(plan.path("skeleton").asString(""))) {
-            throw denied("article_auto_plan", "策划闸：结构骨架不在白名单");
+        String skeleton = plan.path("skeleton").asString("");
+        if (!SKELETONS.contains(skeleton) || !effective.skeletons().contains(skeleton)) {
+            throw denied("article_auto_plan", "策划闸：结构骨架不在格式「" + effective.id() + "」白名单："
+                + skeleton + "；允许 " + String.join("/", effective.skeletons()));
         }
         String hook = ArticleQualityGate.normalize(plan.path("hook_fact").asString(""));
         if (hook.length() < 8 || hook.length() > 80 || !ArticleQualityGate.containsQuote(source, hook)) {
@@ -477,8 +587,10 @@ class ArticleAutoContent {
             throw denied("article_auto_plan", "策划闸：结尾互动问题必须是读者能凭经验回答的具体问句");
         }
         var outline = plan.path("outline");
-        if (!outline.isArray() || outline.size() < 6 || outline.size() > 8) {
-            throw denied("article_auto_plan", "策划闸：结构推进点应为 6-8 条");
+        if (!outline.isArray() || outline.size() < effective.minParagraphs()
+            || outline.size() > effective.maxParagraphs()) {
+            throw denied("article_auto_plan", "策划闸：结构推进点应为 " + effective.minParagraphs()
+                + "-" + effective.maxParagraphs() + " 条（格式 " + effective.id() + "）");
         }
         validateEvidenceCards(plan, outline.size(), source);
         var titles = plan.path("title_candidates");
@@ -514,6 +626,31 @@ class ArticleAutoContent {
                     throw denied("article_auto_plan", "策划闸：配图意图的段落号或英文检索词不合规");
                 }
             }
+        }
+        if (plan.has("cover_brief")) validateCoverBrief(plan.path("cover_brief"));
+    }
+
+    /** 封面意图是新契约；模型漏写时用 promise 与首条配图意图补一个可执行版本，不阻断整篇。 */
+    private static void freezeCoverBrief(JsonNode plan) {
+        if (plan.has("cover_brief")) return;
+        String promise = plan.path("promise").asString("").strip();
+        String visual = "";
+        var intents = plan.path("image_intents");
+        if (intents.isArray() && !intents.isEmpty()) visual = intents.get(0).path("query").asString("").strip();
+        ((ObjectNode) plan).putObject("cover_brief")
+            .put("promise", promise.length() >= 8 ? promise : "读者能从这篇报道得到的具体判断")
+            .put("visual", visual.isBlank() ? "news event" : visual)
+            .put("avoid", "不暗示现场和当事人");
+    }
+
+    private static void validateCoverBrief(JsonNode brief) {
+        String promise = brief.path("promise").asString("").strip();
+        String visual = brief.path("visual").asString("").strip().toLowerCase();
+        String avoid = brief.path("avoid").asString("").strip();
+        if (!brief.isObject() || promise.length() < 8 || promise.length() > 60
+            || avoid.length() < 8 || avoid.length() > 60 || !IMAGE_QUERY.matcher(visual).matches()
+            || visual.split("\\s+").length < 2 || visual.split("\\s+").length > 5) {
+            throw denied("article_auto_plan", "策划闸：cover_brief 的 promise/visual/avoid 不合规");
         }
     }
 
@@ -557,7 +694,7 @@ class ArticleAutoContent {
         return null;
     }
 
-    private void rejectDraftShape(JsonNode draft, JsonNode plan, String source) {
+    private void rejectDraftShape(JsonNode draft, JsonNode plan, String source, ArticleFormatProfile format) {
         if ("reject".equals(draft.path("category").asString(""))) {
             throw denied("article_auto_topic", "选题闸：题材不适合自动图文白名单");
         }
@@ -576,9 +713,12 @@ class ArticleAutoContent {
             log.warn("图文开场类型不在白名单，忽略该字段 hook_type={}", draft.path("hook_type").asString(""));
             if (draft instanceof ObjectNode node) node.remove("hook_type");
         }
+        ArticleFormatProfile effective = format == null ? ArticleFormatProfile.standard() : format;
         var paragraphs = draft.path("paragraphs");
-        if (!paragraphs.isArray() || paragraphs.size() < MIN_PARAGRAPHS || paragraphs.size() > MAX_PARAGRAPHS) {
-            throw denied("article_auto_contract", "成稿结构闸：段落数应为 " + MIN_PARAGRAPHS + "–" + MAX_PARAGRAPHS);
+        if (!paragraphs.isArray() || paragraphs.size() < effective.minParagraphs()
+            || paragraphs.size() > effective.maxParagraphs()) {
+            throw denied("article_auto_contract", "成稿结构闸：段落数应为 " + effective.minParagraphs()
+                + "–" + effective.maxParagraphs() + "（格式 " + effective.id() + "）");
         }
         var evidenceCards = plan.path("evidence_cards");
         if (evidenceCards.isArray() && !evidenceCards.isEmpty() && evidenceCards.size() != paragraphs.size()) {
@@ -627,10 +767,16 @@ class ArticleAutoContent {
                 if (!IMAGE_QUERY.matcher(query).matches()) {
                     throw denied("article_auto_image_query", "配图闸：第 " + (i + 1) + " 段的图库检索词不合规");
                 }
+                String plannedQuery = plannedImageQuery(plan, i + 1);
+                if (plannedQuery != null && !plannedQuery.equals(query)) {
+                    throw denied("article_auto_image_query", "配图闸：第 " + (i + 1)
+                        + " 段必须使用策划冻结的视觉检索词「" + plannedQuery + "」，不能改成「" + query + "」");
+                }
             }
         }
-        if (bodyLength < MIN_BODY || bodyLength > MAX_BODY) {
-            throw denied("article_auto_contract", "成稿结构闸：正文 " + bodyLength + " 字，应为 " + MIN_BODY + "–" + MAX_BODY);
+        if (bodyLength < effective.minBody() || bodyLength > effective.maxBody()) {
+            throw denied("article_auto_contract", "成稿结构闸：正文 " + bodyLength + " 字，应为 "
+                + effective.minBody() + "–" + effective.maxBody() + "（格式 " + effective.id() + "）");
         }
         if (imageQueries < MIN_IMAGE_PARAGRAPHS || imageQueries > MAX_IMAGE_PARAGRAPHS) {
             throw denied("article_auto_contract", "成稿结构闸：需要 " + MIN_IMAGE_PARAGRAPHS + "–" + MAX_IMAGE_PARAGRAPHS + " 段配图检索词");
@@ -684,6 +830,19 @@ class ArticleAutoContent {
         if (!node.isTextual()) return null;
         String query = node.asString("").strip().toLowerCase();
         return query.isEmpty() ? null : query;
+    }
+
+    /** 策划阶段冻结的视觉意图：同一段落一旦有 query，写稿只能用这一词，避免计划与成稿各搜一套图。 */
+    private static String plannedImageQuery(JsonNode plan, int section) {
+        JsonNode intents = plan.path("image_intents");
+        if (!intents.isArray()) return null;
+        for (JsonNode intent : intents) {
+            if (intent.path("section").asInt(0) == section) {
+                String query = intent.path("query").asString("").strip().toLowerCase();
+                return query.isEmpty() ? null : query;
+            }
+        }
+        return null;
     }
 
     /** 先按题材兜底，再逐级缩短检索词，最后才退到泛词；每级只在前一级为空时才调用图库。 */
@@ -1060,10 +1219,15 @@ class ArticleAutoContent {
     }
 
     /**
-     * 策划阶段冻结包：计划、账号画像和正文都随阶段输出，后续节点不再重新解析画像或重新选正文。
+     * 策划阶段冻结包：计划、账号画像、文章格式和正文都随阶段输出，后续节点不再重新解析或重新选择。
      */
     record PlanStage(JsonNode plan, AccountProfileSnapshot profile, String account,
-                     String source, String modelSource) { }
+                     String source, String modelSource, ArticleFormatProfile format) {
+        /** 未显式指定格式的调用方（首页单篇、历史测试）沿用默认档案。 */
+        PlanStage(JsonNode plan, AccountProfileSnapshot profile, String account, String source, String modelSource) {
+            this(plan, profile, account, source, modelSource, ArticleFormatProfile.standard());
+        }
+    }
 
     /** 一张已核验候选图：Selection 给组包重下载，rightsStatus 给版本冻结和发布准入。 */
     private record Pick(ArticleBundleService.Selection selection, String rightsStatus) { }

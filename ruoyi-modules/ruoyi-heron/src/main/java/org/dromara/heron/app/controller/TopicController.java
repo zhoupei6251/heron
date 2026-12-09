@@ -11,6 +11,7 @@ import org.dromara.common.core.domain.R;
 import org.dromara.common.log.annotation.Log;
 import org.dromara.common.log.enums.BusinessType;
 import org.dromara.common.mybatis.core.page.PageQuery;
+import org.dromara.heron.content.article.ArticleV3RunService;
 import org.dromara.heron.content.topic.TopicCandidate;
 import org.dromara.heron.content.topic.TopicArticleLaunchService;
 import org.dromara.heron.content.topic.TopicDecisionService;
@@ -122,7 +123,11 @@ public class TopicController {
         return R.ok(articleLaunches.launch(id, new TopicArticleLaunchService.Command(
             input == null ? null : input.title(), input == null ? null : input.url(),
             input == null ? null : input.selector(), input == null ? null : input.sourceId(),
-            input == null ? null : input.accountId(), input == null ? null : input.provider(), null),
+            input == null ? null : input.accountId(), input == null ? null : input.provider(), null,
+            input == null ? null : input.formatProfile(),
+            input == null ? List.of() : input.supplementarySources().stream()
+                .map(source -> new ArticleV3RunService.SourceSpec(source.url(), source.selector(),
+                    source.sourceId(), source.publisher())).toList()),
             access.requireActor()));
     }
 
@@ -185,7 +190,17 @@ public class TopicController {
      */
     public record LaunchRequest(@Size(max = 300) String title, @Size(max = 2000) String url,
                                 @Size(max = 300) String selector, Long sourceId,
-                                @Size(max = 64) String accountId, @Size(max = 64) String provider) {
+                                @Size(max = 64) String accountId, @Size(max = 64) String provider,
+                                @Size(max = 32) String formatProfile,
+                                @Size(max = 2) List<SourceRequest> supplementarySources) {
+        public LaunchRequest {
+            supplementarySources = supplementarySources == null ? List.of() : supplementarySources;
+        }
+    }
+
+    /** 补充研究来源：URL 与正文选择器必填；来源号缺省只影响可追溯性。 */
+    public record SourceRequest(@Size(max = 2000) String url, @Size(max = 300) String selector,
+                                Long sourceId, @Size(max = 128) String publisher) {
     }
 
     public record VibeLaunchRequest(@Size(max = 300) String title, Long sourceId,

@@ -108,7 +108,10 @@ public class ArticleProjectController {
                                                       @Valid @RequestBody V3RunCreate input) {
         long actor = access.requireActor();
         return R.ok(v3Runs.create(id, new ArticleV3RunService.Command(input.title(), input.url(),
-            input.selector(), input.sourceId(), input.accountId(), input.provider(), null), actor));
+            input.selector(), input.sourceId(), input.accountId(), input.provider(), null,
+            input.formatProfile(), input.supplementarySources().stream()
+                .map(source -> new ArticleV3RunService.SourceSpec(source.url(), source.selector(),
+                    source.sourceId(), source.publisher())).toList()), actor));
     }
 
     @GetMapping("/runs/{id}")
@@ -156,7 +159,17 @@ public class ArticleProjectController {
                               @NotBlank @Size(max = 300) String selector,
                               Long sourceId,
                               @Size(max = 64) String accountId,
-                              @Size(max = 64) String provider) {
+                              @Size(max = 64) String provider,
+                              @Size(max = 32) String formatProfile,
+                              @Size(max = 2) List<V3SupplementarySource> supplementarySources) {
+        public V3RunCreate {
+            supplementarySources = supplementarySources == null ? List.of() : supplementarySources;
+        }
+    }
+
+    /** 补充研究来源：URL 与正文选择器必填；最多两条，服务层再做去重与协议校验。 */
+    public record V3SupplementarySource(@Size(max = 2000) String url, @Size(max = 300) String selector,
+                                        Long sourceId, @Size(max = 128) String publisher) {
     }
 
     public record StageComplete(Long outputArtifactId) {

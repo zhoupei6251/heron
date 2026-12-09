@@ -90,7 +90,22 @@ public class ArticleProjectService {
     }
 
     public HeronArticleProject get(long projectId, long actor, boolean admin) {
-        HeronArticleProject project = projects.selectById(projectId);
+        return requireVisible(projects.selectById(projectId), actor, admin);
+    }
+
+    /**
+     * 启动 Run 前锁住项目行：状态检查与 RUNNING 写入之间不能留给并发请求插队。
+     *
+     * <p>普通 {@link #get} 是快照读，两个请求可以同时看到 DRAFT；这里的 {@code FOR UPDATE}
+     * 让第二个请求等到第一个提交后再读，才会看到 RUNNING 并返回 409。权限在拿到锁后复核，
+     * 不能因为换了读取方式绕过原有访问控制。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public HeronArticleProject lockForRun(long projectId, long actor, boolean admin) {
+        return requireVisible(projects.lockById(projectId), actor, admin);
+    }
+
+    private static HeronArticleProject requireVisible(HeronArticleProject project, long actor, boolean admin) {
         if (project == null || (!admin && project.getCreateBy() != null && project.getCreateBy() != actor)) {
             throw new HeronBusinessException(404, "article_project_not_found", "图文项目不存在");
         }

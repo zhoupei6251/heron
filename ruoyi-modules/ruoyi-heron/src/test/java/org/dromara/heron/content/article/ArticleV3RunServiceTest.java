@@ -1,0 +1,92 @@
+package org.dromara.heron.content.article;
+
+import org.dromara.heron.api.IRunTaskService;
+import org.dromara.heron.content.article.application.ArticleProjectService;
+import org.dromara.heron.domain.HeronArticleProject;
+import org.dromara.heron.domain.HeronBusinessException;
+import org.dromara.heron.domain.HeronProductionTask;
+import org.dromara.heron.persistence.mapper.HeronArticleProjectMapper;
+import org.dromara.heron.persistence.mapper.HeronProductionTaskMapper;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+/**
+ * V3 启动闸：并发控制依赖“锁项目行后再看状态”，不能退回无锁的普通读取。
+ *
+ * <p>真正的行锁互斥由 MySQL 保证；这里验证启动服务确实走加锁入口，并在锁后读取到
+ * RUNNING 时拒绝创建第二条 Run。真实数据库并发用例见 README 的验收清单。
+ */
+class ArticleV3RunServiceTest {
+
+    private final HeronProductionTaskMapper tasks = mock(HeronProductionTaskMapper.class);
+    private final HeronArticleProjectMapper projects = mock(HeronArticleProjectMapper.class);
+    private final ArticleProjectService projectService = mock(ArticleProjectService.class);
+    private final IRunTaskService runTasks = mock(IRunTaskService.class);
+    private final ArticleV3RunService service = new ArticleV3RunService(tasks, projects, projectService, runTasks);
+
+    @Test
+    void runningProjectIsRejectedAfterLockWithoutCreatingRun() {
+        when(projectService.lockForRun(2L, 1L, false)).thenReturn(project(2L, "RUNNING", 1L));
+
+        assertThatThrownBy(() -> service.create(2L, command(), 1L))
+            .isInstanceOf(HeronBusinessException.class)
+            .hasMessageContaining("已有 V3 执行在途");
+
+        verify(projectService).lockForRun(2L, 1L, false);
+        verify(tasks, never()).insert(any(HeronProductionTask.class));
+    }
+
+    @Test
+    void draftProjectCreatesRunAndMarksProjectRunning() {
+        HeronArticleProject project = project(2L, "DRAFT", 1L);
+        when(projectService.lockForRun(2L, 1L, false)).thenReturn(project);
+        when(tasks.insert(any(HeronProductionTask.class))).thenReturn(1);
+
+        var receipt = service.create(2L, command(), 1L);
+
+        assertThat(receipt.projectId()).isEqualTo(2L);
+        assertThat(receipt.status()).isEqualTo("queued");
+        ArgumentCaptor<HeronProductionTask> task = ArgumentCaptor.forClass(HeronProductionTask.class);
+        verify(tasks).insert(task.capture());
+        verify(runTasks).planPipelineTask(task.getValue());
+        assertThat(task.getValue().getInputSnapshot()).contains("\"projectId\":2");
+        verify(projects).updateById(project);
+        assertThat(project.getStatus()).isEqualTo("RUNNING");
+    }
+
+    @Test
+    void createDoesNotReadProjectThroughUnlockedGetter() {
+        when(projectService.lockForRun(2L, 1L, false)).thenReturn(project(2L, "DRAFT", 1L));
+        when(tasks.insert(any(HeronProductionTask.class))).thenReturn(1);
+
+        service.create(2L, command(), 1L);
+
+        verify(projectService, never()).get(anyLong(), anyLong(), eq(false));
+    }
+
+    private static ArticleV3RunService.Command command() {
+        return new ArticleV3RunService.Command("同一标题", "https://example.com/a", "article .body",
+            3L, "fixture", null, null);
+    }
+
+    private static HeronArticleProject project(long id, String status, long owner) {
+        HeronArticleProject project = new HeronArticleProject();
+        project.setId(id);
+        project.setStatus(status);
+        project.setCreateBy(owner);
+        project.setAccountId("fixture");
+        project.setTitle("同一标题");
+        project.setRevision(0L);
+        return project;
+    }
+}

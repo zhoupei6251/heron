@@ -1,0 +1,74 @@
+package org.dromara.heron.content.topic;
+
+import org.dromara.heron.domain.HeronNewsCandidate;
+import org.dromara.heron.domain.HeronTopicSource;
+import org.dromara.heron.persistence.mapper.HeronNewsCandidateMapper;
+import org.dromara.heron.persistence.mapper.HeronTopicSnapshotItemMapper;
+import org.dromara.heron.persistence.mapper.HeronTopicSourceMapper;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+/** 来源号只按同一条旧候选的 URL 精确回填，不能把别的来源选择器套过来。 */
+class TopicFrozenSourceResolverTest {
+
+    private final HeronTopicSourceMapper sources = mock(HeronTopicSourceMapper.class);
+    private final HeronTopicSnapshotItemMapper items = mock(HeronTopicSnapshotItemMapper.class);
+    private final HeronNewsCandidateMapper candidates = mock(HeronNewsCandidateMapper.class);
+    private final TopicFrozenSourceResolver resolver = new TopicFrozenSourceResolver(sources, items, candidates);
+
+    @Test
+    void sourceIdComesFromMatchingEvidenceUrl() {
+        HeronTopicSource row = source("https://news.example.com/a", 9L);
+        when(sources.selectList(any())).thenReturn(List.of(row));
+        when(candidates.selectById(9L)).thenReturn(candidate(
+            "{\"items\":[{\"sourceId\":3,\"sourceUrl\":\"https://news.example.com/a\"},"
+                + "{\"sourceId\":4,\"sourceUrl\":\"https://news.example.com/b\"}]}"));
+
+        var refs = resolver.refs(1L, null);
+
+        assertThat(refs).hasSize(1);
+        assertThat(refs.getFirst().sourceId()).isEqualTo(3L);
+        assertThat(refs.getFirst().url()).isEqualTo("https://news.example.com/a");
+    }
+
+    @Test
+    void noSourceIdWhenEvidenceUrlDoesNotMatch() {
+        when(sources.selectList(any())).thenReturn(List.of(source("https://news.example.com/c", 9L)));
+        when(candidates.selectById(9L)).thenReturn(candidate(
+            "{\"items\":[{\"sourceId\":3,\"sourceUrl\":\"https://news.example.com/a\"}]}"));
+
+        assertThat(resolver.refs(1L, null).getFirst().sourceId()).isNull();
+    }
+
+    @Test
+    void topicOnlySourceStaysWithoutSourceId() {
+        when(sources.selectList(any())).thenReturn(List.of(source("https://news.example.com/a", null)));
+
+        assertThat(resolver.refs(1L, null).getFirst().sourceId()).isNull();
+    }
+
+    private static HeronTopicSource source(String url, Long candidateId) {
+        HeronTopicSource row = new HeronTopicSource();
+        row.setId(1L);
+        row.setTopicId(1L);
+        row.setSourceItemId("item-1");
+        row.setSourceType("NEWS");
+        row.setUrl(url);
+        row.setPublisher("示例媒体");
+        row.setLegacyCandidateId(candidateId);
+        return row;
+    }
+
+    private static HeronNewsCandidate candidate(String evidence) {
+        HeronNewsCandidate candidate = new HeronNewsCandidate();
+        candidate.setId(9L);
+        candidate.setEvidence(evidence);
+        return candidate;
+    }
+}

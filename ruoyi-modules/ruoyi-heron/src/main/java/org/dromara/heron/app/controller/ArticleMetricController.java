@@ -12,6 +12,7 @@ import org.dromara.heron.domain.HeronArticlePublication;
 import org.dromara.heron.domain.HeronArticleStrategyStat;
 import org.dromara.heron.kernel.support.HeronAccessService;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 import tools.jackson.databind.JsonNode;
 
 import java.util.List;
@@ -34,6 +35,21 @@ public class ArticleMetricController {
         projects.get(publication.getProjectId(), actor, LoginHelper.isSuperAdmin(actor));
         return R.ok(metrics.capture(publicationId, request.windowKey(), request.metricJson(),
             request.sourceType(), request.rawRef(), actor));
+    }
+
+    /** 平台后台导出的 CSV：表头映射，不猜列序；单行失败不阻断其他行。 */
+    @PostMapping("/metrics/import")
+    @SaCheckPermission("heron:articleMetric:add")
+    public R<ArticleMetricService.ImportResult> importCsv(@RequestParam("file") MultipartFile file) {
+        if (file == null || file.isEmpty()) {
+            throw new org.dromara.heron.domain.HeronBusinessException(400, "article_metric_csv", "请上传非空 CSV 文件");
+        }
+        long actor = access.requireActor();
+        try {
+            return R.ok(metrics.importCsv(file.getInputStream(), actor, LoginHelper.isSuperAdmin(actor)));
+        } catch (java.io.IOException e) {
+            throw new org.dromara.heron.domain.HeronBusinessException(400, "article_metric_csv", "CSV 读取失败");
+        }
     }
 
     /** 24h / 72h / 7d 采集计划时点；只读，不触发采集。 */

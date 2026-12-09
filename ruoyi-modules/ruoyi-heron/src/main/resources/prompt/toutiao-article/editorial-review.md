@@ -38,7 +38,7 @@
   - `fix`：把原句收回到原文边界后的改法，只改这一句，不新增事实。
 - `title_quote`：支持标题的原文连续摘录。
 - `paragraph_quotes`：与 `draft.paragraphs` 一一对应的原文摘录数组。
-- `cover_paragraph`：选为封面的段落号（从 1 开始）。
+- `cover_paragraph`：选为封面的段落号（从 1 开始）；优先选画面最接近 `brief.cover_brief.promise` 的段落，不能暗示 `cover_brief.avoid` 里禁止的现场或当事人。
 - `images`：3-4 条，每条对应一个带 `image_query` 的段落；`option` 是 `offers` 中该段候选的序号（从 1 开始）；`caption` 不超过 40 字，只描述画面，不判断事件真伪；不要以“资料图：”开头，系统会自动加这个前缀。
 
 ## 二、编辑质量评分

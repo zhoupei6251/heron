@@ -25,7 +25,7 @@ import java.util.Set;
 public class ArticleEvalService {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
-    private static final Set<String> PREFERRED = Set.of("V1", "V2", "TIE");
+    private static final Set<String> PREFERRED = Set.of("V1", "V2", "V3", "TIE");
     private final HeronArticleEvalCaseMapper cases;
     private final HeronArticleEvalResultMapper results;
     private final HeronArticleVersionMapper versions;
@@ -80,7 +80,7 @@ public class ArticleEvalService {
         if (row == null) throw new HeronBusinessException(404, "article_eval_case_not_found", "评测样本不存在");
         String verdict = preferred == null ? "" : preferred.strip().toUpperCase();
         if (!PREFERRED.contains(verdict)) {
-            throw new HeronBusinessException(400, "article_eval_label", "偏好只能是 V1/V2/TIE");
+            throw new HeronBusinessException(400, "article_eval_label", "偏好只能是 V1/V2/V3/TIE");
         }
         if (reviewer == null || reviewer.isBlank()) throw new HeronBusinessException(400, "article_eval_reviewer", "评审人不能为空");
         if (scores != null && !scores.isObject()) throw new HeronBusinessException(400, "article_eval_scores", "评分必须是对象");

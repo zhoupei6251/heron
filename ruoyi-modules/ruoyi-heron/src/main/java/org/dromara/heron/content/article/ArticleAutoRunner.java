@@ -148,9 +148,9 @@ public class ArticleAutoRunner {
             if (evidence.url() == null || !"https".equals(URI.create(evidence.url()).getScheme())) {
                 throw rejected("article_auto_source_url", "正文取证闸：来源没有可追溯的 HTTPS 正文地址");
             }
-            // SHADOW 必须在 LEGACY 取证之后启动：两边绑定同一 URL 与同一 HTML 哈希，
-            // 否则不同选题/不同页面会被误读成 V3 与 LEGACY 的内容差异。
-            dispatchShadow(run, evidence.url(), evidence.htmlSha256());
+            // SHADOW 必须在 LEGACY 取证之后启动：两边绑定同一 URL、同一 HTML 哈希、
+            // 同一选择器与同一编辑标题，否则不同选题/不同页面会被误读成 V3 与 LEGACY 的内容差异。
+            dispatchShadow(run, hit, evidence.url(), evidence.htmlSha256());
             var draft = content.generate(hit.candidate().getTitle(), evidence, hit.selector(), policy.getImageProvider(), policy.getAccount());
             byte[] archive = bundles.build(draft.article(), draft.picks(), draft.qualityReport());
             if (archive.length > ArticleSandboxPublisher.MAX_BUNDLE_BYTES) throw rejected("article_auto_bundle_large", "成稿包超过 8 MiB");
@@ -192,39 +192,76 @@ public class ArticleAutoRunner {
             run.getId(), dispatch.runId(), dispatch.projectId());
     }
 
-    /** SHADOW：用 LEGACY 刚取到的同一 URL/HTML 哈希启动 V3 对照，不改变本槽位产出与发布路径。 */
-    private void dispatchShadow(HeronArticleAutoRun run, String sourceUrl, String sourceSha256) {
+    /**
+     * SHADOW：用 LEGACY 刚取到的同一 URL/HTML 哈希、同一选择器、同一编辑标题启动 V3 对照，
+     * 不改变本槽位产出与发布路径。任一冻结输入对不上就跳过并记账，不制造“伪严格”样本。
+     */
+    private void dispatchShadow(HeronArticleAutoRun run, Hit hit, String sourceUrl, String sourceSha256) {
         if (topicConsumer == null || !topicConsumer.shadowEnabled(run.getAccount())) return;
+        String selector = policy.getSources() == null ? null : policy.getSources().get(hit.sourceId());
+        var expectation = new TopicArticleConsumer.ShadowExpectation(run.getAccount(), sourceUrl, sourceSha256,
+            selector, hit.candidate().getTitle(), policy.getImageProvider(),
+            TopicArticleConsumer.DEFAULT_FORMAT_PROFILE, hit.sourceId());
         try {
-            var dispatch = topicConsumer.dispatchShadow(run.getAccount(), policy.getOwnerId(),
-                policy.getImageProvider(), policy.getSources(), sourceUrl, sourceSha256);
+            var dispatch = topicConsumer.dispatchShadow(expectation, policy.getOwnerId(), policy.getSources());
             if (dispatch == null) {
-                log.info("SHADOW 没有同源 Topic 决策 account={} sourceUrl={}", run.getAccount(), sourceUrl);
+                var skip = JSON.createObjectNode()
+                    .put("status", "skipped")
+                    .put("reason", "no_same_source_decision")
+                    .put("legacyEvidenceUrl", sourceUrl)
+                    .put("legacyEvidenceSha256", sourceSha256)
+                    .put("legacyEditorialTitle", expectation.editorialTitle())
+                    .put("skippedAt", now().toString());
+                var patch = new HeronArticleAutoRun();
+                patch.setShadowReportJson(skip.toString());
+                patch.setUpdateBy(policy.getOwnerId());
+                move(run, patch);
+                run.setShadowReportJson(skip.toString());
+                log.info("SHADOW 没有同源同选择器 Topic 决策 account={} sourceUrl={}", run.getAccount(), sourceUrl);
                 return;
             }
             var patch = new HeronArticleAutoRun();
             patch.setShadowExecutionRunId(dispatch.runId());
             ObjectNode seed = JSON.createObjectNode()
                 .put("status", "launched")
+                .put("matchStatus", dispatch.matchStatus())
                 .put("sameSourceUrl", true)
                 .put("legacyEvidenceUrl", sourceUrl)
                 .put("legacyEvidenceSha256", sourceSha256)
+                .put("legacySelectorSha256", selector == null ? "" : sha256(selector))
+                .put("shadowSourceId", dispatch.sourceId() == null ? 0L : dispatch.sourceId())
+                .put("legacyEditorialTitle", expectation.editorialTitle())
+                .put("v3EditorialTitle", dispatch.title())
+                .put("formatProfile", expectation.formatProfile())
+                .put("imageProvider", expectation.imageProvider())
+                // 模型与提示词版本分别记录，不参与同输入判定；两边升级节奏本来就不同。
+                .put("legacyModel", ArticleAutoContent.MODEL)
+                .put("legacyPromptVersion", ArticleAutoContent.draftPromptVersion())
+                .put("v3Model", ArticleAutoContent.MODEL)
+                .put("v3PlanPromptVersion", ArticleAutoContent.planPromptVersion())
+                .put("v3DraftPromptVersion", ArticleAutoContent.draftPromptVersion())
                 .put("shadowDecisionId", dispatch.decisionId())
                 .put("shadowSnapshotItemId", dispatch.snapshotItemId() == null ? 0L : dispatch.snapshotItemId())
                 .put("shadowProjectId", dispatch.projectId())
                 .put("shadowRunId", dispatch.runId())
                 .put("launchedAt", now().toString());
+            var mismatches = seed.putArray("mismatches");
+            dispatch.mismatches().forEach(mismatches::add);
             patch.setShadowReportJson(seed.toString());
             patch.setUpdateBy(policy.getOwnerId());
             move(run, patch);
             run.setShadowExecutionRunId(dispatch.runId());
             run.setShadowReportJson(seed.toString());
-            log.info("图文 SHADOW 已同源启动 runId={} shadowRunId={} decisionId={} sourceSha256={}",
-                run.getId(), dispatch.runId(), dispatch.decisionId(), sourceSha256);
+            log.info("图文 SHADOW 已同源同输入启动 runId={} shadowRunId={} decisionId={} matchStatus={} sourceSha256={}",
+                run.getId(), dispatch.runId(), dispatch.decisionId(), dispatch.matchStatus(), sourceSha256);
         } catch (RuntimeException e) {
             // SHADOW 是旁路观测，任何失败都不能影响正式 LEGACY 生产。
             log.warn("图文 SHADOW 启动失败，继续 LEGACY runId={} reason={}", run.getId(), e.toString());
         }
+    }
+
+    private static String sha256(String value) {
+        return DigestUtil.sha256Hex(value);
     }
 
     /**
@@ -278,6 +315,9 @@ public class ArticleAutoRunner {
         report.put("legacyReviewStatus", legacy.getReviewStatus());
         report.put("shadowReviewStatus", shadowVersion == null ? null : shadowVersion.getReviewStatus());
         report.put("sourceSha256Enforced", true);
+        // 只有冻结输入全部一致时才把它当严格对照；PARTIALLY_MATCHED 只能作方向性观察。
+        report.put("strictComparison", "FULL".equals(report.path("matchStatus").asString("")));
+        report.put("comparisonScope", "same_source_same_selector_same_title");
         report.put("completedAt", now().toString());
         patchShadowReport(run, report);
         log.info("SHADOW 同源对比完成 runId={} legacyVersion={} shadowVersion={} titleSimilarity={}",

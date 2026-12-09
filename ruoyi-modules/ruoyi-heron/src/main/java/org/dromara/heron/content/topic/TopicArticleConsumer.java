@@ -4,6 +4,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.dromara.common.mybatis.core.query.QueryBuilder;
 import org.dromara.heron.config.properties.TopicConsumerProperties;
+import org.dromara.heron.content.article.ArticleFormatProfile;
+import org.dromara.heron.content.article.ArticleV3RunService;
 import org.dromara.heron.content.article.application.ArticleArtifactService;
 import org.dromara.heron.domain.HeronArticleArtifact;
 import org.dromara.heron.domain.HeronArticleVersion;
@@ -18,8 +20,11 @@ import org.dromara.heron.persistence.mapper.HeronTopicDecisionMapper;
 import org.dromara.heron.persistence.mapper.HeronTopicMapper;
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Topic 自动消费者：只从冻结的 Decision 启动共享 Run，不在这里抓网页或调模型。
@@ -37,6 +42,8 @@ import java.util.Map;
 public class TopicArticleConsumer {
 
     private static final int DECISION_SCAN_LIMIT = 30;
+    /** 当前图文默认格式；SHADOW 必须与 LEGACY 用同一档案，默认档案即历史契约。 */
+    public static final String DEFAULT_FORMAT_PROFILE = ArticleFormatProfile.DEFAULT_ID;
 
     private final TopicConsumerProperties policy;
     private final HeronTopicDecisionMapper decisions;
@@ -63,24 +70,24 @@ public class TopicArticleConsumer {
      */
     public Dispatch dispatch(String account, long actor, String imageProvider, Map<Long, String> selectors) {
         if (!enabled(account)) return null;
-        return dispatchInternal(account, actor, imageProvider, selectors, null, null);
+        return dispatchInternal(account, actor, imageProvider, selectors, null);
     }
 
     /**
      * SHADOW 启动：正式产出仍走 LEGACY，本 Run 只用于对照，不参与发布。
      *
-     * <p>requiredSourceUrl 来自 LEGACY 实际取证的同一地址；只允许启动冻结来源与它完全一致的
-     * Decision，避免两边各自选题后把“不同输入”误当成“V3 与 LEGACY 的差异”。</p>
+     * <p>对照输入必须与 LEGACY 完全一致：同来源 URL、同 HTML 哈希、同账号、同正文选择器、
+     * 同编辑标题、同图片提供方、同格式契约。标题用 LEGACY 本次采用的候选标题作为 Run 输入，
+     * 项目仍绑定 Topic 身份；选择器或来源对不上时直接跳过，不把不同输入当成链路差异。
      */
-    public Dispatch dispatchShadow(String account, long actor, String imageProvider, Map<Long, String> selectors,
-                                   String requiredSourceUrl, String expectedSourceSha256) {
-        if (!shadowEnabled(account)) return null;
-        return dispatchInternal(account, actor, imageProvider, selectors,
-            requiredSourceUrl, expectedSourceSha256);
+    public Dispatch dispatchShadow(ShadowExpectation expectation, long actor, Map<Long, String> selectors) {
+        if (expectation == null || !shadowEnabled(expectation.account())) return null;
+        return dispatchInternal(expectation.account(), actor, expectation.imageProvider(), selectors, expectation);
     }
 
     private Dispatch dispatchInternal(String account, long actor, String imageProvider, Map<Long, String> selectors,
-                                      String requiredSourceUrl, String expectedSourceSha256) {
+                                      ShadowExpectation expectation) {
+        String requiredSourceUrl = expectation == null ? null : expectation.sourceUrl();
         List<HeronTopicDecision> eligible = decisions.selectList(QueryBuilder.lambda(HeronTopicDecision.class)
             .eq(HeronTopicDecision::getAccountId, account)
             .eq(HeronTopicDecision::getLine, "ARTICLE")
@@ -93,14 +100,33 @@ public class TopicArticleConsumer {
             SourceRef source = frozenSource(decision, selectors);
             if (source == null) continue;
             if (requiredSourceUrl != null && !requiredSourceUrl.equals(source.url())) continue;
+            List<String> mismatches = new ArrayList<>();
+            if (expectation != null) {
+                if (!expectation.account().equals(decision.getAccountId())) continue;
+                if (expectation.selector() != null && !expectation.selector().equals(source.selector())) {
+                    // 选择器决定抽到的正文范围；不同范围不能当严格对照样本。
+                    log.info("SHADOW 跳过：正文选择器不一致 decisionId={} expectedSourceId={}",
+                        decision.getId(), expectation.sourceId());
+                    continue;
+                }
+                if (!expectation.formatProfile().equals(DEFAULT_FORMAT_PROFILE)) mismatches.add("formatProfile");
+            }
+            String editorialTitle = expectation == null ? topic.getTitle() : expectation.editorialTitle().strip();
             try {
-                TopicArticleLaunchService.Launch launched = launch.launch(decision.getId(),
-                    new TopicArticleLaunchService.Command(topic.getTitle(), source.url(),
-                        source.selector(), source.sourceId(), account, imageProvider, expectedSourceSha256), actor);
-                log.info("Topic 自动消费者已启动 account={} decisionId={} projectId={} runId={}",
-                    account, decision.getId(), launched.projectId(), launched.runId());
+                TopicArticleLaunchService.Launch launched = expectation == null
+                    ? launch.launch(decision.getId(),
+                        new TopicArticleLaunchService.Command(editorialTitle, source.url(),
+                            source.selector(), source.sourceId(), account, imageProvider, null,
+                            null, supplements(decision, source.url(), selectors)), actor)
+                    : launch.launchShadow(decision.getId(),
+                        new TopicArticleLaunchService.Command(editorialTitle, source.url(),
+                            source.selector(), source.sourceId(), account, imageProvider,
+                            expectation.sourceHtmlSha256(), expectation.formatProfile(), List.of()), actor);
+                log.info("Topic 自动消费者已启动 account={} decisionId={} projectId={} runId={} shadow={}",
+                    account, decision.getId(), launched.projectId(), launched.runId(), expectation != null);
                 return new Dispatch(launched.projectId(), launched.runId(), launched.reservationId(),
-                    source.sourceId(), topic.getTitle(), source.url(), decision.getId(), decision.getSnapshotItemId());
+                    source.sourceId(), editorialTitle, source.url(), decision.getId(), decision.getSnapshotItemId(),
+                    mismatches.isEmpty() ? "FULL" : "PARTIALLY_MATCHED", List.copyOf(mismatches));
             } catch (HeronBusinessException e) {
                 // 认领冲突/已被消费属于正常的并发结果；来源错误则继续找下一条。
                 log.debug("Topic 决策暂不可启动 decisionId={} code={} reason={}",
@@ -166,8 +192,48 @@ public class TopicArticleConsumer {
 
     private record SourceRef(Long sourceId, String url, String selector) { }
 
+    /**
+     * 同一冻结快照里的其他独立 HTTPS 来源作为补充研究材料（最多 2 个）。
+     *
+     * <p>只取配置了正文选择器的来源；没有选择器就无法稳定抽正文，宁可少一个来源，
+     * 也不把导航栏当“第二份证据”。转载/同 URL 去重，独立发布方数量由语料层按发布方统计。
+     */
+    private List<ArticleV3RunService.SourceSpec> supplements(HeronTopicDecision decision, String primaryUrl,
+                                                             Map<Long, String> selectors) {
+        if (selectors == null || selectors.isEmpty()) return List.of();
+        List<ArticleV3RunService.SourceSpec> extras = new ArrayList<>();
+        Set<String> urls = new HashSet<>();
+        urls.add(primaryUrl);
+        for (TopicSourceRef ref : frozenSources.refs(decision.getTopicId(), decision.getSnapshotItemId())) {
+            if (extras.size() >= 2) break;
+            if (ref.sourceId() == null || !TopicFrozenSourceResolver.isHttps(ref.url())) continue;
+            String selector = selectors.get(ref.sourceId());
+            if (selector == null || selector.isBlank()) continue;
+            if (!urls.add(ref.url())) continue;
+            extras.add(new ArticleV3RunService.SourceSpec(ref.url(), selector, ref.sourceId(), ref.publisher()));
+        }
+        return List.copyOf(extras);
+    }
+
     public record Dispatch(long projectId, long runId, long reservationId, Long sourceId,
-                           String title, String url, long decisionId, Long snapshotItemId) { }
+                           String title, String url, long decisionId, Long snapshotItemId,
+                           String matchStatus, List<String> mismatches) { }
+
+    /**
+     * SHADOW 对照的冻结输入。字段必须来自 LEGACY 本次实际执行值，不能在这里重新选题或改标题。
+     *
+     * @param account         账号别名
+     * @param sourceUrl       LEGACY 已取证的正文地址
+     * @param sourceHtmlSha256 LEGACY 取证响应哈希；V3 抓取不一致时直接失败
+     * @param selector        正文 CSS 选择器
+     * @param editorialTitle  LEGACY 采用的编辑标题；V3 Run 使用同一标题
+     * @param imageProvider   图片提供方
+     * @param formatProfile   格式契约标识；当前固定 default-v1
+     * @param sourceId        LEGACY 命中的来源 ID，仅用于诊断
+     */
+    public record ShadowExpectation(String account, String sourceUrl, String sourceHtmlSha256,
+                                    String selector, String editorialTitle, String imageProvider,
+                                    String formatProfile, long sourceId) { }
 
     public record RunState(String status, Long versionId, Long workId, String contentSha256,
                            String bundleSha256, byte[] archive, String content, String failureCode) { }

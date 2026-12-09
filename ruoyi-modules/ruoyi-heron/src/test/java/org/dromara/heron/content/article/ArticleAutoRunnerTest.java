@@ -51,7 +51,7 @@ class ArticleAutoRunnerTest {
         when(consumer.enabled("fixture")).thenReturn(true);
         when(consumer.dispatch("fixture", 1L, "openverse", policy.getSources()))
             .thenReturn(new TopicArticleConsumer.Dispatch(9L, 10L, 11L, 3L, "主题",
-                "https://example.test/story", 100L, 200L));
+                "https://example.test/story", 100L, 200L, "FULL", java.util.List.of()));
         var runner = new ArticleAutoRunner(policy, runs, mock(HeronNewsCandidateMapper.class),
             mock(HeronNewsSourceMapper.class), mock(HeronArticleWorkMapper.class), mock(HeronArticleVersionMapper.class),
             mock(NewsSourceFetcher.class), mock(ArticleAutoContent.class), mock(ArticleBundleService.class),

@@ -2,8 +2,10 @@ package org.dromara.heron.content.topic;
 
 import lombok.RequiredArgsConstructor;
 import org.dromara.common.mybatis.core.query.QueryBuilder;
+import org.dromara.heron.domain.HeronNewsCandidate;
 import org.dromara.heron.domain.HeronTopicSnapshotItem;
 import org.dromara.heron.domain.HeronTopicSource;
+import org.dromara.heron.persistence.mapper.HeronNewsCandidateMapper;
 import org.dromara.heron.persistence.mapper.HeronTopicSnapshotItemMapper;
 import org.dromara.heron.persistence.mapper.HeronTopicSourceMapper;
 import org.springframework.stereotype.Component;
@@ -19,7 +21,10 @@ import java.util.Set;
 
 /**
  * 从冻结快照解析来源引用：快照项解释里冻结了 sourceItemId/sourceType/publisher/bodyStatus，
- * URL 回到 heron_topic_source 按 sourceItemId 对齐，不再反查旧 HeronNewsCandidate 证据。
+ * URL 回到 heron_topic_source 按 sourceItemId 对齐。
+ *
+ * <p>来源号（选择器配置键）只从同一条旧候选的冻结证据按 URL 精确回填；正文与哈希仍取当前
+ * Topic 来源，不复制旧证据。没有候选的 Topic-only 来源保持 null。
  *
  * <p>旧格式快照没有冻结来源块时，退回主题最新来源条目，保持既有兼容路径；不抓取正文、不调模型。
  */
@@ -32,6 +37,7 @@ public class TopicFrozenSourceResolver {
 
     private final HeronTopicSourceMapper sources;
     private final HeronTopicSnapshotItemMapper items;
+    private final HeronNewsCandidateMapper candidates;
 
     /** 主题下与冻结快照对齐的来源引用，按发布时间倒序。 */
     public List<TopicSourceRef> refs(long topicId, Long snapshotItemId) {
@@ -48,9 +54,32 @@ public class TopicFrozenSourceResolver {
                 continue;
             }
             refs.add(new TopicSourceRef(row.getSourceType(), row.getSourceItemId(),
-                row.getPublisher(), row.getUrl(), null));
+                row.getPublisher(), row.getUrl(), sourceIdOf(row)));
         }
         return refs;
+    }
+
+    /**
+     * 来源号只从同一条旧候选的冻结证据里按 URL 精确回填；Topic-only 来源没有候选，仍返回 null。
+     *
+     * <p>这不是“反查旧证据补正文”，只是把来源号补回配置键；URL 对不上就不猜，
+     * 避免把别的来源的选择器套到当前页面上。
+     */
+    private Long sourceIdOf(HeronTopicSource row) {
+        if (row.getLegacyCandidateId() == null || row.getUrl() == null || row.getUrl().isBlank()) return null;
+        HeronNewsCandidate candidate = candidates.selectById(row.getLegacyCandidateId());
+        if (candidate == null || candidate.getEvidence() == null || candidate.getEvidence().isBlank()) return null;
+        try {
+            JsonNode items = JSON.readTree(candidate.getEvidence()).path("items");
+            for (JsonNode item : items) {
+                if (!row.getUrl().equals(item.path("sourceUrl").asString(""))) continue;
+                long sourceId = item.path("sourceId").asLong(0);
+                if (sourceId > 0) return sourceId;
+            }
+        } catch (RuntimeException e) {
+            return null;
+        }
+        return null;
     }
 
     /** 第一条可追溯 HTTPS 来源；无可核验来源时返回 null，由证据门禁拒绝发布。 */

@@ -81,13 +81,31 @@ final class ArticleQualityGate {
 
     /** 结构闸指纹：阈值、点击诱饵词和 AI 腔正则都进入阶段缓存键。 */
     static String fingerprint() {
+        return fingerprint(Limits.defaults());
+    }
+
+    /** 格式档案会改段数与字数区间，指纹必须跟着变，否则缓存会复用旧格式的审核结论。 */
+    static String fingerprint(Limits limits) {
         return VERSION + ":" + THRESHOLD + ":" + MAX_AI_SMELL + ":" + MIN_TITLE + "-" + MAX_TITLE
-            + ":" + MIN_PARAGRAPHS + "-" + MAX_PARAGRAPHS + ":" + MIN_BODY + "-" + MAX_BODY
+            + ":" + limits.minParagraphs() + "-" + limits.maxParagraphs()
+            + ":" + limits.minBody() + "-" + limits.maxBody()
             + ":" + MIN_PARAGRAPH + "-" + MAX_PARAGRAPH + ":" + LEAD_MAX
             + ":" + CLICKBAIT.hashCode() + ":" + AI_SLOP_FINGERPRINT.hashCode();
     }
 
+    /** 结构闸区间；默认档案等于历史常量，其他格式只改段数与正文长度。 */
+    record Limits(int minParagraphs, int maxParagraphs, int minBody, int maxBody) {
+        static Limits defaults() {
+            return new Limits(MIN_PARAGRAPHS, MAX_PARAGRAPHS, MIN_BODY, MAX_BODY);
+        }
+    }
+
     Report evaluate(JsonNode article, JsonNode plan, String source, JsonNode review, String candidateTitle) {
+        return evaluate(article, plan, source, review, candidateTitle, Limits.defaults());
+    }
+
+    Report evaluate(JsonNode article, JsonNode plan, String source, JsonNode review, String candidateTitle,
+                    Limits limits) {
         List<Check> checks = new ArrayList<>();
         List<String> hard = new ArrayList<>();
 
@@ -106,10 +124,10 @@ final class ArticleQualityGate {
 
         var paragraphs = article.path("paragraphs");
         int count = paragraphs.size();
-        boolean countHard = count < MIN_PARAGRAPHS || count > MAX_PARAGRAPHS;
+        boolean countHard = count < limits.minParagraphs() || count > limits.maxParagraphs();
         checks.add(new Check("paragraph_count", 8, countHard ? 0 : 1, countHard,
-            "正文 " + count + " 段，目标 " + MIN_PARAGRAPHS + "-" + MAX_PARAGRAPHS + " 段"));
-        if (countHard) hard.add("正文段数不在 " + MIN_PARAGRAPHS + "-" + MAX_PARAGRAPHS + " 段");
+            "正文 " + count + " 段，目标 " + limits.minParagraphs() + "-" + limits.maxParagraphs() + " 段"));
+        if (countHard) hard.add("正文段数不在 " + limits.minParagraphs() + "-" + limits.maxParagraphs() + " 段");
 
         int bodyLength = 0;
         int inRange = 0;
@@ -131,10 +149,10 @@ final class ArticleQualityGate {
             "段长合规 " + inRange + "/" + count + "，目标 " + MIN_PARAGRAPH + "-" + MAX_PARAGRAPH + " 字"));
         if (paragraphHard) hard.add("没有一段落在合规段长区间");
 
-        boolean bodyHard = bodyLength < MIN_BODY || bodyLength > MAX_BODY;
+        boolean bodyHard = bodyLength < limits.minBody() || bodyLength > limits.maxBody();
         checks.add(new Check("body_length", 8, bodyHard ? 0 : 1, bodyHard,
-            "正文 " + bodyLength + " 字，要求 " + MIN_BODY + "-" + MAX_BODY + " 字（目标 1400 以上）"));
-        if (bodyHard) hard.add("正文不在 " + MIN_BODY + "-" + MAX_BODY + " 字");
+            "正文 " + bodyLength + " 字，要求 " + limits.minBody() + "-" + limits.maxBody() + " 字"));
+        if (bodyHard) hard.add("正文不在 " + limits.minBody() + "-" + limits.maxBody() + " 字");
 
         checks.add(new Check("lead_length", 7, leadLength <= LEAD_MAX ? 1 : leadLength <= LEAD_MAX + 20 ? 0.6 : 0,
             leadLength > LEAD_MAX + 40, "首段 " + leadLength + " 字，目标不超过 " + LEAD_MAX + " 字"));

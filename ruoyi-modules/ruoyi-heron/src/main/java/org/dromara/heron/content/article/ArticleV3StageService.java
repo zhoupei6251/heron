@@ -25,6 +25,7 @@ import org.dromara.heron.content.research.ArticleResearchPackage;
 import org.dromara.heron.content.research.ResearchFetchService;
 import org.dromara.heron.content.research.ResearchOutcome;
 import org.dromara.heron.content.research.SourceType;
+import org.dromara.heron.content.source.NewsSourceFetcher;
 import org.dromara.heron.domain.AccountProfileSnapshot;
 import org.dromara.heron.domain.HeronArticleArtifact;
 import org.dromara.heron.domain.HeronArticleProject;
@@ -50,6 +51,7 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -84,6 +86,7 @@ public class ArticleV3StageService {
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     private final ResearchFetchService researchFetch;
+    private final NewsSourceFetcher sourceFetcher;
     private final ArticleAutoContent content;
     private final ArticleBundleService bundles;
     private final ArticleArtifactService artifacts;
@@ -155,6 +158,29 @@ public class ArticleV3StageService {
             payload, JSON.createObjectNode().put("sourceType", pkg.sourceType())
                 .put("sourceSha256", pkg.contentHash()).toString(), actor);
 
+        ArticleSourceCorpus corpus = null;
+        HeronArticleArtifact corpusArtifact = null;
+        HeronArticleArtifact briefArtifact = null;
+        String briefJson = null;
+        JsonNode brief = null;
+        if (SourceType.isNews(pkg.sourceType())) {
+            corpus = corpus(projectId, run.taskId(), actor, input, pkg, text(input, "selector"));
+            corpusArtifact = artifacts.storeText(projectId, null, run.taskId(), null, "RESEARCH_CORPUS",
+                corpus.toJson().toString(), JSON.createObjectNode()
+                    .put("schema", ArticleSourceCorpus.SCHEMA)
+                    .put("sourceCount", corpus.sourceCount())
+                    .put("publisherCount", corpus.publisherCount())
+                    .put("contentHash", corpus.contentHash()).toString(), actor);
+            briefJson = content.researchBriefStage(corpus.text(), corpus.sourceCount());
+            brief = JSON.readTree(briefJson);
+            briefArtifact = artifacts.storeText(projectId, null, run.taskId(), null, "RESEARCH_BRIEF",
+                briefJson, JSON.createObjectNode()
+                    .put("sourceCount", corpus.sourceCount())
+                    .put("confirmedFacts", brief.path("confirmed_facts").size())
+                    .put("conflicts", brief.path("conflicts").size())
+                    .put("promptVersion", ArticleAutoContent.RESEARCH_BRIEF_PROMPT_VERSION).toString(), actor);
+        }
+
         ObjectNode out = JSON.createObjectNode();
         out.put("title", pkg.title() != null ? pkg.title() : text(input, "title"));
         out.put("sourceType", pkg.sourceType());
@@ -167,10 +193,67 @@ public class ArticleV3StageService {
         out.put("accountId", text(input, "accountId"));
         out.put("ownerId", actor);
         out.put("provider", text(input, "provider"));
+        if (corpus != null && corpusArtifact != null) {
+            out.put("corpusArtifactId", corpusArtifact.getId());
+            out.put("corpusSha256", corpus.contentHash());
+            out.put("sourceCount", corpus.sourceCount());
+            out.put("publisherCount", corpus.publisherCount());
+        }
+        if (briefArtifact != null) {
+            out.put("researchBriefArtifactId", briefArtifact.getId());
+            out.put("researchBriefSha256", sha(briefJson));
+            out.put("confirmedFactCount", brief.path("confirmed_facts").size());
+            out.put("conflictCount", brief.path("conflicts").size());
+        }
         out.set("researchRef", pkg.ref().toJson());
-        log.info("图文 V3 取证完成 projectId={} taskId={} sourceType={} sourceArtifactId={}",
-            projectId, run.taskId(), pkg.sourceType(), raw.getId());
+        log.info("图文 V3 取证完成 projectId={} taskId={} sourceType={} sourceArtifactId={} sourceCount={} publishers={}",
+            projectId, run.taskId(), pkg.sourceType(), raw.getId(),
+            corpus == null ? 1 : corpus.sourceCount(), corpus == null ? 1 : corpus.publisherCount());
         return result(out);
+    }
+
+    /**
+     * 冻结研究语料：主来源 + 补充来源逐条抓取。
+     *
+     * <p>补充来源是“尽力而为”：抓不到、正文为空或超出上限只记录 FAILED/SKIPPED 与原因，
+     * 不让整篇稿子因为第二个来源不可用而报废；但成功来源必须独立哈希并留 RAW_SOURCE 产物。
+     */
+    private ArticleSourceCorpus corpus(long projectId, long taskId, long actor, JsonNode input,
+                                       ArticleResearchPackage pkg, String selector) {
+        NewsArticleBody primary = new NewsArticleBody(pkg.ref().url(), pkg.fetchedAt(),
+            pkg.bodyHtml(), pkg.contentHash());
+        String primaryText = content.source(primary, selector);
+        List<ArticleSourceCorpus.Source> supplements = new ArrayList<>();
+        for (JsonNode spec : input.path("supplementarySources")) {
+            String url = spec.path("url").asString("").strip();
+            String specSelector = spec.path("selector").asString("").strip();
+            String publisher = spec.path("publisher").asString("").strip();
+            if (url.isBlank() || specSelector.isBlank()) continue;
+            try {
+                NewsArticleBody body = sourceFetcher.fetchArticle(URI.create(url), true, 12_000);
+                String text = content.source(body, specSelector);
+                if (text == null || text.isBlank()) {
+                    supplements.add(new ArticleSourceCorpus.Source(url, publisher, specSelector,
+                        body.htmlSha256(), null, "", "SKIPPED", "正文抽取为空"));
+                    continue;
+                }
+                HeronArticleArtifact supplementary = artifacts.storeText(projectId, null, taskId, null, "RAW_SOURCE",
+                    body.html(), JSON.createObjectNode().put("sourceType", pkg.sourceType())
+                        .put("sourceSha256", body.htmlSha256()).put("supplementary", true).toString(), actor);
+                supplements.add(new ArticleSourceCorpus.Source(url, publisher, specSelector,
+                    body.htmlSha256(), String.valueOf(supplementary.getId()), text, "FETCHED", ""));
+                log.info("图文补充来源已取证 url={} chars={}", url, text.length());
+            } catch (HeronBusinessException e) {
+                supplements.add(new ArticleSourceCorpus.Source(url, publisher, specSelector, "", null, "",
+                    "FAILED", e.getCode()));
+                log.warn("图文补充来源取证失败 url={} code={} reason={}", url, e.getCode(), e.getMessage());
+            } catch (RuntimeException e) {
+                supplements.add(new ArticleSourceCorpus.Source(url, publisher, specSelector, "", null, "",
+                    "FAILED", e.getClass().getSimpleName()));
+                log.warn("图文补充来源取证异常 url={} reason={}", url, e.toString());
+            }
+        }
+        return new ArticleSourceCorpus(primary, primaryText, supplements, null);
     }
 
     /**
@@ -188,25 +271,34 @@ public class ArticleV3StageService {
         long sourceArtifactId = input.path("sourceArtifactId").asLong(0);
 
         AccountProfileSnapshot profile = profile(account, null);
-        String inputHash = hash(String.join("|", "editorial.plan", title, selector,
-            input.path("sourceSha256").asString(""), value(profile == null ? "" : profile.version()),
-            value(profile == null ? "" : profile.contentHash()), account));
+        ArticleFormatProfile format = format(input);
+        String corpusSha = corpusSha(input);
+        String researchBrief = researchBrief(input);
+        String inputHash = hash(String.join("|", "editorial.plan", title, selector, corpusSha,
+            value(input.path("researchBriefSha256").asString("")),
+            value(profile == null ? "" : profile.version()),
+            value(profile == null ? "" : profile.contentHash()), format.id(), format.contentHash(), account));
         String configHash = configHash(NODE_PLAN, ArticleAutoContent.planPromptVersion(),
             ArticleAutoContent.MODEL, ArticleAutoContent.MODEL_PARAMS_VERSION,
+            ArticleAutoContent.RESEARCH_BRIEF_PROMPT_VERSION,
             value(profile == null ? "" : profile.version()),
-            value(profile == null ? "" : profile.contentHash()), v2PolicyFingerprint());
+            value(profile == null ? "" : profile.contentHash()), format.contentHash(), v2PolicyFingerprint());
         Optional<ArticleStageCacheService.Hit> cached = stageCache.find(projectId, NODE_PLAN, inputHash, configHash);
         if (cached.isPresent()) {
             return result(cached.get().outputJson());
         }
 
         NewsArticleBody body = body(input, sourceArtifactId);
-        ArticleAutoContent.PlanStage stage = content.planStage(title, body, selector, account, profile);
+        String source = corpusText(input, body);
+        ArticleAutoContent.PlanStage stage = content.planStage(title, source, researchBrief, account, profile, format);
         String payload = stage.plan().toString();
         ObjectNode metadata = JSON.createObjectNode()
             .put("schema", ArticlePlan.SCHEMA)
             .put("promptVersion", ArticleAutoContent.planPromptVersion())
-            .put("model", ArticleAutoContent.MODEL);
+            .put("model", ArticleAutoContent.MODEL)
+            .put("formatProfile", format.id())
+            .put("formatProfileVersion", format.version())
+            .put("formatProfileHash", format.contentHash());
         if (profile != null) {
             metadata.put("accountProfileVersion", profile.version()).put("accountProfileHash", profile.contentHash());
         }
@@ -217,12 +309,15 @@ public class ArticleV3StageService {
         out.put("planArtifactId", artifact.getId());
         out.put("planSha256", sha(payload));
         out.put("planPromptVersion", ArticleAutoContent.planPromptVersion());
+        out.put("formatProfile", format.id());
+        out.put("formatProfileVersion", format.version());
+        out.put("formatProfileHash", format.contentHash());
         out.put("accountProfileVersion", profile == null ? "" : value(profile.version()));
         out.put("accountProfileHash", profile == null ? "" : value(profile.contentHash()));
         String json = out.toString();
         stageCache.put(projectId, NODE_PLAN, inputHash, configHash, artifact.getId(), json, actor);
-        log.info("图文 V3 策划完成 projectId={} taskId={} planArtifactId={} profile={}",
-            projectId, run.taskId(), artifact.getId(), profile == null ? "none" : profile.version());
+        log.info("图文 V3 策划完成 projectId={} taskId={} planArtifactId={} profile={} format={}",
+            projectId, run.taskId(), artifact.getId(), profile == null ? "none" : profile.version(), format.id());
         return result(json);
     }
 
@@ -236,11 +331,11 @@ public class ArticleV3StageService {
         String account = input.path("accountId").asString("");
 
         String inputHash = hash(String.join("|", "draft.compose", value(input.path("planSha256").asString("")),
-            value(input.path("sourceSha256").asString("")), account));
+            corpusSha(input), account, input.path("formatProfileHash").asString("")));
         String configHash = configHash(NODE_DRAFT, ArticleAutoContent.draftPromptVersion(),
             ArticleAutoContent.MODEL, ArticleAutoContent.MODEL_PARAMS_VERSION,
             String.valueOf(content.repairRounds()), v2PolicyFingerprint(),
-            input.path("accountProfileHash").asString(""));
+            input.path("accountProfileHash").asString(""), input.path("formatProfileHash").asString(""));
         Optional<ArticleStageCacheService.Hit> cached = stageCache.find(projectId, NODE_DRAFT, inputHash, configHash);
         if (cached.isPresent()) {
             return result(cached.get().outputJson());
@@ -248,10 +343,11 @@ public class ArticleV3StageService {
 
         JsonNode plan = readArtifactJson(planArtifactId, "策划");
         AccountProfileSnapshot profile = profile(account, input.path("accountProfileVersion").asString(""));
+        ArticleFormatProfile format = format(input);
         NewsArticleBody body = body(input, sourceArtifactId);
-        String source = content.source(body, input.path("selector").asString(""));
+        String source = corpusText(input, body);
         ArticleAutoContent.PlanStage planned = new ArticleAutoContent.PlanStage(plan, profile, account,
-            source, content.sourceForModel(source));
+            source, content.sourceForModel(source), format);
 
         JsonNode draft = content.draftStage(input.path("title").asString(""), body, planned);
         String payload = draft.toString();
@@ -326,7 +422,7 @@ public class ArticleV3StageService {
         String draftSha = value(input.path("draftSha256").asString(""));
 
         String inputHash = hash(String.join("|", "quality.audit", value(input.path("planSha256").asString("")),
-            draftSha, value(input.path("visualSha256").asString("")), account,
+            draftSha, value(input.path("visualSha256").asString("")), corpusSha(input), account,
             value(qualityPolicy.getReviewerModel()), value(qualityPolicy.getSemanticPromptVersion())));
         String configHash = configHash(NODE_AUDIT, ArticleAutoContent.auditPromptVersion(),
             ArticleAutoContent.MODEL, ArticleAutoContent.MODEL_PARAMS_VERSION,
@@ -335,7 +431,8 @@ public class ArticleV3StageService {
             value(qualityPolicy.getSemanticPromptVersion()), String.valueOf(qualityPolicy.getSemanticBatchSize()),
             String.valueOf(qualityPolicy.getSemanticBatchAttempts()),
             String.valueOf(qualityPolicy.getMaxSemanticClaims()), value(qualityPolicy.getPublishGateMode()),
-            v2PolicyFingerprint(), input.path("accountProfileHash").asString(""));
+            v2PolicyFingerprint(), input.path("accountProfileHash").asString(""),
+            input.path("formatProfileHash").asString(""));
         Optional<ArticleStageCacheService.Hit> cached = stageCache.find(projectId, NODE_AUDIT, inputHash, configHash);
         if (cached.isPresent()) {
             return result(cached.get().outputJson());
@@ -346,10 +443,11 @@ public class ArticleV3StageService {
         Map<Integer, List<ArticleImageSources.Candidate>> offers = readOffers(
             readArtifactJson(visualArtifactId, "视觉候选"));
         AccountProfileSnapshot profile = profile(account, input.path("accountProfileVersion").asString(""));
+        ArticleFormatProfile format = format(input);
         NewsArticleBody body = body(input, sourceArtifactId);
-        String source = content.source(body, input.path("selector").asString(""));
+        String source = corpusText(input, body);
         ArticleAutoContent.PlanStage planned = new ArticleAutoContent.PlanStage(plan, profile, account,
-            source, content.sourceForModel(source));
+            source, content.sourceForModel(source), format);
         ArticleAutoContent.VisualPlanner planner = (candidate, provider) ->
             draftSha.equals(sha(candidate.toString())) ? offers : content.visualStage(candidate, provider);
 
@@ -731,6 +829,32 @@ public class ArticleV3StageService {
             input.path("sourceSha256").asString());
     }
 
+    /**
+     * 写作语料：有冻结语料读语料（可能含补充来源），没有则从主来源正文抽取。
+     * 旧 Run 没有 corpusArtifactId 时行为与历史单来源完全一致。
+     */
+    private String corpusText(JsonNode input, NewsArticleBody body) {
+        long corpusArtifactId = input.path("corpusArtifactId").asLong(0);
+        if (corpusArtifactId <= 0) return content.source(body, input.path("selector").asString(""));
+        String json = new String(artifacts.read(corpusArtifactId), StandardCharsets.UTF_8);
+        return ArticleSourceCorpus.read(json).text();
+    }
+
+    /** 读取冻结研究简报；旧 Run 没有简报时返回空串，计划阶段按单来源语料继续。 */
+    private String researchBrief(JsonNode input) {
+        long artifactId = input.path("researchBriefArtifactId").asLong(0);
+        if (artifactId <= 0) return "";
+        String json = new String(artifacts.read(artifactId), StandardCharsets.UTF_8);
+        return org.dromara.heron.content.research.ArticleResearchBrief
+            .read(json, Math.max(1, input.path("sourceCount").asInt(1))).promptText();
+    }
+
+    /** 语料哈希进入阶段缓存键；没有语料时退回主来源哈希，保持历史键可复用。 */
+    private static String corpusSha(JsonNode input) {
+        String corpus = input.path("corpusSha256").asString("");
+        return corpus.isBlank() ? input.path("sourceSha256").asString("") : corpus;
+    }
+
     private AccountProfileSnapshot profile(String account, String version) {
         if (account == null || account.isBlank()) return null;
         if (version != null && version.isBlank()) {
@@ -744,6 +868,20 @@ public class ArticleV3StageService {
                 "冻结账号画像不存在，不能按当前画像重写：" + account + "@" + version);
         }
         return snapshot;
+    }
+
+    /**
+     * 按 Run 冻结的格式档案执行；哈希对不上说明代码里的档案被改过而 Run 仍指向旧版本，
+     * 这时必须停，不能悄悄按新档案重写同一篇稿子。
+     */
+    private static ArticleFormatProfile format(JsonNode input) {
+        ArticleFormatProfile format = ArticleFormatProfile.resolve(input.path("formatProfile").asString(""));
+        String expected = input.path("formatProfileHash").asString("");
+        if (!expected.isBlank() && !expected.equals(format.contentHash())) {
+            throw new HeronBusinessException(409, "article_v3_format_drift",
+                "文章格式档案与 Run 冻结版本不一致：" + format.id());
+        }
+        return format;
     }
 
     private void requireNews(JsonNode input) {
@@ -830,7 +968,10 @@ public class ArticleV3StageService {
     private static ObjectNode base(JsonNode input) {
         ObjectNode out = JSON.createObjectNode();
         for (String field : List.of("title", "sourceType", "sourceUrl", "sourceSha256", "sourceArtifactId",
-            "fetchedAt", "selector", "sourceId", "accountId", "ownerId", "provider")) {
+            "fetchedAt", "selector", "sourceId", "accountId", "ownerId", "provider",
+            "formatProfile", "formatProfileVersion", "formatProfileHash",
+            "corpusArtifactId", "corpusSha256", "sourceCount", "publisherCount",
+            "researchBriefArtifactId", "researchBriefSha256", "confirmedFactCount", "conflictCount")) {
             JsonNode value = input.path(field);
             if (value.isNumber()) out.set(field, value);
             else out.put(field, value.asString(""));

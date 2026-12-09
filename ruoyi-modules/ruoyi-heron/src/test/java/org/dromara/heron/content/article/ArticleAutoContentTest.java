@@ -251,6 +251,37 @@ class ArticleAutoContentTest {
         return new ArticleAutoContent(llm, images, 0).generate("同步功能开始开放", body(true), "article", "pexels");
     }
 
+    @Test
+    void researchBriefStageKeepsSourceNumbersAndRejectsInventedSources() {
+        var brief = JSON.createObjectNode();
+        brief.putArray("confirmed_facts").addObject()
+            .put("fact", "产品于 12 月 8 日发布").putArray("sources").add(1).add(2);
+        brief.putArray("conflicts");
+        brief.putArray("new_information").add("新增卫星通信");
+        brief.putArray("background").add("上一代发布于去年");
+        brief.putArray("inferences").add("可能影响换机节奏");
+        brief.putArray("gaps").add("国行价格尚未公布");
+        when(llm.chatWithoutUsage(contains("多来源研究简报"), contains("source_count"), eq(ArticleAutoContent.MODEL)))
+            .thenReturn(brief.toString());
+
+        var parsed = JSON.readTree(content.researchBriefStage("[来源1]正文 [来源2]正文", 2));
+        assertEquals(1, parsed.path("confirmed_facts").size());
+        assertEquals(2, parsed.path("confirmed_facts").get(0).path("sources").size());
+
+        var invalid = JSON.createObjectNode();
+        invalid.putArray("confirmed_facts").addObject()
+            .put("fact", "产品于 12 月 8 日发布").putArray("sources").add(3);
+        invalid.putArray("conflicts");
+        invalid.putArray("new_information");
+        invalid.putArray("background");
+        invalid.putArray("inferences");
+        invalid.putArray("gaps");
+        when(llm.chatWithoutUsage(contains("多来源研究简报"), contains("source_count"), eq(ArticleAutoContent.MODEL)))
+            .thenReturn(invalid.toString());
+        assertThrows(HeronBusinessException.class,
+            () -> content.researchBriefStage("[来源1]正文 [来源2]正文", 2));
+    }
+
     private void stub(ObjectNode plan, ObjectNode draft, ObjectNode review) {
         when(llm.modelName()).thenReturn(ArticleAutoContent.MODEL);
         when(llm.chatWithoutUsage(anyString(), anyString(), eq(ArticleAutoContent.MODEL)))

@@ -4,6 +4,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.dromara.common.mybatis.core.query.QueryBuilder;
 import org.dromara.heron.config.properties.ArticleAutoProperties;
+import org.dromara.heron.content.article.ArticleFormatProfile;
+import org.dromara.heron.content.article.ArticleFormatSelector;
 import org.dromara.heron.content.article.ArticleV3RunService;
 import org.dromara.heron.content.article.application.ArticleProjectService;
 import org.dromara.heron.domain.HeronArticleProject;
@@ -18,6 +20,8 @@ import org.dromara.heron.persistence.mapper.HeronTopicMapper;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
 
 /**
  * Topic → ArticleProject → 共享 Run 的唯一启动应用服务。
@@ -44,6 +48,23 @@ public class TopicArticleLaunchService {
 
     @Transactional(rollbackFor = Exception.class)
     public Launch launch(long decisionId, Command command, long actor) {
+        return launch(decisionId, command, actor, false);
+    }
+
+    /**
+     * SHADOW 启动：来源、账号、选择器仍按冻结决策校验，但编辑标题采用 LEGACY 本次输入的标题，
+     * 让两边拿到同一份编辑输入。项目身份仍是 Topic，不因此改写选题标题。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public Launch launchShadow(long decisionId, Command command, long actor) {
+        if (command == null || command.title() == null || command.title().isBlank()) {
+            throw new HeronBusinessException(400, "topic_shadow_title_missing",
+                "SHADOW 对照必须提供 LEGACY 编辑标题");
+        }
+        return launch(decisionId, command, actor, true);
+    }
+
+    private Launch launch(long decisionId, Command command, long actor, boolean shadow) {
         String requestAccount = command == null ? null : command.accountId();
         HeronTopicDecision decision = decisions.requireEligible(decisionId, requestAccount);
         TopicLaunchGuards.requireLine(decision, "ARTICLE");
@@ -61,7 +82,9 @@ public class TopicArticleLaunchService {
 
         // URL 一律取冻结来源；请求只做一致性校验，不一致拒绝，不能覆盖冻结证据。
         TopicSourceRef source = frozenSources.firstHttps(decision.getTopicId(), decision.getSnapshotItemId());
-        TopicLaunchGuards.requireConsistent("title", command == null ? null : command.title(), topic.getTitle());
+        if (!shadow) {
+            TopicLaunchGuards.requireConsistent("title", command == null ? null : command.title(), topic.getTitle());
+        }
         TopicLaunchGuards.requireConsistent("url", command == null ? null : command.url(),
             source == null ? null : source.url());
         Long requestedSourceId = command == null ? null : command.sourceId();
@@ -87,13 +110,21 @@ public class TopicArticleLaunchService {
         HeronArticleProject project = projects.create(topic.getTitle(), decision.getAccountId(),
             topic.getId(), decision.getAngle(), null, reservation.getId(), actor);
 
+        String editorialTitle = shadow ? command.title().strip() : topic.getTitle();
+        String requestedFormat = command == null ? null : command.formatProfile();
+        // SHADOW 必须与 LEGACY 同格式；自动线才按选题形态选档案，显式指定始终优先。
+        String format = requestedFormat != null && !requestedFormat.isBlank() ? requestedFormat
+            : shadow ? ArticleFormatProfile.DEFAULT_ID
+            : ArticleFormatSelector.select(editorialTitle, topic.getCategory(), decision.getAngle());
         var receipt = runs.create(project.getId(), new ArticleV3RunService.Command(
-            topic.getTitle(), source.url(), selector, source.sourceId(),
+            editorialTitle, source.url(), selector, source.sourceId(),
             decision.getAccountId(), command == null ? null : command.provider(),
-            command == null ? null : command.expectedSourceSha256()), actor);
+            command == null ? null : command.expectedSourceSha256(),
+            format,
+            command == null ? List.of() : command.supplementarySources()), actor);
 
-        log.info("Topic 图文已启动 decisionId={} reservationId={} projectId={} runId={}",
-            decisionId, reservation.getId(), project.getId(), receipt.runId());
+        log.info("Topic 图文已启动 decisionId={} reservationId={} projectId={} runId={} shadow={}",
+            decisionId, reservation.getId(), project.getId(), receipt.runId(), shadow);
         return new Launch(project.getId(), receipt.runId(), reservation.getId(), false);
     }
 
@@ -126,7 +157,22 @@ public class TopicArticleLaunchService {
      * @param expectedSourceSha256 SHADOW 对照要冻结的正文响应哈希；普通启动为空
      */
     public record Command(String title, String url, String selector, Long sourceId,
-                          String accountId, String provider, String expectedSourceSha256) {
+                          String accountId, String provider, String expectedSourceSha256,
+                          String formatProfile, List<ArticleV3RunService.SourceSpec> supplementarySources) {
+        public Command {
+            supplementarySources = supplementarySources == null ? List.of() : List.copyOf(supplementarySources);
+        }
+
+        /** 未指定格式与补充来源的调用方沿用默认档案、单来源。 */
+        public Command(String title, String url, String selector, Long sourceId,
+                       String accountId, String provider, String expectedSourceSha256) {
+            this(title, url, selector, sourceId, accountId, provider, expectedSourceSha256, null, List.of());
+        }
+
+        public Command(String title, String url, String selector, Long sourceId,
+                       String accountId, String provider, String expectedSourceSha256, String formatProfile) {
+            this(title, url, selector, sourceId, accountId, provider, expectedSourceSha256, formatProfile, List.of());
+        }
     }
 
     /**
