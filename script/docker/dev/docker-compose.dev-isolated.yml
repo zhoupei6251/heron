@@ -1,5 +1,5 @@
 # Heron 本机开发专用隔离栈：与 admin 上已在跑的 mysql / redis 完全分开，只换端口与容器名。
-# 口令沿用仓库里已明文的开发口令 heron!2026，不引入新密钥；这两个容器只服务本机开发。
+# 口令与仓库根 .env 的 HERON_PASSWORD 一致：docker compose --env-file ../../.env ...
 services:
   mysql:
     image: mysql:8.0.42
@@ -7,7 +7,7 @@ services:
     restart: unless-stopped
     environment:
       TZ: Asia/Shanghai
-      MYSQL_ROOT_PASSWORD: heron!2026
+      MYSQL_ROOT_PASSWORD: ${HERON_PASSWORD:?请通过 --env-file 指定 HERON_PASSWORD}
       MYSQL_DATABASE: heron
     command:
       - --character-set-server=utf8mb4
@@ -24,7 +24,12 @@ services:
     image: redis:7.2.8
     container_name: heron-dev-redis
     restart: unless-stopped
-    command: ["redis-server", "--requirepass", "heron!2026", "--appendonly", "no"]
+    command:
+      - redis-server
+      - --requirepass
+      - ${HERON_PASSWORD:?请通过 --env-file 指定 HERON_PASSWORD}
+      - --appendonly
+      - "no"
     ports:
       - "6380:6379"
 
