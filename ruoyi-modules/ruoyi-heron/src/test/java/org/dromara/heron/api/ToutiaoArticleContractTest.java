@@ -38,7 +38,7 @@ class ToutiaoArticleContractTest {
         ((ObjectNode) first.path("image")).put("caption", "图".repeat(10));
         rejects(article, "paragraphs", "1300");
         assertEquals(List.of(), ToutiaoArticleContract.violations(article(200, 3)));
-        rejects(article(315, 3), "paragraphs", "2200");
+        rejects(article(401, 3), "paragraphs", "2800");
     }
 
     @Test

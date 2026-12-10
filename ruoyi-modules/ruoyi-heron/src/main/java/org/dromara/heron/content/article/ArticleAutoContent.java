@@ -70,12 +70,12 @@ class ArticleAutoContent {
         "热点解读", "对比拆解", "清单指南", "痛点解法", "反差悬念", "机制解释", "冲突推进", "判断分析");
     private static final Set<String> HOOK_TYPES = Set.of("fact", "contrast", "question", "scene");
     private static final int MIN_PARAGRAPHS = 6;
-    private static final int MAX_PARAGRAPHS = 8;
+    private static final int MAX_PARAGRAPHS = 9;
     private static final int MIN_IMAGE_PARAGRAPHS = 3;
     private static final int MAX_IMAGE_PARAGRAPHS = 4;
     private static final int LEAD_MAX = 160;
     private static final int MIN_BODY = 1300;
-    private static final int MAX_BODY = 2200;
+    private static final int MAX_BODY = 2800;
     private static final int OFFER_LIMIT = 8;
     /** 每段至少累积几张候选才停止兜底检索；单张候选一旦不可用整段就会失败。 */
     private static final int MIN_OFFERS = 3;
@@ -1320,15 +1320,18 @@ class ArticleAutoContent {
     private ArticleV2Gate.Options v2Options(ArticleFormatProfile format) {
         ArticleFormatProfile effective = format == null ? ArticleFormatProfile.standard() : format;
         if (v2Policy == null) {
-            return new ArticleV2Gate.Options(effective.minBody(), effective.maxBody(), 18, 30, 350);
+            return new ArticleV2Gate.Options(effective.minBody(), effective.maxBody(), 18, 30, 350,
+                effective.minParagraphs(), effective.maxParagraphs());
         }
         if (effective.isDefault()) {
             return new ArticleV2Gate.Options(v2Policy.getMinBodyChars(), v2Policy.getMaxBodyChars(),
-                v2Policy.getMinTitleChars(), v2Policy.getMaxTitleChars(), v2Policy.getMinSourceChars());
+                v2Policy.getMinTitleChars(), v2Policy.getMaxTitleChars(), v2Policy.getMinSourceChars(),
+                effective.minParagraphs(), effective.maxParagraphs());
         }
         // 格式档案决定编辑契约；标题与来源下限仍沿用部署配置。
         return new ArticleV2Gate.Options(effective.minBody(), effective.maxBody(),
-            v2Policy.getMinTitleChars(), v2Policy.getMaxTitleChars(), v2Policy.getMinSourceChars());
+            v2Policy.getMinTitleChars(), v2Policy.getMaxTitleChars(), v2Policy.getMinSourceChars(),
+            effective.minParagraphs(), effective.maxParagraphs());
     }
 
     /**
@@ -1412,6 +1415,7 @@ class ArticleAutoContent {
             throw denied("article_auto_plan", "策划闸：结构推进点应为 " + effective.minParagraphs()
                 + "-" + effective.maxParagraphs() + " 条（格式 " + effective.id() + "）");
         }
+        validatePlanQuotes(plan, source);
         validateEvidenceCards(plan, outline.size(), source);
         var titles = plan.path("title_candidates");
         if (!titles.isArray() || titles.size() < 6 || titles.size() > 8) {
@@ -1471,6 +1475,31 @@ class ArticleAutoContent {
             || avoid.length() < 8 || avoid.length() > 60 || !IMAGE_QUERY.matcher(visual).matches()
             || visual.split("\\s+").length < 2 || visual.split("\\s+").length > 5) {
             throw denied("article_auto_plan", "策划闸：cover_brief 的 promise/visual/avoid 不合规");
+        }
+    }
+
+    /**
+     * 策划案的引号会被写稿沿用：自由文本里出现非原文引语时先在策划闸退掉，
+     * 交给定向修复去掉引号，避免写稿照抄后到成稿引语闸才失败。
+     */
+    private static void validatePlanQuotes(JsonNode plan, String source) {
+        for (String field : List.of("reader", "promise", "angle", "stakes", "counter", "ending_question")) {
+            checkPlanQuote(plan.path(field).asString(""), field, source);
+        }
+        var outline = plan.path("outline");
+        for (int i = 0; i < outline.size(); i++) {
+            checkPlanQuote(outline.get(i).asString(""), "outline 第 " + (i + 1) + " 条", source);
+        }
+    }
+
+    private static void checkPlanQuote(String text, String what, String source) {
+        var matcher = QUOTED.matcher(ArticleQualityGate.normalize(text));
+        while (matcher.find()) {
+            String phrase = matcher.group(1).strip();
+            if (!ArticleQualityGate.containsQuote(source, phrase)) {
+                throw denied("article_auto_plan", "策划闸：" + what + " 的「" + phrase
+                    + "」不是原文逐字原句；转述不要加引号");
+            }
         }
     }
 

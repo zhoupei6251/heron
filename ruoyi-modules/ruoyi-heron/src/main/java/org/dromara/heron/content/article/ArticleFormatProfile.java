@@ -26,7 +26,7 @@ public record ArticleFormatProfile(String id, String version, String narrative, 
     /** 历史默认格式：没有显式选择时保持原契约。 */
     public static final String DEFAULT_ID = "standard";
     /** 档案集合版本；新增/修改档案时递增，进入阶段缓存指纹。 */
-    public static final String VERSION = "article-format/1";
+    public static final String VERSION = "article-format/2";
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final Map<String, ArticleFormatProfile> PROFILES = profiles();
@@ -97,7 +97,7 @@ public record ArticleFormatProfile(String id, String version, String narrative, 
         put(map, new ArticleFormatProfile("standard", VERSION,
             "按事件钩子、关键事实、机制或影响、读者后果推进；每段必须新增信息，不做同义反复。",
             List.of("热点解读", "对比拆解", "清单指南", "痛点解法", "反差悬念", "机制解释", "冲突推进", "判断分析"),
-            6, 8, 1300, 2200));
+            6, 9, 1300, 2800));
         put(map, new ArticleFormatProfile("breaking-news", VERSION,
             "先给事件与已确认事实，再给影响和仍未确认的边界；不铺长背景，不用历史回顾凑段。",
             List.of("热点解读", "反差悬念", "冲突推进", "判断分析"), 5, 7, 1000, 1600));

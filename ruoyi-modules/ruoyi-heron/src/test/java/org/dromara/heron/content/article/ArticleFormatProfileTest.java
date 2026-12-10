@@ -20,9 +20,9 @@ class ArticleFormatProfileTest {
         ArticleFormatProfile standard = ArticleFormatProfile.standard();
         assertThat(standard.id()).isEqualTo("standard");
         assertThat(standard.minParagraphs()).isEqualTo(6);
-        assertThat(standard.maxParagraphs()).isEqualTo(8);
+        assertThat(standard.maxParagraphs()).isEqualTo(9);
         assertThat(standard.minBody()).isEqualTo(1300);
-        assertThat(standard.maxBody()).isEqualTo(2200);
+        assertThat(standard.maxBody()).isEqualTo(2800);
         assertThat(ArticleFormatProfile.resolve(null)).isSameAs(standard);
         assertThat(ArticleFormatProfile.resolve("  ")).isSameAs(standard);
     }

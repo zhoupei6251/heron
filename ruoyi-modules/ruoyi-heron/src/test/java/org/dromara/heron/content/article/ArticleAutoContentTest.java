@@ -386,6 +386,22 @@ class ArticleAutoContentTest {
     }
 
     @Test
+    void planRejectsParaphraseWrappedInChineseQuotesBeforeDrafting() {
+        // 策划案里的引号会被写稿沿用；plan 阶段的转述引号必须在成稿之前就退掉。
+        var plan = plan();
+        ((ObjectNode) plan).put("stakes", "你随手转一句没核实的“某车出事”，可能从围观者变成被告。");
+        when(llm.modelName()).thenReturn(ArticleAutoContent.MODEL);
+        when(llm.chatWithoutUsage(anyString(), anyString(), eq(ArticleAutoContent.MODEL), nullable(Duration.class)))
+            .thenReturn(plan.toString(), plan.toString(), plan.toString());
+
+        var error = assertThrows(HeronBusinessException.class, this::generateNoRepair);
+
+        assertEquals("article_auto_plan", error.getCode());
+        assertTrue(error.getMessage().contains("某车出事") && error.getMessage().contains("转述不要加引号"));
+        verifyNoInteractions(images);
+    }
+
+    @Test
     void draftRejectsParaphraseWrappedInChineseQuotes() {
         var draft = draft();
         var part = (ObjectNode) draft.path("paragraphs").get(2);

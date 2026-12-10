@@ -16,7 +16,7 @@ public final class ToutiaoArticleContract {
     private static final Set<String> IMAGE_FIELDS = Set.of("asset_id", "caption", "rights_status");
     private static final int MAX_TITLE = 30;
     private static final int MIN_BODY = 1300;
-    private static final int MAX_BODY = 2200;
+    private static final int MAX_BODY = 2800;
     private static final int MIN_IMAGES = 3;
     private static final int MAX_IMAGES = 4;
 

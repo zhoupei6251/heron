@@ -14,7 +14,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 public class ArticleV2Properties {
 
     private int minBodyChars = 1300;
-    private int maxBodyChars = 2200;
+    private int maxBodyChars = 2800;
     private int minTitleChars = 18;
     private int maxTitleChars = 30;
     private int minSourceChars = 350;

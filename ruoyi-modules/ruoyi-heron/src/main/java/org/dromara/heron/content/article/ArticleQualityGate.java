@@ -20,15 +20,15 @@ import java.util.regex.Pattern;
  */
 final class ArticleQualityGate {
     /** 结构闸规则版本；阈值或正则变化时递增，防止阶段缓存复用旧审核结论。 */
-    static final String VERSION = "article-quality-gate/2026-12-08";
+    static final String VERSION = "article-quality-gate/2026-12-10";
     static final int THRESHOLD = 78;
     static final int MAX_AI_SMELL = 3;
     static final int MIN_TITLE = 18;
     static final int MAX_TITLE = 30;
     static final int MIN_PARAGRAPHS = 6;
-    static final int MAX_PARAGRAPHS = 8;
+    static final int MAX_PARAGRAPHS = 9;
     static final int MIN_BODY = 1300;
-    static final int MAX_BODY = 2200;
+    static final int MAX_BODY = 2800;
     static final int MIN_PARAGRAPH = 140;
     static final int MAX_PARAGRAPH = 320;
     static final int LEAD_MAX = 160;

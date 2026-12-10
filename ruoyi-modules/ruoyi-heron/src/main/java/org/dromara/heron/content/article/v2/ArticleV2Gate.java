@@ -64,8 +64,8 @@ public final class ArticleV2Gate {
         check(checks, issues, "body_length",
             bodyLength >= options.minBodyChars() && bodyLength <= options.maxBodyChars(),
             "正文 " + bodyLength + " 字，要求 " + options.minBodyChars() + "-" + options.maxBodyChars());
-        check(checks, issues, "body_blocks", body.size() >= 6 && body.size() <= 8,
-            "正文 " + body.size() + " 段，要求 6-8 段");
+        check(checks, issues, "body_blocks", body.size() >= options.minParagraphs() && body.size() <= options.maxParagraphs(),
+            "正文 " + body.size() + " 段，要求 " + options.minParagraphs() + "-" + options.maxParagraphs() + " 段");
         for (int i = 0; i < body.size(); i++) {
             int length = body.get(i).text().codePointCount(0, body.get(i).text().length());
             if (length < 100 || length > 320) {
@@ -181,17 +181,24 @@ public final class ArticleV2Gate {
 
     /** 由配置映射；默认值保证离线单测和未加载 Spring 的场景行为一致。 */
     public record Options(int minBodyChars, int maxBodyChars, int minTitleChars, int maxTitleChars,
-                          int minSourceChars) {
+                          int minSourceChars, int minParagraphs, int maxParagraphs) {
+        public Options(int minBodyChars, int maxBodyChars, int minTitleChars, int maxTitleChars,
+                       int minSourceChars) {
+            this(minBodyChars, maxBodyChars, minTitleChars, maxTitleChars, minSourceChars, 0, 0);
+        }
+
         public Options {
             minBodyChars = minBodyChars <= 0 ? 1300 : minBodyChars;
-            maxBodyChars = maxBodyChars <= 0 ? 2200 : maxBodyChars;
+            maxBodyChars = maxBodyChars <= 0 ? 2800 : maxBodyChars;
             minTitleChars = minTitleChars <= 0 ? 18 : minTitleChars;
             maxTitleChars = maxTitleChars <= 0 ? 30 : maxTitleChars;
             minSourceChars = minSourceChars <= 0 ? 350 : minSourceChars;
+            minParagraphs = minParagraphs <= 0 ? 6 : minParagraphs;
+            maxParagraphs = maxParagraphs <= 0 ? 9 : maxParagraphs;
         }
 
         public static Options defaults() {
-            return new Options(1300, 2200, 18, 30, 350);
+            return new Options(1300, 2800, 18, 30, 350, 6, 9);
         }
     }
 
