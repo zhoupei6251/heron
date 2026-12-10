@@ -57,7 +57,7 @@
 
 1. **编辑对照**：沿用[局部修订验收设计](2026-12-09-article-v3-local-repair-design.md:36)与[现有盲评入口](../../ruoyi-modules/ruoyi-heron/src/main/java/org/dromara/heron/content/article/application/ArticleEvalService.java:33)。若验证 Nuwa 式审稿改动，固定语料、初稿、图源、模型和阈值，只换新旧审稿提示词；记录冻结包产出数、硬闸漏放、误退稿、耗时和修订轮数。只对两边都有正式版本的稿件盲评标题兑现、段间推进和事实保真，不为失败样本伪造正式稿。
 2. **配图对照**：选同一篇已审稿，保留封面、正文和其他图；仅将一张没有信息增量的正文图替换成可核对的对比图、流程图或时间线。对照两版问「哪张图更快回答本段的问题？」同时查图注、来源、许可及手机端可读性。参考[宝玉配图工作流](https://github.com/JimLiu/baoyu-skills/blob/main/skills/baoyu-article-illustrator/references/workflow.md)定图的用途，[AntV 画廊](https://infographic.antv.vision/gallery)选表达形式；数值和限定词从冻结证据取得，不让渲染工具补事实。
-3. **按失败原因选工具**：正文反复缺段或混进导航，才拿同一批失败网页对照 [Firecrawl](https://github.com/firecrawl/firecrawl) 或 [Crawl4AI](https://github.com/unclecode/crawl4ai)；正文完整但报道高度同质，先借 [STORM](https://github.com/stanford-oval/storm) 或 [DeerFlow](https://github.com/bytedance/deer-flow) 的问题拆解。已有 [TrendRadar 评估](../../2026-11-20/trendradar-analysis/outputs/trendradar-analysis.md:10)，不默认增加热榜入口。工具参考不是接入决定；实际复用前核对许可、外发边界和增益。
+3. **按失败原因选工具**：正文反复缺段或混进导航，才拿同一批失败网页对照 [Firecrawl](https://github.com/firecrawl/firecrawl) 或 [Crawl4AI](https://github.com/unclecode/crawl4ai)；正文完整但报道高度同质，先借 [STORM](https://github.com/stanford-oval/storm) 或 [DeerFlow](https://github.com/bytedance/deer-flow) 的问题拆解。已有 [TrendRadar 评估](../reports/heron-trendradar-analysis.md:10)，不默认增加热榜入口。工具参考不是接入决定；实际复用前核对许可、外发边界和增益。
 
 内容复盘把**选题价值、信息增量、叙事质量、视觉质量**分开，不拿字数、图片数、总分或一次沙箱通过当作内容竞争力。编辑主观分与事实硬闸的判断分别记录。
 
