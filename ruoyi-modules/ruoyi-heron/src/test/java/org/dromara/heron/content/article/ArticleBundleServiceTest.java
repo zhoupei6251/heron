@@ -42,7 +42,7 @@ class ArticleBundleServiceTest {
         assertTrue(html.contains("资料图"));
         assertTrue(html.contains("&lt;script&gt;"));
         assertFalse(html.contains("<script>"));
-        assertTrue(html.contains("href=\"https://www.pexels.com/@author\""));
+        assertFalse(html.contains("pexels.com/@author"), "配图下不再出现作者与来源");
         var manifest = JSON.readTree(files.get("assets.json"));
         assertEquals("1", manifest.path("cover_asset_id").asString());
         var asset = manifest.path("images").get(1);
@@ -68,7 +68,7 @@ class ArticleBundleServiceTest {
         assertTrue(html.contains("热点图文 · 发布前预览"));
         assertTrue(html.contains("AI 辅助生成"));
         assertTrue(html.contains("质量 A · 86"));
-        assertTrue(html.contains("href=\"https://www.pexels.com/@author\""));
+        assertFalse(html.contains("pexels.com/@author"), "配图下不再出现作者与来源");
         assertTrue(html.contains("</article></main>"));
         assertFalse(html.contains("原文来源："));
         assertFalse(html.contains("本文由 AI 辅助生成"));

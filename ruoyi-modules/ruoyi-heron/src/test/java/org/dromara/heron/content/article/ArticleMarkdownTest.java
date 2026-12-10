@@ -42,12 +42,15 @@ class ArticleMarkdownTest {
     }
 
     @Test
-    void pixabaySourceLabelIsRendered() {
+    void attributionIsNotRenderedUnderImages() {
         var refs = references();
         refs.put("1", new ArticleMarkdown.AssetRef("images/1.jpg", "pixabay", "标题1", "作者1",
             "https://pixabay.test/u/1", "https://pixabay.test/p/1", "PIXABAY", "https://pixabay.test/license"));
         String markdown = ArticleMarkdown.render(article(), refs);
-        assertTrue(markdown.contains("[来源 Pixabay](<https://pixabay.test/p/1>)"));
+        assertFalse(markdown.contains("来源 Pixabay"));
+        assertFalse(markdown.contains("作者1"));
+        assertFalse(markdown.contains("PIXABAY"));
+        assertTrue(markdown.contains("![资料图：场景1](images/1.jpg)"));
     }
 
     @Test

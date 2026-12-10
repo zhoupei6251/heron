@@ -34,7 +34,7 @@ public final class ArticleMarkdown {
     public record AssetRef(String file, String provider, String title, String credit, String creatorUrl,
                            String sourcePage, String license, String licenseUrl) { }
 
-    /** 导出可编辑中间稿：标题、段落、配图位置与导出时的署名行。 */
+    /** 导出可编辑中间稿：标题、段落与配图位置；作者、来源和许可只写进 assets.json，正文不再重复。 */
     public static String render(JsonNode article, Map<String, AssetRef> assets) {
         StringBuilder out = new StringBuilder("# ").append(markdownText(article.path("title").asString())).append("\n\n");
         for (JsonNode paragraph : article.path("paragraphs")) {
@@ -44,16 +44,7 @@ public final class ArticleMarkdown {
             AssetRef asset = assets.get(image.path("asset_id").asString());
             if (asset == null) continue;
             String caption = "资料图：" + markdownText(image.path("caption").asString());
-            out.append("![").append(caption).append("](").append(asset.file()).append(")\n\n")
-                .append(caption).append(" · ");
-            if (asset.credit() != null && !asset.credit().isBlank()) {
-                out.append(asset.creatorUrl() == null ? markdownText(asset.credit()) : link(asset.credit(), asset.creatorUrl())).append(" · ");
-            }
-            if ("openverse".equals(asset.provider()) && asset.title() != null && !asset.title().isBlank()) {
-                out.append(markdownText(asset.title())).append(" · ");
-            }
-            out.append(link("来源 " + ArticleImageSources.sourceLabel(asset.provider()), asset.sourcePage()))
-                .append(" · ").append(link(asset.license(), asset.licenseUrl())).append("\n\n");
+            out.append("![").append(caption).append("](").append(asset.file()).append(")\n\n");
         }
         return out.toString();
     }
@@ -124,10 +115,6 @@ public final class ArticleMarkdown {
         }
         if (current.length() > 0) blocks.add(current.toString().strip());
         return blocks;
-    }
-
-    private static String link(String label, String uri) {
-        return "[" + markdownText(label) + "](<" + uri + ">)";
     }
 
     /** 稿件字段是纯文本，导出时转义 Markdown 指令，导入时原样还原。 */
