@@ -68,6 +68,14 @@ record ArticleSourceCorpus(NewsArticleBody primary, String primaryText, List<Sou
         return text.toString();
     }
 
+    /** 局部修订逐来源验证引文，不允许把两份正文接成一条证据。 */
+    List<String> sourceTexts() {
+        var texts = new ArrayList<String>();
+        texts.add(primaryText);
+        supplements.stream().filter(Source::fetched).map(Source::text).forEach(texts::add);
+        return List.copyOf(texts);
+    }
+
     /** 独立发布方数量：同一发布方的转载只算一份，不能虚增来源广度。 */
     int publisherCount() {
         List<String> publishers = new ArrayList<>();

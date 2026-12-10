@@ -3,7 +3,7 @@ package org.dromara.heron.content.research;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.dromara.heron.api.contract.NewsArticleBody;
-import org.dromara.heron.content.source.NewsSourceFetcher;
+import org.dromara.heron.content.source.ArticleResearchBodyFetcher;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
@@ -27,7 +27,7 @@ public class NewsResearchAdapter implements TopicSourceAdapter {
     /** 与图文自动任务一致的正文前缀长度；哈希仍取整篇响应。 */
     private static final int MAX_CODE_POINTS = 60_000;
 
-    private final NewsSourceFetcher fetcher;
+    private final ArticleResearchBodyFetcher fetcher;
 
     @Override
     public String sourceType() {
@@ -42,7 +42,9 @@ public class NewsResearchAdapter implements TopicSourceAdapter {
         if (url == null || url.isBlank()) {
             throw new HeronBusinessException(400, "research_ref_url", "新闻研究引用缺少正文链接");
         }
-        NewsArticleBody body = fetcher.fetchArticle(URI.create(url), true, MAX_CODE_POINTS);
+        String selector = context == null ? null : context.path("selector").asString(null);
+        // 直连拿不到可用正文时才按需走 Firecrawl；返回的正文与哈希一致，后续证据链不改口径。
+        NewsArticleBody body = fetcher.fetchReadable(URI.create(url), selector, MAX_CODE_POINTS);
         String expectedSha = context == null ? "" : context.path("expectedSourceSha256").asString("").strip();
         if (!expectedSha.isEmpty() && !expectedSha.equals(body.htmlSha256())) {
             throw new HeronBusinessException(409, "article_v3_shadow_source_changed",
@@ -52,7 +54,6 @@ public class NewsResearchAdapter implements TopicSourceAdapter {
         String title = context == null ? null : context.path("title").asString(null);
         String summary = context == null ? null : context.path("summary").asString(null);
         String publisher = context == null ? null : context.path("publisher").asString(null);
-        String selector = context == null ? null : context.path("selector").asString(null);
         Double heat = context == null ? null : ResearchSupport.optionalDouble(context.path("heat"));
         Integer rank = context == null ? null : ResearchSupport.optionalInt(context.path("rankNo"));
 

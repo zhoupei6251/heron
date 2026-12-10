@@ -42,6 +42,15 @@ class ArticleMarkdownTest {
     }
 
     @Test
+    void pixabaySourceLabelIsRendered() {
+        var refs = references();
+        refs.put("1", new ArticleMarkdown.AssetRef("images/1.jpg", "pixabay", "标题1", "作者1",
+            "https://pixabay.test/u/1", "https://pixabay.test/p/1", "PIXABAY", "https://pixabay.test/license"));
+        String markdown = ArticleMarkdown.render(article(), refs);
+        assertTrue(markdown.contains("[来源 Pixabay](<https://pixabay.test/p/1>)"));
+    }
+
+    @Test
     void paragraphThatStartsLikeAnAttributionLineIsKeptWhenNoImagePrecedesIt() {
         String markdown = "# 标题\n\n资料图：这句话是正文，不是署名行。\n";
         JsonNode article = ArticleMarkdown.parse(markdown, null);

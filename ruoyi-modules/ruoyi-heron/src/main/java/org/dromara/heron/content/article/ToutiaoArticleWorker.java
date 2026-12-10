@@ -71,16 +71,19 @@ class ToutiaoArticleWorker {
                     if (asset.path("cover").asBoolean()) job.put("coverFile", name);
                     if (!asset.has("paragraph")) continue;
                     int pos = asset.path("paragraph").asInt(0) - 1;
-                    boolean stock = "pexels".equals(asset.path("provider").asString());
+                    String provider = asset.path("provider").asString("");
+                    boolean stock = "pexels".equals(provider) || "pixabay".equals(provider);
                     String credit = asset.path("caption").asString() + " · " + asset.path("attribution_text").asString();
                     if (!stock && !asset.path("title").asString("").isBlank()) credit += " · " + asset.path("title").asString();
                     var image = ((tools.jackson.databind.node.ObjectNode) body.get(pos)).putObject("image").put("file", name)
                         .put("caption", credit);
                     var links = image.putArray("links");
-                    links.addObject().put("text", stock ? "图片来源 Pexels" : "图片原页 Wikimedia Commons")
+                    links.addObject().put("text", (stock ? "图片来源 " : "图片原页 ") + ArticleImageSources.sourceLabel(provider))
                         .put("href", asset.path("source_page_url").asString());
                     links.addObject().put("text", asset.path("license").asString()).put("href", asset.path("license_url").asString());
-                    if (asset.hasNonNull("creator_url")) links.addObject().put("text", "摄影师").put("href", asset.path("creator_url").asString());
+                    if (asset.hasNonNull("creator_url")) links.addObject()
+                        .put("text", "pixabay".equals(provider) ? "作者" : "摄影师")
+                        .put("href", asset.path("creator_url").asString());
                 }
             }
             Files.writeString(request, job.toString(), StandardCharsets.UTF_8);

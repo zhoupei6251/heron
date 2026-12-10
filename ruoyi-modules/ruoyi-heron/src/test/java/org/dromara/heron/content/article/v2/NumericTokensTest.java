@@ -16,16 +16,17 @@ class NumericTokensTest {
     }
 
     @Test
-    void doesNotSplitDecimalOrVersion() {
-        assertFalse(NumericTokens.extract("版本 3.5.2 不是金额").contains("3.5."));
-        assertTrue(NumericTokens.extract("版本 3.5.2").isEmpty());
+    void doesNotSplitDecimalVersionOrRange() {
+        assertEquals(java.util.Set.of("3.5.2"), NumericTokens.extract("版本 3.5.2"));
+        assertFalse(NumericTokens.supports("版本 3.5.2", "3.5"));
+        assertEquals(java.util.Set.of("6-9 小时"), NumericTokens.extract("预计 6-9 小时"));
     }
 
     @Test
-    void detectsNumberEndingForBoundaryChecks() {
-        assertTrue(NumericTokens.endsWithNumber("120"));
-        assertFalse(NumericTokens.endsWithNumber("3.5%"));
-        assertFalse(NumericTokens.endsWithNumber("3.5亿元"));
+    void doesNotConfuseDifferentUnitsOrSigns() {
+        assertFalse(NumericTokens.supports("涨幅 3.5%", "3.5"));
+        assertFalse(NumericTokens.supports("折合 3.5 亿元", "3.5 元"));
+        assertFalse(NumericTokens.supports("同比 -3.5%", "3.5%"));
     }
 
     @Test

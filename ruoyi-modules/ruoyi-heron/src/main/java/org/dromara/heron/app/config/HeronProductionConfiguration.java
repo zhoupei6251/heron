@@ -1,5 +1,7 @@
 package org.dromara.heron.app.config;
 
+import org.dromara.heron.config.properties.HeronCrawl4aiProperties;
+import org.dromara.heron.config.properties.HeronFirecrawlProperties;
 import org.dromara.heron.config.properties.HeronProductionProperties;
 import org.dromara.heron.config.properties.HeronProductionWorkerProperties;
 import org.dromara.heron.config.properties.HeronNewsProperties;
@@ -48,7 +50,8 @@ import org.springframework.core.env.Environment;
  * 模块内配置入口，不改动基座 application 配置。
  */
 @Configuration
-@EnableConfigurationProperties({HeronProductionProperties.class, HeronProductionWorkerProperties.class})
+@EnableConfigurationProperties({HeronProductionProperties.class, HeronProductionWorkerProperties.class,
+    HeronFirecrawlProperties.class, HeronCrawl4aiProperties.class})
 @PropertySource(value = "classpath:heron-production.yml", factory = YmlPropertySourceFactory.class)
 public class HeronProductionConfiguration {
 

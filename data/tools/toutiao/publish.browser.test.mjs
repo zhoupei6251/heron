@@ -10,7 +10,7 @@ const origin = 'https://mp.toutiao.com';
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jB0sAAAAASUVORK5CYII=', 'base64');
 const editor = `<!doctype html><div id="identity">Fixture Account</div><input id="title" /><div id="editor" contenteditable style="min-height:40px"></div>
 <input id="inlineFile" type="file"><input id="coverFile" type="file"><div id="coverReady" hidden>封面已准备</div>
-<input id="aiDeclaration" type="checkbox"><input id="originalDeclaration" type="checkbox" checked>
+<input id="originalDeclaration" type="checkbox"><input id="adPlacement" type="checkbox">
 <button id="submit">提交</button><div id="accepted" hidden>已受理</div>
 <script>
 let imageNo = 0;
@@ -24,8 +24,8 @@ document.querySelector('#submit').addEventListener('click', async () => {
   document.querySelector('#accepted').hidden = false;
 });
 </script>`;
-const selectors = Object.fromEntries(['identity','challenge','title','editor','inlineFile','coverFile','coverReady','aiDeclaration',
-  'originalDeclaration','submit','accepted','resultsReady','row','rowTitle','rowStatus','rowLink'].map(key => [key, '#' + key]));
+const selectors = Object.fromEntries(['identity','challenge','title','editor','inlineFile','coverFile','coverReady',
+  'originalDeclaration','adPlacement','submit','accepted','resultsReady','row','rowTitle','rowStatus','rowLink'].map(key => [key, '#' + key]));
 
 test('Chromium fills, verifies and submits only to the intercepted local console fixture', {
   skip: !process.env.HERON_TEST_CHROMIUM,

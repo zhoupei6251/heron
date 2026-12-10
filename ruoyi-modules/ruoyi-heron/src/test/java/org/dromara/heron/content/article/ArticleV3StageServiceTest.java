@@ -1,5 +1,6 @@
 package org.dromara.heron.content.article;
 
+import cn.hutool.crypto.digest.DigestUtil;
 import org.dromara.heron.config.properties.ArticleQualityProperties;
 import org.dromara.heron.config.properties.ArticleV2Properties;
 import org.dromara.heron.config.properties.ArticleV3Properties;
@@ -23,17 +24,25 @@ import org.dromara.heron.persistence.mapper.HeronArticleProjectMapper;
 import org.dromara.heron.persistence.mapper.HeronArticleVersionMapper;
 import org.dromara.heron.persistence.mapper.HeronArticleWorkMapper;
 import org.dromara.heron.persistence.mapper.HeronProductionTaskMapper;
+import org.dromara.heron.persistence.mapper.HeronTopicReservationMapper;
+import org.dromara.heron.content.topic.TopicFrozenSourceResolver;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
+import tools.jackson.databind.json.JsonMapper;
+import org.dromara.heron.content.article.v2.ArticleV2Compiler;
+import org.dromara.heron.content.article.v2.ArticleV2Gate;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -46,6 +55,8 @@ import static org.mockito.Mockito.when;
 
 /** 六阶段执行器的缓存短路与未知节点行为；不启动 Spring，也不访问数据库。 */
 class ArticleV3StageServiceTest {
+
+    private static final JsonMapper JSON = JsonMapper.builder().build();
 
     @Test
     void planCacheHitDoesNotReadSourceArtifact() {
@@ -82,7 +93,8 @@ class ArticleV3StageServiceTest {
     }
 
     @Test
-    void freezeRetryReusesVersionRecordedOnTask() {
+    void freezeRetryReusesOnlyAReadableOriginalBundle() throws Exception {
+        byte[] archive = ArticleSandboxPublisherTest.fixture(true, true, "a".repeat(64));
         var content = mock(ArticleAutoContent.class);
         var cache = mock(ArticleStageCacheService.class);
         var artifacts = mock(ArticleArtifactService.class);
@@ -98,15 +110,19 @@ class ArticleV3StageServiceTest {
         var version = new HeronArticleVersion();
         version.setId(77L);
         version.setWorkId(88L);
+        version.setContentSha256("a".repeat(64));
         var bundle = new HeronArticleArtifact();
         bundle.setId(99L);
-        bundle.setSha256("f".repeat(64));
+        bundle.setTaskId(1L);
+        bundle.setVersionId(77L);
+        bundle.setSha256(DigestUtil.sha256Hex(archive));
         var decision = new ArticleReviewService.QualityDecision(
             77L, "a".repeat(64), "PASS", "PASS", "PASS", "UNCALIBRATED", "PENDING", "PASS", true,
             true, true, "STRICT", false);
         when(productions.selectOne(any())).thenReturn(task);
         when(versions.selectById(77L)).thenReturn(version);
-        when(artifacts.latest(77L, "RENDER")).thenReturn(bundle);
+        when(artifacts.requireRunBundle(77L, 1L)).thenReturn(bundle);
+        when(artifacts.read(99L)).thenReturn(archive);
         when(reviews.decision(77L)).thenReturn(decision);
 
         var service = service(content, cache, artifacts, productions, versions, reviews, tx,
@@ -117,9 +133,22 @@ class ArticleV3StageServiceTest {
         assertThat(result.resultJson())
             .contains("\"versionId\":77")
             .contains("\"workId\":88")
+            .contains("\"bundleSha256\":\"" + bundle.getSha256() + "\"")
             .contains("\"reused\":true");
         verify(versions, never()).insert(any(HeronArticleVersion.class));
         verifyNoInteractions(content, cache);
+
+        // 原包不存在、属于其他 Run 或与版本指纹不符时，恢复必须失败，不能再声明成功。
+        org.mockito.Mockito.doThrow(new HeronBusinessException(409, "article_v3_bundle_missing", "缺少包"))
+            .when(artifacts).requireRunBundle(77L, 1L);
+        assertThatThrownBy(() -> service.executeStage(run(), ArticleV3StageService.NODE_FREEZE, "{\"ownerId\":1}"))
+            .isInstanceOf(HeronBusinessException.class)
+            .hasMessageContaining("缺少包");
+        org.mockito.Mockito.doReturn(bundle).when(artifacts).requireRunBundle(77L, 1L);
+        when(artifacts.read(99L)).thenReturn("不是同一份包".getBytes(StandardCharsets.UTF_8));
+        assertThatThrownBy(() -> service.executeStage(run(), ArticleV3StageService.NODE_FREEZE, "{\"ownerId\":1}"))
+            .isInstanceOf(HeronBusinessException.class)
+            .hasMessageContaining("沙箱提交包校验");
     }
 
     @Test
@@ -177,16 +206,28 @@ class ArticleV3StageServiceTest {
                                                  ArticleReviewService reviews,
                                                  PlatformTransactionManager tx,
                                                  ArticleQualityProperties quality) {
+        return service(content, cache, artifacts, productions, versions, reviews, tx, quality,
+            mock(ArticleQualityReviewService.class));
+    }
+
+    private static ArticleV3StageService service(ArticleAutoContent content, ArticleStageCacheService cache,
+                                                 ArticleArtifactService artifacts,
+                                                 HeronProductionTaskMapper productions,
+                                                 HeronArticleVersionMapper versions,
+                                                 ArticleReviewService reviews,
+                                                 PlatformTransactionManager tx,
+                                                 ArticleQualityProperties quality,
+                                                 ArticleQualityReviewService qualityReview) {
         return new ArticleV3StageService(
             mock(ResearchFetchService.class),
-            mock(org.dromara.heron.content.source.NewsSourceFetcher.class),
+            mock(org.dromara.heron.content.source.ArticleResearchBodyFetcher.class),
             content,
             mock(ArticleBundleService.class),
             artifacts,
             mock(ArticleEvidenceService.class),
             mock(ArticleVisualService.class),
             reviews,
-            mock(ArticleQualityReviewService.class),
+            qualityReview,
             mock(ArticleProjectService.class),
             mock(ArticleV2AuditService.class),
             mock(HeronArticleWorkMapper.class),
@@ -198,6 +239,58 @@ class ArticleV3StageServiceTest {
             cache,
             new ArticleV3Properties(),
             quality,
-            new ArticleV2Properties());
+            new ArticleV2Properties(),
+            mock(HeronTopicReservationMapper.class),
+            mock(TopicFrozenSourceResolver.class));
+    }
+
+    @Test
+    void incompleteSemanticReviewIsRetryableWithoutReplayingContentAudit() {
+        String article = "{\"title\":\"标题\",\"cover_asset_id\":\"1\",\"paragraphs\":[{\"text\":\"正文\"}]}";
+        String contentSha = DigestUtil.sha256Hex(article);
+        var compiled = new ArticleV2Compiler().compile("https://example.test/a", "正文".repeat(200), JSON.readTree(article),
+            JSON.createObjectNode().put("ending_question", ""), new ArticleV2Gate.Options(1, 10000, 1, 99, 1));
+        var document = compiled.document();
+        var snapshot = compiled.snapshotJson();
+        var audit = compiled.auditJson();
+        String checkpoint = "{\"documentArtifactId\":11,\"snapshotArtifactId\":12,\"auditArtifactId\":13,"
+            + "\"contentSha256\":\"" + contentSha + "\",\"snapshotSha256\":\"" + DigestUtil.sha256Hex(snapshot.toString())
+            + "\",\"auditSha256\":\"" + DigestUtil.sha256Hex(audit.toString()) + "\"}";
+        var content = mock(ArticleAutoContent.class);
+        var cache = mock(ArticleStageCacheService.class);
+        var artifacts = mock(ArticleArtifactService.class);
+        var qualityReview = mock(ArticleQualityReviewService.class);
+        var semantic = JSON.createObjectNode().put("available", true).put("complete", false).put("status", "PARTIAL_REVIEW");
+        semantic.putArray("claims");
+        var failed = new ArticleQualityReviewService.Result(true, "z-ai/glm-5.3-flash", "v1", java.util.List.of(), false,
+            java.util.List.of("第 1 批失败"), false, 1, 0, 1, 1, false, semantic);
+        when(cache.find(anyLong(), eq("quality.audit.content"), anyString(), anyString()))
+            .thenReturn(Optional.of(new ArticleStageCacheService.Hit(11L, checkpoint)));
+        when(artifacts.read(11L)).thenReturn(article.getBytes(StandardCharsets.UTF_8));
+        when(artifacts.read(12L)).thenReturn(snapshot.toString().getBytes(StandardCharsets.UTF_8));
+        when(artifacts.read(13L)).thenReturn(audit.toString().getBytes(StandardCharsets.UTF_8));
+        var semanticArtifact = new HeronArticleArtifact();
+        semanticArtifact.setId(14L);
+        when(artifacts.storeText(anyLong(), any(), anyLong(), any(), eq("SEMANTIC"), anyString(), anyString(), anyLong()))
+            .thenReturn(semanticArtifact);
+        when(qualityReview.review(any(), any(), any(), any())).thenReturn(failed);
+        var service = service(content, cache, artifacts, mock(HeronProductionTaskMapper.class),
+            mock(HeronArticleVersionMapper.class), mock(ArticleReviewService.class),
+            mock(PlatformTransactionManager.class), new ArticleQualityProperties(), qualityReview);
+
+        assertThatThrownBy(() -> service.executeStage(run(), ArticleV3StageService.NODE_AUDIT, auditInput()))
+            .isInstanceOf(HeronBusinessException.class)
+            .hasMessageContaining("独立语义复核闸")
+            .hasMessageContaining("1 个批次未完成");
+
+        verify(cache, never()).put(anyLong(), eq(ArticleV3StageService.NODE_AUDIT), anyString(), anyString(),
+            anyLong(), anyString(), anyLong());
+        verify(content, never()).auditStage(anyString(), any(), any(), any(), anyMap(), anyString(), anyList());
+    }
+
+    private static String auditInput() {
+        return "{\"title\":\"标题\",\"sourceType\":\"news\",\"accountId\":\"acct\","
+            + "\"planSha256\":\"" + "b".repeat(64) + "\",\"draftSha256\":\"" + "c".repeat(64)
+            + "\",\"visualSha256\":\"" + "d".repeat(64) + "\",\"accountProfileHash\":\"\",\"ownerId\":1}";
     }
 }

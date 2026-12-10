@@ -380,7 +380,8 @@ heron:
       # 须完成账号授权、逐源正文样例核对、同账号同来源 3 篇沙箱审过且可下架后再补；缺项时槽位只告警不产出。
       enabled: ${HERON_NEWS_AUTO_ENABLED:true}
       cron: "0 30 7,11,18 * * *"
-      image-provider: openverse
+      image-provider: ${HERON_NEWS_AUTO_IMAGE_PROVIDER:pixabay}
+      image-provider-fallback: ${HERON_NEWS_AUTO_IMAGE_PROVIDER_FALLBACK:openverse}
       # account: my-creator
       # owner-id: 1
       # sources:

@@ -1,7 +1,7 @@
 package org.dromara.heron.content.research;
 
 import org.dromara.heron.api.contract.NewsArticleBody;
-import org.dromara.heron.content.source.NewsSourceFetcher;
+import org.dromara.heron.content.source.ArticleResearchBodyFetcher;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
@@ -21,13 +21,13 @@ class NewsResearchAdapterTest {
     private static final LocalDateTime FIXED = LocalDateTime.of(2026, 12, 7, 1, 2, 3);
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
-    private final NewsSourceFetcher fetcher = mock(NewsSourceFetcher.class);
+    private final ArticleResearchBodyFetcher fetcher = mock(ArticleResearchBodyFetcher.class);
     private final NewsResearchAdapter adapter = new NewsResearchAdapter(fetcher);
 
     @Test
     void retainsItemUrlStatusRankHeatAndEvidence() {
         NewsArticleBody body = new NewsArticleBody("https://example.com/a", FIXED, "<p>正文</p>", "sha-1");
-        when(fetcher.fetchArticle(any(URI.class), eq(true), eq(60_000))).thenReturn(body);
+        when(fetcher.fetchReadable(any(URI.class), any(), eq(60_000))).thenReturn(body);
 
         ObjectNode input = JSON.createObjectNode();
         input.put("title", "标题");
@@ -64,7 +64,7 @@ class NewsResearchAdapterTest {
 
     @Test
     void expectedSourceHashRejectsChangedPageForShadowComparison() {
-        when(fetcher.fetchArticle(any(URI.class), anyBoolean(), anyInt()))
+        when(fetcher.fetchReadable(any(URI.class), any(), anyInt()))
             .thenReturn(new NewsArticleBody("https://example.com/a", FIXED, "<p>正文</p>", "sha-new"));
         ObjectNode input = JSON.createObjectNode();
         input.put("expectedSourceSha256", "a".repeat(64));
@@ -77,7 +77,7 @@ class NewsResearchAdapterTest {
 
     @Test
     void blankBodyMarkedFailedWithoutFabricatingHeat() {
-        when(fetcher.fetchArticle(any(URI.class), anyBoolean(), anyInt()))
+        when(fetcher.fetchReadable(any(URI.class), any(), anyInt()))
             .thenReturn(new NewsArticleBody("https://example.com/a", FIXED, "", "sha-2"));
 
         ResearchOutcome outcome = adapter.resolve(

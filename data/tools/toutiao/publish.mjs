@@ -60,8 +60,8 @@ function consoleUrl(value) {
   return u.toString();
 }
 
-const SELECTORS = ['identity','challenge','title','editor','inlineFile','coverFile','coverReady','aiDeclaration',
-  'originalDeclaration','submit','accepted','resultsReady','row','rowTitle','rowStatus','rowLink'];
+const SELECTORS = ['identity','challenge','title','editor','inlineFile','coverFile','coverReady',
+  'originalDeclaration','adPlacement','submit','accepted','resultsReady','row','rowTitle','rowStatus','rowLink'];
 
 async function profileFor(path, account) {
   const pathReal = await realpath(path);
@@ -181,14 +181,15 @@ export class ToutiaoConsole {
     await this.paste(`<p><a href="${escapeHtml(source)}">新闻出处</a></p>`, '新闻出处');
     await this.field('coverFile').setInputFiles(job.coverPath);
     await this.field('coverReady').waitFor({state:'visible', timeout:TIMEOUT});
-    await this.field('aiDeclaration').check();
-    await this.field('originalDeclaration').uncheck();
+    await this.field('originalDeclaration').check();
+    await this.field('adPlacement').check();
   }
   async verifyReady(job) {
     await this.checkPage();
     if (!await this.signedIn() || (await this.field('title').inputValue()).trim() !== job.title
-        || !await this.field('coverReady').isVisible() || !await this.field('aiDeclaration').isChecked()
-        || await this.field('originalDeclaration').isChecked()) throw new Error('declaration, title or cover not verified');
+        || !await this.field('coverReady').isVisible()
+        || !await this.field('originalDeclaration').isChecked()
+        || !await this.field('adPlacement').isChecked()) throw new Error('declaration, title or cover not verified');
     const editor = this.field('editor');
     const content = await editor.evaluate(root => {
       const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);

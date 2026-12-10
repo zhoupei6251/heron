@@ -2,6 +2,8 @@ package org.dromara.heron.content.article;
 
 import cn.hutool.crypto.digest.DigestUtil;
 import org.dromara.heron.config.properties.ArticleSandboxProperties;
+import org.dromara.heron.content.article.application.ArticleArtifactService;
+import org.dromara.heron.domain.HeronArticleArtifact;
 import org.dromara.heron.domain.HeronArticleSandboxAttempt;
 import org.dromara.heron.domain.HeronArticleSandboxBundle;
 import org.dromara.heron.domain.HeronArticleWork;
@@ -47,8 +49,9 @@ class ArticleSandboxServiceTest {
     private final ArticleSandboxProperties policy = new ArticleSandboxProperties();
     private final ArticleBundleService assembler = mock(ArticleBundleService.class);
     private final ArticleEvidenceStorage evidence = mock(ArticleEvidenceStorage.class);
+    private final ArticleArtifactService artifacts = mock(ArticleArtifactService.class);
     private final ArticleSandboxService service = new ArticleSandboxService(articles, works, bundles, attempts,
-        access, policy, assembler, publisher, evidence, transactions);
+        access, policy, assembler, publisher, evidence, artifacts, transactions);
     private final ArticleVersionVo version = new ArticleVersionVo();
     private final HeronArticleWork work = new HeronArticleWork();
     private final HeronArticleSandboxBundle bundle = new HeronArticleSandboxBundle();
@@ -111,6 +114,58 @@ class ArticleSandboxServiceTest {
         assertEquals(SHA, frozen.bundleSha256());
         assertArrayEquals(ZIP, service.download(1, 2, frozen.id()));
         verify(assembler, times(1)).build(any(), eq(Map.of()));
+    }
+
+    @Test
+    void runBundleRegistrationAndReceiptKeepTheOriginalZip() throws Exception {
+        byte[] archive = ArticleSandboxPublisherTest.fixture(true, true, CONTENT_SHA);
+        var render = runBundle(archive);
+        when(bundles.insert(any(HeronArticleSandboxBundle.class))).thenAnswer(call -> {
+            HeronArticleSandboxBundle saved = call.getArgument(0);
+            when(bundles.selectById(saved.getId())).thenReturn(saved);
+            when(bundles.findDigest(2L, render.getSha256())).thenReturn(saved);
+            return 1;
+        });
+        doAnswer(call -> new ArticleSandboxPublisher().run(call.getArgument(0), call.getArgument(1)))
+            .when(publisher).run(any(), any());
+
+        var registered = service.freezeFromRun(1, 2);
+        assertEquals(render.getSha256(), registered.bundleSha256());
+        assertEquals(registered.id(), service.freezeFromRun(1, 2).id());
+        assertArrayEquals(archive, service.download(1, 2, registered.id()));
+        var receipt = service.submit(1, 2, new ArticleSandboxSubmitBo(registered.id(), render.getSha256(),
+            INPUT.account(), INPUT.sourceId(), INPUT.slotKey()));
+        assertEquals("sandbox_completed", receipt.getStatus());
+        var json = JsonMapper.shared().readTree(receipt.getReceiptJson());
+        assertEquals(render.getSha256(), json.path("bundleSha256").asString());
+        assertFalse(json.path("platformPublished").asBoolean(true));
+        verify(bundles, times(1)).insert(any(HeronArticleSandboxBundle.class));
+        verifyNoInteractions(assembler);
+    }
+
+    @Test
+    void runVersionCannotUseReassembledBundleOrMismatchedArchive() throws Exception {
+        byte[] archive = ArticleSandboxPublisherTest.fixture(true, true, CONTENT_SHA);
+        runBundle(archive);
+        assertEquals("article_sandbox_run_bundle_required", assertThrows(HeronBusinessException.class,
+            () -> service.freeze(1, 2, Map.of())).getCode());
+        rejects("article_sandbox_run_bundle_required"); // 旧登记的包不是该 Run 的字节。
+        when(artifacts.read(77L)).thenReturn(ZIP);
+        assertEquals("article_sandbox_package_invalid", assertThrows(HeronBusinessException.class,
+            () -> service.freezeFromRun(1, 2)).getCode());
+        verify(bundles, never()).insert(any(HeronArticleSandboxBundle.class));
+        verify(attempts, never()).insert(any(HeronArticleSandboxAttempt.class));
+        verifyNoInteractions(assembler, publisher);
+    }
+
+    private HeronArticleArtifact runBundle(byte[] archive) {
+        version.setProductionTaskId(66L);
+        var render = new HeronArticleArtifact();
+        render.setId(77L);
+        render.setSha256(DigestUtil.sha256Hex(archive));
+        when(artifacts.requireRunBundle(2L, 66L)).thenReturn(render);
+        when(artifacts.read(77L)).thenReturn(archive);
+        return render;
     }
 
     @Test

@@ -28,11 +28,15 @@ import java.util.Set;
 @Service
 public class ArticleImageSources {
     /** 图源检索与授权回查规则版本；变化时必须让 visual.acquire 缓存失效。 */
-    public static final String VERSION = "article-image-sources/1";
+    public static final String VERSION = "article-image-sources/4";
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final String OPEN = "https://api.openverse.org/v1/images/";
     private static final String PEXELS = "https://api.pexels.com/v1/";
+    private static final String PIXABAY = "https://pixabay.com/api/";
     private static final URI PEXELS_LICENSE = URI.create("https://www.pexels.com/license/");
+    private static final URI PIXABAY_LICENSE = URI.create("https://pixabay.com/service/license-summary/");
+    /** Pixabay 搜索词上限，和 API 文档一致。 */
+    private static final int PIXABAY_QUERY_LIMIT = 100;
     private static final Set<String> COMMONS_ORIGINAL_TRACKING = Set.of(
         "utm_source=commons.wikimedia.org", "utm_campaign=imageinfo", "utm_content=original");
     private static final int SEARCH_LIMIT = 12;
@@ -40,10 +44,14 @@ public class ArticleImageSources {
     private static final int MAX_IMAGE = 30 * 1024 * 1024;
     private final ApacheNewsTransport transport;
     private final String pexelsKey;
+    private final String pixabayKey;
 
-    public ArticleImageSources(ApacheNewsTransport transport, @Value("${heron.article.pexels-api-key:${PEXELS_API_KEY:}}") String pexelsKey) {
+    public ArticleImageSources(ApacheNewsTransport transport,
+                               @Value("${heron.article.pexels-api-key:${PEXELS_API_KEY:}}") String pexelsKey,
+                               @Value("${heron.article.pixabay-api-key:${PIXABAY_API_KEY:}}") String pixabayKey) {
         this.transport = transport;
         this.pexelsKey = pexelsKey.strip();
+        this.pixabayKey = pixabayKey.strip();
     }
 
     /** 固定图源单页检索；不下载、不接受调用者指定网络地址。 */
@@ -55,12 +63,21 @@ public class ArticleImageSources {
         JsonNode rows = switch (Objects.toString(provider, "")) {
             case "openverse" -> fetchJson(OPEN + "?q=" + term + "&license=by,cc0&source=wikimedia&page_size=" + SEARCH_LIMIT, Map.of()).path("results");
             case "pexels" -> fetchJson(PEXELS + "search?query=" + term + "&per_page=" + SEARCH_LIMIT, pexelsAuth()).path("photos");
-            default -> throw invalid("图源只支持 openverse 或 pexels");
+            case "pixabay" -> {
+                if (query.strip().length() > PIXABAY_QUERY_LIMIT) throw invalid("Pixabay 图源关键词不得超过 100 字");
+                yield fetchJson(PIXABAY + "?key=" + encode(requirePixabayKey()) + "&q=" + term
+                    + "&image_type=photo&safesearch=true&per_page=" + SEARCH_LIMIT, Map.of()).path("hits");
+            }
+            default -> throw invalid("图源只支持 openverse、pexels 或 pixabay");
         };
         if (!rows.isArray()) throw upstream("图源搜索响应缺少结果列表");
         var results = new ArrayList<Candidate>();
         for (int i = 0; i < Math.min(rows.size(), SEARCH_LIMIT); i++) {
-            Candidate item = "pexels".equals(provider) ? pexelsCandidate(rows.get(i)) : openverseCandidate(rows.get(i));
+            Candidate item = switch (Objects.toString(provider, "")) {
+                case "pexels" -> pexelsCandidate(rows.get(i));
+                case "pixabay" -> pixabayCandidate(rows.get(i));
+                default -> openverseCandidate(rows.get(i));
+            };
             if (item != null) results.add(item);
         }
         log.info("图文搜图完成 provider={} accepted={} returned={}", provider, results.size(), rows.size());
@@ -72,12 +89,13 @@ public class ArticleImageSources {
         return switch (Objects.toString(provider, "")) {
             case "openverse" -> loadOpenverse(id);
             case "pexels" -> loadPexels(id);
-            default -> throw invalid("图源只支持 openverse 或 pexels");
+            case "pixabay" -> loadPixabay(id);
+            default -> throw invalid("图源只支持 openverse、pexels 或 pixabay");
         };
     }
 
     private VerifiedImage loadPexels(String id) {
-        if (!pexelsId(id)) throw invalid("Pexels 图片 ID 不合法");
+        if (!numericId(id)) throw invalid("Pexels 图片 ID 不合法");
         JsonNode image = fetchJson(PEXELS + "photos/" + id, pexelsAuth());
         Candidate item = pexelsCandidate(image);
         URI author = https(text(image, "photographer_url"), "www.pexels.com");
@@ -121,6 +139,28 @@ public class ArticleImageSources {
             null, published, licenseUrl, evidence, customCredit.isBlank() ? creator : plain(customCredit));
     }
 
+    /** Pixabay 没有独立详情端点，同一个搜索端点用 id 参数回查单图。 */
+    private VerifiedImage loadPixabay(String id) {
+        if (!numericId(id)) throw invalid("Pixabay 图片 ID 不合法");
+        JsonNode hits = fetchJson(PIXABAY + "?key=" + encode(requirePixabayKey()) + "&id=" + id, Map.of()).path("hits");
+        if (!hits.isArray()) throw upstream("Pixabay 回查响应缺少结果列表");
+        if (hits.size() != 1) throw license("Pixabay 图片 " + id + " 的回查结果不唯一");
+        JsonNode image = hits.get(0);
+        Candidate item = pixabayCandidate(image);
+        String user = text(image, "user");
+        String userId = text(image, "user_id");
+        if (!pixabayUser(user) || !numericId(userId)) throw license("Pixabay 图片 " + id + " 的作者信息无法确认");
+        URI creatorUrl = https("https://pixabay.com/users/" + user + "-" + userId + "/", "pixabay.com");
+        // 文档示例是 pixabay.com/get/…；若现网改用 CDN，只调整这里的主机与路径白名单。
+        URI asset = https(text(image, "largeImageURL"), "pixabay.com");
+        if (item == null || !id.equals(item.id()) || creatorUrl == null
+            || !creatorUrl.getPath().equals("/users/" + user + "-" + userId + "/")
+            || asset == null || !asset.getPath().startsWith("/get/") || asset.getRawQuery() != null) {
+            throw license("Pixabay 图片 " + id + " 的来源、作者或文件身份无法确认");
+        }
+        return download(item, item.creator(), creatorUrl, asset, PIXABAY_LICENSE, item.sourcePage(), item.creator());
+    }
+
     private VerifiedImage download(Candidate item, String creator, URI creatorUrl, URI asset, URI terms, URI evidence, String credit) {
         var response = request(asset, Map.of(), MAX_IMAGE);
         String type = mediaType(response.contentType());
@@ -140,9 +180,18 @@ public class ArticleImageSources {
     private static Candidate pexelsCandidate(JsonNode node) {        String id = node.path("id").isIntegralNumber() ? node.path("id").asString() : "";
         String creator = text(node, "photographer");
         URI page = https(text(node, "url"), "www.pexels.com");
-        if (!pexelsId(id) || creator.isBlank() || page == null || !page.getPath().startsWith("/photo/")
+        if (!numericId(id) || creator.isBlank() || page == null || !page.getPath().startsWith("/photo/")
             || !page.getPath().matches("/photo/(?:[^/]+-)?" + id + "/?")) return null;
         return new Candidate("pexels", id, text(node, "alt"), creator, "PEXELS", page);
+    }
+
+    private static Candidate pixabayCandidate(JsonNode node) {
+        String id = node.path("id").isIntegralNumber() ? node.path("id").asString() : "";
+        String creator = text(node, "user");
+        URI page = https(text(node, "pageURL"), "pixabay.com");
+        if (!numericId(id) || !pixabayUser(creator) || page == null || page.getRawQuery() != null
+            || !page.getPath().matches("(?:/photos|/illustrations|/vectors|/[a-z]{2,3})?/[^/]+-" + id + "/")) return null;
+        return new Candidate("pixabay", id, text(node, "tags"), creator, "PIXABAY", page);
     }
 
     private static Candidate openverseCandidate(JsonNode node) {
@@ -196,6 +245,11 @@ public class ArticleImageSources {
         return Map.of("Authorization", pexelsKey);
     }
 
+    private String requirePixabayKey() {
+        if (pixabayKey.isEmpty()) throw new HeronBusinessException(503, "article_pixabay_not_configured", "尚未配置 PIXABAY_API_KEY");
+        return pixabayKey;
+    }
+
     private static URI https(String value, String host) {
         try {
             URI url = URI.create(value);
@@ -243,7 +297,10 @@ public class ArticleImageSources {
         return query.length == COMMONS_ORIGINAL_TRACKING.size() && Set.copyOf(List.of(query)).equals(COMMONS_ORIGINAL_TRACKING);
     }
 
-    private static boolean pexelsId(String id) { return id != null && id.matches("[1-9][0-9]{0,17}"); }
+    private static boolean numericId(String id) { return id != null && id.matches("[1-9][0-9]{0,17}"); }
+
+    /** Pixabay 用户名会拼进主页路径；只接受不需要转义的可见字符。 */
+    private static boolean pixabayUser(String user) { return user != null && user.matches("[A-Za-z0-9_.-]{1,60}"); }
 
     private static boolean openverseId(String id) {
         return id != null && id.matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
@@ -257,6 +314,15 @@ public class ArticleImageSources {
     private static HeronBusinessException invalid(String message) { return new HeronBusinessException(400, "article_image_input", message); }
     private static HeronBusinessException license(String message) { return new HeronBusinessException(409, "article_image_license", "图片版权闸：" + message); }
     private static HeronBusinessException upstream(String message) { return new HeronBusinessException(502, "article_image_upstream", message); }
+
+    /** 发布与导出使用的图源显示名；openverse 的实际来源是 Wikimedia Commons。 */
+    static String sourceLabel(String provider) {
+        return switch (Objects.toString(provider, "")) {
+            case "pexels" -> "Pexels";
+            case "pixabay" -> "Pixabay";
+            default -> "Wikimedia Commons";
+        };
+    }
 
     /** 搜索候选；其中的许可仅供选择参考。 */
     public record Candidate(String provider, String id, String title, String creator, String license, URI sourcePage) { }

@@ -52,7 +52,7 @@ public final class ArticleMarkdown {
             if ("openverse".equals(asset.provider()) && asset.title() != null && !asset.title().isBlank()) {
                 out.append(markdownText(asset.title())).append(" · ");
             }
-            out.append(link("来源" + ("pexels".equals(asset.provider()) ? " Pexels" : " Wikimedia Commons"), asset.sourcePage()))
+            out.append(link("来源 " + ArticleImageSources.sourceLabel(asset.provider()), asset.sourcePage()))
                 .append(" · ").append(link(asset.license(), asset.licenseUrl())).append("\n\n");
         }
         return out.toString();

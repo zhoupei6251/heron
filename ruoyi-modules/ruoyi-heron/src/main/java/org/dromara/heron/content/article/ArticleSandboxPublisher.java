@@ -29,7 +29,15 @@ class ArticleSandboxPublisher {
 
     /** 以版本和包指纹为锚，检查封面、正文插图位置及字节后产生本地回执。 */
     Receipt run(HeronArticleSandboxAttempt attempt, byte[] archive) {
-        if (archive == null || archive.length > MAX_BUNDLE_BYTES || !DigestUtil.sha256Hex(archive).equals(attempt.getBundleSha256())) {
+        int images = validateArchive(archive, attempt.getBundleSha256(), attempt.getContentSha256());
+        log.info("图文沙箱校验通过 attemptId={} versionId={} bytes={} images={}",
+            attempt.getId(), attempt.getVersionId(), archive.length, images);
+        return receipt(attempt);
+    }
+
+    /** 冻结恢复、沙箱登记和提交都验证同一份 ZIP，不创建尝试或回执。 */
+    static int validateArchive(byte[] archive, String bundleSha, String contentSha) {
+        if (archive == null || archive.length > MAX_BUNDLE_BYTES || !DigestUtil.sha256Hex(archive).equals(bundleSha)) {
             throw invalid("冻结 ZIP 与登记指纹不一致或超限");
         }
         Map<String, byte[]> files = unzip(archive);
@@ -38,7 +46,7 @@ class ArticleSandboxPublisher {
         String html = new String(files.get("article.html"), StandardCharsets.UTF_8);
         if (!markdown.startsWith("# ") || !html.contains("<article>") || !html.contains("<h1>")
             || !"heron-article-assets/1".equals(manifest.path("schema").asString(""))
-            || !attempt.getContentSha256().equals(manifest.path("content_sha256").asString(""))) {
+            || contentSha == null || !contentSha.equals(manifest.path("content_sha256").asString(""))) {
             throw invalid("标题、正文或图片清单未对应冻结稿件");
         }
         var images = manifest.path("images");
@@ -72,9 +80,7 @@ class ArticleSandboxPublisher {
         if (cover != 1 || bodyImages < 3 || bodyImages > 6 || !referenced.equals(files.keySet())) {
             throw invalid("封面、正文图数或 ZIP 文件集合与清单不符");
         }
-        log.info("图文沙箱校验通过 attemptId={} versionId={} bytes={} images={}",
-            attempt.getId(), attempt.getVersionId(), archive.length, images.size());
-        return receipt(attempt);
+        return images.size();
     }
 
     /** 只解包校验过的文章包条目形状，为真实 worker 提供相同的文件白名单。 */

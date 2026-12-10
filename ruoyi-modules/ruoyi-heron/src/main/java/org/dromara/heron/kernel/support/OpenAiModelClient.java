@@ -28,8 +28,8 @@ import java.util.Map;
 @Service
 public class OpenAiModelClient {
 
-    /** 模型写稿比引擎慢，超时按整段生成给足；失败由人点重跑，不自动重试。 */
-    private static final Duration TIMEOUT = Duration.ofSeconds(300);
+    /** 模型写稿比引擎慢；审稿长提示常接近 5 分钟，默认给到 10 分钟。 */
+    private static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(600);
     private static final String FAILURE = "model_failed";
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
@@ -38,6 +38,7 @@ public class OpenAiModelClient {
     private final ProductionUsageService usage;
     private final RunCostService costs;
     private final HttpClient http;
+    private final Duration timeout;
 
     /** 测试与旧调用点：不接成本闸，保持原行为。 */
     public OpenAiModelClient(ConfigService config, Environment environment, ProductionUsageService usage) {
@@ -51,7 +52,20 @@ public class OpenAiModelClient {
         this.environment = environment;
         this.usage = usage;
         this.costs = costs;
-        this.http = HttpClient.newBuilder().connectTimeout(TIMEOUT).build();
+        this.timeout = timeout();
+        this.http = HttpClient.newBuilder().connectTimeout(this.timeout).build();
+    }
+
+    /** 超时可按 heron.model.timeout-seconds 调整；非法值退回默认，下限 30 秒。 */
+    private Duration timeout() {
+        String value = setting("heron.model.timeout-seconds");
+        if (value == null) return DEFAULT_TIMEOUT;
+        try {
+            return Duration.ofSeconds(Math.max(30, Integer.parseInt(value)));
+        } catch (NumberFormatException e) {
+            log.warn("模型超时配置不合法，使用默认值 value={}", value);
+            return DEFAULT_TIMEOUT;
+        }
     }
 
     /**
@@ -109,7 +123,7 @@ public class OpenAiModelClient {
             run == null ? null : run.taskId(), stage, model, host(baseUrl), callId);
         String payload = payload(model, systemPrompt, userContent);
         HttpRequest request = HttpRequest.newBuilder(URI.create(trimSlash(baseUrl) + "/chat/completions"))
-            .timeout(TIMEOUT)
+            .timeout(timeout)
             .header("Content-Type", "application/json")
             .header("Authorization", "Bearer " + apiKey)
             .header("User-Agent", USER_AGENT)
@@ -165,6 +179,11 @@ public class OpenAiModelClient {
 
     /** 在实际请求处限制模型，避免配置切换后自动任务请求未准入模型。 */
     public String chatWithoutUsage(String systemPrompt, String userPrompt, String requiredModel) {
+        return chatWithoutUsage(systemPrompt, userPrompt, requiredModel, null);
+    }
+
+    /** 有阶段预算的调用用剩余时间缩短本次 HTTP 超时，不扩大模型客户端原有上限。 */
+    public String chatWithoutUsage(String systemPrompt, String userPrompt, String requiredModel, Duration remaining) {
         String baseUrl = setting("heron.model.base-url");
         String model = setting("heron.model.name");
         String apiKey = setting("heron.model.api-key");
@@ -174,8 +193,9 @@ public class OpenAiModelClient {
         if (baseUrl == null || model == null || apiKey == null) {
             throw new HeronBusinessException(503, "model_not_configured", "模型配置不完整");
         }
+        Duration requestTimeout = remaining != null && remaining.compareTo(timeout) < 0 ? remaining : timeout;
         HttpRequest request = HttpRequest.newBuilder(URI.create(trimSlash(baseUrl) + "/chat/completions"))
-            .timeout(TIMEOUT)
+            .timeout(requestTimeout)
             .header("Content-Type", "application/json")
             .header("Authorization", "Bearer " + apiKey)
             .header("User-Agent", USER_AGENT)
@@ -227,9 +247,10 @@ public class OpenAiModelClient {
 
     /** 参数表优先，环境变量与 yml 兜底；空白等同于未配置。 */
     private String setting(String key) {
-        String value = config.getConfigValue(key);
+        // 单测会用 null 依赖构造桩对象，这里保持可空。
+        String value = config == null ? null : config.getConfigValue(key);
         if (value == null || value.isBlank()) {
-            value = environment.getProperty(key);
+            value = environment == null ? null : environment.getProperty(key);
         }
         return value == null || value.isBlank() ? null : value.trim();
     }

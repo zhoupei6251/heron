@@ -14,6 +14,8 @@ public class ArticleVersionVo implements Serializable {
     private Long id;
     private Long workId;
     private Integer versionNo;
+    /** 有生产任务的版本只能使用该任务冻结的 ZIP。 */
+    private Long productionTaskId;
     /** 原样返回供审稿的 JSON 文本，版本列表不加载正文。 */
     private String contentSnapshot;
     private String contentSha256;

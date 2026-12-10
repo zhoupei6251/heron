@@ -13,7 +13,6 @@ import java.time.ZoneOffset;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
 class ArticleAutoContentResearchPackageTest {
@@ -61,7 +60,7 @@ class ArticleAutoContentResearchPackageTest {
             () -> content.generate("题", knowledgePackage(), "article", "pexels"));
         assertEquals("article_auto_source_unsupported:knowledge_pack", knowledge.getCode());
 
-        verify(llm, never()).chatWithoutUsage(anyString(), anyString(), anyString());
+        verifyNoInteractions(llm);
     }
 
     @Test
@@ -73,7 +72,7 @@ class ArticleAutoContentResearchPackageTest {
         HeronBusinessException error = assertThrows(HeronBusinessException.class,
             () -> content.generate("题", pkg, "article", "pexels"));
         assertEquals("article_auto_body_unreadable", error.getCode());
-        verify(llm, never()).chatWithoutUsage(anyString(), anyString(), anyString());
+        verifyNoInteractions(llm);
     }
 
     @Test

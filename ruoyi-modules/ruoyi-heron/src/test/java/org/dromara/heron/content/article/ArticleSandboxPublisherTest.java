@@ -52,9 +52,13 @@ class ArticleSandboxPublisherTest {
     }
 
     private static byte[] fixture(boolean placement, boolean originalImage) throws Exception {
+        return fixture(placement, originalImage, "a".repeat(64));
+    }
+
+    static byte[] fixture(boolean placement, boolean originalImage, String contentSha) throws Exception {
         var parts = new LinkedHashMap<String, String>();
         var manifest = JSON.createObjectNode().put("schema", "heron-article-assets/1")
-            .put("cover_asset_id", "1").put("content_sha256", "a".repeat(64));
+            .put("cover_asset_id", "1").put("content_sha256", contentSha);
         var images = manifest.putArray("images");
         StringBuilder md = new StringBuilder("# 文章\n\n"), html = new StringBuilder("<article><h1>文章</h1>\n");
         for (int i = 1; i <= 3; i++) {
@@ -69,6 +73,7 @@ class ArticleSandboxPublisherTest {
         parts.put("article.md", md.toString());
         parts.put("article.html", html.append("</article>").toString());
         parts.put("assets.json", manifest.toString());
+        parts.put("quality-report.json", "{\"summary\":\"离线固定用例\"}");
         var buffer = new ByteArrayOutputStream();
         try (var zip = new ZipOutputStream(buffer)) {
             for (Map.Entry<String, String> part : parts.entrySet()) {

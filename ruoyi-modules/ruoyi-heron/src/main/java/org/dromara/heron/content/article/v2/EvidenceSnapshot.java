@@ -55,32 +55,17 @@ public record EvidenceSnapshot(String schemaVersion, String snapshotId, String s
     /**
      * 在全部段中查找一个数字/日期/短语，返回所有命中段。
      *
-     * <p>数字 token 额外校验左右边界，避免“23”命中“12345”、“5”命中“1.5”。
+     * <p>数字/日期沿用成稿闸的完整 token 边界，不能命中其他金额的一部分。
      */
     public List<Hit> findToken(String token) {
         String needle = normalizeForMatch(token);
         if (needle.isEmpty()) return List.of();
         boolean numeric = NumericTokens.isNumeric(needle);
-        boolean rightBoundaryRequired = NumericTokens.endsWithNumber(needle);
-        List<Hit> hits = new ArrayList<>();
-        for (EvidenceSegment segment : segments) {
-            String text = normalizeForMatch(segment.text());
-            int from = 0;
-            while (from <= text.length() - needle.length()) {
-                int index = text.indexOf(needle, from);
-                if (index < 0) break;
-                int end = index + needle.length();
-                boolean leftOk = !numeric || index == 0 || !NumericTokens.isDigitOrDot(text.charAt(index - 1));
-                boolean rightOk = !rightBoundaryRequired || end >= text.length()
-                    || !NumericTokens.isDigitOrDot(text.charAt(end));
-                if (leftOk && rightOk) {
-                    hits.add(new Hit(segment, needle));
-                    break;
-                }
-                from = index + 1;
-            }
-        }
-        return hits;
+        return segments.stream()
+            .filter(segment -> numeric ? NumericTokens.supports(segment.text(), token)
+                : normalizeForMatch(segment.text()).contains(needle))
+            .map(segment -> new Hit(segment, needle))
+            .toList();
     }
 
     /** 查找连续原文引语；空白差异不算差异，改写不算命中。 */

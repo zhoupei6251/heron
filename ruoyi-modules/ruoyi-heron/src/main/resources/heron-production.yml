@@ -31,6 +31,12 @@ heron:
       thread-mode: PLATFORM
       # 两条生产 Worker 共享的在飞任务许可上限；PLATFORM 下是跨 Worker 总量，VIRTUAL 下是唯一并发闸
       max-concurrent-tasks: 4
+  firecrawl:
+    # 留空即从不调用 Firecrawl；配了 Key 后只在直连取证拿不到可用正文时按需调用一次
+    api-key: ${HERON_FIRECRAWL_API_KEY:}
+  crawl4ai:
+    # 留空即从不调用；配了 Key 时在 Firecrawl 也失败后按需再试一次（https://crawl4ai.com/app）
+    api-key: ${HERON_CRAWL4AI_API_KEY:}
   news:
     # 头条图文自动线在 heron.news.auto（见 application-*.yml）；这里只放采集与素材默认值。
     collection:

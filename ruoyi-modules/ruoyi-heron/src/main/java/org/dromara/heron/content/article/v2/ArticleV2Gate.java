@@ -29,7 +29,9 @@ public final class ArticleV2Gate {
         Pattern.compile("说到底"), Pattern.compile("专家指出"), Pattern.compile("研究表明"),
         Pattern.compile("很多人说"), Pattern.compile("业内人士"), Pattern.compile("毋庸置疑"),
         Pattern.compile("不是[^。！？；\\n]{1,20}而是"), Pattern.compile("你以为[^。！？；\\n]{1,20}其实"));
-    private static final Set<String> SKELETONS = Set.of("热点解读", "对比拆解", "清单指南", "痛点解法");
+    /** 与策划提示词和 ArticleAutoContent 的骨架白名单保持一致；少一种会让合法策划在 V2 恒定失败。 */
+    private static final Set<String> SKELETONS = Set.of(
+        "热点解读", "对比拆解", "清单指南", "痛点解法", "反差悬念", "机制解释", "冲突推进", "判断分析");
     private static final Set<String> TOPICS = Set.of("technology", "life", "knowledge");
     private static final int MAX_AI_SLOP = 2;
 

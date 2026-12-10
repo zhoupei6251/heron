@@ -7,6 +7,7 @@ import org.dromara.common.core.domain.PageResult;
 import org.dromara.common.mybatis.core.page.PageQuery;
 import org.dromara.common.mybatis.core.query.QueryBuilder;
 import org.dromara.heron.config.properties.ArticleSandboxProperties;
+import org.dromara.heron.content.article.application.ArticleArtifactService;
 import org.dromara.heron.domain.HeronAccessException;
 import org.dromara.heron.domain.HeronArticleSandboxAttempt;
 import org.dromara.heron.domain.HeronArticleSandboxBundle;
@@ -55,13 +56,14 @@ public class ArticleSandboxService {
     private final ArticleBundleService assembler;
     private final ArticleSandboxPublisher publisher;
     private final ArticleEvidenceStorage evidence;
+    private final ArticleArtifactService artifacts;
     private final TransactionTemplate shortTx;
 
     public ArticleSandboxService(IArticleWorkService articles, HeronArticleWorkMapper works,
                                 HeronArticleSandboxBundleMapper bundles, HeronArticleSandboxAttemptMapper attempts,
                                 HeronAccessService access, ArticleSandboxProperties policy, ArticleBundleService assembler,
                                 ArticleSandboxPublisher publisher, ArticleEvidenceStorage evidence,
-                                PlatformTransactionManager manager) {
+                                ArticleArtifactService artifacts, PlatformTransactionManager manager) {
         this.articles = articles;
         this.works = works;
         this.bundles = bundles;
@@ -71,6 +73,7 @@ public class ArticleSandboxService {
         this.assembler = assembler;
         this.publisher = publisher;
         this.evidence = evidence;
+        this.artifacts = artifacts;
         this.shortTx = new TransactionTemplate(manager);
         shortTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         shortTx.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
@@ -81,11 +84,36 @@ public class ArticleSandboxService {
         requireEnabled();
         access.requirePermission(PERMISSION);
         var version = articles.version(workId, versionId);
+        if (version.getProductionTaskId() != null) {
+            throw conflict("article_sandbox_run_bundle_required", "Run 生成的版本只能登记原冻结包，请使用 /bundles/from-run");
+        }
         var draft = JSON.readTree(version.getContentSnapshot());
         if (!version.getContentSha256().equals(DigestUtil.sha256Hex(draft.toString()))) {
             throw conflict("article_sandbox_bundle_hash", "冻结稿件指纹与储存内容不一致");
         }
-        byte[] zip = assembler.build(draft, picks);
+        return register(workId, version, assembler.build(draft, picks));
+    }
+
+    /** 登记版本原始的 RENDER 字节，不重新搜图、下载素材或组包。 */
+    public FrozenBundle freezeFromRun(long workId, long versionId) {
+        requireEnabled();
+        access.requirePermission(PERMISSION);
+        var version = articles.version(workId, versionId);
+        if (version.getProductionTaskId() == null) {
+            throw conflict("article_sandbox_run_bundle_required", "该版本没有 Run 冻结包");
+        }
+        var render = artifacts.requireRunBundle(versionId, version.getProductionTaskId());
+        byte[] zip = artifacts.read(render.getId());
+        if (version.getContentSnapshot() == null || !Objects.equals(version.getContentSha256(),
+            DigestUtil.sha256Hex(version.getContentSnapshot()))) {
+            throw conflict("article_sandbox_bundle_hash", "冻结稿件指纹与储存内容不一致");
+        }
+        ArticleSandboxPublisher.validateArchive(zip, render.getSha256(), version.getContentSha256());
+        return register(workId, version, zip);
+    }
+
+    private FrozenBundle register(long workId, ArticleVersionVo version, byte[] zip) {
+        long versionId = version.getId();
         if (zip.length > ArticleSandboxPublisher.MAX_BUNDLE_BYTES) {
             throw new HeronBusinessException(413, "article_sandbox_bundle_large", "沙箱冻结包不能超过 8 MiB，请更换更小的图片");
         }
@@ -165,6 +193,10 @@ public class ArticleSandboxService {
         var existing = attempts.findSlot(input.account(), input.slotKey());
         if (existing != null) return replay(existing, workId, versionId, input);
         var bundle = requireBundle(workId, versionId, input.bundleId());
+        if (version.getProductionTaskId() != null && !Objects.equals(bundle.getBundleSha256(),
+            artifacts.requireRunBundle(versionId, version.getProductionTaskId()).getSha256())) {
+            throw conflict("article_sandbox_run_bundle_required", "提交的包不是本 Run 冻结的 ZIP");
+        }
         byte[] archive = archive(bundle);
         requireBundleHash(archive, bundle, input.bundleSha256(), version.getContentSha256());
         long actor = access.requireActor();
@@ -239,7 +271,8 @@ public class ArticleSandboxService {
             throw conflict("article_sandbox_stale", "发布沙箱闸：仅允许提交已审核且指纹一致的最新稿件");
         }
         Set<Long> admitted = policy.getAccounts().get(input.account());
-        var evidence = JSON.readTree(work.getEvidenceSnapshot()).path("items");
+        String provenance = work.getEvidenceSnapshot();
+        var evidence = (provenance == null || provenance.isBlank() ? JSON.createObjectNode() : JSON.readTree(provenance)).path("items");
         if (!policy.isEnabled() || admitted == null || !admitted.contains(input.sourceId()) || !evidence.isArray()
             || evidence.valueStream().noneMatch(item -> Long.toString(input.sourceId()).equals(item.path("sourceId").asString("")))) {
             throw conflict("article_sandbox_gray_denied", "账号灰度闸：目标账号未准入该来源，或来源不在冻结候选线索中");

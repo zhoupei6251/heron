@@ -21,7 +21,7 @@ class ArticleImageSourcesTest {
     private static final String UPLOAD = "https://upload.wikimedia.org/wikipedia/commons/a/ab/Solar.jpg";
     private static final String CC = "https://creativecommons.org/licenses/by/4.0/";
     private final ApacheNewsTransport transport = mock(ApacheNewsTransport.class);
-    private final ArticleImageSources sources = new ArticleImageSources(transport, "fixture-token");
+    private final ArticleImageSources sources = new ArticleImageSources(transport, "fixture-token", "pixabay-token");
 
     @BeforeEach
     void publicDns() throws Exception {
@@ -164,6 +164,86 @@ class ArticleImageSourcesTest {
     }
 
     @Test
+    void pixabaySearchMapsCandidateAndEncodesQuery() throws Exception {
+        when(transport.get(any(), eq(Map.of()), anyInt())).thenAnswer(call -> {
+            NewsTransport.Request request = call.getArgument(0);
+            assertEquals("pixabay.com", request.url().getHost());
+            assertEquals("/api/", request.url().getPath());
+            String query = request.url().getRawQuery();
+            assertTrue(query.contains("key=pixabay-token"));
+            assertTrue(query.contains("q=solar+%26+wind"));
+            assertTrue(query.contains("image_type=photo"));
+            assertTrue(query.contains("safesearch=true"));
+            assertTrue(query.contains("per_page=12"));
+            return json("{\"hits\":[" + pixabay("https://pixabay.com/get/abc_1280.jpg") + "]}");
+        });
+        var result = sources.search("pixabay", "solar & wind");
+        assertEquals("195893", result.getFirst().id());
+        assertEquals("Josch13", result.getFirst().creator());
+        assertEquals("PIXABAY", result.getFirst().license());
+        assertEquals("blossom, bloom, flower", result.getFirst().title());
+        assertEquals("https://pixabay.com/photos/blossom-bloom-flower-195893/", result.getFirst().sourcePage().toString());
+    }
+
+    @Test
+    void pixabayLoadUsesIdLookupAndDownloadsWithoutKey() throws Exception {
+        when(transport.get(any(), eq(Map.of()), anyInt())).thenAnswer(call -> {
+            NewsTransport.Request request = call.getArgument(0);
+            assertEquals("pixabay.com", request.url().getHost());
+            if ("/api/".equals(request.url().getPath())) {
+                assertTrue(request.url().getRawQuery().contains("id=195893"));
+                return json("{\"hits\":[" + pixabay("https://pixabay.com/get/abc_1280.jpg") + "]}");
+            }
+            assertEquals("/get/abc_1280.jpg", request.url().getPath());
+            assertNull(request.url().getRawQuery());
+            return new NewsTransport.Response(200, null, null, "image/jpeg", new byte[] {1});
+        });
+        var image = sources.load("pixabay", "195893");
+        assertEquals("PIXABAY", image.license());
+        assertEquals("Josch13", image.creator());
+        assertEquals("https://pixabay.com/photos/blossom-bloom-flower-195893/", image.sourcePage().toString());
+    }
+
+    @Test
+    void pixabayLoadRejectsThirdPartyFileHost() throws Exception {
+        when(transport.get(any(), eq(Map.of()), anyInt()))
+            .thenReturn(json("{\"hits\":[" + pixabay("https://evil.test/get/abc_1280.jpg") + "]}"));
+        var error = assertThrows(HeronBusinessException.class, () -> sources.load("pixabay", "195893"));
+        assertEquals("article_image_license", error.getCode());
+        verify(transport, never()).resolve("evil.test");
+    }
+
+    @Test
+    void pixabayLoadRejectsMismatchedPageId() throws Exception {
+        when(transport.get(any(), eq(Map.of()), anyInt()))
+            .thenReturn(json("{\"hits\":[" + pixabay("https://pixabay.com/get/abc_1280.jpg")
+                .replace("-195893/", "-999999/") + "]}"));
+        var error = assertThrows(HeronBusinessException.class, () -> sources.load("pixabay", "195893"));
+        assertEquals("article_image_license", error.getCode());
+    }
+
+    @Test
+    void pixabayWithoutKeyFailsBeforeContact() throws Exception {
+        var noKey = new ArticleImageSources(transport, "", "");
+        var error = assertThrows(HeronBusinessException.class, () -> noKey.search("pixabay", "solar"));
+        assertEquals("article_pixabay_not_configured", error.getCode());
+        verify(transport, never()).resolve("pixabay.com");
+    }
+
+    @Test
+    void pixabayRejectsQueriesOverHundredCharacters() {
+        var error = assertThrows(HeronBusinessException.class, () -> sources.search("pixabay", "x".repeat(101)));
+        assertEquals("article_image_input", error.getCode());
+    }
+
+    @Test
+    void sourceLabelsCoverAllProviders() {
+        assertEquals("Pexels", ArticleImageSources.sourceLabel("pexels"));
+        assertEquals("Pixabay", ArticleImageSources.sourceLabel("pixabay"));
+        assertEquals("Wikimedia Commons", ArticleImageSources.sourceLabel("openverse"));
+    }
+
+    @Test
     void rejectsThirdPartyDownloadsAndDoesNotForwardTheApiKey() throws Exception {
         when(transport.get(any(), eq(Map.of("Authorization", "fixture-token")), anyInt()))
             .thenReturn(json(photo("https://images.pexels.com.evil.test/photos/12/pexels-photo-12.jpeg")));
@@ -189,6 +269,12 @@ class ArticleImageSourcesTest {
     private static String photo(String image) {
         return "{\"id\":12,\"photographer\":\"Photographer\",\"photographer_url\":\"https://www.pexels.com/@name\","
             + "\"url\":\"https://www.pexels.com/photo/solar-12/\",\"alt\":\"Solar Panels\",\"src\":{\"large\":\"" + image + "\"}}";
+    }
+
+    private static String pixabay(String image) {
+        return "{\"id\":195893,\"pageURL\":\"https://pixabay.com/photos/blossom-bloom-flower-195893/\","
+            + "\"tags\":\"blossom, bloom, flower\",\"user\":\"Josch13\",\"user_id\":48777,"
+            + "\"largeImageURL\":\"" + image + "\"}";
     }
 
     private static String openverse() {

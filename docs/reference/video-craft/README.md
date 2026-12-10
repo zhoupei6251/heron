@@ -1,7 +1,7 @@
 # 视频表现力参考（本地蒸馏版）
 
-本目录蒸馏自本机 HyperFrames 技能包（`~/.claude/skills/hyperframes-*` 与 `media-use`），
-只收「怎么让成片更好看、更耐看」的部分，供 Heron 新闻视频线（以数据看板分支为主）离线查阅，**不作为项目规范**。
+本目录的基础参考蒸馏自本机 HyperFrames 技能包（`~/.claude/skills/hyperframes-*` 与 `media-use`），
+并收录 Heron 的离线分镜审查提示词，供创作时查阅，**不作为项目规范**。
 
 ## 与 ../hyperframes/ 的分工
 
@@ -20,6 +20,7 @@
 | [data-motion.md](data-motion.md) | 数据呈现铁律、数字滚动、条形/环形/星级、图表刮擦读数 |
 | [motion-and-transition.md](motion-and-transition.md) | 动效动词、48 条原子规则分组、22 个场景蓝图、CSS/Shader 转场 |
 | [story-and-rhythm.md](story-and-rhythm.md) | 钩子、反向冰山、分镜提案、节拍设计与节奏命名 |
+| [feynman-storyboard-review.md](feynman-storyboard-review.md) | Heron 补充：离线检查分镜有没有讲懂机制，附可复制提示词和折纸样例 |
 | [caption-and-audio.md](caption-and-audio.md) | 字幕能量分档、卡 Karaoke、音频反应、调色与 LUT |
 | [quality-gate.md](quality-gate.md) | 出片前检查清单：能自动查的与只能人眼看 |
 

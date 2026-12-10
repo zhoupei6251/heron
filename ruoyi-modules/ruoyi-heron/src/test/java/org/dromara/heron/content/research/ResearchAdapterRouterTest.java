@@ -4,12 +4,18 @@ import org.dromara.heron.api.contract.NewsArticleBody;
 import org.dromara.heron.config.properties.HeronProductionProperties;
 import org.dromara.heron.content.dataset.DatasetAdapter;
 import org.dromara.heron.content.dataset.DatasetFetchService;
+import org.dromara.heron.config.properties.HeronCrawl4aiProperties;
+import org.dromara.heron.config.properties.HeronFirecrawlProperties;
+import org.dromara.heron.content.source.ArticleResearchBodyFetcher;
 import org.dromara.heron.content.source.NewsSourceFetcher;
+import org.dromara.heron.kernel.support.Crawl4aiScrapeClient;
+import org.dromara.heron.kernel.support.FirecrawlScrapeClient;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -32,6 +38,7 @@ class ResearchAdapterRouterTest {
     private final NewsSourceFetcher fetcher = mock(NewsSourceFetcher.class);
     private final DatasetFetchService datasetFetch = mock(DatasetFetchService.class);
     private final DatasetFetchService trendFetch = mock(DatasetFetchService.class);
+    private ArticleResearchBodyFetcher researchBodies;
     private ResearchAdapterRouter router;
 
     @BeforeEach
@@ -58,10 +65,14 @@ class ResearchAdapterRouterTest {
         when(trendFetch.snapshot(ResearchTestFixtures.SOURCE_KEY, 30))
             .thenReturn(ResearchTestFixtures.risingDataset());
         when(fetcher.fetchArticle(any(), anyBoolean(), anyInt()))
-            .thenReturn(new NewsArticleBody("https://example.com/a", FIXED, "<p>正文</p>", "sha-1"));
+            .thenReturn(new NewsArticleBody("https://example.com/a", FIXED,
+                "<p>" + "正文".repeat(200) + "</p>", "sha-1"));
+        HeronFirecrawlProperties firecrawlProps = new HeronFirecrawlProperties();
+        researchBodies = new ArticleResearchBodyFetcher(fetcher,
+            new FirecrawlScrapeClient(firecrawlProps), new Crawl4aiScrapeClient(new HeronCrawl4aiProperties()));
 
         router = new ResearchAdapterRouter(List.of(
-            new NewsResearchAdapter(fetcher),
+            new NewsResearchAdapter(researchBodies),
             new DatasetResearchAdapter(datasetFetch),
             new TrendResearchAdapter(trendFetch),
             new KnowledgePackResearchAdapter(props)));
@@ -69,10 +80,12 @@ class ResearchAdapterRouterTest {
 
     @Test
     void newsRoutesToHtmlFetchAdapter() {
+        ObjectNode input = JSON.createObjectNode();
+        input.put("selector", "p");
         ResearchOutcome outcome = router.resolve(
-            ResearchRef.news("item-1", "https://example.com/a"), JSON.createObjectNode());
+            ResearchRef.news("item-1", "https://example.com/a"), input);
         assertEquals(SourceType.NEWS, outcome.pkg().sourceType());
-        verify(fetcher, times(1)).fetchArticle(any(), anyBoolean(), anyInt());
+        verify(fetcher, times(1)).fetchArticle(any(), eq(true), eq(60_000));
     }
 
     @Test
@@ -89,7 +102,7 @@ class ResearchAdapterRouterTest {
     @Test
     void unregisteredSourceTypeIsRejectedWithStableCode() {
         ResearchAdapterRouter partial = new ResearchAdapterRouter(List.of(
-            new NewsResearchAdapter(fetcher), new DatasetResearchAdapter(datasetFetch)));
+            new NewsResearchAdapter(researchBodies), new DatasetResearchAdapter(datasetFetch)));
 
         HeronBusinessException error = assertThrows(HeronBusinessException.class,
             () -> partial.resolve(ResearchRef.trend(ResearchTestFixtures.SOURCE_KEY, "window"),

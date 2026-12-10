@@ -1,55 +1,64 @@
 package org.dromara.heron.content.article.v2;
 
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/**
- * 数字/日期 token 的唯一边界规则。
- *
- * <p>旧正则会从 {@code 12345}、{@code 3.14}、{@code v2.0} 中截出子串，导致 Claim 用
- * “23”去原文里命中“12345”，看起来有证据实际是错位匹配。这里用前后断言封闭数字边界：
- * 左侧不能是数字或小数点；右侧是否允许单位由 token 自身是否带单位决定。
- */
+/** 成稿闸和 Claim 编译共用的数字/日期边界；不从金额、小数或版本号里截子串。 */
 public final class NumericTokens {
 
-    /** 1~4 位整数 + 可选小数 + 可选单位；前后都拒绝继续拼接数字。 */
-    private static final Pattern NUMBER = Pattern.compile(
-        "(?<![\\d.])\\d{1,4}(?:\\.\\d+)?(?![.\\d])(?:%|％|万|亿|元|块|天|年|月|日|号|小时|分钟|秒|个|次|款|台|人|岁|GB|MB|TB)?");
+    private static final String MONTH_DAY = "\\d{1,2}\\h*月\\h*\\d{1,2}\\h*[日号]";
+    private static final String YEAR = "\\d{4}\\h*年\\h*";
+    private static final Pattern FULL_DATE = Pattern.compile(YEAR + "(" + MONTH_DAY + ")");
+    private static final String DECIMAL = "(?:\\d{1,3}(?:[,，]\\d{3})+|\\d+)(?:\\.\\d+)?";
+    private static final Pattern NUMBER = Pattern.compile("(?<![\\d.+−-])(?:"
+        + "(?:" + YEAR + ")?" + MONTH_DAY + "|\\d{4}[-/]\\d{1,2}[-/]\\d{1,2}|\\d+(?:\\.\\d+){2,}"
+        + "|[+−-]?" + DECIMAL + "(?:[-–—~～至]" + DECIMAL + ")?(?!\\d|\\.\\d|[,，]\\d{3})"
+        + "(?:\\h*(?:[万亿](?:元|人|个|台|次)?|%|％|元|块|天|年|月|日|号|小时|分钟|秒|个|次|款|台|人|岁|GB|MB|TB))?"
+        + ")(?!\\d|\\.\\d)");
 
     private NumericTokens() {
     }
 
+    /** 返回原样 token，便于报告出错原句；对照时再做有限的格式归一。 */
     public static Set<String> extract(String text) {
         Set<String> result = new LinkedHashSet<>();
-        if (text == null || text.isBlank()) {
-            return result;
-        }
-        Matcher matcher = NUMBER.matcher(text);
-        while (matcher.find()) {
-            String token = matcher.group();
-            if (!token.isBlank()) {
-                result.add(token);
-            }
+        if (text != null) {
+            NUMBER.matcher(text).results().forEach(match -> result.add(match.group()));
         }
         return result;
     }
 
+    /** 返回当前证据里找不到的完整数字或日期。 */
+    public static List<String> unsupported(String text, String evidence) {
+        Set<String> allowed = evidenceTokens(evidence);
+        return extract(text).stream().filter(token -> !allowed.contains(canonical(token))).toList();
+    }
+
+    public static boolean supports(String evidence, String token) {
+        return token != null && NUMBER.matcher(token.strip()).matches()
+            && evidenceTokens(evidence).contains(canonical(token));
+    }
+
     public static boolean isNumeric(String token) {
-        return token != null && !token.isEmpty() && Character.isDigit(token.charAt(0));
+        if (token == null || token.isEmpty()) return false;
+        int first = "+−-".indexOf(token.charAt(0)) >= 0 ? 1 : 0;
+        return first < token.length() && Character.isDigit(token.charAt(first));
     }
 
-    /** token 以数字或小数点结尾时，右侧必须断开；带“年/月/天”等单位时允许紧接数字。 */
-    static boolean endsWithNumber(String token) {
-        if (token == null || token.isEmpty()) {
-            return false;
+    private static Set<String> evidenceTokens(String text) {
+        Set<String> result = new LinkedHashSet<>();
+        for (String token : extract(text)) {
+            result.add(canonical(token));
+            var date = FULL_DATE.matcher(token);
+            // 可以引用完整日期的月日，不允许反向从一条月日补出年份。
+            if (date.matches()) result.add(canonical(date.group(1)));
         }
-        char last = token.charAt(token.length() - 1);
-        return Character.isDigit(last) || last == '.';
+        return result;
     }
 
-    static boolean isDigitOrDot(char value) {
-        return Character.isDigit(value) || value == '.';
+    private static String canonical(String token) {
+        return token.replaceAll("[\\h,，]", "").replace('％', '%').replace('−', '-');
     }
 }

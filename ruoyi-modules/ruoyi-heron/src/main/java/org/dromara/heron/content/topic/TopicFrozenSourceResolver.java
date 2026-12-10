@@ -82,6 +82,17 @@ public class TopicFrozenSourceResolver {
         return null;
     }
 
+    /** 沙箱灰度只接受该快照明确冻结的来源；不得使用 refs 的历史回退路径。 */
+    public boolean matchesFrozenSource(long topicId, Long snapshotItemId, long sourceId, String url) {
+        Set<String> frozen = frozenSourceItemIds(snapshotItemId);
+        if (sourceId <= 0 || url == null || url.isBlank() || frozen.isEmpty()) return false;
+        return sources.selectList(QueryBuilder.lambda(HeronTopicSource.class)
+                .eq(HeronTopicSource::getTopicId, topicId).eq(HeronTopicSource::getUrl, url)
+                .in(HeronTopicSource::getSourceItemId, frozen).build()).stream()
+            .anyMatch(row -> url.equals(row.getUrl()) && frozen.contains(row.getSourceItemId())
+                && java.util.Objects.equals(sourceIdOf(row), sourceId));
+    }
+
     /** 第一条可追溯 HTTPS 来源；无可核验来源时返回 null，由证据门禁拒绝发布。 */
     public TopicSourceRef firstHttps(long topicId, Long snapshotItemId) {
         return refs(topicId, snapshotItemId).stream()

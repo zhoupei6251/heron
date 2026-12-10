@@ -55,7 +55,7 @@ class ArticleLivePreviewTest {
 
         try (ApacheNewsTransport transport = new ApacheNewsTransport()) {
             OpenAiModelClient llm = new OpenAiModelClient(config, spring, mock(ProductionUsageService.class));
-            ArticleImageSources images = new ArticleImageSources(transport, "");
+            ArticleImageSources images = new ArticleImageSources(transport, "", "");
             ArticleAutoContent content = new ArticleAutoContent(llm, images);
 
             HeronNewsProperties properties = new HeronNewsProperties();

@@ -1,6 +1,7 @@
 package org.dromara.heron.content.topic;
 
 import org.dromara.heron.domain.HeronNewsCandidate;
+import org.dromara.heron.domain.HeronTopicSnapshotItem;
 import org.dromara.heron.domain.HeronTopicSource;
 import org.dromara.heron.persistence.mapper.HeronNewsCandidateMapper;
 import org.dromara.heron.persistence.mapper.HeronTopicSnapshotItemMapper;
@@ -51,6 +52,29 @@ class TopicFrozenSourceResolverTest {
         when(sources.selectList(any())).thenReturn(List.of(source("https://news.example.com/a", null)));
 
         assertThat(resolver.refs(1L, null).getFirst().sourceId()).isNull();
+    }
+
+    @Test
+    void sandboxAdmissionNeedsSourceUrlAndIdBothFrozenInTheSnapshot() {
+        var row = source("https://news.example.com/a", 9L);
+        when(sources.selectList(any())).thenReturn(List.of(row));
+        when(candidates.selectById(9L)).thenReturn(candidate(
+            "{\"items\":[{\"sourceId\":3,\"sourceUrl\":\"https://news.example.com/a\"}]}"));
+        when(items.selectById(5L)).thenReturn(item(
+            "{\"sources\":[{\"sourceItemId\":\"item-1\"}]}"));
+
+        assertThat(resolver.matchesFrozenSource(1L, 5L, 3L, "https://news.example.com/a")).isTrue();
+        assertThat(resolver.matchesFrozenSource(1L, 5L, 4L, "https://news.example.com/a")).isFalse();
+        assertThat(resolver.matchesFrozenSource(1L, 5L, 3L, "https://news.example.com/b")).isFalse();
+        assertThat(resolver.matchesFrozenSource(1L, null, 3L, "https://news.example.com/a")).isFalse();
+        assertThat(resolver.matchesFrozenSource(1L, 5L, 0L, "https://news.example.com/a")).isFalse();
+    }
+
+    private static HeronTopicSnapshotItem item(String explanation) {
+        var item = new HeronTopicSnapshotItem();
+        item.setId(5L);
+        item.setScoreExplanation(explanation);
+        return item;
     }
 
     private static HeronTopicSource source(String url, Long candidateId) {

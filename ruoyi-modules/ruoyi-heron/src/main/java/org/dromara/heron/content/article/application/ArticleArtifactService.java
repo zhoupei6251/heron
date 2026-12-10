@@ -42,7 +42,10 @@ public class ArticleArtifactService {
             throw new HeronBusinessException(400, "article_artifact_kind", "产物类型不合法");
         }
         String sha = DigestUtil.sha256Hex(bytes);
-        String objectKey = "projects/" + projectId + "/" + kind.toLowerCase() + "/" + sha + ".json";
+        // ZIP 的哈希可以相同，但冻结记录必须属于自己的版本和任务。
+        String objectKey = "RENDER".equals(kind) && versionId != null
+            ? "projects/" + projectId + "/render/" + versionId + "/" + sha + ".zip"
+            : "projects/" + projectId + "/" + kind.toLowerCase() + "/" + sha + ".json";
         Path target = ROOT.resolve(objectKey);
         try {
             Files.createDirectories(target.getParent());
@@ -102,6 +105,18 @@ public class ArticleArtifactService {
         HeronArticleArtifact artifact = artifacts.selectById(artifactId);
         if (artifact == null) throw new HeronBusinessException(404, "article_artifact_not_found", "产物不存在");
         return artifact;
+    }
+
+    /** 冻结包必须是该版本所属 Run 的产物，缺失时不能拿另一个版本的包代替。 */
+    public HeronArticleArtifact requireRunBundle(long versionId, long taskId) {
+        HeronArticleArtifact bundle = latest(versionId, "RENDER");
+        if (bundle == null) {
+            throw new HeronBusinessException(409, "article_v3_bundle_missing", "冻结包闸：版本 " + versionId + " 缺少 RENDER 产物");
+        }
+        if (!java.util.Objects.equals(bundle.getTaskId(), taskId) || !java.util.Objects.equals(bundle.getVersionId(), versionId)) {
+            throw new HeronBusinessException(409, "article_v3_bundle_identity", "冻结包闸：版本 " + versionId + " 的包不属于 Run " + taskId);
+        }
+        return bundle;
     }
 
     /** 按版本和产物类型取最新一份；冻结重试恢复已有版本时用来找 RENDER 包。 */

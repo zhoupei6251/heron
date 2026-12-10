@@ -151,7 +151,7 @@ public class ArticleAutoRunner {
             // SHADOW 必须在 LEGACY 取证之后启动：两边绑定同一 URL、同一 HTML 哈希、
             // 同一选择器与同一编辑标题，否则不同选题/不同页面会被误读成 V3 与 LEGACY 的内容差异。
             dispatchShadow(run, hit, evidence.url(), evidence.htmlSha256());
-            var draft = content.generate(hit.candidate().getTitle(), evidence, hit.selector(), policy.getImageProvider(), policy.getAccount());
+            var draft = content.generate(hit.candidate().getTitle(), evidence, hit.selector(), policy.imageProviderChain(), policy.getAccount());
             byte[] archive = bundles.build(draft.article(), draft.picks(), draft.qualityReport());
             if (archive.length > ArticleSandboxPublisher.MAX_BUNDLE_BYTES) throw rejected("article_auto_bundle_large", "成稿包超过 8 MiB");
             freeze(run, hit, evidence, draft, archive);
@@ -167,7 +167,7 @@ public class ArticleAutoRunner {
 
     /** 从 Topic 冻结 Decision 启动共享 V3 Run，并把预约与执行 ID 写回自动槽位。 */
     private void dispatchTopic(HeronArticleAutoRun run) {
-        var dispatch = topicConsumer.dispatch(run.getAccount(), policy.getOwnerId(), policy.getImageProvider(), policy.getSources());
+        var dispatch = topicConsumer.dispatch(run.getAccount(), policy.getOwnerId(), policy.imageProviderChain(), policy.getSources());
         if (dispatch == null) {
             finish(run, "skipped", null, null, "article_auto_topic_empty",
                 "Topic 闸：当前账号没有可恢复 HTTPS 正文和来源选择器的 ELIGIBLE 决策");
@@ -200,7 +200,7 @@ public class ArticleAutoRunner {
         if (topicConsumer == null || !topicConsumer.shadowEnabled(run.getAccount())) return;
         String selector = policy.getSources() == null ? null : policy.getSources().get(hit.sourceId());
         var expectation = new TopicArticleConsumer.ShadowExpectation(run.getAccount(), sourceUrl, sourceSha256,
-            selector, hit.candidate().getTitle(), policy.getImageProvider(),
+            selector, hit.candidate().getTitle(), policy.imageProviderChain(),
             TopicArticleConsumer.DEFAULT_FORMAT_PROFILE, hit.sourceId());
         try {
             var dispatch = topicConsumer.dispatchShadow(expectation, policy.getOwnerId(), policy.getSources());

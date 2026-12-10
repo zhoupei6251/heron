@@ -34,6 +34,17 @@ class ArticleV2CompilerTest {
     }
 
     @Test
+    void amountEvidenceTreatsThousandsSeparatorsAsFormattingButRejectsPartialNumbers() {
+        var grouped = EvidenceSnapshotFactory.create("https://example.test/news", "官方说明换屏标价为 6,460 元，耳罩折算价为 460.9 元，价格以说明为准。");
+        var ungrouped = EvidenceSnapshotFactory.create("https://example.test/news", "官方说明换屏标价为 6460 元，价格以这份公开说明为准。");
+        assertFalse(grouped.findToken("6460元").isEmpty());
+        assertFalse(ungrouped.findToken("6,460 元").isEmpty());
+        for (String unsupported : new String[]{"6", "460", "460元", "60元", "461元"}) {
+            assertTrue(grouped.findToken(unsupported).isEmpty(), unsupported);
+        }
+    }
+
+    @Test
     void sameClaimCanCiteMoreThanOneEvidenceSegment() {
         ObjectNode article = JSON.createObjectNode().put("title", "12月8日桌面同步开放，先看设置页有没有开关")
             .put("cover_asset_id", "1");
@@ -46,6 +57,17 @@ class ArticleV2CompilerTest {
             .findFirst().orElseThrow();
         assertTrue(claim.evidence().size() >= 1);
         assertEquals(ArticleClaim.STATUS_SUPPORTED, claim.status());
+    }
+
+    @Test
+    void gateAcceptsEverySkeletonThePlanPromptAllows() {
+        for (String skeleton : new String[]{"热点解读", "对比拆解", "清单指南", "痛点解法",
+            "反差悬念", "机制解释", "冲突推进", "判断分析"}) {
+            var plan = validPlan().put("skeleton", skeleton);
+            var compiled = new ArticleV2Compiler().compile("https://example.test/news", SOURCE, validArticle(), plan, LEGACY_SHAPE);
+            assertTrue(compiled.gate().issues().stream().noneMatch(issue -> issue.startsWith("叙事骨架")),
+                skeleton + " -> " + compiled.gate().issues());
+        }
     }
 
     @Test

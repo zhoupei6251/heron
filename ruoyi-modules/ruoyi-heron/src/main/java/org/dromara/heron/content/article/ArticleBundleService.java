@@ -61,10 +61,6 @@ public class ArticleBundleService {
         article strong{color:#111;background:linear-gradient(transparent 62%,#ffe0b8 62%);padding:0 2px}
         article p strong.lead{background:none;color:#111;font-weight:700;padding:0;letter-spacing:.01em}
         article a{color:var(--accent)}
-        .source{margin-top:34px;padding-top:18px;border-top:1px solid var(--line);font-size:12px;line-height:1.8;color:var(--muted);word-break:break-all}
-        .source p{margin:0 0 6px}
-        .source a{color:var(--accent);text-decoration:none}
-        .source .fine{color:#a79b8d}
         @media (max-width:520px){.page{padding:22px 18px 42px}h1{font-size:25px}article p{font-size:16.5px}}
         """;
     private static final int IMAGE_EDGE = 1600;
@@ -213,13 +209,12 @@ public class ArticleBundleService {
         return out.toByteArray();
     }
 
-    /** 手机竖屏预览：标题、封面、正文、图注、来源和 AI 声明都在同一页，便于发布前人工判断。 */
+    /** 手机竖屏预览；审阅标记留在页首，来源详情留在质量报告。 */
     private static String preview(JsonNode article, String bodyHtml,
                                   Map<String, Asset> images, JsonNode qualityReport) {
         String title = org.springframework.web.util.HtmlUtils.htmlEscape(article.path("title").asString());
         String coverId = article.path("cover_asset_id").asString("");
         Asset cover = images.get(coverId);
-        String sourceUrl = qualityReport == null ? "" : qualityReport.path("source_url").asString("");
         String grade = qualityReport == null ? "" : qualityReport.path("scores").path("grade").asString("");
         int score = qualityReport == null ? 0 : qualityReport.path("scores").path("combined").asInt(0);
         var html = new StringBuilder(8192);
@@ -236,15 +231,7 @@ public class ArticleBundleService {
             html.append("<figure class=\"cover\"><img src=\"").append(cover.file()).append("\" alt=\"\">")
                 .append("<figcaption>资料图</figcaption></figure>");
         }
-        html.append("<article>").append(bodyHtml).append("</article>")
-            .append("<footer class=\"source\">");
-        if (!sourceUrl.isBlank()) {
-            html.append("<p>原文来源：<a href=\"").append(org.springframework.web.util.HtmlUtils.htmlEscape(sourceUrl))
-                .append("\" rel=\"noreferrer\">").append(org.springframework.web.util.HtmlUtils.htmlEscape(sourceUrl))
-                .append("</a></p>");
-        }
-        html.append("<p>本文由 AI 辅助生成，图片为可商用资料图，文中事实以原文为准。</p>")
-            .append("<p class=\"fine\">本页仅供发布前审阅，不代表平台已发布。</p></footer></main></body></html>\n");
+        html.append("<article>").append(bodyHtml).append("</article></main></body></html>\n");
         return html.toString();
     }
 

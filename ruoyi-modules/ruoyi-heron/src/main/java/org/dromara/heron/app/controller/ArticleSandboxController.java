@@ -42,6 +42,14 @@ public class ArticleSandboxController extends BaseController {
         return R.ok(sandbox.freeze(id, versionId, input.picks()));
     }
 
+    /** 登记 Run 已冻结的原包，之后仍需人工确认才能提交本地沙箱。 */
+    @PostMapping("/bundles/from-run")
+    @RepeatSubmit
+    @Log(title = "图文沙箱登记 Run 冻结包", businessType = BusinessType.INSERT, isSaveRequestData = false, isSaveResponseData = false)
+    public R<ArticleSandboxService.FrozenBundle> freezeFromRun(@Positive @PathVariable long id, @Positive @PathVariable long versionId) {
+        return R.ok(sandbox.freezeFromRun(id, versionId));
+    }
+
     /** 下载同一冻结包供提交前核对。 */
     @GetMapping("/bundles/{bundleId}")
     public ResponseEntity<byte[]> download(@Positive @PathVariable long id, @Positive @PathVariable long versionId,

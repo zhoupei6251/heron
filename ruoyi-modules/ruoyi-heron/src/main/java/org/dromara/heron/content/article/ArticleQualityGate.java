@@ -167,7 +167,7 @@ final class ArticleQualityGate {
             .stream().anyMatch(head::contains);
         checks.add(new Check("early_stake", 6, earlyStake ? 1 : 0, false,
             earlyStake ? "前两段写到了具体的人" : "前两段没有具体的人，读者利害出现太晚"));
-        List<Integer> sentences = sentences(body);
+        List<Integer> sentences = sentenceLengths(body);
         double avg = sentences.stream().mapToInt(Integer::intValue).average().orElse(0);
         int max = sentences.stream().mapToInt(Integer::intValue).max().orElse(0);
         double sentenceValue = avg <= 30 && max <= 55 ? 1 : avg <= 34 && max <= 65 ? 0.6 : 0;
@@ -337,7 +337,8 @@ final class ArticleQualityGate {
         return false;
     }
 
-    private static List<Integer> sentences(String body) {
+    /** 句长分布；修订侧用同一份切分判断哪些段落需要拆短句。 */
+    static List<Integer> sentenceLengths(String body) {
         List<Integer> lengths = new ArrayList<>();
         for (String part : body.split("[。！？!?；;]")) {
             String value = part.trim();
