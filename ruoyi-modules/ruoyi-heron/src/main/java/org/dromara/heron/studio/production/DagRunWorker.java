@@ -210,9 +210,9 @@ public class DagRunWorker {
                     worker.interrupt();
                 }
             } catch (RuntimeException e) {
-                log.warn("DAG 心跳失败，停止本地执行: taskId={}", run.taskId());
-                processes.stopAndConfirm(run);
-                worker.interrupt();
+                // 心跳写库偶发锁等待/连接异常不应中断正在执行的阶段（freeze 会在事务里下载配图）。
+                // 真正丢租约由下一次 false 判定处理，届时仍会 stopAndConfirm 并中断。
+                log.warn("DAG 心跳写库失败，跳过本次: taskId={} reason={}", run.taskId(), e.getMessage());
             }
         });
 
