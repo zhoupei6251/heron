@@ -18,6 +18,7 @@ import org.dromara.heron.kernel.support.ProductionProcessService;
 import org.dromara.heron.content.research.EditorialReviewer;
 import org.dromara.heron.content.source.NewsSourceFetcher;
 import org.dromara.heron.kernel.support.OpenAiModelClient;
+import org.dromara.heron.support.TestPaths;
 import org.dromara.system.api.ConfigService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -66,7 +67,7 @@ class KnowledgeRealChainTest {
         assertTrue(Files.isDirectory(template), "缺少模板目录：" + template);
         assertTrue(Files.isRegularFile(cli), "缺少 hyperframes 入口：" + cli);
 
-        Path dataRoot = repository.resolve("data").resolve("it-render").resolve(UUID.randomUUID().toString());
+        Path dataRoot = TestPaths.renderRoot().resolve(UUID.randomUUID().toString());
         HeronProductionProperties properties = new HeronProductionProperties();
         properties.setDataRoot(dataRoot);
         properties.setKnowledgeRoot(repository.resolve("data").resolve("knowledge"));
@@ -99,8 +100,7 @@ class KnowledgeRealChainTest {
             public String chat(ProductionRunVo run, String stage, String systemPrompt, String userPrompt) {
                 String reply = chatWithoutUsage(systemPrompt, userPrompt);
                 try {
-                    Path out = Path.of("..", "..", "data", "it-render", "real-model-knowledge-" + stage + ".txt")
-                        .toAbsolutePath().normalize();
+                    Path out = TestPaths.renderRoot().resolve("real-model-knowledge-" + stage + ".txt");
                     Files.createDirectories(out.getParent());
                     Files.writeString(out, reply, StandardCharsets.UTF_8);
                 } catch (Exception ignored) {

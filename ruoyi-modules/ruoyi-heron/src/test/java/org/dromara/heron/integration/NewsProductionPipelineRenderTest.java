@@ -14,6 +14,7 @@ import org.dromara.heron.kernel.support.ProductionArtifactService;
 import org.dromara.heron.kernel.support.ProductionProcessService;
 import org.dromara.heron.content.research.EditorialReviewer;
 import org.dromara.heron.content.source.NewsSourceFetcher;
+import org.dromara.heron.support.TestPaths;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -78,8 +79,8 @@ class NewsProductionPipelineRenderTest {
         assertTrue(Files.isDirectory(template), "缺少模板目录：" + template);
         assertTrue(Files.isRegularFile(cli), "缺少 hyperframes 入口：" + cli);
 
-        // 真渲染会让 Chrome 短暂持有目录句柄，@TempDir 在 Windows 上删不掉；落进被忽略的 data/it-render 还留下可看的成片。
-        Path dataRoot = repository.resolve("data").resolve("it-render").resolve(UUID.randomUUID().toString());
+        // 真渲染会让 Chrome 短暂持有目录句柄，@TempDir 在 Windows 上删不掉；落进被忽略的 TestPaths.renderRoot() 还留下可看的成片。
+        Path dataRoot = TestPaths.renderRoot().resolve(UUID.randomUUID().toString());
         HeronProductionProperties properties = new HeronProductionProperties();
         properties.setDataRoot(dataRoot);
         properties.setNewsTemplate(templateRoot);
@@ -178,7 +179,7 @@ class NewsProductionPipelineRenderTest {
             .resolve("hyperframes").resolve("bin").resolve("hyperframes.mjs");
         assertTrue(Files.isDirectory(template), "缺少模板目录：" + template);
 
-        Path dataRoot = repository.resolve("data").resolve("it-render").resolve(UUID.randomUUID().toString());
+        Path dataRoot = TestPaths.renderRoot().resolve(UUID.randomUUID().toString());
         HeronProductionProperties properties = new HeronProductionProperties();
         properties.setDataRoot(dataRoot);
         properties.setNewsTemplate(templateRoot);

@@ -25,6 +25,7 @@ import org.dromara.heron.kernel.support.ProductionProcessService;
 import org.dromara.heron.content.research.EditorialReviewer;
 import org.dromara.heron.content.source.NewsSourceFetcher;
 import org.dromara.heron.kernel.support.OpenAiModelClient;
+import org.dromara.heron.support.TestPaths;
 import org.dromara.system.api.ConfigService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -76,7 +77,7 @@ class DataBoardRealChainTest {
         List<HeronDataSource> registry = registry(repository);
         assertTrue(registry.size() > 50, "注册表读取失败，只解析到 " + registry.size() + " 个源");
 
-        Path dataRoot = repository.resolve("data").resolve("it-render").resolve(UUID.randomUUID().toString());
+        Path dataRoot = TestPaths.renderRoot().resolve(UUID.randomUUID().toString());
         HeronProductionProperties properties = new HeronProductionProperties();
         properties.setDataRoot(dataRoot);
         properties.setNewsTemplate(templateRoot);
@@ -108,8 +109,7 @@ class DataBoardRealChainTest {
             public String chat(ProductionRunVo run, String stage, String systemPrompt, String userPrompt) {
                 String reply = chatWithoutUsage(systemPrompt, userPrompt);
                 try {
-                    Path out = Path.of("..", "..", "data", "it-render", "real-model-" + stage + ".txt")
-                        .toAbsolutePath().normalize();
+                    Path out = TestPaths.renderRoot().resolve("real-model-" + stage + ".txt");
                     Files.createDirectories(out.getParent());
                     Files.writeString(out, reply, StandardCharsets.UTF_8);
                 } catch (Exception ignored) {
@@ -181,8 +181,8 @@ class DataBoardRealChainTest {
         ProductionResultVo result = pipeline.dataBoard().execute(run);
 
         JsonNode content = JSON.readTree(result.resultJson());
-        Path preview = repository.resolve("data").resolve("it-render").resolve("data-board-real.mp4");
-        Path scriptOut = repository.resolve("data").resolve("it-render").resolve("data-board-real-script.json");
+        Path preview = TestPaths.renderRoot().resolve("data-board-real.mp4");
+        Path scriptOut = TestPaths.renderRoot().resolve("data-board-real-script.json");
         Files.createDirectories(preview.getParent());
         Files.writeString(scriptOut, content.path("script").toString(), StandardCharsets.UTF_8);
         Files.copy(dataRoot.resolve(byKind(result, "mp4").storageKey()), preview, StandardCopyOption.REPLACE_EXISTING);

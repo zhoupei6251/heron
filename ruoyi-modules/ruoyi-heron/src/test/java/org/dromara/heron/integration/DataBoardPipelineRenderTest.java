@@ -20,6 +20,7 @@ import org.dromara.heron.content.research.EditorialReviewer;
 import org.dromara.heron.content.source.NewsSourceFetcher;
 import org.dromara.heron.content.dataset.SinaFuturesDatasetAdapter;
 import org.dromara.heron.kernel.support.OpenAiModelClient;
+import org.dromara.heron.support.TestPaths;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -95,7 +96,7 @@ class DataBoardPipelineRenderTest {
         assertTrue(Files.isDirectory(template), "缺少模板目录：" + template);
         assertTrue(Files.isRegularFile(cli), "缺少 hyperframes 入口：" + cli);
 
-        Path dataRoot = repository.resolve("data").resolve("it-render").resolve(UUID.randomUUID().toString());
+        Path dataRoot = TestPaths.renderRoot().resolve(UUID.randomUUID().toString());
         System.out.println("DATA_ROOT=" + dataRoot.toAbsolutePath());
         HeronProductionProperties properties = new HeronProductionProperties();
         properties.setDataRoot(dataRoot);

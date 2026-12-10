@@ -11,6 +11,7 @@ import org.dromara.heron.studio.media.SubtitleBurn;
 import org.dromara.heron.kernel.support.ProductionArtifactService;
 import org.dromara.heron.kernel.support.ProductionProcessService;
 import org.dromara.heron.kernel.support.ProductionUsageService;
+import org.dromara.heron.support.TestPaths;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -93,7 +94,7 @@ class CreativeFourGenresRealTest {
         var client = new org.dromara.heron.kernel.support.OpenAiModelClient(config, environment, usage);
 
         var properties = new HeronProductionProperties();
-        properties.setDataRoot(repo.resolve("data/it-render"));
+        properties.setDataRoot(TestPaths.renderRoot());
         properties.setNewsProfile(repo.resolve("data/profiles"));
         properties.setNewsTemplate(repo.resolve("data/templates"));
         properties.setHyperframes(cli.toString());
