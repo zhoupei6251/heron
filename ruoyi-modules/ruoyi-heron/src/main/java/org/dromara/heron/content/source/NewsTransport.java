@@ -10,7 +10,12 @@ public interface NewsTransport {
 
     Response get(Request request) throws IOException;
 
-    /** pinned 为策略刚验证过的地址；实现必须连接到它，同时保持原 host 的 TLS 校验。 */
+    /** true 表示该主机按部署配置走代理：由代理侧解析，调用方不要本地解析与地址钉定。默认不代理。 */
+    default boolean viaProxy(String host) {
+        return false;
+    }
+
+    /** pinned 为策略刚验证过的地址（走代理的主机为 null）；实现必须连接到它，同时保持原 host 的 TLS 校验。 */
     record Request(URI url, InetAddress pinned) { }
 
     record Response(int status, String location, String contentEncoding, String contentType, byte[] body) { }

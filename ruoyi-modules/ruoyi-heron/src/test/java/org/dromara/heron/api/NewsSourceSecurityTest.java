@@ -267,12 +267,34 @@ class NewsSourceSecurityTest {
         assertEquals("news_source_unreachable", e.getCode());
     }
 
+    @Test
+    void proxiedHostSkipsLocalResolutionAndAddressGate() throws Exception {
+        // Clash fake-ip 下代理域名会解析到 198.18.x；走代理后必须跳过本地解析与地址钉定。
+        transport.proxy("feed.example.test");
+        transport.reply("https://feed.example.test/rss", 200, null, null, rssBody().getBytes(StandardCharsets.UTF_8));
+        assertEquals(2, fetcher().fetch(source("https://feed.example.test/rss", "rss")).size());
+        assertEquals(0, resolver.lookups(), "走代理的主机不应本地解析");
+        assertEquals(1, transport.proxiedConnections(), "代理请求不带本地钉定地址");
+        assertEquals(0, transport.privateConnectionCount());
+    }
+
+    @Test
+    void proxiedHostStillMustBeOnTheAllowList() {
+        transport.proxy("evil.example.test");
+        HeronBusinessException e = assertThrows(HeronBusinessException.class,
+            () -> fetcher().fetch(source("https://evil.example.test/rss", "rss")));
+        assertEquals("news_source_host", e.getCode());
+        assertEquals(0, transport.proxiedConnections(), "白名单拒绝发生在出网之前");
+    }
+
     /** 只记录被要求的出网目标；非公网目标计数用于证明拒绝发生在连接之前。 */
     private static final class FakeTransport implements NewsTransport {
         private final Map<String, NewsTransport.Response> replies = new LinkedHashMap<>();
         private final Map<String, IOException> failures = new LinkedHashMap<>();
+        private final List<String> proxied = new ArrayList<>();
         private int connections;
         private int privateConnections;
+        private int proxiedConnections;
 
         void reply(String url, int status, String location, String encoding, byte[] body) {
             replies.put(url, new NewsTransport.Response(status, location, encoding, null, body));
@@ -280,9 +302,16 @@ class NewsSourceSecurityTest {
 
         void fail(String url) { failures.put(url, new IOException("connection refused")); }
 
+        void proxy(String host) { proxied.add(host); }
+
+        @Override
+        public boolean viaProxy(String host) { return proxied.contains(host); }
+
         int connections() { return connections; }
 
         int privateConnectionCount() { return privateConnections; }
+
+        int proxiedConnections() { return proxiedConnections; }
 
         /** 夹具自己判定，不复用生产策略，避免用被测代码证明被测代码。 */
         private static boolean isPrivate(InetAddress address) {
@@ -293,7 +322,9 @@ class NewsSourceSecurityTest {
         @Override
         public NewsTransport.Response get(NewsTransport.Request request) throws IOException {
             connections++;
-            if (isPrivate(request.pinned())) privateConnections++;
+            // 走代理的主机没有本地钉定地址；只有直连目标才验证地址策略。
+            if (request.pinned() == null) proxiedConnections++;
+            else if (isPrivate(request.pinned())) privateConnections++;
             IOException failure = failures.get(request.url().toString());
             if (failure != null) throw failure;
             NewsTransport.Response reply = replies.get(request.url().toString());

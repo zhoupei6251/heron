@@ -333,6 +333,14 @@ justauth:
 
 --- # Heron 本机开发覆盖（Windows 直跑渲染，见 docs/plans/2026-11-03-heron-implementation-design.md §4）
 heron:
+  network:
+    # 出网代理只作用于 proxy-hosts 里的精确域名，其余域名保持直连；空值表示全部直连。
+    # 本机 Clash 场景把代理地址写进 .env 的 HERON_NETWORK_PROXY（端口以 Clash 设置为准）。
+    # 走代理的域名由代理侧解析 DNS，Clash fake-ip 的 198.18.x 不会触发地址闸拒绝。
+    proxy: ${HERON_NETWORK_PROXY:}
+    proxy-hosts:
+      - pixabay.com
+      - www.ithome.com
   topic:
     engine:
       # 三条产线独立切流：LEGACY 保留旧槽位，SHADOW 只观察，TOPIC 才从冻结 Decision 启动共享 Run。
@@ -347,12 +355,18 @@ heron:
     # SHADOW 对照开关：只记差异，不进任何分支（见 docs/plans/2026-11-23-jev-assembly-design.md）。
     # 打开后缺 key 会在启动时直接报 jev_not_configured，不会静默降级。
     enabled: true
+    base-url: ${HERON_REAL_MODEL_BASE:https://api.commandcode.ai/provider/v1}
+    model: ${HERON_JEV_MODEL:typesafe/jev}
+    api-key: ${HERON_JEV_API_KEY:${HERON_REAL_MODEL_KEY:}}
   article:
     v3:
       graph-version: article-v3/2
       stage-cache-enabled: true
       # 阶段实现语义变化时递增；旧缓存不能掩盖新校验规则
       stage-cache-schema-version: article-v3-stage-cache/2
+    quality:
+      # 图文独立语义审稿；须与作者模型（heron.model.name / HERON_REAL_MODEL）不同厂商或型号
+      reviewer-model: ${HERON_REVIEW_MODEL:z-ai/glm-5.3-flash}
   production:
     # PATH 上没有 python3.exe；监护脚本只在 Linux 生效，开发机显式关闭而不是自动降级
     python: python

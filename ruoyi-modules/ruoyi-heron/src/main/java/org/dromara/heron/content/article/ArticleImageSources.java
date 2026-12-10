@@ -1,10 +1,15 @@
 package org.dromara.heron.content.article;
 
+import cn.hutool.crypto.digest.DigestUtil;
 import lombok.extern.slf4j.Slf4j;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.content.source.ApacheNewsTransport;
 import org.dromara.heron.content.source.NewsAddressPolicy;
 import org.dromara.heron.content.source.NewsTransport;
+import org.redisson.api.RBucket;
+import org.redisson.api.RedissonClient;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.util.HtmlUtils;
@@ -16,19 +21,26 @@ import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /** 图文图源：搜索结果只是候选，选用时回查原始资料和许可后才下载。 */
 @Slf4j
 @Service
 public class ArticleImageSources {
     /** 图源检索与授权回查规则版本；变化时必须让 visual.acquire 缓存失效。 */
-    public static final String VERSION = "article-image-sources/4";
+    public static final String VERSION = "article-image-sources/5";
+    /** Pixabay 文档要求检索结果缓存 24 小时；同 query 反复跑不再打上游，也避免高频调用触发风控。 */
+    private static final Duration SEARCH_TTL = Duration.ofHours(24);
+    /** 上游瞬断/风控失败的短时缓存；到期自动重试，避免一条稿里反复触发 403。 */
+    private static final Duration FAILURE_TTL = Duration.ofMinutes(10);
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final String OPEN = "https://api.openverse.org/v1/images/";
     private static final String PEXELS = "https://api.pexels.com/v1/";
@@ -45,13 +57,29 @@ public class ArticleImageSources {
     private final ApacheNewsTransport transport;
     private final String pexelsKey;
     private final String pixabayKey;
+    /** Redis 跨进程/重启共享 24h 检索缓存；不可用时退回进程内缓存，保证单测与无 Redis 场景可用。 */
+    private final RedissonClient redisson;
+    private final Map<String, CacheEntry> localCache = new ConcurrentHashMap<>();
+    private static final String SEARCH_CACHE_PREFIX = "heron:article:image-search:";
 
+    private record CacheEntry(String json, Instant expiresAt) { }
+
+    /** 单测与脚本直连构造：没有 Redis 时只用进程内缓存。 */
     public ArticleImageSources(ApacheNewsTransport transport,
                                @Value("${heron.article.pexels-api-key:${PEXELS_API_KEY:}}") String pexelsKey,
                                @Value("${heron.article.pixabay-api-key:${PIXABAY_API_KEY:}}") String pixabayKey) {
+        this(transport, pexelsKey, pixabayKey, null);
+    }
+
+    @Autowired
+    public ArticleImageSources(ApacheNewsTransport transport,
+                               @Value("${heron.article.pexels-api-key:${PEXELS_API_KEY:}}") String pexelsKey,
+                               @Value("${heron.article.pixabay-api-key:${PIXABAY_API_KEY:}}") String pixabayKey,
+                               ObjectProvider<RedissonClient> redisson) {
         this.transport = transport;
         this.pexelsKey = pexelsKey.strip();
         this.pixabayKey = pixabayKey.strip();
+        this.redisson = redisson == null ? null : redisson.getIfAvailable();
     }
 
     /** 固定图源单页检索；不下载、不接受调用者指定网络地址。 */
@@ -59,29 +87,43 @@ public class ArticleImageSources {
         if (query == null || query.isBlank() || query.length() > 120 || query.chars().anyMatch(Character::isISOControl)) {
             throw invalid("图文搜图关键词须为 1–120 字的单行文本");
         }
-        String term = encode(query.strip());
-        JsonNode rows = switch (Objects.toString(provider, "")) {
-            case "openverse" -> fetchJson(OPEN + "?q=" + term + "&license=by,cc0&source=wikimedia&page_size=" + SEARCH_LIMIT, Map.of()).path("results");
-            case "pexels" -> fetchJson(PEXELS + "search?query=" + term + "&per_page=" + SEARCH_LIMIT, pexelsAuth()).path("photos");
-            case "pixabay" -> {
-                if (query.strip().length() > PIXABAY_QUERY_LIMIT) throw invalid("Pixabay 图源关键词不得超过 100 字");
-                yield fetchJson(PIXABAY + "?key=" + encode(requirePixabayKey()) + "&q=" + term
-                    + "&image_type=photo&safesearch=true&per_page=" + SEARCH_LIMIT, Map.of()).path("hits");
-            }
-            default -> throw invalid("图源只支持 openverse、pexels 或 pixabay");
-        };
-        if (!rows.isArray()) throw upstream("图源搜索响应缺少结果列表");
-        var results = new ArrayList<Candidate>();
-        for (int i = 0; i < Math.min(rows.size(), SEARCH_LIMIT); i++) {
-            Candidate item = switch (Objects.toString(provider, "")) {
-                case "pexels" -> pexelsCandidate(rows.get(i));
-                case "pixabay" -> pixabayCandidate(rows.get(i));
-                default -> openverseCandidate(rows.get(i));
-            };
-            if (item != null) results.add(item);
+        String cacheKey = SEARCH_CACHE_PREFIX + Objects.toString(provider, "") + ":" + DigestUtil.sha256Hex(query.strip());
+        List<Candidate> cached = readSearchCache(cacheKey);
+        if (cached != null) {
+            log.info("图文搜图命中缓存 provider={} accepted={}", provider, cached.size());
+            return cached;
         }
-        log.info("图文搜图完成 provider={} accepted={} returned={}", provider, results.size(), rows.size());
-        return List.copyOf(results);
+        String term = encode(query.strip());
+        try {
+            JsonNode rows = switch (Objects.toString(provider, "")) {
+                case "openverse" -> fetchJson(OPEN + "?q=" + term + "&license=by,cc0&source=wikimedia&page_size=" + SEARCH_LIMIT, Map.of()).path("results");
+                case "pexels" -> fetchJson(PEXELS + "search?query=" + term + "&per_page=" + SEARCH_LIMIT, pexelsAuth()).path("photos");
+                case "pixabay" -> {
+                    if (query.strip().length() > PIXABAY_QUERY_LIMIT) throw invalid("Pixabay 图源关键词不得超过 100 字");
+                    yield fetchJson(PIXABAY + "?key=" + encode(requirePixabayKey()) + "&q=" + term
+                        + "&image_type=photo&safesearch=true&per_page=" + SEARCH_LIMIT, Map.of()).path("hits");
+                }
+                default -> throw invalid("图源只支持 openverse、pexels 或 pixabay");
+            };
+            if (!rows.isArray()) throw upstream("图源搜索响应缺少结果列表");
+            var results = new ArrayList<Candidate>();
+            for (int i = 0; i < Math.min(rows.size(), SEARCH_LIMIT); i++) {
+                Candidate item = switch (Objects.toString(provider, "")) {
+                    case "pexels" -> pexelsCandidate(rows.get(i));
+                    case "pixabay" -> pixabayCandidate(rows.get(i));
+                    default -> openverseCandidate(rows.get(i));
+                };
+                if (item != null) results.add(item);
+            }
+            log.info("图文搜图完成 provider={} accepted={} returned={}", provider, results.size(), rows.size());
+            var copy = List.copyOf(results);
+            writeSearchCache(cacheKey, copy);
+            return copy;
+        } catch (HeronBusinessException e) {
+            // 上游瞬断/风控失败短时缓存，避免一条稿里同一 query 反复触发 403；授权与参数类错误不缓存。
+            if ("article_image_upstream".equals(e.getCode())) writeFailureCache(cacheKey, e.getMessage());
+            throw e;
+        }
     }
 
     /** 按图源 ID 验证授权和文件身份；凭据仅发给 Pexels API，不发给下载主机。 */
@@ -213,6 +255,78 @@ public class ArticleImageSources {
             ? new Candidate("openverse", id, title, creator, "CC-BY", page) : null;
     }
 
+    /** 检索缓存：优先 Redis（跨进程、重启不丢、按 Pixabay 文档缓存 24h），Redis 异常时退回进程内。 */
+    private List<Candidate> readSearchCache(String key) {
+        String json = readCacheJson(key);
+        if (json == null) return null;
+        try {
+            JsonNode node = JSON.readTree(json);
+            if (node.isArray()) return candidatesFrom(node);
+            if (node.has("error")) throw upstream(node.path("error").asString(""));
+            throw new IllegalArgumentException("图源检索缓存既不是数组也没有错误信息");
+        } catch (HeronBusinessException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            log.warn("图源检索缓存损坏，忽略 key={} reason={}", key, e.getMessage());
+            return null;
+        }
+    }
+
+    private String readCacheJson(String key) {
+        try {
+            if (redisson != null) {
+                RBucket<String> bucket = redisson.getBucket(key);
+                String json = bucket.get();
+                if (json != null) return json;
+            }
+        } catch (RuntimeException e) {
+            log.warn("图源检索缓存读取失败，回退进程内缓存 key={} reason={}", key, e.getMessage());
+        }
+        CacheEntry entry = localCache.get(key);
+        return entry != null && entry.expiresAt().isAfter(Instant.now()) ? entry.json() : null;
+    }
+
+    private void writeSearchCache(String key, List<Candidate> results) {
+        writeCacheJson(key, candidatesJson(results), SEARCH_TTL);
+    }
+
+    private void writeFailureCache(String key, String message) {
+        String json = JSON.createObjectNode().put("error", message == null ? "" : message).toString();
+        writeCacheJson(key, json, FAILURE_TTL);
+    }
+
+    private void writeCacheJson(String key, String json, Duration ttl) {
+        try {
+            if (redisson != null) {
+                redisson.getBucket(key).set(json, ttl);
+                return;
+            }
+        } catch (RuntimeException e) {
+            log.warn("图源检索缓存写入失败，仅保留进程内缓存 key={} reason={}", key, e.getMessage());
+        }
+        localCache.put(key, new CacheEntry(json, Instant.now().plus(ttl)));
+    }
+
+    private static String candidatesJson(List<Candidate> results) {
+        var array = JSON.createArrayNode();
+        for (Candidate candidate : results) {
+            array.addObject().put("provider", candidate.provider()).put("id", candidate.id())
+                .put("title", candidate.title()).put("creator", candidate.creator())
+                .put("license", candidate.license()).put("sourcePage", candidate.sourcePage().toString());
+        }
+        return array.toString();
+    }
+
+    private static List<Candidate> candidatesFrom(JsonNode array) {
+        var results = new ArrayList<Candidate>(array.size());
+        for (JsonNode node : array) {
+            results.add(new Candidate(node.path("provider").asString(""), node.path("id").asString(""),
+                node.path("title").asString(""), node.path("creator").asString(""),
+                node.path("license").asString(""), URI.create(node.path("sourcePage").asString(""))));
+        }
+        return List.copyOf(results);
+    }
+
     private JsonNode fetchJson(String url, Map<String, String> headers) {
         var response = request(URI.create(url), headers, MAX_JSON);
         if (!"application/json".equals(mediaType(response.contentType()))) throw upstream("图源 API 未返回 JSON");
@@ -226,9 +340,15 @@ public class ArticleImageSources {
     private NewsTransport.Response request(URI url, Map<String, String> headers, int maxBytes) {
         try {
             String host = url.getHost();
-            var address = NewsAddressPolicy.requirePublic(transport.resolve(host), host).getFirst();
+            // 配置走代理的图源主机由代理侧解析：本地 fake-ip 不进地址闸，也不再钉定直连地址。
+            var address = transport.viaProxy(host) ? null
+                : NewsAddressPolicy.requirePublic(transport.resolve(host), host).getFirst();
             var response = transport.get(new NewsTransport.Request(url, address), headers, maxBytes);
-            if (response.status() != 200) throw upstream("图源 " + host + " 返回 HTTP " + response.status() + "，未跟随重定向");
+            if (response.status() != 200) {
+                // 403 且非 JSON 通常是 Cloudflare 挑战页：浏览器能过，API 客户端过不了，按 key 被风控归因。
+                String hint = response.status() == 403 ? "（Cloudflare 挑战页：该 key 被风控，浏览器能打开不代表 API 客户端能过）" : "";
+                throw upstream("图源 " + host + " 返回 HTTP " + response.status() + hint + "，未跟随重定向");
+            }
             if (response.contentEncoding() != null && !"identity".equalsIgnoreCase(response.contentEncoding())) {
                 throw upstream("图源 " + host + " 返回未支持的响应编码");
             }

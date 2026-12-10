@@ -224,6 +224,7 @@ public class NewsSourceFetcher {
     /**
      * 出网前的两道闸，顺序不可调换：域名先比白名单再解析（空清单不得发起解析）；
      * 字面 IP 先过地址策略，私网/保留段要报 blocked，只有公网 IP 才轮到白名单报 host。
+     * 配置走代理的主机由代理侧解析，跳过本地解析与地址闸（白名单仍然先比）。
      */
     private InetAddress gate(URI uri) {
         String host = NewsUrlPolicy.hostOf(uri);
@@ -232,7 +233,9 @@ public class NewsSourceFetcher {
         if (literal) {
             resolved = publicAddress(host);
         } else {
+            // 白名单对直连与代理一视同仁；只有列进 proxy-hosts 的主机才跳过本地解析与地址闸。
             NewsUrlPolicy.requireAllowedHost(properties, uri);
+            if (transport.viaProxy(host)) return null;
             resolved = publicAddress(host);
         }
         if (literal) NewsUrlPolicy.requireAllowedHost(properties, uri);

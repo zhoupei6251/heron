@@ -43,6 +43,36 @@ class ArticleImageSourcesTest {
     }
 
     @Test
+    void repeatedSearchOfSameQueryIsServedFromCache() throws Exception {
+        // Pixabay 文档要求检索结果缓存 24h；同 query 再查一次不能再打上游。
+        when(transport.get(any(), eq(Map.of()), anyInt())).thenReturn(json("{\"results\":[" + openverse() + "]}"));
+        assertEquals(1, sources.search("openverse", "solar").size());
+        assertEquals(1, sources.search("openverse", "solar").size());
+        verify(transport, times(1)).get(any(), eq(Map.of()), anyInt());
+    }
+
+    @Test
+    void upstreamFailureIsCachedBrieflySoTheSameQueryDoesNotHammerTheSource() throws Exception {
+        when(transport.get(any(), eq(Map.of()), anyInt())).thenThrow(new java.io.IOException("boom"));
+        var first = assertThrows(HeronBusinessException.class, () -> sources.search("openverse", "solar"));
+        var second = assertThrows(HeronBusinessException.class, () -> sources.search("openverse", "solar"));
+        assertEquals("article_image_upstream", first.getCode());
+        assertEquals("article_image_upstream", second.getCode());
+        verify(transport, times(1)).get(any(), eq(Map.of()), anyInt());
+    }
+
+    @Test
+    void proxiedImageHostSkipsLocalAddressPolicyAndPinning() throws Exception {
+        // Clash fake-ip 下 pixabay 本地解析会落在 198.18.x；配置走代理后必须由代理侧解析，不再本地钉定。
+        when(transport.viaProxy("pixabay.com")).thenReturn(true);
+        when(transport.get(any(), eq(Map.of()), anyInt()))
+            .thenReturn(json("{\"hits\":[" + pixabay("https://pixabay.com/get/abc_1280.jpg") + "]}"));
+        assertEquals(1, sources.search("pixabay", "solar").size());
+        verify(transport, never()).resolve("pixabay.com");
+        verify(transport).get(argThat((NewsTransport.Request r) -> r.pinned() == null), eq(Map.of()), anyInt());
+    }
+
+    @Test
     void openverseSearchFiltersOutMatureAndUnknownLicense() throws Exception {
         when(transport.get(any(), eq(Map.of()), anyInt())).thenReturn(json("{\"results\":[" + openverse()
             + "," + openverse().replace("false", "true") + "," + openverse().replace("\"by\"", "\"by-nc\"") + "]}"));

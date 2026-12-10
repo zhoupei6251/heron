@@ -16,12 +16,13 @@ const require = createRequire(resolve(uiRoot, 'package.json'));
 const JSEncrypt = require('jsencrypt');
 const { ecb } = require('@noble/ciphers/aes.js');
 const BASE = 'http://127.0.0.1:8085';
-const [topicTitle, topicUrl, topicAngle] = process.argv.slice(2);
+const [topicTitle, topicUrl, topicAngle, topicSelector] = process.argv.slice(2);
 const lookupId = /^\d{1,19}$/.test(topicUrl ?? '') ? topicUrl : null;
 const retryNodeId = topicTitle === '--retry' ? lookupId : null;
 const statusRunId = topicTitle === '--status' ? lookupId : null;
-if (!retryNodeId && !statusRunId && (!topicTitle || !topicUrl?.startsWith('https://www.ithome.com/'))) {
-  throw new Error('传入候选标题与已核验正文的 IT 之家 HTTPS 链接');
+const knownHost = topicUrl?.startsWith('https://www.ithome.com/') || topicUrl?.startsWith('https://www.ifanr.com/');
+if (!retryNodeId && !statusRunId && (!topicTitle || !knownHost)) {
+  throw new Error('传入候选标题与已核验正文的 IT 之家 / 爱范儿 HTTPS 链接');
 }
 
 function parseEnvFile(path) {
@@ -122,7 +123,7 @@ const decision = await api('POST', `/heron/topics/snapshots/${frozen.snapshot.id
 console.log('decision', JSON.stringify({id: decision.id, decision: decision.decision, routeKey: decision.routeKey}));
 if (decision.decision !== 'ELIGIBLE') throw new Error('选题闸未通过');
 
-const launch = await api('POST', `/heron/topics/decisions/${decision.id}/article-runs`, {selector: '#paragraph', provider: 'openverse'}, token);
+const launch = await api('POST', `/heron/topics/decisions/${decision.id}/article-runs`, {selector: topicSelector || '.post_content', provider: 'pixabay,openverse'}, token);
 console.log('launch', JSON.stringify(launch));
 if (launch.reused || !launch.runId) throw new Error('没有新建 Run');
 const tasks = await api('GET', `/heron/runs/${launch.runId}/tasks`, null, token);

@@ -1,6 +1,7 @@
 package org.dromara.heron.app.config;
 
 import org.dromara.heron.config.properties.HeronNewsProperties;
+import org.dromara.heron.config.properties.HeronNetworkProperties;
 import org.dromara.heron.config.properties.HeronPublishProperties;
 import org.dromara.heron.config.properties.HeronVibeProperties;
 import org.dromara.heron.api.INewsSourceService;
@@ -15,6 +16,7 @@ import org.dromara.heron.studio.production.NewsWorkServiceImpl;
 import org.dromara.heron.content.trend.TrendCollectRunner;
 import org.dromara.heron.content.trend.TrendCollectService;
 import org.dromara.heron.kernel.schedule.HeronScheduleRegistry;
+import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -24,12 +26,19 @@ import org.springframework.context.annotation.Configuration;
  * 新闻来源采集装配。allowed-hosts 与开关只来自部署配置，默认空清单意味着没有任何来源可出网。
  */
 @Configuration
-@EnableConfigurationProperties({HeronNewsProperties.class, HeronVibeProperties.class, HeronPublishProperties.class})
+@EnableConfigurationProperties({HeronNewsProperties.class, HeronNetworkProperties.class,
+    HeronVibeProperties.class, HeronPublishProperties.class})
 public class HeronNewsConfiguration {
 
     @Bean
-    public ApacheNewsTransport apacheNewsTransport() {
-        return new ApacheNewsTransport();
+    public ApacheNewsTransport apacheNewsTransport(HeronNetworkProperties network) {
+        return new ApacheNewsTransport(network);
+    }
+
+    /** 启动时探测一次出网代理端口：失败只告警，代理域名不可达，其余域名照常直连。 */
+    @Bean
+    public ApplicationRunner networkProxyProbe(ApacheNewsTransport transport) {
+        return args -> transport.probeProxy();
     }
 
     @Bean

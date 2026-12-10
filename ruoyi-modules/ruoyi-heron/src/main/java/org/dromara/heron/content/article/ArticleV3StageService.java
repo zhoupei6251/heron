@@ -26,6 +26,7 @@ import org.dromara.heron.content.research.ResearchFetchService;
 import org.dromara.heron.content.research.ResearchOutcome;
 import org.dromara.heron.content.research.SourceType;
 import org.dromara.heron.content.source.ArticleResearchBodyFetcher;
+import org.dromara.heron.kernel.support.FirecrawlScrapeClient;
 import org.dromara.heron.content.topic.TopicFrozenSourceResolver;
 import org.dromara.heron.domain.AccountProfileSnapshot;
 import org.dromara.heron.domain.HeronArticleArtifact;
@@ -227,7 +228,7 @@ public class ArticleV3StageService {
                                        ArticleResearchPackage pkg, String selector) {
         NewsArticleBody primary = new NewsArticleBody(pkg.ref().url(), pkg.fetchedAt(),
             pkg.bodyHtml(), pkg.contentHash());
-        String primaryText = content.source(primary, selector);
+        String primaryText = content.source(primary, bodySelector(pkg.bodyHtml(), selector));
         List<ArticleSourceCorpus.Source> supplements = new ArrayList<>();
         for (JsonNode spec : input.path("supplementarySources")) {
             String url = spec.path("url").asString("").strip();
@@ -1100,6 +1101,12 @@ public class ArticleV3StageService {
             }
         }
         return current;
+    }
+
+    /** Firecrawl 包成固定容器；站点选择器对兜底正文不适用，与 {@link ArticleResearchBodyFetcher} 可读性判定一致。 */
+    private static String bodySelector(String html, String configured) {
+        return html != null && html.contains("heron-firecrawl-body")
+            ? FirecrawlScrapeClient.BODY_SELECTOR : configured;
     }
 
     private static String text(JsonNode input, String field) {
