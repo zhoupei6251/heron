@@ -119,6 +119,7 @@ public class ArticleV3RunService {
         node.put("formatProfile", format.id());
         node.put("formatProfileVersion", format.version());
         node.put("formatProfileHash", format.contentHash());
+        node.put("formatSource", formatSource(command));
         ArrayNode supplements = node.putArray("supplementarySources");
         for (SourceSpec source : command.supplementarySources()) {
             supplements.addObject()
@@ -130,6 +131,14 @@ public class ArticleV3RunService {
         node.put("ownerId", project.getCreateBy() == null ? actor : project.getCreateBy());
         node.put("actorId", actor);
         return node.toString();
+    }
+
+    /** 格式来源：显式指定、选择器选档、SHADOW 对照或默认；用于按格式复盘闸门通过率。 */
+    private static String formatSource(Command command) {
+        if (command.formatSource() != null && !command.formatSource().isBlank()) {
+            return command.formatSource().strip();
+        }
+        return command.formatProfile() == null || command.formatProfile().isBlank() ? "default" : "explicit";
     }
 
     private static void validate(Command command) {
@@ -186,7 +195,8 @@ public class ArticleV3RunService {
      * @param supplementarySources 补充来源（最多 2 个）；空表示单来源
      */
     public record Command(String title, String url, String selector, Long sourceId, String accountId, String provider,
-                          String expectedSourceSha256, String formatProfile, List<SourceSpec> supplementarySources) {
+                          String expectedSourceSha256, String formatProfile, String formatSource,
+                          List<SourceSpec> supplementarySources) {
         public Command {
             supplementarySources = supplementarySources == null ? List.of() : List.copyOf(supplementarySources);
         }
@@ -194,13 +204,20 @@ public class ArticleV3RunService {
         /** 未指定格式与补充来源的调用方保持原签名。 */
         public Command(String title, String url, String selector, Long sourceId, String accountId, String provider,
                        String expectedSourceSha256) {
-            this(title, url, selector, sourceId, accountId, provider, expectedSourceSha256, null, List.of());
+            this(title, url, selector, sourceId, accountId, provider, expectedSourceSha256, null, null, List.of());
         }
 
         /** 只指定格式、仍单来源的调用方。 */
         public Command(String title, String url, String selector, Long sourceId, String accountId, String provider,
                        String expectedSourceSha256, String formatProfile) {
-            this(title, url, selector, sourceId, accountId, provider, expectedSourceSha256, formatProfile, List.of());
+            this(title, url, selector, sourceId, accountId, provider, expectedSourceSha256, formatProfile, null, List.of());
+        }
+
+        /** 未记录格式来源的调用方（手动 API）保持原签名。 */
+        public Command(String title, String url, String selector, Long sourceId, String accountId, String provider,
+                       String expectedSourceSha256, String formatProfile, List<SourceSpec> supplementarySources) {
+            this(title, url, selector, sourceId, accountId, provider, expectedSourceSha256, formatProfile, null,
+                supplementarySources);
         }
     }
 

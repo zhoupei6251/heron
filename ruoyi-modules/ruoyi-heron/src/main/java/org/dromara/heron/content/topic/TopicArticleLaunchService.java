@@ -113,18 +113,20 @@ public class TopicArticleLaunchService {
         String editorialTitle = shadow ? command.title().strip() : topic.getTitle();
         String requestedFormat = command == null ? null : command.formatProfile();
         // SHADOW 必须与 LEGACY 同格式；自动线才按选题形态选档案，显式指定始终优先。
-        String format = requestedFormat != null && !requestedFormat.isBlank() ? requestedFormat
+        boolean explicitFormat = requestedFormat != null && !requestedFormat.isBlank();
+        String format = explicitFormat ? requestedFormat
             : shadow ? ArticleFormatProfile.DEFAULT_ID
             : ArticleFormatSelector.select(editorialTitle, topic.getCategory(), decision.getAngle());
+        String formatSource = explicitFormat ? "explicit" : shadow ? "shadow" : "selector";
         var receipt = runs.create(project.getId(), new ArticleV3RunService.Command(
             editorialTitle, source.url(), selector, source.sourceId(),
             decision.getAccountId(), command == null ? null : command.provider(),
             command == null ? null : command.expectedSourceSha256(),
-            format,
+            format, formatSource,
             command == null ? List.of() : command.supplementarySources()), actor);
 
-        log.info("Topic 图文已启动 decisionId={} reservationId={} projectId={} runId={} shadow={}",
-            decisionId, reservation.getId(), project.getId(), receipt.runId(), shadow);
+        log.info("Topic 图文已启动 decisionId={} reservationId={} projectId={} runId={} shadow={} format={} formatSource={}",
+            decisionId, reservation.getId(), project.getId(), receipt.runId(), shadow, format, formatSource);
         return new Launch(project.getId(), receipt.runId(), reservation.getId(), false);
     }
 

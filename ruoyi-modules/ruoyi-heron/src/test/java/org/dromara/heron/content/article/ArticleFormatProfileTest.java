@@ -58,6 +58,56 @@ class ArticleFormatProfileTest {
         assertThat(breaking.hardViolations()).noneMatch(v -> v.contains("正文不在"));
     }
 
+    @Test
+    void standardGatePolicyKeepsHistoricalValues() {
+        ArticleFormatProfile.GatePolicy policy = ArticleFormatProfile.standard().gate();
+        assertThat(policy).isEqualTo(ArticleFormatProfile.GatePolicy.standard());
+        assertThat(policy.threshold()).isEqualTo(78);
+        assertThat(policy.maxAiSmell()).isEqualTo(3);
+        assertThat(policy.earlyStake()).isEqualTo(6);
+    }
+
+    @Test
+    void knowledgeProfileDropsPersonStyleRequirements() {
+        ArticleFormatProfile knowledge = ArticleFormatProfile.resolve("knowledge");
+        assertThat(knowledge.gate().earlyStake()).isZero();
+        assertThat(knowledge.gate().emotional()).isLessThan(
+            ArticleFormatProfile.standard().gate().emotional());
+    }
+
+    @Test
+    void reviewPromptComposesTheFrozenFormatRubric() {
+        ArticleFormatProfile standard = ArticleFormatProfile.standard();
+        ArticleFormatProfile knowledge = ArticleFormatProfile.resolve("knowledge");
+
+        String standardPrompt = ArticleAutoContent.reviewSystem(standard);
+        String knowledgePrompt = ArticleAutoContent.reviewSystem(knowledge);
+        assertThat(standardPrompt).contains("本次审稿格式：standard");
+        assertThat(knowledgePrompt).contains("本次审稿格式：knowledge");
+        assertThat(knowledgePrompt).contains("不要求");
+        assertThat(knowledgePrompt).isNotEqualTo(standardPrompt);
+        assertThat(knowledgePrompt).doesNotContain("<!-- EDITORIAL-RUBRIC -->");
+        assertThat(ArticleAutoContent.localReviewSystem(knowledge))
+            .contains("局部修订").contains("本次审稿格式：knowledge");
+    }
+
+    @Test
+    void gatePolicyChangesEditorialScoreForSameReview() {
+        JsonNode article = article(6, 250);
+        JsonNode review = review(6);
+        ((tools.jackson.databind.node.ObjectNode) review.path("quality")).put("emotional_pull", 5);
+        ((tools.jackson.databind.node.ObjectNode) review.path("quality")).put("insight", 9);
+
+        ArticleFormatProfile standard = ArticleFormatProfile.standard();
+        ArticleFormatProfile knowledge = ArticleFormatProfile.resolve("knowledge");
+        ArticleQualityGate.Report standardReport = new ArticleQualityGate().evaluate(article,
+            JSON.createObjectNode(), "来源正文", review, "标题", standard.limits(), standard.gate());
+        ArticleQualityGate.Report knowledgeReport = new ArticleQualityGate().evaluate(article,
+            JSON.createObjectNode(), "来源正文", review, "标题", knowledge.limits(), knowledge.gate());
+
+        assertThat(knowledgeReport.editorialScore()).isNotEqualTo(standardReport.editorialScore());
+    }
+
     private static JsonNode article(int paragraphs, int paragraphChars) {
         ObjectNode article = JSON.createObjectNode();
         article.put("title", "12月8日起桌面同步开放，首批用户怎么判断");

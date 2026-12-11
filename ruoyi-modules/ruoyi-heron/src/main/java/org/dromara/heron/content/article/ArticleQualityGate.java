@@ -81,15 +81,22 @@ final class ArticleQualityGate {
 
     /** 结构闸指纹：阈值、点击诱饵词和 AI 腔正则都进入阶段缓存键。 */
     static String fingerprint() {
-        return fingerprint(Limits.defaults());
+        return fingerprint(Limits.defaults(), ArticleFormatProfile.GatePolicy.standard());
     }
 
-    /** 格式档案会改段数与字数区间，指纹必须跟着变，否则缓存会复用旧格式的审核结论。 */
+    /** 格式档案会改段数、字数与闸门策略，指纹必须跟着变，否则缓存会复用旧格式的审核结论。 */
     static String fingerprint(Limits limits) {
-        return VERSION + ":" + THRESHOLD + ":" + MAX_AI_SMELL + ":" + MIN_TITLE + "-" + MAX_TITLE
+        return fingerprint(limits, ArticleFormatProfile.GatePolicy.standard());
+    }
+
+    static String fingerprint(Limits limits, ArticleFormatProfile.GatePolicy policy) {
+        return VERSION + ":" + policy.threshold() + ":" + policy.maxAiSmell() + ":" + MIN_TITLE + "-" + MAX_TITLE
             + ":" + limits.minParagraphs() + "-" + limits.maxParagraphs()
             + ":" + limits.minBody() + "-" + limits.maxBody()
             + ":" + MIN_PARAGRAPH + "-" + MAX_PARAGRAPH + ":" + LEAD_MAX
+            + ":" + policy.hook() + "," + policy.clarity() + "," + policy.specificity() + ","
+            + policy.insight() + "," + policy.emotional() + "," + policy.readability() + ","
+            + policy.platform() + "," + policy.earlyStake()
             + ":" + CLICKBAIT.hashCode() + ":" + AI_SLOP_FINGERPRINT.hashCode();
     }
 
@@ -101,11 +108,18 @@ final class ArticleQualityGate {
     }
 
     Report evaluate(JsonNode article, JsonNode plan, String source, JsonNode review, String candidateTitle) {
-        return evaluate(article, plan, source, review, candidateTitle, Limits.defaults());
+        return evaluate(article, plan, source, review, candidateTitle, Limits.defaults(),
+            ArticleFormatProfile.GatePolicy.standard());
     }
 
     Report evaluate(JsonNode article, JsonNode plan, String source, JsonNode review, String candidateTitle,
                     Limits limits) {
+        return evaluate(article, plan, source, review, candidateTitle, limits,
+            ArticleFormatProfile.GatePolicy.standard());
+    }
+
+    Report evaluate(JsonNode article, JsonNode plan, String source, JsonNode review, String candidateTitle,
+                    Limits limits, ArticleFormatProfile.GatePolicy policy) {
         List<Check> checks = new ArrayList<>();
         List<String> hard = new ArrayList<>();
 
@@ -165,7 +179,7 @@ final class ArticleQualityGate {
             + (count > 1 ? text(paragraphs.get(1).path("text")) : "");
         boolean earlyStake = List.of("你", "您", "车主", "用户", "司机", "读者", "乘客", "家长")
             .stream().anyMatch(head::contains);
-        checks.add(new Check("early_stake", 6, earlyStake ? 1 : 0, false,
+        checks.add(new Check("early_stake", policy.earlyStake(), earlyStake ? 1 : 0, false,
             earlyStake ? "前两段写到了具体的人" : "前两段没有具体的人，读者利害出现太晚"));
         List<Integer> sentences = sentenceLengths(body);
         double avg = sentences.stream().mapToInt(Integer::intValue).average().orElse(0);
@@ -242,8 +256,9 @@ final class ArticleQualityGate {
         int readability = score(quality, "readability");
         int platform = score(quality, "platform_fit");
         int aiSmell = score(quality, "ai_smell");
-        int editorialRaw = hook * 18 + clarity * 12 + specificity * 18 + insight * 16
-            + emotional * 12 + readability * 14 + platform * 10;
+        int editorialRaw = hook * policy.hook() + clarity * policy.clarity() + specificity * policy.specificity()
+            + insight * policy.insight() + emotional * policy.emotional() + readability * policy.readability()
+            + platform * policy.platform();
         // AI 味由 >4 的硬闸兜底，不再在编辑分里重复扣分，避免同一问题双重惩罚。
         int editorial = Math.max(0, Math.min(100, editorialRaw / 10));
 
@@ -269,7 +284,8 @@ final class ArticleQualityGate {
 
         List<String> hints = new ArrayList<>();
         for (Check check : checks) {
-            if (check.value() < 0.6) hints.add(check.detail());
+            // 权重为 0 的检查属于别的格式的风格要求，不能进入修复提示逼本格式凑风格。
+            if (check.weight() > 0 && check.value() < 0.6) hints.add(check.detail());
         }
         for (String item : mustFix) if (!hints.contains(item)) hints.add(item);
         for (String item : advisory) if (!hints.contains(item)) hints.add(item);
@@ -277,7 +293,8 @@ final class ArticleQualityGate {
 
         boolean factPass = review.path("pass").asBoolean(false);
         boolean pass = hard.isEmpty() && mustFix.isEmpty()
-            && deterministic >= THRESHOLD && editorial >= THRESHOLD && aiSmell <= MAX_AI_SMELL && factPass;
+            && deterministic >= policy.threshold() && editorial >= policy.threshold()
+            && aiSmell <= policy.maxAiSmell() && factPass;
         String grade = (deterministic + editorial) / 2 >= 85 ? "A" : (deterministic + editorial) / 2 >= 75 ? "B" : "C";
         int combined = (int) Math.round((deterministic + editorial) / 2.0);
         String summary = "综合 " + combined + "（结构 " + deterministic + " / 编辑 " + editorial + "），"

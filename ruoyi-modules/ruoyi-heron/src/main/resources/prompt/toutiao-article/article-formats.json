@@ -1,0 +1,101 @@
+{
+  "version": "article-format/4",
+  "profiles": [
+    {
+      "id": "standard",
+      "narrative": "按事件钩子、关键事实、机制或影响、读者后果推进；每段必须新增信息，不做同义反复。",
+      "skeletons": ["热点解读", "对比拆解", "清单指南", "痛点解法", "反差悬念", "机制解释", "冲突推进", "判断分析"],
+      "minParagraphs": 6,
+      "maxParagraphs": 9,
+      "minBody": 1300,
+      "maxBody": 2800,
+      "gate": {"threshold": 78, "maxAiSmell": 3, "hook": 18, "clarity": 12, "specificity": 18,
+               "insight": 16, "emotional": 12, "readability": 14, "platform": 10, "earlyStake": 6},
+      "select": {"priority": 99, "keywords": [], "categories": []}
+    },
+    {
+      "id": "breaking-news",
+      "narrative": "先给事件与已确认事实，再给影响和仍未确认的边界；不铺长背景，不用历史回顾凑段。",
+      "skeletons": ["热点解读", "反差悬念", "冲突推进", "判断分析"],
+      "minParagraphs": 5,
+      "maxParagraphs": 7,
+      "minBody": 1000,
+      "maxBody": 1600,
+      "gate": {"threshold": 78, "maxAiSmell": 3, "hook": 18, "clarity": 12, "specificity": 18,
+               "insight": 16, "emotional": 12, "readability": 14, "platform": 10, "earlyStake": 6},
+      "select": {"priority": 10, "keywords": ["突发", "刚刚", "紧急", "宣布", "下线", "召回"], "categories": []}
+    },
+    {
+      "id": "data-story",
+      "narrative": "围绕一组数据反差展开：数字变化、原因解释、受影响的人、可验证结论；不堆无来源形容词。",
+      "skeletons": ["对比拆解", "反差悬念", "判断分析", "机制解释"],
+      "minParagraphs": 6,
+      "maxParagraphs": 8,
+      "minBody": 1200,
+      "maxBody": 2000,
+      "gate": {"threshold": 78, "maxAiSmell": 3, "hook": 18, "clarity": 12, "specificity": 18,
+               "insight": 16, "emotional": 12, "readability": 14, "platform": 10, "earlyStake": 6},
+      "select": {"priority": 20, "keywords": ["数据", "统计", "报告", "增长", "下跌", "对比"], "categories": []}
+    },
+    {
+      "id": "industry-analysis",
+      "narrative": "沿产业链和利益关系推进：谁受益、谁承压、约束条件、可能走向；判断必须落在证据上。",
+      "skeletons": ["判断分析", "对比拆解", "机制解释"],
+      "minParagraphs": 7,
+      "maxParagraphs": 9,
+      "minBody": 1500,
+      "maxBody": 2200,
+      "gate": {"threshold": 78, "maxAiSmell": 3, "hook": 18, "clarity": 12, "specificity": 18,
+               "insight": 16, "emotional": 12, "readability": 14, "platform": 10, "earlyStake": 6},
+      "select": {"priority": 30, "keywords": ["行业", "产业", "市场", "供应链", "格局"], "categories": []}
+    },
+    {
+      "id": "practical-guide",
+      "narrative": "从读者痛点切入，给步骤、案例和注意事项；每一步可执行，不写空泛建议。",
+      "skeletons": ["清单指南", "痛点解法", "对比拆解"],
+      "minParagraphs": 6,
+      "maxParagraphs": 8,
+      "minBody": 1200,
+      "maxBody": 2200,
+      "gate": {"threshold": 78, "maxAiSmell": 3, "hook": 18, "clarity": 12, "specificity": 18,
+               "insight": 16, "emotional": 12, "readability": 14, "platform": 10, "earlyStake": 6},
+      "select": {"priority": 40, "keywords": ["如何", "怎么", "指南", "步骤", "清单", "避坑"], "categories": []}
+    },
+    {
+      "id": "deep-explainer",
+      "narrative": "从反常识现象切入，依次讲背景、原因、机制、影响与边界；每一段回答一个新问题。",
+      "skeletons": ["机制解释", "对比拆解", "热点解读", "判断分析"],
+      "minParagraphs": 7,
+      "maxParagraphs": 9,
+      "minBody": 1600,
+      "maxBody": 2200,
+      "gate": {"threshold": 78, "maxAiSmell": 3, "hook": 14, "clarity": 12, "specificity": 18,
+               "insight": 20, "emotional": 8, "readability": 16, "platform": 12, "earlyStake": 0},
+      "select": {"priority": 50, "keywords": ["为什么", "原理", "机制", "背后", "原因"], "categories": []}
+    },
+    {
+      "id": "opinion",
+      "narrative": "先亮明核心观点，再用证据推进，主动处理反方最强论点，最后给出边界与结论。",
+      "skeletons": ["判断分析", "冲突推进", "反差悬念"],
+      "minParagraphs": 6,
+      "maxParagraphs": 8,
+      "minBody": 1300,
+      "maxBody": 2200,
+      "gate": {"threshold": 78, "maxAiSmell": 3, "hook": 18, "clarity": 12, "specificity": 18,
+               "insight": 16, "emotional": 12, "readability": 14, "platform": 10, "earlyStake": 6},
+      "select": {"priority": 60, "keywords": ["观点", "评论", "意味着", "值得", "该不该"], "categories": []}
+    },
+    {
+      "id": "knowledge",
+      "narrative": "用问题切入，拆解概念与机制，再落到实际意义；避免术语堆砌。",
+      "skeletons": ["机制解释", "清单指南"],
+      "minParagraphs": 6,
+      "maxParagraphs": 8,
+      "minBody": 1300,
+      "maxBody": 2200,
+      "gate": {"threshold": 78, "maxAiSmell": 3, "hook": 14, "clarity": 12, "specificity": 18,
+               "insight": 20, "emotional": 8, "readability": 16, "platform": 12, "earlyStake": 0},
+      "select": {"priority": 70, "keywords": [], "categories": ["knowledge", "科普"]}
+    }
+  ]
+}

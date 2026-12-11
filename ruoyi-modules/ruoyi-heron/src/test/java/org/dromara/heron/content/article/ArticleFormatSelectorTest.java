@@ -28,6 +28,15 @@ class ArticleFormatSelectorTest {
     @Test
     void fallsBackToKnowledgeByCategory() {
         assertThat(ArticleFormatSelector.select("一个冷知识", "knowledge", null)).isEqualTo("knowledge");
+        assertThat(ArticleFormatSelector.select("一个冷知识", "科普", null)).isEqualTo("knowledge");
+    }
+
+    @Test
+    void rulesComeFromTheFormatResource() {
+        // 规则来自 article-formats.json：去掉关键词命中后，分类映射仍能选中 knowledge。
+        assertThat(ArticleFormatProfile.selectionRules()).isNotEmpty();
+        assertThat(ArticleFormatProfile.selectionRules())
+            .anyMatch(rule -> "knowledge".equals(rule.id()) && rule.categories().contains("科普"));
     }
 
     @Test

@@ -340,6 +340,7 @@ heron:
     proxy: ${HERON_NETWORK_PROXY:}
     proxy-hosts:
       - pixabay.com
+      - api.openverse.org
       - www.ithome.com
   topic:
     engine:

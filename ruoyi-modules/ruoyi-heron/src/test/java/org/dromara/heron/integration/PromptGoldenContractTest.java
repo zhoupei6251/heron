@@ -74,7 +74,7 @@ class PromptGoldenContractTest {
     @org.junit.jupiter.api.Test
     void externalTextStagesDeclareTrustBoundaries() throws IOException {
         for (String path : List.of("research/researcher.md", "research/verifier.md",
-            "toutiao-article/research-brief.md", "toutiao-article/plan.md", "toutiao-article/editorial-review.md",
+            "toutiao-article/research-brief.md", "toutiao-article/plan.md", "toutiao-article/editorial-review-core.md",
             "review/evidence-review.md", "shot-director/shot-director.md")) {
             String prompt = new ClassPathResource("prompt/" + path).getContentAsString(StandardCharsets.UTF_8);
             assertTrue(prompt.contains("资料"), path);
@@ -108,8 +108,12 @@ class PromptGoldenContractTest {
             "toutiao-article/semantic-review.md", "research/data-summary-l1.md",
             "trend-learn/visual-distill.md", "creative/director-repair-select.md",
             "editorial/story-rewrite-request.md", "toutiao-article/local-review-addendum.md",
+            "toutiao-article/editorial-review-core.md",
             "toutiao-article/local-editorial-repair.md", "toutiao-article/local-number-repair.md")) {
             assertFalse(resource(path).isBlank(), path);
+        }
+        for (String id : org.dromara.heron.content.article.ArticleFormatProfile.ids()) {
+            assertFalse(resource("toutiao-article/rubrics/" + id + ".md").isBlank(), "缺少 rubric：" + id);
         }
         String storyboard = resource("creative/storyboard.md");
         assertFalse(storyboard.contains("%d"), "阈值必须用命名占位符");

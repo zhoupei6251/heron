@@ -2,9 +2,14 @@ package org.dromara.heron.content.article;
 
 import cn.hutool.crypto.digest.DigestUtil;
 import org.dromara.heron.domain.HeronBusinessException;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -18,18 +23,50 @@ import java.util.Map;
  * 默认档案 {@link #DEFAULT_ID} 与历史契约完全一致，未显式选择时行为不变。
  *
  * <p>标题、段长、首段和配图节奏是平台契约，由所有档案共用；档案只调整叙事、骨架白名单、
- * 段数与正文长度。真实传播数据证明某格式更适合账号之前，这些值是编辑假设，不是预测。
+ * 段数与正文长度。质量闸门策略（权重、通过线、AI 腔上限）随档案冻结：不同叙事承诺的
+ * 稿子不能被别的格式的风格标准扣分。
+ *
+ * <p>档案、闸门策略与选题形态选择规则都来自 {@code prompt/toutiao-article/article-formats.json}；
+ * 改档案即改资源，版本与哈希随文件变化，不需要改 Java。
  */
 public record ArticleFormatProfile(String id, String version, String narrative, List<String> skeletons,
-                                   int minParagraphs, int maxParagraphs, int minBody, int maxBody) {
+                                   int minParagraphs, int maxParagraphs, int minBody, int maxBody,
+                                   GatePolicy gate) {
 
     /** 历史默认格式：没有显式选择时保持原契约。 */
     public static final String DEFAULT_ID = "standard";
-    /** 档案集合版本；新增/修改档案时递增，进入阶段缓存指纹。 */
-    public static final String VERSION = "article-format/2";
+
+    /**
+     * 质量闸门策略：编辑分权重合计必须为 100，通过线与 AI 腔上限按格式冻结。
+     *
+     * <p>{@code earlyStake} 是确定性结构闸里“前两段须出现具体的人”的权重；知识解释类
+     * 档案不承诺人物出场，置 0 而不是把别的格式的风格要求强加给它。
+     */
+    public record GatePolicy(int threshold, int maxAiSmell, int hook, int clarity, int specificity,
+                             int insight, int emotional, int readability, int platform, int earlyStake) {
+        public GatePolicy {
+            int sum = hook + clarity + specificity + insight + emotional + readability + platform;
+            if (sum != 100) throw new IllegalArgumentException("编辑分权重必须合计 100：" + sum);
+            if (threshold < 0 || threshold > 100) throw new IllegalArgumentException("通过线不合法：" + threshold);
+            if (maxAiSmell < 0 || earlyStake < 0) throw new IllegalArgumentException("闸门策略权重不能为负");
+        }
+
+        /** 历史默认策略：与引入格式闸门前完全一致。 */
+        public static GatePolicy standard() {
+            return new GatePolicy(78, 3, 18, 12, 18, 16, 12, 14, 10, 6);
+        }
+    }
+
+    /** 选题形态选择规则：按优先级做关键词与分类的确定性匹配，不让模型临时选结构。 */
+    public record SelectionRule(String id, int priority, List<String> keywords, List<String> categories) {
+    }
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
+    private static final JsonNode DEFINITION = readDefinition();
+    /** 档案集合版本；来自资源文件，改动即变，进入冻结与阶段缓存指纹。 */
+    public static final String VERSION = DEFINITION.path("version").asString("article-format/0");
     private static final Map<String, ArticleFormatProfile> PROFILES = profiles();
+    private static final List<SelectionRule> SELECTION = selectionRules(DEFINITION);
 
     public ArticleFormatProfile {
         if (id == null || !id.matches("[a-z][a-z0-9-]{0,31}")) {
@@ -69,6 +106,11 @@ public record ArticleFormatProfile(String id, String version, String narrative, 
         return List.copyOf(PROFILES.keySet());
     }
 
+    /** 选择规则按优先级排序；关键词先于分类匹配。 */
+    public static List<SelectionRule> selectionRules() {
+        return SELECTION;
+    }
+
     public boolean isDefault() {
         return DEFAULT_ID.equals(id);
     }
@@ -84,6 +126,9 @@ public record ArticleFormatProfile(String id, String version, String narrative, 
         canonical.put("maxParagraphs", maxParagraphs);
         canonical.put("minBody", minBody);
         canonical.put("maxBody", maxBody);
+        canonical.put("gate", List.of(gate.threshold(), gate.maxAiSmell(), gate.hook(), gate.clarity(),
+            gate.specificity(), gate.insight(), gate.emotional(), gate.readability(), gate.platform(),
+            gate.earlyStake()));
         return DigestUtil.sha256Hex(JSON.writeValueAsString(canonical).getBytes(StandardCharsets.UTF_8));
     }
 
@@ -92,37 +137,58 @@ public record ArticleFormatProfile(String id, String version, String narrative, 
         return new ArticleQualityGate.Limits(minParagraphs, maxParagraphs, minBody, maxBody);
     }
 
+    private static JsonNode readDefinition() {
+        try (InputStream stream = ArticleFormatProfile.class
+            .getResourceAsStream("/prompt/toutiao-article/article-formats.json")) {
+            if (stream == null) throw new IllegalStateException("缺少文章格式定义 prompt/toutiao-article/article-formats.json");
+            return JSON.readTree(stream);
+        } catch (IOException e) {
+            throw new IllegalStateException("文章格式定义不可读", e);
+        }
+    }
+
     private static Map<String, ArticleFormatProfile> profiles() {
         Map<String, ArticleFormatProfile> map = new LinkedHashMap<>();
-        put(map, new ArticleFormatProfile("standard", VERSION,
-            "按事件钩子、关键事实、机制或影响、读者后果推进；每段必须新增信息，不做同义反复。",
-            List.of("热点解读", "对比拆解", "清单指南", "痛点解法", "反差悬念", "机制解释", "冲突推进", "判断分析"),
-            6, 9, 1300, 2800));
-        put(map, new ArticleFormatProfile("breaking-news", VERSION,
-            "先给事件与已确认事实，再给影响和仍未确认的边界；不铺长背景，不用历史回顾凑段。",
-            List.of("热点解读", "反差悬念", "冲突推进", "判断分析"), 5, 7, 1000, 1600));
-        put(map, new ArticleFormatProfile("deep-explainer", VERSION,
-            "从反常识现象切入，依次讲背景、原因、机制、影响与边界；每一段回答一个新问题。",
-            List.of("机制解释", "对比拆解", "热点解读", "判断分析"), 7, 9, 1600, 2200));
-        put(map, new ArticleFormatProfile("data-story", VERSION,
-            "围绕一组数据反差展开：数字变化、原因解释、受影响的人、可验证结论；不堆无来源形容词。",
-            List.of("对比拆解", "反差悬念", "判断分析", "机制解释"), 6, 8, 1200, 2000));
-        put(map, new ArticleFormatProfile("industry-analysis", VERSION,
-            "沿产业链和利益关系推进：谁受益、谁承压、约束条件、可能走向；判断必须落在证据上。",
-            List.of("判断分析", "对比拆解", "机制解释"), 7, 9, 1500, 2200));
-        put(map, new ArticleFormatProfile("practical-guide", VERSION,
-            "从读者痛点切入，给步骤、案例和注意事项；每一步可执行，不写空泛建议。",
-            List.of("清单指南", "痛点解法", "对比拆解"), 6, 8, 1200, 2200));
-        put(map, new ArticleFormatProfile("opinion", VERSION,
-            "先亮明核心观点，再用证据推进，主动处理反方最强论点，最后给出边界与结论。",
-            List.of("判断分析", "冲突推进", "反差悬念"), 6, 8, 1300, 2200));
-        put(map, new ArticleFormatProfile("knowledge", VERSION,
-            "用问题切入，拆解概念与机制，再落到实际意义；避免术语堆砌。",
-            List.of("机制解释", "清单指南"), 6, 8, 1300, 2200));
+        for (JsonNode node : DEFINITION.path("profiles")) {
+            JsonNode gate = node.path("gate");
+            ArticleFormatProfile profile = new ArticleFormatProfile(
+                node.path("id").asString(), VERSION, node.path("narrative").asString(),
+                texts(node.path("skeletons")),
+                node.path("minParagraphs").asInt(), node.path("maxParagraphs").asInt(),
+                node.path("minBody").asInt(), node.path("maxBody").asInt(),
+                new GatePolicy(gate.path("threshold").asInt(), gate.path("maxAiSmell").asInt(),
+                    gate.path("hook").asInt(), gate.path("clarity").asInt(), gate.path("specificity").asInt(),
+                    gate.path("insight").asInt(), gate.path("emotional").asInt(), gate.path("readability").asInt(),
+                    gate.path("platform").asInt(), gate.path("earlyStake").asInt()));
+            if (map.put(profile.id(), profile) != null) {
+                throw new IllegalStateException("文章格式定义重复：" + profile.id());
+            }
+        }
+        if (map.isEmpty()) throw new IllegalStateException("文章格式定义为空");
+        if (!map.containsKey(DEFAULT_ID)) throw new IllegalStateException("文章格式定义缺少默认档案：" + DEFAULT_ID);
         return Map.copyOf(map);
     }
 
-    private static void put(Map<String, ArticleFormatProfile> map, ArticleFormatProfile profile) {
-        map.put(profile.id(), profile);
+    private static List<SelectionRule> selectionRules(JsonNode definition) {
+        List<SelectionRule> rules = new ArrayList<>();
+        for (JsonNode node : definition.path("profiles")) {
+            JsonNode select = node.path("select");
+            if (select.isMissingNode()) continue;
+            rules.add(new SelectionRule(node.path("id").asString(), select.path("priority").asInt(99),
+                texts(select.path("keywords")), texts(select.path("categories"))));
+        }
+        rules.sort(Comparator.comparingInt(SelectionRule::priority));
+        return List.copyOf(rules);
+    }
+
+    private static List<String> texts(JsonNode array) {
+        List<String> values = new ArrayList<>();
+        if (array.isArray()) {
+            for (JsonNode item : array) {
+                String value = item.asString("").strip();
+                if (!value.isEmpty()) values.add(value);
+            }
+        }
+        return List.copyOf(values);
     }
 }

@@ -417,9 +417,11 @@ public class ArticleV3StageService {
         long actor = input.path("ownerId").asLong(0);
         requireNews(input);
         String inputHash = cacheInputHash(run, input);
+        ArticleFormatProfile format = format(input);
         String configHash = configHash(NODE_AUDIT, "complete-semantic-only/2", ArticleAutoContent.auditPromptVersion(),
             ArticleAutoContent.MODEL, ArticleAutoContent.MODEL_PARAMS_VERSION,
-            String.valueOf(content.repairRounds()), ArticleQualityGate.fingerprint(),
+            String.valueOf(content.repairRounds()),
+            ArticleQualityGate.fingerprint(format.limits(), format.gate()),
             ArticleV2Compiler.VERSION, value(qualityPolicy.getReviewerModel()),
             value(qualityPolicy.getSemanticPromptVersion()), String.valueOf(qualityPolicy.getSemanticBatchSize()),
             String.valueOf(qualityPolicy.getSemanticBatchAttempts()),

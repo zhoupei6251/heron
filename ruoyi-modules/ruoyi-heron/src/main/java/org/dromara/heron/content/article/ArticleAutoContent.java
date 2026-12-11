@@ -98,9 +98,11 @@ class ArticleAutoContent {
     private static final String DRAFT_SYSTEM = PROFILE_SYSTEM + "\n\n---\n\n"
         + resource("/prompt/toutiao-article/writing-style.md")
         + "\n\n---\n\n" + resource("/prompt/toutiao-article/draft-contract.md");
-    private static final String REVIEW_SYSTEM = resource("/prompt/toutiao-article/editorial-review.md");
-    private static final String LOCAL_REVIEW_SYSTEM = REVIEW_SYSTEM + "\n"
-        + resource("/prompt/toutiao-article/local-review-addendum.md");
+    private static final String REVIEW_CORE = resource("/prompt/toutiao-article/editorial-review-core.md");
+    private static final String LOCAL_REVIEW_ADDENDUM =
+        resource("/prompt/toutiao-article/local-review-addendum.md");
+    /** 每格式自己的编辑 rubric；与格式档案一一对应，缺文件时启动即失败而不是静默套通用标准。 */
+    private static final Map<String, String> REVIEW_RUBRICS = rubrics();
     private static final String LOCAL_EDITORIAL_REPAIR_SYSTEM =
         resource("/prompt/toutiao-article/local-editorial-repair.md");
     private static final String LOCAL_NUMBER_REPAIR_SYSTEM =
@@ -309,8 +311,9 @@ class ArticleAutoContent {
                 issues.add(e.getMessage());
             }
             if (issues.isEmpty()) {
-                review = call(localRepairs == null ? REVIEW_SYSTEM : LOCAL_REVIEW_SYSTEM, JSON.writeValueAsString(Map.of(
-                    "body", modelSource, "brief", plan, "draft", draft, "offers", offersPayload(offers))), budget);
+                review = call(localRepairs == null ? reviewSystem(format) : localReviewSystem(format),
+                    JSON.writeValueAsString(Map.of(
+                        "body", modelSource, "brief", plan, "draft", draft, "offers", offersPayload(offers))), budget);
                 dump("review-" + round, review);
 
                 if (!review.path("pass").isBoolean()) {
@@ -329,7 +332,7 @@ class ArticleAutoContent {
                 } else {
                     try {
                         result = materialize(draft, plan, review, source, offers, provider);
-                        report = quality.evaluate(result.article(), plan, source, review, title, format.limits());
+                        report = quality.evaluate(result.article(), plan, source, review, title, format.limits(), format.gate());
                         compiled = compiler.compile(evidence.url(), source, result.article(), plan, v2Options(format));
                         if (report.pass() && compiled.pass()) break;
                         if (!report.pass()) {
@@ -969,7 +972,7 @@ class ArticleAutoContent {
             LocalRepair repair = repairReviewTargets(draft, planned, targets, Set.of(), budget);
             rejectDraftShape(repair.draft(), plan, source, format);
             if (draftFingerprint(repair.draft()).equals(draftFingerprint(draft))) return null;
-            JsonNode nextReview = call(LOCAL_REVIEW_SYSTEM, JSON.writeValueAsString(Map.of(
+            JsonNode nextReview = call(localReviewSystem(format), JSON.writeValueAsString(Map.of(
                 "body", modelSource, "brief", plan, "draft", repair.draft(), "offers", offersPayload(offers))), budget);
             if (!nextReview.path("pass").isBoolean() || !nextReview.path("pass").asBoolean()
                 || !nextReview.path("fact_findings").isEmpty()) {
@@ -977,7 +980,7 @@ class ArticleAutoContent {
                 return null;
             }
             DraftResult nextResult = materialize(repair.draft(), plan, nextReview, source, offers, provider);
-            var nextReport = quality.evaluate(nextResult.article(), plan, source, nextReview, title, format.limits());
+            var nextReport = quality.evaluate(nextResult.article(), plan, source, nextReview, title, format.limits(), format.gate());
             var nextCompiled = compiler.compile(evidence.url(), source, nextResult.article(), plan, v2Options(format));
             if (!nextReport.pass() || !nextCompiled.pass()) {
                 log.info("成稿润色未采用：复审后未过闸 report={} v2={}",
@@ -1286,6 +1289,31 @@ class ArticleAutoContent {
         node.put("format_profile_id", format.id());
         node.put("format_profile_version", format.version());
         node.put("format_profile_hash", format.contentHash());
+    }
+
+    /**
+     * 审稿系统提示词 = 公共事实/配图契约 + 冻结格式自己的编辑 rubric。
+     *
+     * <p>不同格式的叙事承诺不同，评分只能按本格式的承诺判；事实与证据边界仍全局统一。
+     */
+    static String reviewSystem(ArticleFormatProfile format) {
+        ArticleFormatProfile effective = format == null ? ArticleFormatProfile.standard() : format;
+        String rubric = REVIEW_RUBRICS.get(effective.id());
+        if (rubric == null) throw new IllegalStateException("缺少审稿 rubric：" + effective.id());
+        return REVIEW_CORE.replace("<!-- EDITORIAL-RUBRIC -->", rubric.strip());
+    }
+
+    /** 局部修订复审：公共契约 + 本格式 rubric + 局部修订输出要求。 */
+    static String localReviewSystem(ArticleFormatProfile format) {
+        return reviewSystem(format) + "\n\n---\n\n" + LOCAL_REVIEW_ADDENDUM;
+    }
+
+    private static Map<String, String> rubrics() {
+        Map<String, String> map = new LinkedHashMap<>();
+        for (String id : ArticleFormatProfile.ids()) {
+            map.put(id, resource("/prompt/toutiao-article/rubrics/" + id + ".md"));
+        }
+        return Map.copyOf(map);
     }
 
     /** 结构修复的硬规则文本；默认档案与历史提示词一致。 */
@@ -2222,7 +2250,9 @@ class ArticleAutoContent {
     }
 
     static String auditPromptVersion() {
-        return fingerprint("local-repair/8\n" + LOCAL_REVIEW_SYSTEM + "\n"
+        return fingerprint("local-repair/9\n" + REVIEW_CORE + "\n"
+            + String.join("\u0000", REVIEW_RUBRICS.values()) + "\n"
+            + LOCAL_REVIEW_ADDENDUM + "\n"
             + LOCAL_EDITORIAL_REPAIR_SYSTEM + "\n" + LOCAL_NUMBER_REPAIR_SYSTEM + "\n" + REPAIR_SYSTEM);
     }
 
