@@ -644,17 +644,13 @@ final class CreativeScenes {
     /** 本镜在分镜里点名的参考卡；只报 id，精读仍走 read_reference_card。 */
     private static String cardLine(ShotPlan shot) {
         return shot.recipeRefs().isEmpty() ? ""
-            : "本镜推荐参考卡：" + String.join("、", shot.recipeRefs()) + "；最多精读两张，先读再写。";
+            : "；本镜推荐参考卡（按需选用）：" + String.join("、", shot.recipeRefs());
     }
 
     /** 货架索引（模块名加一句话）：只报有没有、怎么用，不强制；货架脚本缺失时不提，免得 Agent 引用不存在的文件。 */
     static String kitLine(boolean available) {
         return available
-            ? "货架 HeronKit 可用（<script src=\"vendor/heron-kit.js\"></script>，放在 gsap 之后）："
-            + "stage/backdrop 给分层底与安全区主体容器，motion 给主体动作（幅度自动不低于 10%），"
-            + "count 给可 seek 的计数器，sweep 给扫光。货架里有的先用货架，没有的再自己写；"
-            + "用法与已知坑先 read_reference_card heron-kit/stage 和 heron-kit/motion。"
-            + "交给 k.motion 的元素不要再用 gsap 动 transform。"
+            ? "；货架 HeronKit 可用，按本镜所需选用。"
             : "";
     }
 
@@ -989,39 +985,13 @@ final class CreativeScenes {
             ? "开场预览截止于本镜 " + (Math.min(shot.endMs(), OPENING_MS) - shot.startMs())
                 + "ms。预览内开始的可见动作须在此前完成，让观众看见结果。"
             : "";
-        // 任务卡直接进目标，省掉一次“读任务卡”往返：单镜最多四次模型调用，往返越少越不容易撞超时。
-        String goal = "Vibe 无旁白。Java 会按计划烧字幕，不要重复铺同一整句。镜头本地时刻 = 全片 timeMs 减 startMs。"
-            + "镜头 ID=" + shot.shotId() + "，时长=" + duration / 1000.0 + "秒；只用任务卡中的事实，局部 CSS 用片级令牌。"
-            + openingDeadline + "任务卡：" + brief + "。先直接调用 write_shot_html 交付一版完整 HTML（哪怕粗糙），"
-            + "需要参考卡再读一张并覆盖重写；回复文本不算交付。HTML 控制在 400 行以内，CSS 用令牌、不写注释。"
-            + "按 shot-director.md 的 HyperFrames 骨架写：CSS 不写 transform，所有变换用 fromTo，"
-            + "同一元素同一属性只动一次；否则检查会以 transform 冲突打回。"
-            + "fromTo 除最早一条外都加 immediateRender:false（GSAP 会拿 from 值当静止态，冷启动 seek 会露馅）；"
-            + "元素若初始隐藏，必须有一条可见的 reveal tween，不能只 fromTo 到隐藏值。"
-            + "交付完整 HTML 文档（DOCTYPE/html/body），不是片段。"
-            + "首帧就要有标题或主图；字幕按 6 字/秒加 0.6 秒入场，读不完会被契约打回。"
-            + "每镜最多两个文字块，标签 ≥24px；放不下就删字或改图形，不要堆 14px 小字。"
-            + "刻度数字、读数、单位、说明文字一律不写进画面（数值由字幕承担，画面用几何刻度/高度/层缝表达），"
-            + "只保留最多两个必要标签（如选项「能/不能」）。"
-            + "文字不得被任何不透明元素（遮罩、色块、渐变层、图片）覆盖：把文字放在独立区或抬高到覆盖层之上。"
-            + "整镜要有可见变化，末段按分镜保留动作结果或悬置；避免没有叙事作用的长静止。"
-            + "承载知识变化的主体横或竖至少占画面一半，小图钉构图会被审片判硬伤。"
-            + "主体与参照物（月亮、书本、标尺）必须完整入画，不得被画面边缘裁切；"
-            + "表达「到达/齐平/越过」时，把接触点画在画面内清晰可见的位置。"
-            + "层叠阶梯：每补一层，该层横向宽度约为下一层的一半、层层收进，不要画成等宽变扁。"
-            + "动作幅度服从分镜。明确要求明显倾斜、位移或增量时要一眼可辨；"
-            + "若是局部微沉回弹，清楚演出接触与反应，保持其它结构和计划的基准姿态。"
-            + "节拍点闪烁、标签换字、纯装饰移动不算主体的可见变化。"
-            + "字幕写「对折/翻倍/叠高」的镜头：层数或高度必须单调递增（如 1→2→4→8，档位可数），"
-            + "用层缝数量与厚度同步表达，不许中途回缩、也不许只把条子拉长而不出层缝。"
-            + "翻倍用离散层叠实现（每次多叠一层、层缝逐条出现），不要做连续折纸形变动画。"
-            + "审片遮字幕三问：不看文字要说得出画面里的日常主体是什么、它正在做字幕里的那个动作、且不是抽象图形在变色——"
-            + "三问答不出就 visualEvent≤79 判返工。不要用纯文字卡片当主视觉；提问/选项必须挂在画面里的物理主体上。"
-            + "文字（含 SVG text、小标签）一律用 --fg；--accent 只用于图形与大字号（≥40px），"
-            + "小字用强调色会被 WCAG 文字对比度闸（4.5:1）打回。"
-            + "整幅底色必须用本镜世界的底色（--bg），前景用 --fg、强调用 --accent；"
-            + "禁止网格、棋盘格、灰白默认底或与色板无关的背景装饰——底色对不上会被审片判世界不符。"
-            + "文字块不得互相遮挡，也不得压住主体的关键部位。"
+        // 已有完整任务卡，不再指示 Agent 重读同一份内容；通用技法与提交契约统一由 system 提供。
+        String goal = "创意镜头。音频模式=" + plan.storyboard().body().videoSpec().audioMode()
+            + "；Java 统一烧字幕和角标，不要在镜内重复。可见文字只保留最多两个必要标签，"
+            + "数字读数由字幕承担，画面用对应的几何关系表达。镜头本地时刻 = 全片 timeMs 减 startMs。"
+            + "镜头 ID=" + shot.shotId() + "，画布=" + plan.storyboard().body().videoSpec().width() + "x"
+            + plan.storyboard().body().videoSpec().height() + "，时长=" + duration / 1000.0 + "秒。"
+            + openingDeadline + "\n冻结任务卡：" + brief
             + worldLine(plan, shot) + cardLine(shot)
             + kitLine(kit() != null)
             + anchorLine(anchors, shot)

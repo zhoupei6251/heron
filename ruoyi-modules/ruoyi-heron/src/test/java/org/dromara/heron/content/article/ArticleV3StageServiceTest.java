@@ -13,7 +13,10 @@ import org.dromara.heron.content.article.application.ArticleStageCacheService;
 import org.dromara.heron.content.article.application.ArticleVisualService;
 import org.dromara.heron.content.article.v2.ArticleV2AuditService;
 import org.dromara.heron.content.profile.AccountProfileService;
+import org.dromara.heron.content.research.ArticleResearchPackage;
 import org.dromara.heron.content.research.ResearchFetchService;
+import org.dromara.heron.content.research.ResearchOutcome;
+import org.dromara.heron.content.research.ResearchRef;
 import org.dromara.heron.domain.HeronArticleArtifact;
 import org.dromara.heron.domain.HeronArticleVersion;
 import org.dromara.heron.domain.HeronBusinessException;
@@ -35,6 +38,9 @@ import org.dromara.heron.content.article.v2.ArticleV2Compiler;
 import org.dromara.heron.content.article.v2.ArticleV2Gate;
 
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -67,7 +73,8 @@ class ArticleV3StageServiceTest {
         var service = service(content, cache);
 
         var result = service.executeStage(run(), ArticleV3StageService.NODE_PLAN,
-            "{\"title\":\"标题\",\"selector\":\"正文\",\"accountId\":\"acct\","
+            "{\"title\":\"标题\",\"selector\":\"正文\",\"accountId\":\"acct\",\"formatProfile\":\"standard\","
+                + "\"formatProfileVersion\":\"article-format/2\",\"formatProfileHash\":\"\","
                 + "\"sourceSha256\":\"" + "a".repeat(64) + "\",\"sourceArtifactId\":0,\"ownerId\":1}");
 
         assertThat(result.resultJson()).contains("planArtifactId");
@@ -90,6 +97,101 @@ class ArticleV3StageServiceTest {
         assertThat(result.resultJson()).contains("draftArtifactId");
         verify(content).repairRounds();
         verifyNoMoreInteractions(content);
+    }
+
+    @Test
+    void researchPreservesTheRunFormatForPlanning() {
+        var content = mock(ArticleAutoContent.class);
+        var cache = mock(ArticleStageCacheService.class);
+        var artifacts = mock(ArticleArtifactService.class);
+        var fetch = mock(ResearchFetchService.class);
+        var format = ArticleFormatProfile.resolve("breaking-news");
+        var ref = ResearchRef.dataset("fixture", "daily");
+        var data = new ArticleResearchPackage.DataEntry("fixture", "2026-12-10", "daily", "件", "count", "digest", "", "{}");
+        var pkg = ArticleResearchPackage.dataset(ref, "样本", data, List.of(), null);
+        when(fetch.fetchFromInput(any())).thenReturn(new ResearchOutcome(pkg, null, List.of()));
+        when(artifacts.storeText(anyLong(), any(), anyLong(), any(), eq("RESEARCH_PACKAGE"), anyString(), anyString(), anyLong()))
+            .thenReturn(artifact(91L));
+        var service = service(content, cache, artifacts, mock(HeronProductionTaskMapper.class),
+            mock(HeronArticleVersionMapper.class), mock(ArticleReviewService.class),
+            mock(PlatformTransactionManager.class), new ArticleQualityProperties(), mock(ArticleQualityReviewService.class), fetch);
+        var input = JSON.createObjectNode().put("formatProfile", format.id())
+            .put("formatProfileVersion", format.version()).put("formatProfileHash", format.contentHash());
+
+        var output = JSON.readTree(service.executeStage(run(), ArticleV3StageService.NODE_RESEARCH, input.toString()).resultJson());
+
+        assertThat(output.path("formatProfile").asString()).isEqualTo(format.id());
+        assertThat(output.path("formatProfileVersion").asString()).isEqualTo(format.version());
+        assertThat(output.path("formatProfileHash").asString()).isEqualTo(format.contentHash());
+        assertThat(output.path("sourceArtifactId").asLong()).isEqualTo(91L);
+    }
+
+    @Test
+    void visualKeepsFrozenProfileAndOnlyReusesSameRunAndLineage() {
+        var content = mock(ArticleAutoContent.class);
+        var cache = mock(ArticleStageCacheService.class);
+        var artifacts = mock(ArticleArtifactService.class);
+        var service = service(content, cache, artifacts, mock(HeronProductionTaskMapper.class),
+            mock(HeronArticleVersionMapper.class), mock(ArticleReviewService.class),
+            mock(PlatformTransactionManager.class), new ArticleQualityProperties());
+        Map<String, ArticleStageCacheService.Hit> hits = new HashMap<>();
+        when(cache.find(anyLong(), eq(ArticleV3StageService.NODE_VISUAL), anyString(), anyString()))
+            .thenAnswer(call -> Optional.ofNullable(hits.get(call.getArgument(2, String.class))));
+        when(cache.put(anyLong(), eq(ArticleV3StageService.NODE_VISUAL), anyString(), anyString(), anyLong(), anyString(), anyLong()))
+            .thenAnswer(call -> {
+                var hit = new ArticleStageCacheService.Hit(call.getArgument(4, Long.class), call.getArgument(5, String.class));
+                hits.put(call.getArgument(2, String.class), hit);
+                return hit;
+            });
+        when(content.visualStage(any(), eq("fixture"))).thenReturn(Map.of());
+        when(artifacts.read(21L)).thenReturn("{}".getBytes(StandardCharsets.UTF_8));
+        when(artifacts.read(22L)).thenReturn("{}".getBytes(StandardCharsets.UTF_8));
+        when(artifacts.storeText(anyLong(), any(), anyLong(), any(), eq("VISUAL"), anyString(), anyString(), anyLong()))
+            .thenReturn(artifact(91L), artifact(92L), artifact(93L));
+        var input = JSON.createObjectNode().put("accountProfileVersion", "v3").put("accountProfileHash", "profile-sha")
+            .put("provider", "fixture").put("draftSha256", "same-bytes").put("draftArtifactId", 21L).put("planArtifactId", 11L);
+        var first = service.executeStage(run(), ArticleV3StageService.NODE_VISUAL, input.toString());
+        var retry = service.executeStage(run(), ArticleV3StageService.NODE_VISUAL, input.toString());
+        var nextRun = new ProductionRunVo(3L, ProductionBizType.article_v3, 2L, 0L, 1, "token", "{}", true);
+        var second = service.executeStage(nextRun, ArticleV3StageService.NODE_VISUAL, input.toString());
+        var third = service.executeStage(nextRun, ArticleV3StageService.NODE_VISUAL,
+            input.deepCopy().put("draftArtifactId", 22L).put("planArtifactId", 12L).toString());
+
+        assertThat(retry.resultJson()).isEqualTo(first.resultJson());
+        var firstOutput = JSON.readTree(first.resultJson());
+        assertThat(firstOutput.path("accountProfileVersion").asString()).isEqualTo("v3");
+        assertThat(firstOutput.path("accountProfileHash").asString()).isEqualTo("profile-sha");
+        assertThat(firstOutput.path("visualArtifactId").asLong()).isEqualTo(91L);
+        var secondOutput = JSON.readTree(second.resultJson());
+        assertThat(secondOutput.path("accountProfileVersion").asString()).isEqualTo("v3");
+        assertThat(secondOutput.path("accountProfileHash").asString()).isEqualTo("profile-sha");
+        assertThat(secondOutput.path("visualArtifactId").asLong()).isEqualTo(92L);
+        var thirdOutput = JSON.readTree(third.resultJson());
+        assertThat(thirdOutput.path("visualArtifactId").asLong()).isEqualTo(93L);
+        assertThat(thirdOutput.path("planArtifactId").asLong()).isEqualTo(12L);
+        assertThat(thirdOutput.path("draftArtifactId").asLong()).isEqualTo(22L);
+    }
+
+    @Test
+    void auditCannotLoseAProfileFrozenInThePlanAfterAnOlderVisualStage() {
+        var content = mock(ArticleAutoContent.class);
+        var cache = mock(ArticleStageCacheService.class);
+        var artifacts = mock(ArticleArtifactService.class);
+        var service = service(content, cache, artifacts, mock(HeronProductionTaskMapper.class),
+            mock(HeronArticleVersionMapper.class), mock(ArticleReviewService.class),
+            mock(PlatformTransactionManager.class), new ArticleQualityProperties());
+        when(artifacts.read(11L)).thenReturn("{\"account_profile_version\":\"v3\",\"account_profile_hash\":\"profile-sha\"}"
+            .getBytes(StandardCharsets.UTF_8));
+        when(artifacts.read(21L)).thenReturn("{}".getBytes(StandardCharsets.UTF_8));
+        when(artifacts.read(91L)).thenReturn("{}".getBytes(StandardCharsets.UTF_8));
+        var input = JSON.createObjectNode().put("accountId", "acct")
+            .put("planArtifactId", 11L).put("draftArtifactId", 21L).put("visualArtifactId", 91L);
+
+        assertThatThrownBy(() -> service.executeStage(run(), ArticleV3StageService.NODE_AUDIT, input.toString()))
+            .isInstanceOf(HeronBusinessException.class)
+            .hasMessageContaining("冻结账号画像不存在")
+            .hasMessageContaining("acct@v3");
+        verify(content, never()).auditStage(anyString(), any(), any(), any(), anyMap(), anyString(), anyList());
     }
 
     @Test
@@ -189,6 +291,12 @@ class ArticleV3StageServiceTest {
             .hasMessageContaining("未知图文阶段");
     }
 
+    private static HeronArticleArtifact artifact(long id) {
+        var artifact = new HeronArticleArtifact();
+        artifact.setId(id);
+        return artifact;
+    }
+
     private static ProductionRunVo run() {
         return new ProductionRunVo(1L, ProductionBizType.article_v3, 2L, 0L, 1, "token", "{}", true);
     }
@@ -218,8 +326,21 @@ class ArticleV3StageServiceTest {
                                                  PlatformTransactionManager tx,
                                                  ArticleQualityProperties quality,
                                                  ArticleQualityReviewService qualityReview) {
+        return service(content, cache, artifacts, productions, versions, reviews, tx, quality, qualityReview,
+            mock(ResearchFetchService.class));
+    }
+
+    private static ArticleV3StageService service(ArticleAutoContent content, ArticleStageCacheService cache,
+                                                 ArticleArtifactService artifacts,
+                                                 HeronProductionTaskMapper productions,
+                                                 HeronArticleVersionMapper versions,
+                                                 ArticleReviewService reviews,
+                                                 PlatformTransactionManager tx,
+                                                 ArticleQualityProperties quality,
+                                                 ArticleQualityReviewService qualityReview,
+                                                 ResearchFetchService fetch) {
         return new ArticleV3StageService(
-            mock(ResearchFetchService.class),
+            fetch,
             mock(org.dromara.heron.content.source.ArticleResearchBodyFetcher.class),
             content,
             mock(ArticleBundleService.class),

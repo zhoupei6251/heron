@@ -34,6 +34,7 @@ public class StoryRewriter {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final String SYSTEM = resource("/prompt/editorial/story-rewrite.md");
+    private static final String REQUEST_TEMPLATE = resource("/prompt/editorial/story-rewrite-request.md");
 
     private final OpenAiModelClient model;
     private final HeronNewsWorkMapper workMapper;
@@ -84,11 +85,10 @@ public class StoryRewriter {
 
     /** 只给 facts，不给整份行数据：能引用的键就是这张表里的键，模型不可能编出解析不到的引用。 */
     private static String prompt(JsonNode story, JsonNode dataset, String reviewReason) {
-        return "当前策划结论（story/1）：\n" + JSON.writeValueAsString(story)
-            + "\n\n这份数据的事实表（数字与引用的唯一来源，只能引用 facts 下已存在的键）：\n"
-            + JSON.writeValueAsString(dataset.path("facts"))
-            + "\n\n审稿意见：\n" + (reviewReason == null ? "未给出" : reviewReason)
-            + "\n\n按意见改写，只输出 JSON。";
+        return REQUEST_TEMPLATE
+            .replace("{{story}}", JSON.writeValueAsString(story))
+            .replace("{{facts}}", JSON.writeValueAsString(dataset.path("facts")))
+            .replace("{{review_reason}}", reviewReason == null ? "未给出" : reviewReason);
     }
 
     private static HeronBusinessException notFound() {

@@ -18,6 +18,14 @@ import static org.junit.jupiter.api.Assertions.*;
 class EditorialReviewContractTest {
 
     @Test
+    void resourceExampleSatisfiesTheEvidenceReviewParser() throws java.io.IOException {
+        String system = new org.springframework.core.io.ClassPathResource("prompt/review/evidence-review.md")
+            .getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        String example = system.split("```json", 2)[1].split("```", 2)[0];
+        assertTrue(EditorialReviewer.plan(example, true).blocked());
+    }
+
+    @Test
     @DisplayName("FAIL 只带 MINOR 被拒收")
     void failWithOnlyMinorIsRejected() {
         HeronBusinessException e = assertThrows(HeronBusinessException.class, () -> EditorialReviewer.plan("""

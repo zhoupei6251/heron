@@ -1020,6 +1020,38 @@ class ArticleAutoContentTest {
     }
 
     @Test
+    void planUsesOneJsonObjectAndRepairsUnderTheSameFrozenConstraints() {
+        var format = ArticleFormatProfile.resolve("practical-guide");
+        var bad = plan().put("skeleton", "机制解释");
+        when(llm.modelName()).thenReturn(ArticleAutoContent.MODEL);
+        when(llm.chatWithoutUsage(anyString(), anyString(), eq(ArticleAutoContent.MODEL), nullable(Duration.class)))
+            .thenReturn(bad.toString(), plan().toString());
+
+        var result = content.planStage("同步功能开始开放", SOURCE, "简报不替代原文", "fixture", frozenProfile(), format);
+
+        var systems = ArgumentCaptor.forClass(String.class);
+        var messages = ArgumentCaptor.forClass(String.class);
+        verify(llm, times(2)).chatWithoutUsage(systems.capture(), messages.capture(), eq(ArticleAutoContent.MODEL), nullable(Duration.class));
+        JsonNode input = JSON.readTree(messages.getAllValues().getFirst());
+        assertTrue(input.isObject());
+        assertEquals("同步功能开始开放", input.path("topic").asString());
+        assertEquals(SOURCE, input.path("body").asString());
+        assertEquals("简报不替代原文", input.path("research_brief").asString());
+        assertEquals("桌面办公读者", input.path("audience").asString());
+        assertEquals("practical-guide", input.path("format").path("id").asString());
+        for (String system : systems.getAllValues()) {
+            assertTrue(system.contains("冻结档案 practical-guide"));
+            assertTrue(system.contains("冻结版本 v3"));
+            assertTrue(system.contains("清单指南、痛点解法、对比拆解"));
+        }
+        JsonNode repairInput = JSON.readTree(messages.getAllValues().getLast());
+        assertEquals("机制解释", repairInput.path("brief").path("skeleton").asString());
+        assertTrue(repairInput.path("issues").isArray());
+        assertEquals("清单指南", result.plan().path("skeleton").asString());
+        assertEquals(format.contentHash(), result.plan().path("format_profile_hash").asString());
+    }
+
+    @Test
     void missingProfileKeepsLegacyOutputWithoutProfileKeys() {
         when(llm.modelName()).thenReturn(ArticleAutoContent.MODEL);
         when(llm.chatWithoutUsage(anyString(), anyString(), eq(ArticleAutoContent.MODEL), nullable(Duration.class)))

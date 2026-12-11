@@ -36,19 +36,14 @@
 
 不确定就照抄 `label`，不要自己造判定名。
 
-## 六段叙事（scenes 5 屏 + 结尾 = 6 段）
+## 叙事编排：有冻结计划先对位
 
-1. 开头：用 `plan.question` 提问题或抛反常识，不许讲「我们来分析一下」。
-2. 现象：`{{facts.first.value}}` 到 `{{facts.last.value}}`，口径写清是区间首末而不是单日。
-3. 证据：引用 `segments` 里至少一段的中位数与方向，说明它支持哪个判定。
-4. 解释：把「证据支持的部分」和「只能是推测的部分」分开说，边界照 `speculation_boundary`。
-5. 洞察：回答 `plan.question`，落在变化意味着什么。
-6. 结尾：总结 + 说明还缺什么证据、还需要观察什么。
+`trend/1.plan` 给出叙事建议，不是新的输出契约。给了冻结逐屏故事计划，就严格沿用它的屏数、`beat`、`expectedVisual.sceneType` 和每屏证据；不要另起五屏或补第六屏。没有冻结计划的旧稿，沿用原屏数与已通过的结构，按「问题 → 现象 → 证据 → 解释 → 洞察 → 待观察」分配内容，不硬加屏。
 
-每段还要写分镜三件套（`scene_type` / `beat` / `on_screen_text`，口径见 `script-contract.md`）。
-`beat` 直接照 `plan.beats` 的顺序落：问题→`HOOK`，现象→`CONTEXT`，证据→`EVIDENCE`，
-解释→`EXPLANATION`，洞察→`INSIGHT`，待观察→`CONCLUSION`。
-`scene_type` 按每段实际在讲什么选：问题屏用 `headline`，现象与证据屏用 `chart`，解释屏用 `text`，洞察屏用 `number` 或 `chart`。
+- 开头提出材料能回答的问题；中段标出区间口径。优先用计划允许的日期或首末值作为锚点，如 `{{facts.first.value}}`、`{{facts.last.value}}`；这些是区间首末，不是单日波动。
+- 有 `segments` 才写分段中位数或一致性；缺分段就保留已证的首末信息和样本不足的限制，不编一段方向填空。
+- 末屏或 `closing` 回答开场问题，指出哪个缺口限制了解释（如仅单源或未做口径调整）；不把 `closing` 当作场景对象，不给它 `beat`。
+- 每屏仍写 `scene_type`、`beat`、`on_screen_text`。分镜只能图解机器已给的区间范围与结论，不能用走势箭头暗示未确认的单向结论。
 
 ## 红线（写错直接退稿）
 

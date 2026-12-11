@@ -16,6 +16,14 @@
 4. 样本数小于 3 的分组不要提。
 5. 最多 5 条；宁可少，不要凑数。
 
+## 正例与反例（只示范判断，不照抄）
+
+- 不合格：`claim`「悬念开头能提高完播率」——没有 `bucketValue`、没有 `falsifyIf`，而且像预测。
+- 不合格：`claim`「这个选题预计能提升 20% 播放」——出现预测性表述，直接违反硬规则。
+- 合格：`claim`「现有样本里，`hook=question` 组的中位完播率高于 `hook=statement` 组」；`dimension=hook`；`bucketValue` 逐字取输入中的分组名；`metric=medianCompletionRate`；`minSamples=30`；`minWeeks=2`；`falsifyIf`「下一周期 30 条以上样本中，question 组中位完播率不高于 statement 组」。
+
+示例中的 `hook=question` 只是结构示意，实际 `bucketValue` 必须逐字复制输入分组名，不能把示例分组当成输入。
+
 ## 输出
 
 只输出一个 JSON 对象，不带 Markdown 围栏、不带解释文字：

@@ -22,6 +22,9 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ArrayNode;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.regex.Matcher;
@@ -48,17 +51,8 @@ public class AgentscopeResearchAgent implements IResearchAgent {
     private static final Pattern L1_REASON =
         Pattern.compile("REASON\\s*[:：]\\s*(.+)", Pattern.CASE_INSENSITIVE);
     /** L1 的系统提示词：只做摘要，不做调查，也不假装查过数据。 */
-    private static final String SYSTEM_PROMPT_L1 = """
-        你是 Heron 的数据摘要员。你拿不到实时数据，只能基于给到的机会信息做概括。
+    private static final String SYSTEM_PROMPT_L1 = resource("/prompt/research/data-summary-l1.md");
 
-        必须遵守：
-        - 不要编造任何数字。给到的信息里没有的，就说没有。
-        - 你的结论只用于粗筛，不会直接进入生产，所以只能给 OBSERVE 或 REJECT——
-          没有查过数据就不该说「值得做」，写 PRODUCE 会被丢弃。
-        - 输出格式固定，只输出这两行，不要加别的内容：
-          DECISION: OBSERVE 或 DECISION: REJECT
-          REASON: 一句话说明依据，不超过 60 字
-        """;
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     private final ResearchAgentFactory factory;
@@ -317,5 +311,15 @@ public class AgentscopeResearchAgent implements IResearchAgent {
         verification.conflicts().forEach(conflicts::add);
         return new Verification(verification.verdict(), verification.reason(),
             conflicts.toString(), verification.submitted());
+    }
+
+    /** 读取类路径提示词；缺失或不可读属于打包错误，直接失败，不静默降级。 */
+    private static String resource(String path) {
+        try (InputStream stream = AgentscopeResearchAgent.class.getResourceAsStream(path)) {
+            if (stream == null) throw new IllegalStateException("缺少提示词资源 " + path);
+            return new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new IllegalStateException("提示词资源不可读 " + path, e);
+        }
     }
 }

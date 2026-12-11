@@ -26,6 +26,7 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -80,7 +81,28 @@ class ModelClientTest {
         assertTrue(requestBody.contains("\"model\":\"unit-model\""), requestBody);
         assertTrue(requestBody.contains("创作契约"), requestBody);
         assertTrue(requestBody.contains("写一个两页清单"), requestBody);
+        assertFalse(requestBody.contains("\"temperature\""), requestBody);
         assertTrue(content.startsWith("ok"), content);
+    }
+
+    @Test
+    @DisplayName("未配置温度时不发送字段；配置后按阶段覆盖全局值")
+    void appliesOptionalTemperatureByStage() {
+        client.chat(run, "unit", "契约", "需求");
+        assertFalse(requestBody.contains("\"temperature\""));
+
+        configValues.put("heron.model.temperature", "0.4");
+        client.chat(run, "unit", "契约", "需求");
+        assertTrue(requestBody.contains("\"temperature\":0.4"), requestBody);
+
+        configValues.put("heron.model.temperature.unit", "0.9");
+        client.chat(run, "unit", "契约", "需求");
+        assertTrue(requestBody.contains("\"temperature\":0.9"), requestBody);
+
+        configValues.put("heron.model.temperature.unit", "9");
+        client.chat(run, "unit", "契约", "需求");
+        assertTrue(requestBody.contains("\"temperature\":0.4"), requestBody);
+        assertEquals(4, requestCount.get());
     }
 
     @Test

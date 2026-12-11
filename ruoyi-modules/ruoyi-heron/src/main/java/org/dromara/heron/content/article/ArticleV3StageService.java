@@ -187,7 +187,7 @@ public class ArticleV3StageService {
                     .put("promptVersion", ArticleAutoContent.RESEARCH_BRIEF_PROMPT_VERSION).toString(), actor);
         }
 
-        ObjectNode out = JSON.createObjectNode();
+        ObjectNode out = base(input);
         out.put("title", pkg.title() != null ? pkg.title() : text(input, "title"));
         out.put("sourceType", pkg.sourceType());
         out.put("sourceUrl", pkg.ref().url());
@@ -272,18 +272,15 @@ public class ArticleV3StageService {
         long actor = input.path("ownerId").asLong(0);
         requireNews(input);
         String title = input.path("title").asString("");
-        String selector = input.path("selector").asString("");
         String account = input.path("accountId").asString("");
         long sourceArtifactId = input.path("sourceArtifactId").asLong(0);
 
         AccountProfileSnapshot profile = profile(account, null);
-        ArticleFormatProfile format = format(input);
-        String corpusSha = corpusSha(input);
+        // 旧取证输出没有传格式；只在首次策划时回读原 Run 的冻结值，不覆盖已有 PLAN。
+        ArticleFormatProfile format = format(text(input, "formatProfile").isBlank() && run.inputJson() != null
+            && !run.inputJson().isBlank() ? readObject(run.inputJson(), "Run 冻结输入不可读") : input);
         String researchBrief = researchBrief(input);
-        String inputHash = hash(String.join("|", "editorial.plan", title, selector, corpusSha,
-            value(input.path("researchBriefSha256").asString("")),
-            value(profile == null ? "" : profile.version()),
-            value(profile == null ? "" : profile.contentHash()), format.id(), format.contentHash(), account));
+        String inputHash = cacheInputHash(run, input);
         String configHash = configHash(NODE_PLAN, ArticleAutoContent.planPromptVersion(),
             ArticleAutoContent.MODEL, ArticleAutoContent.MODEL_PARAMS_VERSION,
             ArticleAutoContent.RESEARCH_BRIEF_PROMPT_VERSION,
@@ -336,8 +333,7 @@ public class ArticleV3StageService {
         long sourceArtifactId = input.path("sourceArtifactId").asLong(0);
         String account = input.path("accountId").asString("");
 
-        String inputHash = hash(String.join("|", "draft.compose", value(input.path("planSha256").asString("")),
-            corpusSha(input), account, input.path("formatProfileHash").asString("")));
+        String inputHash = cacheInputHash(run, input);
         String configHash = configHash(NODE_DRAFT, ArticleAutoContent.draftPromptVersion(),
             ArticleAutoContent.MODEL, ArticleAutoContent.MODEL_PARAMS_VERSION,
             String.valueOf(content.repairRounds()), v2PolicyFingerprint(),
@@ -348,7 +344,7 @@ public class ArticleV3StageService {
         }
 
         JsonNode plan = readArtifactJson(planArtifactId, "策划");
-        AccountProfileSnapshot profile = profile(account, input.path("accountProfileVersion").asString(""));
+        AccountProfileSnapshot profile = frozenProfile(account, input, plan);
         ArticleFormatProfile format = format(input);
         NewsArticleBody body = body(input, sourceArtifactId);
         String source = corpusText(input, body);
@@ -382,7 +378,7 @@ public class ArticleV3StageService {
         long actor = input.path("ownerId").asLong(0);
         long draftArtifactId = input.path("draftArtifactId").asLong(0);
         String provider = input.path("provider").asString("");
-        String inputHash = hash(String.join("|", "visual.acquire", value(input.path("draftSha256").asString("")), provider));
+        String inputHash = cacheInputHash(run, input);
         String configHash = configHash(NODE_VISUAL, ArticleImageSources.VERSION, "visual-v1", provider);
         Optional<ArticleStageCacheService.Hit> cached = stageCache.find(projectId, NODE_VISUAL, inputHash, configHash);
         if (cached.isPresent()) {
@@ -420,13 +416,8 @@ public class ArticleV3StageService {
         long projectId = run.bizId();
         long actor = input.path("ownerId").asLong(0);
         requireNews(input);
-        String account = input.path("accountId").asString("");
-        String draftSha = value(input.path("draftSha256").asString(""));
-        String inputHash = hash(String.join("|", "quality.audit", value(input.path("planSha256").asString("")),
-            draftSha, value(input.path("visualSha256").asString("")), corpusSha(input), account,
-            value(input.path("provider").asString("")),
-            value(qualityPolicy.getReviewerModel()), value(qualityPolicy.getSemanticPromptVersion())));
-        String configHash = configHash(NODE_AUDIT, "complete-semantic-only/1", ArticleAutoContent.auditPromptVersion(),
+        String inputHash = cacheInputHash(run, input);
+        String configHash = configHash(NODE_AUDIT, "complete-semantic-only/2", ArticleAutoContent.auditPromptVersion(),
             ArticleAutoContent.MODEL, ArticleAutoContent.MODEL_PARAMS_VERSION,
             String.valueOf(content.repairRounds()), ArticleQualityGate.fingerprint(),
             ArticleV2Compiler.VERSION, value(qualityPolicy.getReviewerModel()),
@@ -441,8 +432,7 @@ public class ArticleV3StageService {
         }
 
         // 独立复核失败时保留可重放的同 Run 内容检查点，但它不是完整审核结果。
-        String checkpointHash = hash(run.taskId() + "|" + inputHash);
-        var checkpoint = stageCache.find(projectId, AUDIT_CHECKPOINT, checkpointHash, configHash);
+        var checkpoint = stageCache.find(projectId, AUDIT_CHECKPOINT, inputHash, configHash);
         ObjectNode out;
         ArticleV2Compiler.Compiled compiled;
         if (checkpoint.isPresent()) {
@@ -460,7 +450,7 @@ public class ArticleV3StageService {
             var checked = auditContent(run, input);
             out = checked.output();
             compiled = checked.compiled();
-            stageCache.put(projectId, AUDIT_CHECKPOINT, checkpointHash, configHash,
+            stageCache.put(projectId, AUDIT_CHECKPOINT, inputHash, configHash,
                 out.path("documentArtifactId").asLong(), out.toString(), actor);
         }
 
@@ -513,7 +503,7 @@ public class ArticleV3StageService {
         JsonNode draft = readArtifactJson(draftArtifactId, "初稿");
         Map<Integer, List<ArticleImageSources.Candidate>> offers = readOffers(
             readArtifactJson(visualArtifactId, "视觉候选"));
-        AccountProfileSnapshot profile = profile(account, input.path("accountProfileVersion").asString(""));
+        AccountProfileSnapshot profile = frozenProfile(account, input, plan);
         ArticleFormatProfile format = format(input);
         NewsArticleBody body = body(input, sourceArtifactId);
         ArticleSourceCorpus corpus = frozenCorpus(input);
@@ -790,8 +780,11 @@ public class ArticleV3StageService {
         visuals.plan(projectId, versionId, document, planSnapshot, compiled.ledger(), actor);
         boolean semanticAvailable = semantic.path("available").asBoolean(false);
         boolean semanticComplete = semantic.path("complete").asBoolean(false);
+        int expectedClaims = semantic.path("expectedClaims").asInt(-1);
         boolean factPass = compiled.pass() && semanticAvailable && semanticComplete
-            && semantic.path("contradicted").asInt(1) == 0 && semantic.path("insufficient").asInt(1) == 0;
+            && semantic.path("contradicted").asInt(1) == 0 && semantic.path("insufficient").asInt(1) == 0
+            && expectedClaims > 0 && semantic.path("supported").asInt(0) == expectedClaims
+            && semantic.path("claims").size() == expectedClaims;
         boolean editorialPass = compiled.pass() && semanticAvailable && semanticComplete
             && semantic.path("editorialPass").asBoolean(false);
         ObjectNode factIssues = JSON.createObjectNode().put("gate", compiled.gate().summary())
@@ -925,10 +918,23 @@ public class ArticleV3StageService {
             .read(json, Math.max(1, input.path("sourceCount").asInt(1))).promptText();
     }
 
-    /** 语料哈希进入阶段缓存键；没有语料时退回主来源哈希，保持历史键可复用。 */
-    private static String corpusSha(JsonNode input) {
-        String corpus = input.path("corpusSha256").asString("");
-        return corpus.isBlank() ? input.path("sourceSha256").asString("") : corpus;
+    /** 缓存整个阶段输出，含归属于本 Run 和上游的产物 ID，不能只按内容哈希跨 Run 复用。 */
+    private static String cacheInputHash(ProductionRunVo run, JsonNode input) {
+        return sha("run-lineage/1|" + run.taskId() + "|" + input.toString());
+    }
+
+    /** 旧视觉输出漏传画像；用冻结 PLAN 补齐，不读取 ACTIVE。 */
+    private AccountProfileSnapshot frozenProfile(String account, JsonNode input, JsonNode plan) {
+        String version = text(input, "accountProfileVersion");
+        String expected = text(input, "accountProfileHash");
+        if (version.isBlank()) version = text(plan, "account_profile_version");
+        if (expected.isBlank()) expected = text(plan, "account_profile_hash");
+        AccountProfileSnapshot snapshot = profile(account, version);
+        if (!expected.isBlank() && (snapshot == null || !expected.equals(snapshot.contentHash()))) {
+            throw new HeronBusinessException(409, "article_v3_profile_drift",
+                "账号画像与 Run 冻结指纹不一致：" + account + "@" + version);
+        }
+        return snapshot;
     }
 
     private AccountProfileSnapshot profile(String account, String version) {
@@ -1045,7 +1051,7 @@ public class ArticleV3StageService {
         ObjectNode out = JSON.createObjectNode();
         for (String field : List.of("title", "sourceType", "sourceUrl", "sourceSha256", "sourceArtifactId",
             "fetchedAt", "selector", "sourceId", "accountId", "ownerId", "provider",
-            "formatProfile", "formatProfileVersion", "formatProfileHash",
+            "formatProfile", "formatProfileVersion", "formatProfileHash", "accountProfileVersion", "accountProfileHash",
             "corpusArtifactId", "corpusSha256", "sourceCount", "publisherCount",
             "researchBriefArtifactId", "researchBriefSha256", "confirmedFactCount", "conflictCount")) {
             JsonNode value = input.path(field);
@@ -1119,10 +1125,6 @@ public class ArticleV3StageService {
 
     private static String sha(String value) {
         return DigestUtil.sha256Hex(value.getBytes(StandardCharsets.UTF_8));
-    }
-
-    private static String hash(String value) {
-        return sha(value);
     }
 
     private static String blankToNull(String value) {

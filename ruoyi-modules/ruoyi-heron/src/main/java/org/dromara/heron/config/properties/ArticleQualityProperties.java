@@ -33,7 +33,7 @@ public class ArticleQualityProperties {
      */
     private int semanticBatchSize = 20;
 
-    /** 单批最大调用次数（含首次）；只对超时/瞬时失败重试，批次失败仍按 PARTIAL_REVIEW 收口。 */
+    /** 单批最大调用次数（含首次）；调用失败或模型输出违反契约时重试，耗尽后按 PARTIAL_REVIEW 收口。 */
     private int semanticBatchAttempts = 2;
 
     /**
@@ -45,7 +45,7 @@ public class ArticleQualityProperties {
     private int maxSemanticClaims = 0;
 
     /** 语义复核提示词版本；变更时写入审稿账本，便于回溯。 */
-    private String semanticPromptVersion = "semantic-claim-v2";
+    private String semanticPromptVersion = "semantic-claim-v3";
 
     public boolean enforce() {
         return "ENFORCE".equalsIgnoreCase(publishGateMode);

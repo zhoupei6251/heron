@@ -119,9 +119,14 @@ public class OpenAiModelClient {
         String callId = IdUtil.getSnowflakeNextIdStr();
         usage.start(run, stage, callId, host(baseUrl), model);
         long began = System.nanoTime();
-        log.info("模型调用开始 taskId={} stage={} model={} host={} callId={}",
-            run == null ? null : run.taskId(), stage, model, host(baseUrl), callId);
-        String payload = payload(model, systemPrompt, userContent);
+        String userDigest = userContent instanceof String text
+            ? cn.hutool.crypto.digest.DigestUtil.sha256Hex(text) : "-";
+        int userChars = userContent instanceof String text ? text.length() : -1;
+        log.info("模型调用开始 taskId={} stage={} model={} host={} callId={} systemSha256={} systemChars={} userSha256={} userChars={}",
+            run == null ? null : run.taskId(), stage, model, host(baseUrl), callId,
+            cn.hutool.crypto.digest.DigestUtil.sha256Hex(systemPrompt), systemPrompt.length(),
+            userDigest, userChars);
+        String payload = payload(model, systemPrompt, userContent, stage);
         HttpRequest request = HttpRequest.newBuilder(URI.create(trimSlash(baseUrl) + "/chat/completions"))
             .timeout(timeout)
             .header("Content-Type", "application/json")
@@ -193,13 +198,14 @@ public class OpenAiModelClient {
         if (baseUrl == null || model == null || apiKey == null) {
             throw new HeronBusinessException(503, "model_not_configured", "模型配置不完整");
         }
+        log.debug("无台账模型调用开始 model={} systemSha256={}", model, cn.hutool.crypto.digest.DigestUtil.sha256Hex(systemPrompt));
         Duration requestTimeout = remaining != null && remaining.compareTo(timeout) < 0 ? remaining : timeout;
         HttpRequest request = HttpRequest.newBuilder(URI.create(trimSlash(baseUrl) + "/chat/completions"))
             .timeout(requestTimeout)
             .header("Content-Type", "application/json")
             .header("Authorization", "Bearer " + apiKey)
             .header("User-Agent", USER_AGENT)
-            .POST(HttpRequest.BodyPublishers.ofString(payload(model, systemPrompt, userPrompt), StandardCharsets.UTF_8))
+            .POST(HttpRequest.BodyPublishers.ofString(payload(model, systemPrompt, userPrompt, null), StandardCharsets.UTF_8))
             .build();
         try {
             HttpResponse<String> result = http.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
@@ -226,7 +232,13 @@ public class OpenAiModelClient {
         }
     }
 
-    private String payload(String model, String systemPrompt, Object userContent) {
+    /**
+     * 组装 OpenAI 兼容请求体。
+     *
+     * <p>温度按阶段可选：先读 {@code heron.model.temperature.<stage>}，再退回 {@code heron.model.temperature}；
+     * 都未配置时不发送该字段，保持供应商默认，避免悄悄改变既有产线行为。非法值只告警并跳过。
+     */
+    private String payload(String model, String systemPrompt, Object userContent, String stage) {
         Map<String, Object> body = new java.util.LinkedHashMap<>();
         body.put("model", model);
         body.put("messages", List.of(
@@ -237,7 +249,33 @@ public class OpenAiModelClient {
         if (effort != null && !effort.isBlank()) {
             body.put("reasoning_effort", effort);
         }
+        Double temperature = temperature(stage);
+        if (temperature != null) {
+            body.put("temperature", temperature);
+        }
         return JSON.writeValueAsString(body);
+    }
+
+    /** 阶段专属温度优先于全局温度；阶段值非法时退回全局，两者都不可用则不发送字段。 */
+    private Double temperature(String stage) {
+        Double scoped = parseTemperature(stage == null ? null : setting("heron.model.temperature." + stage));
+        return scoped != null ? scoped : parseTemperature(setting("heron.model.temperature"));
+    }
+
+    private Double parseTemperature(String value) {
+        if (value == null) {
+            return null;
+        }
+        try {
+            double parsed = Double.parseDouble(value);
+            if (parsed >= 0 && parsed <= 2) {
+                return parsed;
+            }
+            log.warn("模型温度超出 0–2，忽略 value={}", value);
+        } catch (NumberFormatException e) {
+            log.warn("模型温度配置不合法，忽略 value={}", value);
+        }
+        return null;
     }
 
     /** 部署侧要记录"这条结果由哪个模型档位产出"，只给逻辑名，不外泄密钥。 */

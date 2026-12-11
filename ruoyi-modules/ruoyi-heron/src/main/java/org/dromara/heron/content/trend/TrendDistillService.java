@@ -11,6 +11,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -39,6 +40,7 @@ public class TrendDistillService {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final int MIN_CARDS = 1;
     private static final int MAX_STYLE_ID = 60;
+    private static final String DISTILL_TEMPLATE = resource("/prompt/trend-learn/visual-distill.md");
 
     private final TrendLearnDocuments documents;
     private final OpenAiModelClient model;
@@ -72,23 +74,9 @@ public class TrendDistillService {
 
     private static String prompt(LocalDate date, Map<String, ? extends Map<String, Object>> cards, String styleId) {
         return "把下面 " + cards.size() + " 条爆款技法卡蒸馏成一套候选视觉 Profile（风格 id：" + styleId
-            + "）。技法卡来自 " + date + " 的学习拆解：\n" + JSON.writeValueAsString(cards) + """
-
-            你是视觉语言设计师。技法卡是拆解结论，不是现成 Profile：先找到这批爆款的共同视觉语言
-            （色彩倾向、字号层级、节奏、信息密度），再设计成一套自洽的新视觉语言——
-            融合它们的共性，不是拼接每张卡的结论。产出三个文件的内容：
-
-            tokens.css：完整令牌表（--bg/--fg/--muted/--body/--accent-glow 等语义色；
-            --fs-title/--fs-title-sm/--fs-data/--fs-body/--fs-label 字号层级；--pad-frame 边距；
-            环境层与动效时长令牌）。竖屏 1080×1920 画布：正文 ≥32px、标签 ≥24px。
-            不定义 --accent（运行时注入）。只写 CSS，不写注释超过 120 字。
-            profile.json：{"profileId":"%s","version":1,"bizLine":"(最匹配的内容线，从 news_explainer/data_board/trend_insight/knowledge_explainer 选)","visualMode":"2d","renderMode":"canvas2d","themeTone":"...","canvas":{"width":1080,"height":1920},"fonts":["Noto Sans SC"],"accentDefault":"#六位hex","motionDiscipline":{"maxStillSec":2.5,"endStableFrames":30,"maxFlashPerShot":1},"caption":"caption.css","skeletonRules":"skeleton-rules.json","creativeVoice":"这套视觉语言的定位，≤60字"}
-            skeleton-rules.json：{"schemaVersion":"skeleton-rules/1","canvas":{"width":1080,"height":1920},"safePaddingPx":84,"subtitleBandY":{"minY":1280,"maxY":1660},"bottomBarReserveY":1660,"aigcBadge":{"required":true,"corner":"top-right","minFontPx":20},"minReadableFontPx":{"headline":56,"body":32,"label":24},"keepsMovingRequired":true,"forbidHardcodedHex":true,"forbidExternalUrls":true,"maxConsecutiveSameComposition":1}
-
-            只输出一个 JSON 对象：{"tokensCss":"完整 CSS 文件内容","profileJson":{...},"skeletonRules":{...},"distillNote":"从技法卡吸收了什么，≤120字"}
-            """.formatted(styleId);
+            + "）。技法卡来自 " + date + " 的学习拆解：\n" + JSON.writeValueAsString(cards) + "\n\n"
+            + DISTILL_TEMPLATE.replace("{{style_id}}", styleId);
     }
-
     private static JsonNode parse(String reply) {
         JsonNode node;
         try {
@@ -156,5 +144,15 @@ public class TrendDistillService {
             + "- 过审步骤：人工检查三个文件与样片 `sample.png` → 目录改名去掉 `-draft` → 在 `ProfileRegistry.select` 登记线内映射 → 提交。\n"
             + "- 样片：`sample.png`（如已生成）是用这套令牌渲的单镜验证画面，看风格是否真的成立。\n"
             + "- 蒸馏依据：`" + cards + "` 张当日技法卡，结论见 frontmatter。\n";
+    }
+
+    /** 读取类路径提示词；缺失或不可读属于打包错误，直接失败，不静默降级。 */
+    private static String resource(String path) {
+        try (InputStream stream = TrendDistillService.class.getResourceAsStream(path)) {
+            if (stream == null) throw new IllegalStateException("缺少提示词资源 " + path);
+            return new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new IllegalStateException("提示词资源不可读 " + path, e);
+        }
     }
 }

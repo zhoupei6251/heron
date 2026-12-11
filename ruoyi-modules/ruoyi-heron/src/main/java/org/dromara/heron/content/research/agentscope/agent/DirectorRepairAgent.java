@@ -15,6 +15,9 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Mono;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.OptionalInt;
 import java.util.concurrent.atomic.AtomicLong;
@@ -30,6 +33,7 @@ import java.util.concurrent.atomic.AtomicLong;
 public class DirectorRepairAgent {
 
     private static final String STAGE = "visual-rework-plan";
+    private static final String SELECT_SYSTEM = resource("/prompt/creative/director-repair-select.md");
     private final ObjectProvider<Model> models;
     private final ProductionUsageService usage;
 
@@ -65,7 +69,7 @@ public class DirectorRepairAgent {
         toolkit.registerTool(new RecipeTool());
         String session = "director-rework-" + run.taskId() + "-" + run.attemptNo();
         try (ReActAgent agent = ReActAgent.builder().name("heron-director-repair").defaultSessionId(session)
-            .sysPrompt("你是视觉返工编辑。只能选择候选清单中一个方案。先查配方适用条件，优先修复开场、可读性和遮挡；不要改文案、数据或时序。最后只输出一个从 1 开始的候选序号。")
+            .sysPrompt(SELECT_SYSTEM)
             .model(model).toolkit(toolkit).maxIters(2).hook(new Hook() {
                 @Override
                 public <T extends HookEvent> Mono<T> onEvent(T event) {
@@ -109,6 +113,16 @@ public class DirectorRepairAgent {
         @Tool(name = "read_repair_recipes", description = "读取三种已实现的定向修图配方，不执行渲染", readOnly = true)
         public String readRepairRecipes() {
             return "readability：提升小字字号和对比，适合数字单位或副文；hierarchy：压低装饰强调，突出一个主体；spacing：收紧装饰与空隙，为主标题和图表释放空间。都不改字幕、数值、素材和时序。";
+        }
+    }
+
+    /** 读取类路径提示词；缺失或不可读属于打包错误，直接失败，不静默降级。 */
+    private static String resource(String path) {
+        try (InputStream stream = DirectorRepairAgent.class.getResourceAsStream(path)) {
+            if (stream == null) throw new IllegalStateException("缺少提示词资源 " + path);
+            return new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new IllegalStateException("提示词资源不可读 " + path, e);
         }
     }
 }

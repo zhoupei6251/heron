@@ -64,7 +64,7 @@ public final class DirectorPipeline {
      * Treatment 驱动版分镜：导演规划的镜头类型、画面目的与技法直接落进 Shot。
      *
      * <p>Treatment 为 null 时回退确定性规则——规划是自由度不是可用性依赖。
-     * 旁白窗仍来自实测字幕（导演的 narrationText 只决定镜头意图怎么写进任务卡），
+     * 旁白与镜头时间只取实测字幕和冻结脚本，Treatment 的 storyPurpose / visualIntent 决定镜头意图；
      * 镜头数与实测窗对齐：Treatment 镜头数必须等于 timeline 段数，否则视同规划失败。
      */
     public static List<Shot> storyboard(JsonNode script, JsonNode dataset, Map<String, String> images,

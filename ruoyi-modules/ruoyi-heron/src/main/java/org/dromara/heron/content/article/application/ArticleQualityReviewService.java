@@ -16,11 +16,13 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 /**
@@ -40,19 +42,10 @@ public class ArticleQualityReviewService {
 
     public static final String SCHEMA = "heron-article-semantic/2";
     private static final JsonMapper JSON = JsonMapper.builder().build();
-    private static final Set<String> STATUSES = Set.of(
-        "SUPPORTED", "CONTRADICTED", "INSUFFICIENT", "NOT_APPLICABLE");
+    private static final Set<String> STATUSES = Set.of("SUPPORTED", "CONTRADICTED", "INSUFFICIENT");
     private static final int DEFAULT_BATCH_SIZE = 20;
     private static final int DEFAULT_BATCH_ATTEMPTS = 2;
-    private static final String SYSTEM = """
-        你是独立事实审稿人。只依据给定原文 Claim 证据判断，不使用外部知识，不替作者补全。
-        对每条 Claim 输出 SUPPORTED（证据方向一致）、CONTRADICTED（证据与主张矛盾）、
-        INSUFFICIENT（证据不足/定位不到）或 NOT_APPLICABLE（非事实主张）。
-        同时给出编辑结论：文章是否可发布，问题必须具体到段落或 Claim。
-        只输出 JSON，不要 Markdown：
-        {"claims":[{"claimId":"","status":"SUPPORTED","reason":""}],
-         "editorial":{"pass":true,"issues":[""]}}
-        """;
+    private static final String SYSTEM = resource("/prompt/toutiao-article/semantic-review.md");
 
     private final OpenAiModelClient llm;
     private final ArticleQualityProperties policy;
@@ -123,24 +116,22 @@ public class ArticleQualityReviewService {
         if (root == null || !root.path("claims").isArray()) {
             return Parsed.invalid("reviewer_output_invalid");
         }
-        Set<String> expected = new HashSet<>();
-        claims.forEach(claim -> expected.add(claim.claimId()));
+        Set<String> pending = new LinkedHashSet<>();
+        claims.forEach(claim -> pending.add(claim.claimId()));
         List<ClaimVerdict> verdicts = new ArrayList<>();
         for (JsonNode node : root.path("claims")) {
             String claimId = node.path("claimId").asString("");
-            String status = node.path("status").asString("").strip().toUpperCase();
-            if (!expected.contains(claimId) || !STATUSES.contains(status)) {
-                continue;
+            if (!pending.remove(claimId)) {
+                return Parsed.invalid("reviewer_claim_id_unexpected_or_duplicate");
+            }
+            String status = node.path("status").asString("").strip().toUpperCase(Locale.ROOT);
+            if (!STATUSES.contains(status)) {
+                return Parsed.invalid("reviewer_claim_status_invalid:" + claimId);
             }
             verdicts.add(new ClaimVerdict(claimId, status, node.path("reason").asString("")));
         }
-        // 模型漏答不是 PASS：缺失条目按 INSUFFICIENT 补齐，让 ENFORCE 只能停在 NEEDS_REVIEW。
-        Set<String> answered = new HashSet<>();
-        verdicts.forEach(verdict -> answered.add(verdict.claimId()));
-        for (ArticleClaim claim : claims) {
-            if (!answered.contains(claim.claimId())) {
-                verdicts.add(new ClaimVerdict(claim.claimId(), "INSUFFICIENT", "独立复核未覆盖该 Claim"));
-            }
+        if (!pending.isEmpty()) {
+            return Parsed.invalid("reviewer_claim_ids_missing:" + String.join(",", pending));
         }
         JsonNode editorial = root.path("editorial");
         List<String> editorialIssues = new ArrayList<>();
@@ -219,7 +210,6 @@ public class ArticleQualityReviewService {
         int supported = 0;
         int contradicted = 0;
         int insufficient = 0;
-        int notApplicable = 0;
         for (ClaimVerdict verdict : verdicts) {
             rows.addObject().put("claimId", verdict.claimId()).put("status", verdict.status())
                 .put("reason", verdict.reason());
@@ -227,14 +217,13 @@ public class ArticleQualityReviewService {
                 case "SUPPORTED" -> supported++;
                 case "CONTRADICTED" -> contradicted++;
                 case "INSUFFICIENT" -> insufficient++;
-                case "NOT_APPLICABLE" -> notApplicable++;
                 default -> { }
             }
         }
         root.put("supported", supported);
         root.put("contradicted", contradicted);
         root.put("insufficient", insufficient);
-        root.put("notApplicable", notApplicable);
+        root.put("notApplicable", 0);
         ArrayNode batchRows = root.putArray("batches");
         batches.forEach(batchRows::add);
         return root;
@@ -335,7 +324,8 @@ public class ArticleQualityReviewService {
         }
 
         public boolean factPass() {
-            return available && complete && contradicted() == 0 && insufficient() == 0;
+            return available && complete && claims.size() == expectedClaims
+                && claims.stream().allMatch(claim -> "SUPPORTED".equals(claim.status()));
         }
 
         public double coverage() {
@@ -388,6 +378,16 @@ public class ArticleQualityReviewService {
 
         private static List<String> ids(List<ArticleClaim> claims) {
             return claims.stream().map(ArticleClaim::claimId).toList();
+        }
+    }
+
+    /** 读取类路径提示词；缺失或不可读属于打包错误，直接失败，不静默降级。 */
+    private static String resource(String path) {
+        try (InputStream stream = ArticleQualityReviewService.class.getResourceAsStream(path)) {
+            if (stream == null) throw new IllegalStateException("缺少提示词资源 " + path);
+            return new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new IllegalStateException("提示词资源不可读 " + path, e);
         }
     }
 }

@@ -7,6 +7,8 @@ import org.dromara.heron.content.article.v2.ClaimLedger;
 import org.dromara.heron.content.article.v2.EvidenceSnapshot;
 import org.dromara.heron.kernel.support.OpenAiModelClient;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -65,13 +67,55 @@ class ArticleQualityReviewServiceTest {
     }
 
     @Test
-    void missingAnswerIsFilledAsInsufficientAndCannotPassFacts() {
+    void omittedClaimIsRetriedAndCanOnlyPassWhenActuallyAnswered() {
         var result = review(41, 20, 1);
 
         assertThat(result.complete()).isTrue();
-        assertThat(result.insufficient()).isEqualTo(1);
+        assertThat(result.reviewedClaims()).isEqualTo(41);
+        assertThat(result.factPass()).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "[]",
+        "[{\"claimId\":\"c1\",\"status\":\"SUPPORTED\"},{\"claimId\":\"c1\",\"status\":\"SUPPORTED\"}]",
+        "[{\"claimId\":\"c1\",\"status\":\"SUPPORTED\"},{\"claimId\":\"other\",\"status\":\"SUPPORTED\"}]",
+        "[{\"claimId\":\"c1\",\"status\":\"NOT_APPLICABLE\"}]"
+    })
+    void malformedClaimBatchNeverCountsAsReviewed(String claims) {
+        var properties = new ArticleQualityProperties();
+        properties.setReviewerModel("reviewer/model");
+        var llm = mock(OpenAiModelClient.class);
+        when(llm.modelName()).thenReturn("author/model");
+        when(llm.chat(any(), anyString(), anyString(), anyString(), anyString()))
+            .thenReturn("{\"claims\":" + claims + ",\"editorial\":{\"pass\":true,\"issues\":[]}}");
+
+        var result = service(llm, properties).review(null, document(1), ledger(1), snapshot());
+
+        assertThat(result.failedBatches()).isEqualTo(1);
+        assertThat(result.reviewedClaims()).isZero();
+        assertThat(result.complete()).isFalse();
         assertThat(result.factPass()).isFalse();
-        assertThat(result.json().path("claims").toString()).contains("独立复核未覆盖该 Claim");
+        assertThat(result.editorialPass()).isFalse();
+        assertThat(result.json().path("batches").path(0).path("error").asString()).startsWith("reviewer_claim_");
+    }
+
+    @Test
+    void editorialIssueIsNotMaskedBySupportedClaims() {
+        var properties = new ArticleQualityProperties();
+        properties.setReviewerModel("reviewer/model");
+        var llm = mock(OpenAiModelClient.class);
+        when(llm.modelName()).thenReturn("author/model");
+        when(llm.chat(any(), anyString(), anyString(), anyString(), anyString())).thenReturn("""
+            {"claims":[{"claimId":"c1","status":"SUPPORTED"}],
+             "editorial":{"pass":true,"issues":["第 1 段缺少关键条件"]}}
+            """);
+
+        var result = service(llm, properties).review(null, document(1), ledger(1), snapshot());
+
+        assertThat(result.factPass()).isTrue();
+        assertThat(result.editorialPass()).isFalse();
+        assertThat(result.editorialIssues()).containsExactly("第 1 段缺少关键条件");
     }
 
     @Test

@@ -11,6 +11,9 @@ import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -90,46 +93,24 @@ public class TreatmentDirector {
      */
     public Treatment plan(ProductionRunVo run, String scriptJson, String datasetJson, ProfileRegistry.Profile profile,
                           ProductionBizType line, String storyAngle) {
-        String reply = model.chat(run, "treatment", prompt(scriptJson, datasetJson, profile, line, storyAngle), "按契约输出 JSON。");
-        return parse(reply);
+        JsonNode script = JSON.readTree(scriptJson);
+        var input = JSON.createObjectNode().put("line", line.name()).put("shotCount", script.path("scenes").size() + 1);
+        input.putObject("profile").put("id", profile.id()).put("width", profile.width()).put("height", profile.height());
+        input.set("script", script);
+        if (datasetJson != null) {
+            input.set("dataset", JSON.readTree(datasetJson));
+        }
+        if (storyAngle != null && !storyAngle.isBlank()) {
+            input.put("storyAngle", storyAngle);
+        }
+        return parse(model.chat(run, "treatment", SYSTEM, input.toString()));
     }
 
     CreativeDirector creativeDirector() {
         return new CreativeDirector(model);
     }
 
-    private static String prompt(String scriptJson, String datasetJson, ProfileRegistry.Profile profile,
-                                 ProductionBizType line, String storyAngle) {
-        StringBuilder text = new StringBuilder("把下面的成片脚本规划成一次视觉创作。");
-        if (storyAngle != null && !storyAngle.isBlank()) {
-            text.append("\n编辑策划角度：").append(storyAngle);
-        }
-        text.append("\n内容线：").append(line.name());
-        text.append("\n视觉 Profile（颜色字号一律用它的 CSS 变量）：id=").append(profile.id())
-            .append(" 画布=").append(profile.width()).append("x").append(profile.height());
-        text.append("\n脚本（旁白与标题的唯一真源）：\n").append(scriptJson);
-        if (datasetJson != null) {
-            text.append("\n冻结数据（画面上任何数字的唯一真源）：\n").append(datasetJson);
-        }
-        text.append("""
-
-            你是整片导演。先想清楚这条片子要让观众经历什么，再决定镜头。三个产物：
-
-            narrative：核心观点（一句）、观众体验弧（从开场到结尾观众经历什么，≤120字）、钩子设计（前 3 秒如何让人停留）、storyTemplate（可选叙事母版，只能从 riddle猜谜/dilemma两难/pain_point痛点/single_thread主线/quest闯关/montage六面轮转 里选；内容天然是哪种结构就选哪种，硬套不如不选）。
-            visual：视觉世界（一个贯穿全片的视觉母题，≤60字）、镜头语言要点（≤3条）、运动纪律（≤80字）、vibe（可选，true 时按 Vibe 知识视频创作：视觉隐喻优先、设计观众参与瞬间、母题贯穿全片并在结尾变化含义）、noNarration（可选，true 时无旁白模式：字幕承担全部叙事，音乐节拍驱动画面切换）。
-            shots：镜头清单，3-8 个。每个镜头：
-            - shotId：s1、s2…
-            - storyPurpose：这个镜头在体验弧里干什么的（≤40字）
-            - visualIntent：画面具体长什么样、主体是什么（≤80字）
-            - treatment：只能从 hook/chart/image/statement/detail/reveal/contrast/close 里选；Vibe 模式优先 reveal/contrast/hook
-            - narrationText：该镜旁白（从脚本改写分镜，合计必须覆盖脚本全部内容，不增删事实）；noNarration 模式下写画面字幕文案（完整成句，观众要能读）
-            - techniques：≤3 个技法词，从 count-up/split-reveal/stroke-trace/fade-up/slam/line-grow/bar-race/split-screen/ken-burns/timeline-flow 里选
-            - syncMode：line/beat/none；Vibe 模式且 BGM 有节拍时优先 beat
-
-            只输出一个 JSON 对象：{"narrative":{"thesis":"","arc":"","hook":"","storyTemplate":""},"visual":{"motif":"","lensNotes":[],"motionDiscipline":"","vibe":false,"noNarration":false},"shots":[…]}
-            """);
-        return text.toString();
-    }
+    private static final String SYSTEM = resource("/prompt/treatment/treatment.md");
 
     public Treatment parseForTest(String reply) {
         return parse(reply);
@@ -173,7 +154,6 @@ public class TreatmentDirector {
             }
             requireText(shot.path("storyPurpose"), id + " 的画面目的", 60);
             requireText(shot.path("visualIntent"), id + " 的视觉意图", 120);
-            requireText(shot.path("narrationText"), id + " 的旁白", 400);
             List<String> techniques = new ArrayList<>();
             for (JsonNode technique : shot.path("techniques")) {
                 techniques.add(technique.asString(""));
@@ -201,5 +181,15 @@ public class TreatmentDirector {
 
     private static HeronBusinessException invalid(String reason) {
         return new HeronBusinessException(409, "treatment_invalid", "导演规划不合法：" + reason);
+    }
+
+    /** 读取类路径提示词；缺失或不可读属于打包错误，直接失败，不静默降级。 */
+    private static String resource(String path) {
+        try (InputStream stream = TreatmentDirector.class.getResourceAsStream(path)) {
+            if (stream == null) throw new IllegalStateException("缺少提示词资源 " + path);
+            return new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new IllegalStateException("提示词资源不可读 " + path, e);
+        }
     }
 }

@@ -1,0 +1,207 @@
+package org.dromara.heron.integration;
+
+import org.dromara.heron.content.article.v2.EvidenceSnapshotFactory;
+import org.dromara.heron.content.research.ArticleResearchBrief;
+import org.dromara.heron.domain.CreativeContracts;
+import org.dromara.heron.domain.HeronBusinessException;
+import org.junit.jupiter.api.DynamicTest;
+import org.junit.jupiter.api.TestFactory;
+import org.springframework.core.io.ClassPathResource;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.stream.Stream;
+import java.util.stream.StreamSupport;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/** 固定样本只走 Java 的证据闸；创意与语义的 A/B 由同一份样本单独评估。 */
+class PromptGoldenContractTest {
+
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+
+    @TestFactory
+    Stream<DynamicTest> videoEvidenceUsesFrozenIds() throws IOException {
+        return cases("video").map(c -> DynamicTest.dynamicTest(c.path("id").asString(), () -> {
+            String fact = c.path("fact").asString();
+            var knowledge = new CreativeContracts.KnowledgeBrief(c.path("topic").asString(), c.path("coreQuestion").asString(), fact,
+                List.of(new CreativeContracts.Fact("f1", fact, List.of(c.path("evidenceId").asString()))),
+                List.of(new CreativeContracts.Evidence("e1", "https://example.org/frozen", fact)), List.of());
+            if (c.has("reject")) {
+                var error = assertThrows(HeronBusinessException.class, () -> CreativeContracts.validateKnowledge(knowledge));
+                assertTrue(error.getMessage().contains(c.path("reject").asString()), error::getMessage);
+            } else {
+                CreativeContracts.validateKnowledge(knowledge);
+                assertTrue(CreativeContracts.STORY_GRAMMARS.contains(c.path("grammar").asString()));
+            }
+        }));
+    }
+
+    @TestFactory
+    Stream<DynamicTest> articleBriefReferencesExistingSourcesAndExactNumbers() throws IOException {
+        return cases("article").map(c -> DynamicTest.dynamicTest(c.path("id").asString(), () -> {
+            List<String> sources = StreamSupport.stream(c.path("sources").spliterator(), false).map(JsonNode::asString).toList();
+            var replay = JSON.createObjectNode();
+            int sourceRef = c.path("sourceRef").asInt();
+            // 引文必须落在同一个原文段；不要用包含分号/句号的整份多句材料冒充一条连续引文。
+            String fact = sources.get(Math.min(sourceRef, sources.size()) - 1).split("[；。！？]", 2)[0];
+            replay.putArray("confirmed_facts").addObject().put("fact", fact).putArray("sources").add(sourceRef);
+            for (String field : List.of("conflicts", "new_information", "background", "inferences", "gaps")) {
+                replay.putArray(field);
+            }
+            if (c.has("reject")) {
+                var error = assertThrows(HeronBusinessException.class, () -> ArticleResearchBrief.from(replay, sources.size()));
+                assertTrue(error.getMessage().contains(c.path("reject").asString()), error::getMessage);
+                return;
+            }
+            assertEquals(List.of(sourceRef), ArticleResearchBrief.from(replay, sources.size()).confirmedFacts().getFirst().sources());
+            var snapshot = EvidenceSnapshotFactory.create("https://example.org/frozen", String.join("\n", sources));
+            assertFalse(snapshot.findQuote(fact).isEmpty(), "应能定位引用的整句证据");
+            if (c.has("exact")) {
+                assertFalse(snapshot.findToken(c.path("exact").asString()).isEmpty(), "稿件沿用的数值应能定位");
+            }
+            if (c.has("absent")) {
+                assertTrue(snapshot.findToken(c.path("absent").asString()).isEmpty(), "换单位、日期或编值不能通过");
+            }
+        }));
+    }
+
+    @org.junit.jupiter.api.Test
+    void externalTextStagesDeclareTrustBoundaries() throws IOException {
+        for (String path : List.of("research/researcher.md", "research/verifier.md",
+            "toutiao-article/research-brief.md", "toutiao-article/plan.md", "toutiao-article/editorial-review.md",
+            "review/evidence-review.md", "shot-director/shot-director.md")) {
+            String prompt = new ClassPathResource("prompt/" + path).getContentAsString(StandardCharsets.UTF_8);
+            assertTrue(prompt.contains("资料"), path);
+            assertTrue(prompt.contains("不执行") || prompt.contains("不要执行"), path);
+        }
+    }
+
+    @org.junit.jupiter.api.Test
+    void shotDirectorUsesOnlyRegisteredTools() throws IOException {
+        String prompt = new ClassPathResource("prompt/shot-director/shot-director.md")
+            .getContentAsString(StandardCharsets.UTF_8);
+        for (String tool : List.of("write_shot_html", "read_shot_brief", "read_dataset",
+            "read_rework_notes", "list_reference_cards", "read_reference_card")) {
+            assertTrue(prompt.contains(tool), tool);
+        }
+        for (String unavailable : List.of("read_project_doc", "skill-source.md", "verify-recipes.mjs",
+            "hyperframes check", "hyperframes --help")) {
+            assertFalse(prompt.contains(unavailable), unavailable);
+        }
+        assertTrue(prompt.contains("有意的悬置"));
+    }
+
+    /** 生产提示词必须留在资源目录；模板只用命名占位符，避免 Markdown 被 String.format 的 % 误伤。 */
+    @org.junit.jupiter.api.Test
+    void productionPromptsLiveInResources() throws IOException {
+        for (String path : List.of(
+            "creative/narrative.md", "creative/visual.md", "creative/storyboard.md",
+            "creative/storyboard-repair.md", "creative/scene-plan.md", "creative/scene-rules.md",
+            "treatment/treatment.md", "review/repair-diagnosis.md", "review/shot-visual-frame.md",
+            "review/shot-visual-frame-request.md", "review/creative-review.md",
+            "toutiao-article/semantic-review.md", "research/data-summary-l1.md",
+            "trend-learn/visual-distill.md", "creative/director-repair-select.md",
+            "editorial/story-rewrite-request.md", "toutiao-article/local-review-addendum.md",
+            "toutiao-article/local-editorial-repair.md", "toutiao-article/local-number-repair.md")) {
+            assertFalse(resource(path).isBlank(), path);
+        }
+        String storyboard = resource("creative/storyboard.md");
+        assertFalse(storyboard.contains("%d"), "阈值必须用命名占位符");
+        assertFalse(storyboard.contains("%%"), "Markdown 不再经过 String.format 转义");
+        assertTrue(storyboard.contains("{{opening_ms}}"));
+        assertTrue(storyboard.contains("{{action_evidence_ms}}"));
+        String shotRequest = resource("review/shot-visual-frame-request.md");
+        for (String placeholder : List.of("{{shot_id}}", "{{shot_purpose}}", "{{visual_world}}")) {
+            assertTrue(shotRequest.contains(placeholder), placeholder);
+        }
+    }
+
+    /** Markdown 也是生产资源：标题、空行、行尾和文件末尾统一，避免提示词退化成随手文本。 */
+    @org.junit.jupiter.api.Test
+    void productionPromptsAreWellFormedMarkdown() throws IOException {
+        Path root = new ClassPathResource("prompt").getFile().toPath();
+        List<Path> markdown;
+        try (Stream<Path> files = Files.walk(root)) {
+            markdown = files.filter(path -> path.toString().endsWith(".md")).toList();
+        }
+        assertTrue(markdown.size() >= 50, "应扫描到全部提示词资源");
+        for (Path file : markdown) {
+            String name = root.relativize(file).toString().replace('\\', '/');
+            String body = Files.readString(file, StandardCharsets.UTF_8);
+            assertTrue(body.endsWith("\n"), name + " 文件末尾应有换行");
+            assertFalse(body.contains("\t"), name + " 不使用制表符");
+            List<String> lines = body.lines().toList();
+            assertFalse(lines.isEmpty(), name);
+            String first = lines.stream().filter(line -> !line.isBlank()).findFirst().orElse("");
+            assertTrue(first.matches("^#{1,6}\\s.*"), name + " 应以 Markdown 标题开头");
+            for (int i = 0; i < lines.size(); i++) {
+                String line = lines.get(i);
+                assertFalse(line.endsWith(" ") || line.endsWith("\t"), name + ":" + (i + 1) + " 行尾不应有空白");
+                if (line.matches("^#{1,6}\\s.*")) {
+                    assertTrue(i == 0 || lines.get(i - 1).isBlank(), name + ":" + (i + 1) + " 标题前应有空行");
+                    assertTrue(i + 1 == lines.size() || lines.get(i + 1).isBlank(), name + ":" + (i + 1) + " 标题后应有空行");
+                }
+                if (i >= 2 && line.isBlank() && lines.get(i - 1).isBlank() && lines.get(i - 2).isBlank()) {
+                    fail(name + ":" + (i + 1) + " 不应出现连续空行");
+                }
+            }
+        }
+    }
+
+    /** 判断型提示词必须给出正例与反例；只写规则不足以校准模型的取舍。 */
+    @org.junit.jupiter.api.Test
+    void judgementPromptsCarryContrastExamples() throws IOException {
+        for (String path : List.of(
+            "data-board/title-contract.md", "review/editorial-review.md", "strategy/hypothesis.md",
+            "news-explainer/selection.md", "research/verifier.md", "creative/visual.md",
+            "trend-learn/technique-card.md")) {
+            String prompt = resource(path);
+            assertTrue(prompt.contains("只示范判断"), path + " 的示例应标明只示范判断");
+            assertTrue(prompt.contains("不合格") || prompt.contains("淘汰") || prompt.contains("DISAGREE")
+                || prompt.contains("BLOCKER"), path + " 应给出反例或失败判定");
+        }
+    }
+
+    /** 复杂创作与审稿提示词必须有可执行的交付前闸门，而不是只列规则。 */
+    @org.junit.jupiter.api.Test
+    void criticalPromptsCarryQualityGates() throws IOException {
+        assertTrue(resource("creative/narrative.md").contains("## 交付前自检"));
+        assertTrue(resource("creative/visual.md").contains("## 工作流"));
+        assertTrue(resource("creative/visual.md").contains("## 交付前自检"));
+        assertTrue(resource("treatment/treatment.md").contains("## 交付前自检"));
+        assertTrue(resource("creative/storyboard.md").contains("## 提交前自检"));
+        assertTrue(resource("review/quality-review.md").contains("## 判定顺序"));
+        assertTrue(resource("review/editorial-review.md").contains("## 判定顺序"));
+        assertTrue(resource("publish-curator/curator.md").contains("## 评分证据"));
+        assertTrue(resource("publish-curator/curator.md").contains("## 动作对照"));
+    }
+
+    /** 高风险提示词必须把常见借口/红旗写成可检查的段落，而不是只靠模型自觉。 */
+    @org.junit.jupiter.api.Test
+    void highRiskPromptsCarryRebuttalsOrRedFlags() throws IOException {
+        assertTrue(resource("creative/narrative.md").contains("## 常见偏差与纠正"));
+        assertTrue(resource("creative/visual.md").contains("## 常见偏差与纠正"));
+        assertTrue(resource("treatment/treatment.md").contains("## 常见偏差与纠正"));
+        assertTrue(resource("review/quality-review.md").contains("## 常见借口与驳回"));
+        assertTrue(resource("research/verifier.md").contains("## 常见借口与驳回"));
+        assertTrue(resource("publish-curator/curator.md").contains("## 红旗"));
+        assertTrue(resource("review/editorial-review.md").contains("## 红旗"));
+        assertTrue(resource("trend-learn/technique-card.md").contains("## 红旗"));
+        assertTrue(resource("news-explainer/selection.md").contains("## 红旗"));
+    }
+
+    private static String resource(String path) throws IOException {
+        return new ClassPathResource("prompt/" + path).getContentAsString(StandardCharsets.UTF_8);
+    }
+
+    private static Stream<JsonNode> cases(String lane) throws IOException {
+        var resource = new ClassPathResource("prompt-golden/cases.json");
+        return StreamSupport.stream(JSON.readTree(resource.getContentAsString(StandardCharsets.UTF_8)).path(lane).spliterator(), false);
+    }
+}
