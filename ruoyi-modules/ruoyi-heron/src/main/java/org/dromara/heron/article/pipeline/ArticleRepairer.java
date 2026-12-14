@@ -86,7 +86,8 @@ final class ArticleRepairer {
     }
 
     private ArticleClaimGate.Options v2Options(ArticleFormatProfile format, JsonNode plan) {
-        return ArticlePlanner.v2Options(format, v2Policy, plan.path("body_target").asInt(0));
+        return ArticlePlanner.v2Options(format, v2Policy, plan.path("body_target").asInt(0),
+            ArticleDrafter.cardsOf(plan));
     }
 
     /**
@@ -550,9 +551,12 @@ final class ArticleRepairer {
         for (JsonNode item : titles) {
             String text = item.path("text").asString("").strip();
             int length = ArticleQualityGate.codePoints(text);
+            // 标题数字必须逐字出现在原文：结构闸会拒，而它不在单段修订的重试范围内，
+            // 选中一个取整/换算的候选就直接终止整轮。这里先筛掉，继续找下一个合规候选。
             if (text.isBlank() || seenTitles.contains(ArticleQualityGate.normalize(text)) || length < 18 || length > 30
                 || !TITLE_FORMULAS.contains(item.path("formula").asString(""))
-                || !ArticleQualityGate.supportsQuote(planned.source(), item.path("evidence_quote").asString(""))) {
+                || !ArticleQualityGate.supportsQuote(planned.source(), item.path("evidence_quote").asString(""))
+                || !NumericTokens.unsupported(text, planned.source()).isEmpty()) {
                 continue;
             }
             pick = item;

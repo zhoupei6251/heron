@@ -178,14 +178,16 @@ final class ArticlePlanner {
 
     /** Claim 闸的编辑契约：篇幅取策划目标与格式区间的浮动带，标题与来源下限仍沿用部署配置。 */
     static ArticleClaimGate.Options v2Options(ArticleFormatProfile format, ArticleClaimProperties v2Policy,
-                                              int bodyTarget) {
+                                              int bodyTarget, int cards) {
         ArticleFormatProfile effective = format == null ? ArticleFormatProfile.standard() : format;
-        var limits = effective.limitsFor(bodyTarget);
+        // 段数区间必须与结构闸同源：结构闸按卡数收窄，V2 却按格式下限判，卡少时 10-17 段
+        // 会过结构闸和质量闸、却被 V2 恒定拒掉，而审计阶段没有补段入口。
+        var limits = effective.limitsFor(bodyTarget, cards);
         int minTitle = v2Policy == null ? 18 : v2Policy.getMinTitleChars();
         int maxTitle = v2Policy == null ? 30 : v2Policy.getMaxTitleChars();
         int minSource = v2Policy == null ? 350 : v2Policy.getMinSourceChars();
         return new ArticleClaimGate.Options(limits.minBody(), limits.maxBody(), minTitle, maxTitle, minSource,
-            effective.minParagraphs(), effective.maxParagraphs());
+            limits.minParagraphs(), limits.maxParagraphs());
     }
 
     /**

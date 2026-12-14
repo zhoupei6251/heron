@@ -98,7 +98,8 @@ final class ArticleAuditor {
     }
 
     private ArticleClaimGate.Options v2Options(ArticleFormatProfile format, JsonNode plan) {
-        return ArticlePlanner.v2Options(format, v2Policy, plan.path("body_target").asInt(0));
+        return ArticlePlanner.v2Options(format, v2Policy, plan.path("body_target").asInt(0),
+            ArticleDrafter.cardsOf(plan));
     }
 
     /**
