@@ -4,7 +4,7 @@ import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.bo.ProductionProcessBo;
 import org.dromara.heron.domain.vo.ProductionProcessVo;
 import org.dromara.heron.domain.vo.ProductionRunVo;
-import org.dromara.heron.video.media.NewsNarrationTiming;
+import org.dromara.heron.video.media.VideoNarrationTiming;
 import org.dromara.heron.api.contract.ProductionGate;
 import org.dromara.heron.kernel.support.ProductionProcessService;
 import tools.jackson.databind.JsonNode;
@@ -58,7 +58,7 @@ public final class SubtitleBurn {
         return write(work, profileDir, cues(vtt), "subs.ass");
     }
 
-    public static Prepared prepareJson(Path work, Path profileDir, JsonNode subtitles, NewsNarrationTiming.Span window) {
+    public static Prepared prepareJson(Path work, Path profileDir, JsonNode subtitles, VideoNarrationTiming.Span window) {
         if (subtitles == null || !subtitles.isArray()) {
             throw new HeronBusinessException(409, "news_subtitles_burn_failed", "字幕 cue 清单不是数组");
         }

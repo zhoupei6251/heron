@@ -79,7 +79,7 @@ public class DatasetRouter {
 
     /**
      * 老入口：发现 + 选择一步到位。
-     * 只留给 {@code NewsProductionPipeline.frozenSelection} 缺 selection 的历史快照回退，
+     * 只留给 {@code VideoProductionPipeline.frozenSelection} 缺 selection 的历史快照回退，
      * 新链路应当分别调 {@link #eligible} 与 {@link #pick}。
      */
     public Route route(ProductionRunVo run, JsonNode input) {

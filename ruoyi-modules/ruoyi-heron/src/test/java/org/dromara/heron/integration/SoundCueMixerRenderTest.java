@@ -6,8 +6,8 @@ import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.video.media.AudioLoudness;
 import org.dromara.heron.video.media.SoundCue;
 import org.dromara.heron.video.media.SoundCueMixer;
-import org.dromara.heron.video.media.NewsNarrationTiming;
-import org.dromara.heron.video.pipeline.NewsProductionPipeline;
+import org.dromara.heron.video.media.VideoNarrationTiming;
+import org.dromara.heron.video.pipeline.VideoProductionPipeline;
 import org.dromara.heron.kernel.artifact.ProductionArtifactService;
 import org.dromara.heron.kernel.support.ProductionProcessService;
 import org.junit.jupiter.api.Tag;
@@ -83,7 +83,7 @@ class SoundCueMixerRenderTest {
         Path voice = syntheticVoice();
         AudioLoudness.Measurement voiceMeasured = measure(List.of("-i", voice.toString()), null);
         double voiceGain = AudioLoudness.voiceGain(voiceMeasured);
-        String bus = NewsProductionPipeline.mixFilter("atrim=duration=3.000", voiceGain, 0, false);
+        String bus = VideoProductionPipeline.mixFilter("atrim=duration=3.000", voiceGain, 0, false);
         Path mixed = work.resolve("mixed.wav");
         ffmpeg(List.of("-y", "-i", voice.toString(), "-i", result.bed().toString(),
             "-filter_complex", SoundCueMixer.mixIntoBus(bus, "[1:a]"), "-map", "[mix]", mixed.toString()));
@@ -99,8 +99,8 @@ class SoundCueMixerRenderTest {
         }
 
         Path bgm = repo().resolve("data/audio/bgm/ruo-ru-chu-jian.mp3");
-        NewsNarrationTiming.Span closing = new NewsNarrationTiming.Span("closing-slot", 2_000, 3_000, false);
-        String envelope = NewsProductionPipeline.bgmEnvelope(closing);
+        VideoNarrationTiming.Span closing = new VideoNarrationTiming.Span("closing-slot", 2_000, 3_000, false);
+        String envelope = VideoProductionPipeline.bgmEnvelope(closing);
         AudioLoudness.Measurement bgmMeasured = measure(
             List.of("-stream_loop", "-1", "-i", bgm.toString()), envelope);
         double bgmGain = AudioLoudness.bgmGain(bgmMeasured);
@@ -108,7 +108,7 @@ class SoundCueMixerRenderTest {
         AudioLoudness.Measurement withBgmMeasured = null;
         for (int attempt = 0; attempt < 3; attempt++) {
             Path withBgm = work.resolve("mixed-bgm-" + attempt + ".wav");
-            String bgmBus = NewsProductionPipeline.mixFilter(envelope, adjustedVoiceGain, bgmGain, true);
+            String bgmBus = VideoProductionPipeline.mixFilter(envelope, adjustedVoiceGain, bgmGain, true);
             ffmpeg(List.of("-y", "-i", voice.toString(), "-stream_loop", "-1", "-i", bgm.toString(),
                 "-i", result.bed().toString(), "-filter_complex", SoundCueMixer.mixIntoBus(bgmBus, "[2:a]"),
                 "-map", "[mix]", withBgm.toString()));

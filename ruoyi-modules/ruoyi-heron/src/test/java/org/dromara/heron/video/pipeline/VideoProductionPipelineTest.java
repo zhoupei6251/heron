@@ -2,8 +2,8 @@ package org.dromara.heron.video.pipeline;
 
 import cn.hutool.core.util.EscapeUtil;
 import org.dromara.heron.domain.HeronBusinessException;
-import org.dromara.heron.video.media.NewsNarrationTiming;
-import org.dromara.heron.video.pipeline.NewsProductionPipeline;
+import org.dromara.heron.video.media.VideoNarrationTiming;
+import org.dromara.heron.video.pipeline.VideoProductionPipeline;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
@@ -18,7 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @DisplayName("新闻流水线：确定性映射、时间轴补丁与闸报告")
-class NewsProductionPipelineTest {
+class VideoProductionPipelineTest {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final String SCRIPT = """
@@ -71,7 +71,7 @@ class NewsProductionPipelineTest {
     @Test
     @DisplayName("变量映射只搬文本，时长不进变量")
     void mapsOnlyTextVariables() {
-        String vars = NewsProductionPipeline.templateVariables(JSON.readTree(SCRIPT));
+        String vars = VideoProductionPipeline.templateVariables(JSON.readTree(SCRIPT));
         JsonNode node = JSON.readTree(vars);
         assertEquals("新一代旗舰手机发布", node.path("title").asString(""));
         assertEquals("公开报道整理", node.path("source_name").asString(""));
@@ -80,7 +80,7 @@ class NewsProductionPipelineTest {
         assertEquals("正文二", node.path("scene2_body").asString(""));
         assertTrue(node.path("scene4_lead").isMissingNode(), "未用槽位不写变量");
         assertFalse(vars.contains("duration"), "时长不走变量");
-        assertEquals(vars, NewsProductionPipeline.templateVariables(JSON.readTree(SCRIPT)), "映射必须可复现");
+        assertEquals(vars, VideoProductionPipeline.templateVariables(JSON.readTree(SCRIPT)), "映射必须可复现");
     }
 
     @Test
@@ -99,7 +99,7 @@ class NewsProductionPipelineTest {
             "scene1_beat", "scene1_text", "scene1_body",
             "scene2_beat", "scene2_text", "scene2_body",
             "scene3_beat", "scene3_text", "scene3_body");
-        JsonNode vars = JSON.readTree(NewsProductionPipeline.templateVariables(
+        JsonNode vars = JSON.readTree(VideoProductionPipeline.templateVariables(
             script, java.util.Map.of(), declared));
         assertEquals("独立标题", vars.path("title").asString());
         assertEquals("完整正文一", vars.path("scene1_body").asString());
@@ -122,8 +122,8 @@ class NewsProductionPipelineTest {
         java.util.Set<String> declared = java.util.Set.of(
             "title", "scene1_beat", "scene1_text", "scene2_body");
         for (JsonNode vars : java.util.List.of(
-            JSON.readTree(NewsProductionPipeline.templateVariables(script, java.util.Map.of(), declared)),
-            JSON.readTree(NewsProductionPipeline.dataTemplateVariables(script, dataset, declared)))) {
+            JSON.readTree(VideoProductionPipeline.templateVariables(script, java.util.Map.of(), declared)),
+            JSON.readTree(VideoProductionPipeline.dataTemplateVariables(script, dataset, declared)))) {
             for (String key : vars.propertyNames()) {
                 assertTrue(declared.contains(key), "会收到未声明变量：" + key);
             }
@@ -133,7 +133,7 @@ class NewsProductionPipelineTest {
     @Test
     @DisplayName("模板未声明能力时全部输出，不清空变量")
     void undeclaredTemplateKeepsAllVariables() {
-        JsonNode vars = JSON.readTree(NewsProductionPipeline.templateVariables(
+        JsonNode vars = JSON.readTree(VideoProductionPipeline.templateVariables(
             JSON.readTree(SCRIPT), java.util.Map.of(), java.util.Set.of()));
         assertEquals("新一代旗舰手机发布", vars.path("title").asString(""));
         assertEquals("", vars.path("scene1_image").asString("x"), "无图场景给空串");
@@ -154,7 +154,7 @@ class NewsProductionPipelineTest {
         String values = JSON.writeValueAsString(java.util.Map.of(
             "title", title, "scene_count", 3, "dataset_json", "{\"label\":\"中国\"}"));
 
-        String bound = NewsProductionPipeline.bindVariablesString(html, values);
+        String bound = VideoProductionPipeline.bindVariablesString(html, values);
         Matcher declaration = Pattern.compile("data-composition-variables='([^']*)'").matcher(bound);
         assertTrue(declaration.find(), "引号必须转义，不能截断HTML属性");
         JsonNode defaults = JSON.readTree(EscapeUtil.unescapeHtml4(declaration.group(1)));
@@ -170,16 +170,16 @@ class NewsProductionPipelineTest {
     @DisplayName("没有变量声明或收到未声明变量时拒绝检查，不能默默验占位稿")
     void rejectsUnboundVariables() {
         assertEquals("news_variables_invalid", assertThrows(HeronBusinessException.class,
-            () -> NewsProductionPipeline.bindVariablesString("<html></html>", "{\"title\":\"真实\"}")).getCode());
+            () -> VideoProductionPipeline.bindVariablesString("<html></html>", "{\"title\":\"真实\"}")).getCode());
         assertEquals("news_variables_invalid", assertThrows(HeronBusinessException.class,
-            () -> NewsProductionPipeline.bindVariablesString(
+            () -> VideoProductionPipeline.bindVariablesString(
                 "<html data-composition-variables='[]'></html>", "{\"title\":\"真实\"}")).getCode());
     }
 
     @Test
     @DisplayName("时间轴使用实际句界，声明等长的三段也可以有不同口播长度")
     void alignsTimelineOntoDisk() {
-        String patched = NewsProductionPipeline.timeCompositionString(SLOTS, JSON.readTree(SCRIPT), 41.5, VTT);
+        String patched = VideoProductionPipeline.timeCompositionString(SLOTS, JSON.readTree(SCRIPT), 41.5, VTT);
         assertEquals(41.5, attribute(patched, "root", "duration"), 0.001);
         assertEquals(41.5, attribute(patched, "narration", "duration"), 0.001);
         // 常驻层必须跟成片走，否则超过模板默认 45 秒后整层消失。
@@ -203,9 +203,9 @@ class NewsProductionPipelineTest {
     @Test
     @DisplayName("配乐释放与淡出使用实测结尾，不使用三段各十秒的声明")
     void mixesBgmOnMeasuredClosing() {
-        var timeline = NewsNarrationTiming.align(JSON.readTree(SCRIPT),
-            JSON.readTree(NewsProductionPipeline.subtitleJson(VTT)), 41500);
-        String filter = NewsProductionPipeline.bgmEnvelope(timeline.get(timeline.size() - 1));
+        var timeline = VideoNarrationTiming.align(JSON.readTree(SCRIPT),
+            JSON.readTree(VideoProductionPipeline.subtitleJson(VTT)), 41500);
+        String filter = VideoProductionPipeline.bgmEnvelope(timeline.get(timeline.size() - 1));
         assertTrue(filter.contains("(t-28.000)/0.800"), "第28秒才进入实际结尾");
         assertTrue(filter.contains("afade=t=out:st=40.300:d=1.200"), "完整音频末尾才淡出");
         assertTrue(filter.contains("atrim=duration=41.500"));
@@ -216,19 +216,19 @@ class NewsProductionPipelineTest {
     @Test
     @DisplayName("短结尾内完成释放和淡出，非法时间不退回猜测时长")
     void handlesShortClosingWithoutInventingTiming() {
-        String filter = NewsProductionPipeline.bgmEnvelope(new NewsNarrationTiming.Span("closing-slot", 41000, 41500, false));
+        String filter = VideoProductionPipeline.bgmEnvelope(new VideoNarrationTiming.Span("closing-slot", 41000, 41500, false));
         assertTrue(filter.contains("(t-41.000)/0.250"));
         assertTrue(filter.contains("afade=t=out:st=41.250:d=0.250"));
-        assertThrows(HeronBusinessException.class, () -> NewsProductionPipeline.bgmEnvelope(
-            new NewsNarrationTiming.Span("scene-1", 0, 41000, false)));
-        assertThrows(HeronBusinessException.class, () -> NewsProductionPipeline.bgmEnvelope(
-            new NewsNarrationTiming.Span("closing-slot", 41000, 40000, false)));
+        assertThrows(HeronBusinessException.class, () -> VideoProductionPipeline.bgmEnvelope(
+            new VideoNarrationTiming.Span("scene-1", 0, 41000, false)));
+        assertThrows(HeronBusinessException.class, () -> VideoProductionPipeline.bgmEnvelope(
+            new VideoNarrationTiming.Span("closing-slot", 41000, 40000, false)));
     }
 
     @Test
     @DisplayName("混音链按实测增益调整两侧，两路相加后还要再限一次幅")
     void mixesWithMeasuredGainsAndLimitsAfterSum() {
-        String filter = NewsProductionPipeline.mixFilter("atrim=duration=41.500", 3.5, -5.1, true);
+        String filter = VideoProductionPipeline.mixFilter("atrim=duration=41.500", 3.5, -5.1, true);
 
         // 旁白与配乐各自限幅，两路相加后再限一次：各自不越界不代表相加后不越界
         assertEquals(3, filter.split("alimiter", -1).length - 1, filter);
@@ -244,7 +244,7 @@ class NewsProductionPipelineTest {
     @Test
     @DisplayName("没有配乐时不留混音输入，只保留旁白那一路")
     void mixesWithoutBgm() {
-        String filter = NewsProductionPipeline.mixFilter("atrim=duration=41.500", 0, 0, false);
+        String filter = VideoProductionPipeline.mixFilter("atrim=duration=41.500", 0, 0, false);
 
         assertFalse(filter.contains("[1:a]"), filter);
         assertFalse(filter.contains("amix"), filter);
@@ -255,7 +255,7 @@ class NewsProductionPipelineTest {
     @DisplayName("模板缺少槽位时直接失败，不静默少一段")
     void rejectsMissingSlot() {
         HeronBusinessException error = assertThrows(HeronBusinessException.class, () ->
-            NewsProductionPipeline.timeCompositionString("<div id=\"root\" data-duration=\"45\">",
+            VideoProductionPipeline.timeCompositionString("<div id=\"root\" data-duration=\"45\">",
                 JSON.readTree(SCRIPT), 41.5, VTT));
         assertEquals("news_template_broken", error.getCode());
     }
@@ -264,7 +264,7 @@ class NewsProductionPipelineTest {
     @DisplayName("字幕只到 cue 级，从 VTT 解析出文本与毫秒区间")
     void parsesCueLevelSubtitles() {
         String vtt = "WEBVTT\n\n00:00:00,100 --> 00:00:05,762\n今天介绍一款新发布的智能手机。\n";
-        JsonNode cues = JSON.readTree(NewsProductionPipeline.subtitleJson(vtt));
+        JsonNode cues = JSON.readTree(VideoProductionPipeline.subtitleJson(vtt));
         assertEquals(1, cues.size());
         assertEquals(100, cues.get(0).path("startMs").asLong());
         assertEquals(5762, cues.get(0).path("endMs").asLong());
@@ -274,7 +274,7 @@ class NewsProductionPipelineTest {
     @Test
     @DisplayName("多行字幕与不同小数位时间戳都保留，不能只对齐第一行")
     void parsesMultilineCueAndFractionalTimestamps() {
-        JsonNode cues = JSON.readTree(NewsProductionPipeline.subtitleJson(
+        JsonNode cues = JSON.readTree(VideoProductionPipeline.subtitleJson(
             "WEBVTT\n\n00:00:00.1 --> 00:00:02.50\n第一行\n第二行\n\n"));
         assertEquals(1, cues.size());
         assertEquals(100, cues.get(0).path("startMs").asLong());
@@ -285,7 +285,7 @@ class NewsProductionPipelineTest {
     @Test
     @DisplayName("未用槽位被摘到时间轴末尾，不留重叠文本")
     void retiresUnusedSlots() {
-        String patched = NewsProductionPipeline.timeCompositionString(SLOTS, JSON.readTree(SCRIPT), 41.5, VTT);
+        String patched = VideoProductionPipeline.timeCompositionString(SLOTS, JSON.readTree(SCRIPT), 41.5, VTT);
         for (int slot = 4; slot <= 6; slot++) {
             assertEquals(41.5, attribute(patched, "scene-" + slot, "start"), 0.001);
             assertEquals(0.01, attribute(patched, "scene-" + slot, "duration"), 0.001);

@@ -34,13 +34,13 @@ import java.util.TreeMap;
 
 /** 场景素材选材：许可素材解析、下载、旧证据图回退与选择恢复。 */
 @Slf4j
-public final class NewsAssetStage {
+public final class VideoAssetStage {
 
     private final IMediaAssetService mediaAssets;
     private final HttpClient assetHttp;
     private final NewsSourceFetcher fetcher;
 
-    public NewsAssetStage(IMediaAssetService mediaAssets, HttpClient assetHttp, NewsSourceFetcher fetcher) {
+    public VideoAssetStage(IMediaAssetService mediaAssets, HttpClient assetHttp, NewsSourceFetcher fetcher) {
         this.mediaAssets = mediaAssets;
         this.assetHttp = assetHttp;
         this.fetcher = fetcher;

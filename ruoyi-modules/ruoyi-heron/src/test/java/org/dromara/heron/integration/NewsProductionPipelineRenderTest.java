@@ -9,7 +9,7 @@ import org.dromara.heron.domain.vo.ProductionResultVo;
 import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.api.NewsScriptAuthor;
 import org.dromara.heron.video.pipeline.FrozenContextService;
-import org.dromara.heron.video.pipeline.NewsProductionPipeline;
+import org.dromara.heron.video.pipeline.VideoProductionPipeline;
 import org.dromara.heron.kernel.artifact.ProductionArtifactService;
 import org.dromara.heron.kernel.support.ProductionProcessService;
 import org.dromara.heron.intake.research.EditorialReviewer;
@@ -91,7 +91,7 @@ class NewsProductionPipelineRenderTest {
         HeronNewsProperties newsProperties = new HeronNewsProperties();
         newsProperties.getSubtitles().setBurn(burnSubtitles);
         newsProperties.getCover().setEnabled(withCover);
-        NewsProductionPipeline pipeline = new NewsProductionPipeline(
+        VideoProductionPipeline pipeline = new VideoProductionPipeline(
             fixedAuthor(SCRIPT), null, new ProductionProcessService(properties,
             new ProductionArtifactService(properties, null)), new ProductionArtifactService(properties, null), properties,
             (run, stage, progress) -> true, null, null, null, passingReview(), null,
@@ -152,7 +152,7 @@ class NewsProductionPipelineRenderTest {
             assertTrue(coverGate.path("measured").path("nonBlank").asBoolean());
             ProductionArtifactVo cover = result.artifacts().stream().filter(file -> "cover".equals(file.kind()))
                 .findFirst().orElseThrow();
-            assertEquals(NewsProductionPipeline.coverUrl(run.bizId(), run.versionId(), cover.artifactId()),
+            assertEquals(VideoProductionPipeline.coverUrl(run.bizId(), run.versionId(), cover.artifactId()),
                 content.path("coverUrl").asString());
             assertEquals(1080, ImageIO.read(dataRoot.resolve(cover.storageKey()).toFile()).getWidth());
             ProductionArtifactVo thumb = result.artifacts().stream().filter(file -> "cover_thumb".equals(file.kind()))
@@ -227,7 +227,7 @@ class NewsProductionPipelineRenderTest {
                 "已选择许可明确的素材", true, 7L, false));
             var mediaAssets = org.mockito.Mockito.mock(org.dromara.heron.api.IMediaAssetService.class);
             org.mockito.Mockito.when(mediaAssets.selectForScene(org.mockito.ArgumentMatchers.any())).thenReturn(selected);
-            NewsProductionPipeline pipeline = new NewsProductionPipeline(
+            VideoProductionPipeline pipeline = new VideoProductionPipeline(
                 fixedAuthor(script), null, new ProductionProcessService(properties,
                 new ProductionArtifactService(properties, null)), new ProductionArtifactService(properties, null), properties,
                 (run, stage, progress) -> true, null, null, null, passingReview(), null, stubFetcher,

@@ -13,9 +13,9 @@ import org.dromara.heron.persistence.mapper.HeronNewsWorkMapper;
 import org.dromara.heron.persistence.mapper.HeronVideoVersionMapper;
 import org.dromara.heron.api.IProductionService;
 import org.dromara.heron.video.evidence.dataset.DatasetFetchService;
-import org.dromara.heron.video.pipeline.NewsAutoService;
-import org.dromara.heron.video.pipeline.NewsProductionDomain;
-import org.dromara.heron.video.pipeline.NewsWorkServiceImpl;
+import org.dromara.heron.video.pipeline.VideoAutoService;
+import org.dromara.heron.video.pipeline.VideoProductionDomain;
+import org.dromara.heron.video.pipeline.VideoWorkServiceImpl;
 import org.dromara.heron.intake.research.EditorialDecisionService;
 import org.dromara.heron.kernel.support.HeronAccessService;
 import org.junit.jupiter.api.DisplayName;
@@ -123,7 +123,7 @@ class NewsStoryEditTest {
         final IProductionService production = mock(IProductionService.class);
         final DatasetFetchService datasets = mock(DatasetFetchService.class);
         final Map<String, Object> frozenSelection;
-        final NewsWorkServiceImpl service;
+        final VideoWorkServiceImpl service;
 
         Fixture(boolean withStory) {
             HeronNewsWork work = new HeronNewsWork();
@@ -149,7 +149,7 @@ class NewsStoryEditTest {
             when(datasets.snapshot(anyString(), anyInt())).thenReturn(dataset());
             var clock = Clock.fixed(Instant.parse("2026-11-24T08:10:00Z"), ZoneOffset.UTC);
             var clocks = new StaticListableBeanFactory(Map.of("clock", clock)).getBeanProvider(Clock.class);
-            service = new NewsWorkServiceImpl(null, works, versions, null, null, access, production, null, null,
+            service = new VideoWorkServiceImpl(null, works, versions, null, null, access, production, null, null,
                 null, null, clocks, null, new HeronNewsProperties(), new HeronPublishProperties(), null, null, datasets);
         }
     }
@@ -222,21 +222,21 @@ class NewsStoryEditTest {
     @Test
     @DisplayName("生产线按冻结的线取，不从模板名反推")
     void kindFollowsLine() {
-        assertEquals("data_board", NewsProductionDomain.kindOfLine(Map.of("line", EditorialSelection.DATA_BOARD)));
-        assertEquals("trend", NewsProductionDomain.kindOfLine(Map.of("line", EditorialSelection.TREND_INSIGHT)));
+        assertEquals("data_board", VideoProductionDomain.kindOfLine(Map.of("line", EditorialSelection.DATA_BOARD)));
+        assertEquals("trend", VideoProductionDomain.kindOfLine(Map.of("line", EditorialSelection.TREND_INSIGHT)));
         assertEquals("knowledge_explainer",
-            NewsProductionDomain.kindOfLine(Map.of("line", EditorialSelection.KNOWLEDGE_EXPLAINER)));
-        assertEquals("article", NewsProductionDomain.kindOfLine(Map.of("line", EditorialSelection.NEWS_EXPLAINER)));
-        assertEquals("article", NewsProductionDomain.kindOfLine(null));
+            VideoProductionDomain.kindOfLine(Map.of("line", EditorialSelection.KNOWLEDGE_EXPLAINER)));
+        assertEquals("article", VideoProductionDomain.kindOfLine(Map.of("line", EditorialSelection.NEWS_EXPLAINER)));
+        assertEquals("article", VideoProductionDomain.kindOfLine(null));
     }
 
     @Test
     @DisplayName("自动改写只对带策划结论的两条线开，其余线换选题")
     void autoRewriteOnlyForStoryLines() {
-        assertTrue(NewsAutoService.supportsStory(EditorialDecisionService.DATA_BOARD));
-        assertTrue(NewsAutoService.supportsStory(EditorialDecisionService.TREND_INSIGHT));
-        assertFalse(NewsAutoService.supportsStory(EditorialDecisionService.NEWS_EXPLAINER));
-        assertFalse(NewsAutoService.supportsStory(EditorialDecisionService.KNOWLEDGE_EXPLAINER));
-        assertFalse(NewsAutoService.supportsStory(null));
+        assertTrue(VideoAutoService.supportsStory(EditorialDecisionService.DATA_BOARD));
+        assertTrue(VideoAutoService.supportsStory(EditorialDecisionService.TREND_INSIGHT));
+        assertFalse(VideoAutoService.supportsStory(EditorialDecisionService.NEWS_EXPLAINER));
+        assertFalse(VideoAutoService.supportsStory(EditorialDecisionService.KNOWLEDGE_EXPLAINER));
+        assertFalse(VideoAutoService.supportsStory(null));
     }
 }

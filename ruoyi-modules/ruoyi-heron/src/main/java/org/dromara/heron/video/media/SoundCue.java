@@ -1,6 +1,6 @@
 package org.dromara.heron.video.media;
 
-import org.dromara.heron.video.media.NewsNarrationTiming;
+import org.dromara.heron.video.media.VideoNarrationTiming;
 import org.dromara.heron.domain.HeronBusinessException;
 import tools.jackson.databind.JsonNode;
 
@@ -19,7 +19,7 @@ import java.util.regex.Pattern;
  *
  * <p>这里不估算镜头时长。转场使用下一个场景窗的起点，数字落点使用数字屏的起点，
  * 结论强调使用 {@code closing-slot} 的起点；调用方必须传入
- * {@link NewsNarrationTiming} 实际对齐后的窗口。</p>
+ * {@link VideoNarrationTiming} 实际对齐后的窗口。</p>
  */
 public final class SoundCue {
 

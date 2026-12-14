@@ -1,7 +1,7 @@
 package org.dromara.heron.integration;
 
 import org.dromara.heron.video.evidence.dataset.DatasetRouter;
-import org.dromara.heron.video.pipeline.NewsProductionPipeline;
+import org.dromara.heron.video.pipeline.VideoProductionPipeline;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
@@ -25,7 +25,7 @@ class FrozenSelectionTest {
     @Test
     @DisplayName("快照里有 selection 就原样使用，不回到路由")
     void usesFrozenSource() {
-        DatasetRouter.Route route = NewsProductionPipeline.frozenSelection(input("""
+        DatasetRouter.Route route = VideoProductionPipeline.frozenSelection(input("""
             {"selection":{"dataSourceKey":"worldbank-gdp","digest":false}}
             """));
         assertNotNull(route, "有 selection 时必须返回冻结值");
@@ -36,7 +36,7 @@ class FrozenSelectionTest {
     @Test
     @DisplayName("digest 标志也从快照读，不重新推断")
     void keepsDigestFlag() {
-        DatasetRouter.Route route = NewsProductionPipeline.frozenSelection(input("""
+        DatasetRouter.Route route = VideoProductionPipeline.frozenSelection(input("""
             {"selection":{"dataSourceKey":"eastmoney-index","digest":true}}
             """));
         assertNotNull(route);
@@ -46,11 +46,11 @@ class FrozenSelectionTest {
     @Test
     @DisplayName("没有 selection 的老快照返回 null，由调用方走兼容回退")
     void missingSelectionFallsBack() {
-        assertNull(NewsProductionPipeline.frozenSelection(input("""
+        assertNull(VideoProductionPipeline.frozenSelection(input("""
             {"kind":"data_board","title":"旧版本"}
             """)));
         // selection 在但数据源为空，同样算没有
-        assertNull(NewsProductionPipeline.frozenSelection(input("""
+        assertNull(VideoProductionPipeline.frozenSelection(input("""
             {"selection":{"dataSourceKey":""}}
             """)));
     }

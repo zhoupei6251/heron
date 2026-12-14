@@ -1,7 +1,7 @@
 package org.dromara.heron.integration;
 
 import org.dromara.heron.domain.HeronBusinessException;
-import org.dromara.heron.video.media.NewsNarrationTiming;
+import org.dromara.heron.video.media.VideoNarrationTiming;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
@@ -29,7 +29,7 @@ class NewsNarrationTimingTest {
              {"startMs":6200,"endMs":17000,"text":"这是一段更长的解释。"},
              {"startMs":17000,"endMs":24500,"text":"请记住数据口径。"}]
             """);
-        var timeline = NewsNarrationTiming.align(SCRIPT, cues, 25000);
+        var timeline = VideoNarrationTiming.align(SCRIPT, cues, 25000);
         assertEquals(3, timeline.size());
         assertEquals("scene-1", timeline.get(0).id());
         assertEquals(0, timeline.get(0).startMs());
@@ -39,7 +39,7 @@ class NewsNarrationTimingTest {
         assertEquals("closing-slot", timeline.get(2).id());
         assertEquals(17000, timeline.get(2).startMs());
         assertEquals(25000, timeline.get(2).endMs());
-        assertTrue(timeline.stream().noneMatch(NewsNarrationTiming.Span::cueInterpolated));
+        assertTrue(timeline.stream().noneMatch(VideoNarrationTiming.Span::cueInterpolated));
     }
 
     @Test
@@ -55,7 +55,7 @@ class NewsNarrationTimingTest {
              {"startMs":1800,"endMs":3000,"text":"一句。第二次。"},
              {"startMs":3000,"endMs":4000,"text":"结束。"}]
             """);
-        var timeline = NewsNarrationTiming.align(script, cues, 4000);
+        var timeline = VideoNarrationTiming.align(script, cues, 4000);
         assertEquals(1500, timeline.get(1).startMs());
         assertEquals(3000, timeline.get(2).startMs());
     }
@@ -66,14 +66,14 @@ class NewsNarrationTimingTest {
         JsonNode script = JSON.readTree("""
             {"scenes":[{"lead":"甲","body":"乙"},{"lead":"丙","body":"丁"}],"closing":"戊"}
             """);
-        var timeline = NewsNarrationTiming.align(script, JSON.readTree("""
+        var timeline = VideoNarrationTiming.align(script, JSON.readTree("""
             [{"startMs":0,"endMs":500,"text":"甲乙丙丁戊"}]
             """), 600);
         assertEquals(200, timeline.get(1).startMs());
         assertEquals(400, timeline.get(2).startMs());
         assertTrue(timeline.get(1).cueInterpolated());
         assertEquals("news_audio_alignment", assertThrows(HeronBusinessException.class, () ->
-            NewsNarrationTiming.align(script, JSON.readTree("""
+            VideoNarrationTiming.align(script, JSON.readTree("""
                 [{"startMs":0,"endMs":10000,"text":"甲乙丙丁戊"}]
                 """), 10000)).getCode());
     }
@@ -85,12 +85,12 @@ class NewsNarrationTimingTest {
             {"scenes":[{"lead":"数值","body":"1.2"}],"closing":"结束"}
             """);
         assertEquals("news_audio_alignment", assertThrows(HeronBusinessException.class, () ->
-            NewsNarrationTiming.align(script, JSON.readTree("""
+            VideoNarrationTiming.align(script, JSON.readTree("""
                 [{"startMs":0,"endMs":1000,"text":"数值112"},
                  {"startMs":1000,"endMs":2000,"text":"结束"}]
                 """), 2000)).getCode());
         assertEquals("news_audio_alignment", assertThrows(HeronBusinessException.class, () ->
-            NewsNarrationTiming.align(script, JSON.readTree("""
+            VideoNarrationTiming.align(script, JSON.readTree("""
                 [{"startMs":1000,"endMs":1500,"text":"数值1.2"},
                  {"startMs":500,"endMs":2000,"text":"结束"}]
                 """), 2000)).getCode());

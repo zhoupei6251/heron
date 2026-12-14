@@ -5,7 +5,7 @@ import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.enums.ProductionBizType;
 import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.api.contract.NewsArticleBody;
-import org.dromara.heron.video.script.NewsModelScriptAuthor;
+import org.dromara.heron.video.script.VideoScriptModelAuthor;
 import org.dromara.heron.video.pipeline.FrozenArticleService;
 import org.dromara.heron.kernel.support.OpenAiModelClient;
 import org.junit.jupiter.api.DisplayName;
@@ -49,7 +49,7 @@ class NewsModelScriptAuthorTest {
     @Test
     @DisplayName("编辑意图、理由、视角都进提示词")
     void promptCarriesEditorialDecision() {
-        String prompt = NewsModelScriptAuthor.prompt(input("""
+        String prompt = VideoScriptModelAuthor.prompt(input("""
             {"title":"金价创新高","draft":"草稿",
              "editorial":{"editorialIntent":"讲清谁在买","reason":"数据对比强","storyAngle":"央行视角"}}
             """), ARTICLE, "");
@@ -62,7 +62,7 @@ class NewsModelScriptAuthorTest {
     @Test
     @DisplayName("老快照没有 editorial：整行省略，不塞空字符串")
     void legacyInputOmitsEditorialLines() {
-        String prompt = NewsModelScriptAuthor.prompt(input("""
+        String prompt = VideoScriptModelAuthor.prompt(input("""
             {"title":"金价创新高","draft":"草稿"}
             """), ARTICLE, "");
 
@@ -74,7 +74,7 @@ class NewsModelScriptAuthorTest {
     @Test
     @DisplayName("只有意图没有角度时不编造角度")
     void partialEditorialIsHonest() {
-        String prompt = NewsModelScriptAuthor.prompt(input("""
+        String prompt = VideoScriptModelAuthor.prompt(input("""
             {"title":"标题","draft":"草稿","editorial":{"editorialIntent":"讲趋势"}}
             """), ARTICLE, "");
 
@@ -86,7 +86,7 @@ class NewsModelScriptAuthorTest {
     @DisplayName("模板场景能力进提示词：模型不该写渲染不出来的类型")
     void promptCarriesTemplateSceneCapability() {
         String capability = "本次模板（news-poster-9x16）只支持这些 scene_type，只能用这些：headline、text。";
-        String prompt = NewsModelScriptAuthor.prompt(input("""
+        String prompt = VideoScriptModelAuthor.prompt(input("""
             {"title":"标题","draft":"草稿"}
             """), ARTICLE, capability);
 
@@ -103,7 +103,7 @@ class NewsModelScriptAuthorTest {
         Files.writeString(template.resolve("template.config.json"), "{\"storyboard\":true}");
         HeronProductionProperties properties = new HeronProductionProperties();
         properties.setNewsTemplate(dir);
-        NewsModelScriptAuthor author = new NewsModelScriptAuthor(null, null, properties);
+        VideoScriptModelAuthor author = new VideoScriptModelAuthor(null, null, properties);
 
         String capability = author.sceneCapability(input("""
             {"assets":{"templateKey":"news-minimal-9x16"}}
@@ -124,7 +124,7 @@ class NewsModelScriptAuthorTest {
         Files.writeString(template.resolve("template.config.json"), "{\"storyboard\":false}");
         HeronProductionProperties properties = new HeronProductionProperties();
         properties.setNewsTemplate(dir);
-        NewsModelScriptAuthor author = new NewsModelScriptAuthor(null, null, properties);
+        VideoScriptModelAuthor author = new VideoScriptModelAuthor(null, null, properties);
 
         String capability = author.sceneCapability(input("""
             {"assets":{"templateKey":"news-poster-9x16"}}
@@ -140,11 +140,11 @@ class NewsModelScriptAuthorTest {
         String legacy = STORYBOARD_SCRIPT
             .replaceAll(",\"beat\":\"[A-Z]+\"", "")
             .replaceAll(",\"on_screen_text\":\"[^\"]+\"", "");
-        java.util.List<String> violations = NewsModelScriptAuthor.violations(JSON.readTree(legacy), true);
+        java.util.List<String> violations = VideoScriptModelAuthor.violations(JSON.readTree(legacy), true);
 
         assertTrue(violations.stream().anyMatch(item -> item.contains("缺少 beat")), violations.toString());
         assertTrue(violations.stream().anyMatch(item -> item.contains("缺少 on_screen_text")), violations.toString());
-        assertTrue(NewsModelScriptAuthor.violations(JSON.readTree(legacy), false).stream()
+        assertTrue(VideoScriptModelAuthor.violations(JSON.readTree(legacy), false).stream()
             .noneMatch(item -> item.contains("缺少 beat")), "旧模板仍要兼容没有分镜的稿件");
     }
 
@@ -214,14 +214,14 @@ class NewsModelScriptAuthorTest {
         assertEquals(1, client.calls);
         assertTrue(repaired.path("scenes").get(0).path("beat").isMissingNode());
         assertTrue(repaired.path("scenes").get(0).path("on_screen_text").isMissingNode());
-        assertTrue(NewsModelScriptAuthor.violations(repaired, false).isEmpty());
+        assertTrue(VideoScriptModelAuthor.violations(repaired, false).isEmpty());
     }
 
     @Test
     @DisplayName("非法分镜 JSON 返回明确业务错误，不降级成旧稿")
     void invalidStoryboardConfigFailsClosed(@TempDir Path dir) throws Exception {
         writeTemplate(dir, "news-minimal-9x16", "{");
-        NewsModelScriptAuthor author = author(new StoryboardClient(STORYBOARD_SCRIPT), dir);
+        VideoScriptModelAuthor author = author(new StoryboardClient(STORYBOARD_SCRIPT), dir);
 
         HeronBusinessException error = assertThrows(HeronBusinessException.class,
             () -> author.sceneCapability(input("""
@@ -238,9 +238,9 @@ class NewsModelScriptAuthorTest {
         Path template = Files.createDirectory(dir.resolve("news-minimal-9x16"));
         Files.writeString(template.resolve("template.json"),
             "{\"supportedSceneTypes\":[\"headline\",\"text\"]}");
-        NewsModelScriptAuthor author = author(new StoryboardClient(STORYBOARD_SCRIPT), dir);
+        VideoScriptModelAuthor author = author(new StoryboardClient(STORYBOARD_SCRIPT), dir);
 
-        NewsModelScriptAuthor.SceneCapability capability = author.sceneCapability(input("""
+        VideoScriptModelAuthor.SceneCapability capability = author.sceneCapability(input("""
             {"assets":{"templateKey":"news-minimal-9x16"}}
             """));
 
@@ -255,11 +255,11 @@ class NewsModelScriptAuthorTest {
         Files.writeString(template.resolve("template.config.json"), config);
     }
 
-    private static NewsModelScriptAuthor author(OpenAiModelClient client) {
+    private static VideoScriptModelAuthor author(OpenAiModelClient client) {
         return author(client, null);
     }
 
-    private static NewsModelScriptAuthor author(OpenAiModelClient client, Path templateRoot) {
+    private static VideoScriptModelAuthor author(OpenAiModelClient client, Path templateRoot) {
         FrozenArticleService articles = org.mockito.Mockito.mock(FrozenArticleService.class);
         org.mockito.Mockito.when(articles.of(org.mockito.Mockito.anyLong(),
             org.mockito.Mockito.any(JsonNode.class))).thenReturn(ARTICLE);
@@ -267,7 +267,7 @@ class NewsModelScriptAuthorTest {
         if (templateRoot != null) {
             properties.setNewsTemplate(templateRoot);
         }
-        return new NewsModelScriptAuthor(client, articles, properties);
+        return new VideoScriptModelAuthor(client, articles, properties);
     }
 
     private static ProductionRunVo run(String templateKey) {

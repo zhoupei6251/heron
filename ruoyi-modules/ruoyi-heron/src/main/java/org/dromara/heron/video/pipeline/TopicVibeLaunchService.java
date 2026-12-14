@@ -30,7 +30,7 @@ import org.dromara.heron.persistence.mapper.HeronNewsCandidateMapper;
 import org.dromara.heron.persistence.mapper.HeronProductionTaskMapper;
 import org.dromara.heron.persistence.mapper.HeronTopicMapper;
 import org.dromara.heron.persistence.mapper.HeronVideoProjectMapper;
-import org.dromara.heron.video.pipeline.NewsWorkServiceImpl;
+import org.dromara.heron.video.pipeline.VideoWorkServiceImpl;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.json.JsonMapper;
@@ -63,7 +63,7 @@ public class TopicVibeLaunchService {
     private final HeronProductionTaskMapper tasks;
     private final HeronVideoProjectMapper videoProjects;
     private final HeronProductionTaskMapper productions;
-    private final NewsWorkServiceImpl newsWork;
+    private final VideoWorkServiceImpl newsWork;
     private final IRunTaskService runTasks;
     private final TopicFrozenSourceResolver frozenSources;
 

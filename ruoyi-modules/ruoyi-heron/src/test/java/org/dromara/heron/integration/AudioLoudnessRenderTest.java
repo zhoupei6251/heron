@@ -1,8 +1,8 @@
 package org.dromara.heron.integration;
 
 import org.dromara.heron.video.media.AudioLoudness;
-import org.dromara.heron.video.media.NewsNarrationTiming;
-import org.dromara.heron.video.pipeline.NewsProductionPipeline;
+import org.dromara.heron.video.media.VideoNarrationTiming;
+import org.dromara.heron.video.pipeline.VideoProductionPipeline;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -28,8 +28,8 @@ class AudioLoudnessRenderTest {
     @TempDir
     Path work;
 
-    private static final NewsNarrationTiming.Span CLOSING =
-        new NewsNarrationTiming.Span("closing-slot", 28000, 41500, false);
+    private static final VideoNarrationTiming.Span CLOSING =
+        new VideoNarrationTiming.Span("closing-slot", 28000, 41500, false);
 
     private static final int MIX_ATTEMPTS = 3;
 
@@ -41,14 +41,14 @@ class AudioLoudnessRenderTest {
         Path voice = syntheticVoice("voice.wav");
         AudioLoudness.Measurement voiceMeasured = measure(List.of("-i", voice.toString()));
         AudioLoudness.Measurement bgmMeasured =
-            measure(List.of("-stream_loop", "-1", "-i", bgm.toString()), NewsProductionPipeline.bgmEnvelope(CLOSING));
+            measure(List.of("-stream_loop", "-1", "-i", bgm.toString()), VideoProductionPipeline.bgmEnvelope(CLOSING));
 
         double bgmGain = AudioLoudness.bgmGain(bgmMeasured);
         double gain = AudioLoudness.voiceGain(voiceMeasured);
         AudioLoudness.Measurement finalMeasured = null;
         for (int attempt = 1; attempt <= MIX_ATTEMPTS; attempt++) {
             Path mixed = work.resolve("mixed-" + attempt + ".wav");
-            mix(voice, bgm, NewsProductionPipeline.bgmEnvelope(CLOSING), gain, bgmGain, mixed);
+            mix(voice, bgm, VideoProductionPipeline.bgmEnvelope(CLOSING), gain, bgmGain, mixed);
             finalMeasured = measure(List.of("-i", mixed.toString()));
             if (finalMeasured.deliveryOk()) {
                 break;
@@ -75,7 +75,7 @@ class AudioLoudnessRenderTest {
         Path voice = syntheticVoice("voice.wav");
         AudioLoudness.Measurement voiceMeasured = measure(List.of("-i", voice.toString()));
         AudioLoudness.Measurement bgmMeasured =
-            measure(List.of("-stream_loop", "-1", "-i", bgm.toString()), NewsProductionPipeline.bgmEnvelope(CLOSING));
+            measure(List.of("-stream_loop", "-1", "-i", bgm.toString()), VideoProductionPipeline.bgmEnvelope(CLOSING));
 
         // 配乐落到 −28，旁白落到 −16：两者相差 12 dB
         double voiceAfter = voiceMeasured.integratedLufs() + AudioLoudness.voiceGain(voiceMeasured);
@@ -120,7 +120,7 @@ class AudioLoudnessRenderTest {
     private void mix(Path voice, Path bgm, String envelope, double voiceGain, double bgmGain, Path out)
             throws Exception {
         ffmpeg(List.of("-y", "-i", voice.toString(), "-stream_loop", "-1", "-i", bgm.toString(),
-            "-filter_complex", NewsProductionPipeline.mixFilter(envelope, voiceGain, bgmGain, true),
+            "-filter_complex", VideoProductionPipeline.mixFilter(envelope, voiceGain, bgmGain, true),
             "-map", "[mix]", out.toString()));
     }
 

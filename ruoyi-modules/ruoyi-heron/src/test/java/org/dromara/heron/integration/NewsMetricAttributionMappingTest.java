@@ -9,7 +9,7 @@ import org.dromara.heron.domain.enums.ProductionBizType;
 import org.dromara.heron.domain.bo.ProductionSubmitBo;
 import org.dromara.heron.persistence.mapper.HeronNewsMetricMapper;
 import org.dromara.heron.intake.research.DatasetSignal;
-import org.dromara.heron.video.pipeline.NewsProductionDomain;
+import org.dromara.heron.video.pipeline.VideoProductionDomain;
 import org.dromara.heron.video.evidence.dataset.DataOpportunityService;
 import org.dromara.heron.intake.research.EditorialDecisionService;
 import org.dromara.heron.intake.research.MetricInsightAnalyzer;
@@ -153,9 +153,9 @@ class NewsMetricAttributionMappingTest {
             ProductionBizType.news_explainer, 1L, "req-1", 1L, decision, selection);
 
         Map<String, Object> snapshot = new LinkedHashMap<>();
-        snapshot.put("kind", NewsProductionDomain.kindOf(selection));
-        snapshot.put("editorial", NewsProductionDomain.editorialNode(work, command));
-        snapshot.put("selection", NewsProductionDomain.selectionNode(selection));
+        snapshot.put("kind", VideoProductionDomain.kindOf(selection));
+        snapshot.put("editorial", VideoProductionDomain.editorialNode(work, command));
+        snapshot.put("selection", VideoProductionDomain.selectionNode(selection));
         return snapshot;
     }
 

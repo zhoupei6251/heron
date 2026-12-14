@@ -9,7 +9,7 @@ import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.api.NewsScriptAuthor;
 import org.dromara.heron.video.pipeline.FrozenArticleService;
-import org.dromara.heron.video.pipeline.NewsProductionPipeline;
+import org.dromara.heron.video.pipeline.VideoProductionPipeline;
 import org.dromara.heron.api.contract.StoryboardContract;
 import org.dromara.heron.intake.source.SourceImages;
 import org.dromara.heron.kernel.support.ModelJson;
@@ -34,7 +34,7 @@ import java.util.List;
  */
 @Service
 @RequiredArgsConstructor
-public class NewsModelScriptAuthor implements NewsScriptAuthor {
+public class VideoScriptModelAuthor implements NewsScriptAuthor {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
     /** 契约管形状，风格管说人话；两份一起给模型，避免"符合格式但没人听"。 */
@@ -256,7 +256,7 @@ public class NewsModelScriptAuthor implements NewsScriptAuthor {
     }
 
     private static String resource(String path) {
-        try (InputStream stream = NewsModelScriptAuthor.class.getResourceAsStream(path)) {
+        try (InputStream stream = VideoScriptModelAuthor.class.getResourceAsStream(path)) {
             if (stream == null) {
                 throw new IllegalStateException("缺少提示词资源 " + path);
             }

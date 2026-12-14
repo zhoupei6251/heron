@@ -5,8 +5,8 @@ import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.enums.ProductionBizType;
 import org.dromara.heron.video.pipeline.DirectorPipeline;
 import org.dromara.heron.video.pipeline.DirectorVisualRework;
-import org.dromara.heron.video.media.NewsNarrationTiming;
-import org.dromara.heron.video.pipeline.NewsWorkServiceImpl;
+import org.dromara.heron.video.media.VideoNarrationTiming;
+import org.dromara.heron.video.pipeline.VideoWorkServiceImpl;
 import org.dromara.heron.video.pipeline.ProfileRegistry;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -38,15 +38,15 @@ class DirectorPipelineTest {
         assertTrue(DirectorVisualRework.candidates(report, List.of(new DirectorVisualRework.Sample(30, 1000, "scene-1"))).isEmpty());
         assertFalse(DirectorVisualRework.accepted(report));
         assertFalse(DirectorVisualRework.accepted(JSON.createObjectNode()));
-        var error = assertThrows(HeronBusinessException.class, () -> NewsWorkServiceImpl.checkVisualPass(report.toString()));
+        var error = assertThrows(HeronBusinessException.class, () -> VideoWorkServiceImpl.checkVisualPass(report.toString()));
         assertEquals("visual_review_required", error.getCode());
         assertThrows(HeronBusinessException.class,
-            () -> NewsWorkServiceImpl.checkVisualPass("{\"screenshot\":{\"verdict\":\"undetermined\"}}"));
+            () -> VideoWorkServiceImpl.checkVisualPass("{\"screenshot\":{\"verdict\":\"undetermined\"}}"));
         assertThrows(HeronBusinessException.class,
-            () -> NewsWorkServiceImpl.checkVisualPass("{\"screenshot\":{\"verdict\":\"pass\"}}"));
-        NewsWorkServiceImpl.checkVisualPass("{\"screenshot\":{\"verdict\":\"pass\",\"frames\":6,\"findings\":[]}}");
+            () -> VideoWorkServiceImpl.checkVisualPass("{\"screenshot\":{\"verdict\":\"pass\"}}"));
+        VideoWorkServiceImpl.checkVisualPass("{\"screenshot\":{\"verdict\":\"pass\",\"frames\":6,\"findings\":[]}}");
         assertThrows(HeronBusinessException.class,
-            () -> NewsWorkServiceImpl.checkVisualPass("{\"screenshot\":{\"frames\":0}}"),
+            () -> VideoWorkServiceImpl.checkVisualPass("{\"screenshot\":{\"frames\":0}}"),
             "fail-closed：没有视觉结论的报告不能当默认通过");
     }
 
@@ -95,9 +95,9 @@ class DirectorPipelineTest {
             {"title":"半年后，指数为什么变了？","source_name":"测试来源","scenes":[
               {"lead":"用这组数重新看","on_screen_text":"走势反转 <不是标签>"}, {"lead":"从三月开始变快"}]}
             """);
-        var timeline = List.of(new NewsNarrationTiming.Span("scene-1", 0, 3500, false),
-            new NewsNarrationTiming.Span("scene-2", 3500, 7100, true),
-            new NewsNarrationTiming.Span("closing-slot", 7100, 10300, false));
+        var timeline = List.of(new VideoNarrationTiming.Span("scene-1", 0, 3500, false),
+            new VideoNarrationTiming.Span("scene-2", 3500, 7100, true),
+            new VideoNarrationTiming.Span("closing-slot", 7100, 10300, false));
         var shots = DirectorPipeline.storyboard(script, dataset, Map.of(), timeline, profile);
         assertEquals(List.of("hook", "chart", "close"), shots.stream().map(DirectorPipeline.Shot::treatment).toList());
         assertTrue(shots.get(1).interpolated());

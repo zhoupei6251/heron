@@ -8,7 +8,7 @@ import org.dromara.heron.domain.HeronProductionTask;
 import org.dromara.heron.domain.HeronVideoVersion;
 import org.dromara.heron.domain.enums.ProductionBizType;
 import org.dromara.heron.domain.vo.ProductionArtifactVo;
-import org.dromara.heron.video.pipeline.NewsProductionDomain;
+import org.dromara.heron.video.pipeline.VideoProductionDomain;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -49,8 +49,8 @@ class NewsTrendDomainTest {
     }
 
     /** 领域校验这几条路径不碰持久层，所以依赖一律给 null。 */
-    private static NewsProductionDomain domain() {
-        return new NewsProductionDomain(null, null, null, null, null, null, null, null,
+    private static VideoProductionDomain domain() {
+        return new VideoProductionDomain(null, null, null, null, null, null, null, null,
             new HeronProductionProperties(), null);
     }
 
@@ -108,10 +108,10 @@ class NewsTrendDomainTest {
         EditorialSelection explainer = new EditorialSelection(EditorialSelection.NEWS_EXPLAINER, 1L, null,
             false, "news-quote-9x16", "解释一件事", List.of("7"), null, null);
 
-        assertEquals("trend", NewsProductionDomain.kindOf(trend));
-        assertEquals("data_board", NewsProductionDomain.kindOf(dataBoard));
-        assertEquals("article", NewsProductionDomain.kindOf(explainer));
-        assertEquals("article", NewsProductionDomain.kindOf(null));
+        assertEquals("trend", VideoProductionDomain.kindOf(trend));
+        assertEquals("data_board", VideoProductionDomain.kindOf(dataBoard));
+        assertEquals("article", VideoProductionDomain.kindOf(explainer));
+        assertEquals("article", VideoProductionDomain.kindOf(null));
 
         assertTrue(trend.trendInsight());
         assertTrue(trend.datasetLine());
@@ -123,7 +123,7 @@ class NewsTrendDomainTest {
     @Test
     @DisplayName("趋势版本必须十三道闸齐全；看板线与文章线各用各的")
     void requiredGatesFollowsLine() {
-        NewsProductionDomain domain = domain();
+        VideoProductionDomain domain = domain();
 
         assertEquals(TREND_GATES, domain.requiredGates(version("trend")));
         assertEquals(DATA_BOARD_GATES, domain.requiredGates(version("data_board")));
@@ -143,7 +143,7 @@ class NewsTrendDomainTest {
     @Test
     @DisplayName("趋势报告缺 trend 闸就拒；看板的十二道闸蒙不过趋势")
     void trendChecksNeedTrendGate() {
-        NewsProductionDomain domain = domain();
+        VideoProductionDomain domain = domain();
         HeronVideoVersion trendVersion = version("trend");
 
         domain.validateChecks(checks(TREND_GATES), trendVersion);
@@ -164,7 +164,7 @@ class NewsTrendDomainTest {
     @Test
     @DisplayName("趋势闸的实测值必须是数值或布尔，定位符不能带空格")
     void trendGateMeasurementsStayNumeric() {
-        NewsProductionDomain domain = domain();
+        VideoProductionDomain domain = domain();
         String badValue = "[{\"gate\":\"trend\",\"inputLocator\":\"trend.json#verdict\",\"passed\":true,"
             + "\"reason\":\"判定已出\",\"measured\":{\"verdict\":\"sustained_up\"}}]";
         HeronBusinessException error = assertThrows(HeronBusinessException.class,
@@ -181,7 +181,7 @@ class NewsTrendDomainTest {
     @Test
     @DisplayName("趋势版本要八类产物，少一类 trend 就拒")
     void trendManifestNeedsEightKinds() {
-        NewsProductionDomain domain = domain();
+        VideoProductionDomain domain = domain();
         HeronVideoVersion version = version("trend");
         HeronProductionTask task = task();
 
@@ -209,14 +209,14 @@ class NewsTrendDomainTest {
     @Test
     @DisplayName("封面与方图允许进入受保护预览白名单")
     void coverArtifactsArePreviewable() {
-        assertEquals("-cover.png", NewsProductionDomain.requirePreviewKind("cover"));
-        assertEquals("-cover-thumb.png", NewsProductionDomain.requirePreviewKind("cover_thumb"));
+        assertEquals("-cover.png", VideoProductionDomain.requirePreviewKind("cover"));
+        assertEquals("-cover-thumb.png", VideoProductionDomain.requirePreviewKind("cover_thumb"));
     }
 
     @Test
     @DisplayName("文章产物可带一对封面，但少一张或只带一张都拒")
     void articleManifestAcceptsOnlyCompleteCoverPair() {
-        NewsProductionDomain domain = domain();
+        VideoProductionDomain domain = domain();
         HeronVideoVersion version = version("article");
         HeronProductionTask task = task();
         List<ProductionArtifactVo> files = new ArrayList<>();
@@ -243,7 +243,7 @@ class NewsTrendDomainTest {
     @Test
     @DisplayName("趋势产物的存储键必须属于本版本，不能混进别的版本")
     void trendArtifactMustBelongToThisVersion() {
-        NewsProductionDomain domain = domain();
+        VideoProductionDomain domain = domain();
         HeronVideoVersion version = version("trend");
         HeronProductionTask task = task();
         List<ProductionArtifactVo> files = new ArrayList<>();

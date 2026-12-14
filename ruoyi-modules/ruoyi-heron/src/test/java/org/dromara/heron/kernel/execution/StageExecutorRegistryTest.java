@@ -6,7 +6,7 @@ import org.dromara.heron.article.pipeline.ArticleV3StageService;
 import org.dromara.heron.domain.enums.ProductionBizType;
 import org.dromara.heron.domain.vo.ProductionResultVo;
 import org.dromara.heron.domain.vo.ProductionRunVo;
-import org.dromara.heron.video.pipeline.NewsProductionPipeline;
+import org.dromara.heron.video.pipeline.VideoProductionPipeline;
 import org.dromara.heron.video.pipeline.VideoStageExecutor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -108,5 +108,5 @@ class StageExecutorRegistryTest {
 
     /** 编译期锚点：确认测试引用的委托目标类型存在。 */
     @SuppressWarnings("unused")
-    private static final Class<?>[] DELEGATES = {ArticleV3StageService.class, NewsProductionPipeline.class};
+    private static final Class<?>[] DELEGATES = {ArticleV3StageService.class, VideoProductionPipeline.class};
 }

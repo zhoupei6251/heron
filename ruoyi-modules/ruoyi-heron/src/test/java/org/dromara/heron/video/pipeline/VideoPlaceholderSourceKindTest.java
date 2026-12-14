@@ -8,7 +8,7 @@ import org.dromara.heron.domain.HeronNewsCandidate;
 import org.dromara.heron.domain.HeronProductionLane;
 import org.dromara.heron.persistence.mapper.HeronNewsCandidateMapper;
 import org.dromara.heron.persistence.mapper.HeronProductionLaneMapper;
-import org.dromara.heron.video.pipeline.NewsWorkServiceImpl;
+import org.dromara.heron.video.pipeline.VideoWorkServiceImpl;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -35,7 +35,7 @@ import static org.mockito.Mockito.when;
  * 算成热榜——不报错，只是结论失真（设计文档 §11.6）。读侧分桶已有测试，这里守写侧。
  */
 @DisplayName("数据看板占位候选：来源归因")
-class NewsPlaceholderSourceKindTest {
+class VideoPlaceholderSourceKindTest {
 
     /** JsonUtils 静态初始化要从 Spring 容器拿全局 JsonMapper，给一个最小容器。 */
     @BeforeAll
@@ -58,7 +58,7 @@ class NewsPlaceholderSourceKindTest {
         when(clocks.getIfAvailable(any(Supplier.class))).thenReturn(Clock.systemUTC());
         // 占位落库后让认领在锁候选处停下：本用例只关心插入了什么，不走完整认领。
         when(candidates.lockById(any(Long.class))).thenReturn(null);
-        NewsWorkServiceImpl service = new NewsWorkServiceImpl(candidates, null, null, lanes,
+        VideoWorkServiceImpl service = new VideoWorkServiceImpl(candidates, null, null, lanes,
             null, null, null, null, null, null, null, clocks, null, null, new HeronPublishProperties(), null, null, null);
 
         EditorialSelection selection = new EditorialSelection(EditorialSelection.DATA_BOARD, null,

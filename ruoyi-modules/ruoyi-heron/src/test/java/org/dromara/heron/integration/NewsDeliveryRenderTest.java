@@ -8,10 +8,10 @@ import org.dromara.heron.domain.bo.ProductionProcessBo;
 import org.dromara.heron.domain.vo.ProductionProcessVo;
 import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.video.media.AudioLoudness;
-import org.dromara.heron.video.media.NewsCover;
+import org.dromara.heron.video.media.VideoCover;
 import org.dromara.heron.video.media.SubtitleBurn;
-import org.dromara.heron.video.media.NewsNarrationTiming;
-import org.dromara.heron.video.pipeline.NewsProductionPipeline;
+import org.dromara.heron.video.media.VideoNarrationTiming;
+import org.dromara.heron.video.pipeline.VideoProductionPipeline;
 import org.dromara.heron.kernel.artifact.ProductionArtifactService;
 import org.dromara.heron.kernel.support.ProductionProcessService;
 import org.junit.jupiter.api.DisplayName;
@@ -42,7 +42,7 @@ class NewsDeliveryRenderTest {
         properties.setGuardEnabled(false);
         ProductionArtifactService artifacts = new ProductionArtifactService(properties, null);
         ProductionProcessService processes = new ProductionProcessService(properties, artifacts);
-        NewsProductionPipeline pipeline = new NewsProductionPipeline(null, null, processes, artifacts, properties,
+        VideoProductionPipeline pipeline = new VideoProductionPipeline(null, null, processes, artifacts, properties,
             (run, stage, progress) -> true, null, null, null, null, null, null, null);
         ProductionRunVo run = new ProductionRunVo(9200L, ProductionBizType.news_explainer, 7L, 4L, 1,
             UUID.randomUUID().toString(), "{}");
@@ -88,8 +88,8 @@ class NewsDeliveryRenderTest {
         assertTrue(((Number) burnGate.measured().get("durationDeltaMs")).longValue() < 20);
         assertTrue(AudioLoudness.measureFile(processes, run, work, "final.mp4").deliveryOk());
 
-        NewsCover.Result cover = NewsCover.create(processes, run, work, work.resolve("final.mp4"), 160, 284,
-            new NewsNarrationTiming.Span("scene_001", 0, 2500, false));
+        VideoCover.Result cover = VideoCover.create(processes, run, work, work.resolve("final.mp4"), 160, 284,
+            new VideoNarrationTiming.Span("scene_001", 0, 2500, false));
         assertEquals(160, ImageIO.read(cover.cover().toFile()).getWidth());
         assertEquals(284, ImageIO.read(cover.cover().toFile()).getHeight());
         assertEquals(1080, ImageIO.read(cover.thumb().toFile()).getWidth());
@@ -106,7 +106,7 @@ class NewsDeliveryRenderTest {
             assertEquals(0, shot.exitCode(), shot.stderr());
         }
         System.out.println("DELIVERY_RENDER_WORK=" + work.toAbsolutePath());
-        System.out.println("DELIVERY_BURN_GATE=" + NewsProductionPipeline.gateJson(List.of(burnGate)));
-        System.out.println("DELIVERY_COVER_GATE=" + NewsProductionPipeline.gateJson(List.of(cover.gate())));
+        System.out.println("DELIVERY_BURN_GATE=" + VideoProductionPipeline.gateJson(List.of(burnGate)));
+        System.out.println("DELIVERY_COVER_GATE=" + VideoProductionPipeline.gateJson(List.of(cover.gate())));
     }
 }

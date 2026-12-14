@@ -68,7 +68,7 @@ class CreativeOpeningTest {
         }
         var processes = mock(ProductionProcessService.class);
         when(processes.run(eq(run), any())).thenReturn(new ProductionProcessVo(0, false, false, "", ""));
-        var render = mock(NewsRenderStage.class, withSettings().useConstructor(processes, null, null));
+        var render = mock(VideoRenderStage.class, withSettings().useConstructor(processes, null, null));
         when(render.checkComposition(eq(run), eq(work), anyString())).thenReturn(JSON.readTree("{\"ok\":true}"));
         when(render.probeDuration(eq(run), any())).thenReturn(6.0, 6.8);
         doAnswer(call -> {
@@ -77,7 +77,7 @@ class CreativeOpeningTest {
         }).when(render).render(eq(run), eq(work), eq(false), anyString(), anyString());
         when(render.contactSheet(eq(run), eq(work), any(), any(), anyList(), anyInt(), anyInt(), anyInt())).thenAnswer(call ->
             Files.writeString(call.<Path>getArgument(3), "sheet"));
-        var audio = mock(NewsAudioStage.class);
+        var audio = mock(VideoAudioStage.class);
         when(audio.mixOpening(eq(run), eq(work), eq(12_000), isNull(), isNull(), isNull())).thenReturn(work.resolve("opening.mp4"));
         var agent = mock(ShotDirectorAgent.class);
         when(agent.enabled()).thenReturn(true);
@@ -148,7 +148,7 @@ class CreativeOpeningTest {
         }
         var processes = mock(ProductionProcessService.class);
         when(processes.run(eq(run), any())).thenReturn(new ProductionProcessVo(0, false, false, "", ""));
-        var render = mock(NewsRenderStage.class, withSettings().useConstructor(processes, null, null));
+        var render = mock(VideoRenderStage.class, withSettings().useConstructor(processes, null, null));
         when(render.checkComposition(eq(run), eq(work), anyString())).thenReturn(JSON.readTree("{\"ok\":true}"));
         when(render.probeDuration(eq(run), any())).thenReturn(6.0);
         doAnswer(call -> {
@@ -157,7 +157,7 @@ class CreativeOpeningTest {
         }).when(render).render(eq(run), eq(work), eq(false), anyString(), anyString());
         when(render.contactSheet(eq(run), eq(work), any(), any(), anyList(), anyInt(), anyInt(), anyInt())).thenAnswer(call ->
             Files.writeString(call.<Path>getArgument(3), "sheet"));
-        var audio = mock(NewsAudioStage.class);
+        var audio = mock(VideoAudioStage.class);
         when(audio.mixOpening(eq(run), eq(work), eq(12_000), isNull(), isNull(), isNull())).thenReturn(work.resolve("opening.mp4"));
         var agent = mock(ShotDirectorAgent.class);
         when(agent.enabled()).thenReturn(true);
@@ -208,7 +208,7 @@ class CreativeOpeningTest {
         }
         var processes = mock(ProductionProcessService.class);
         when(processes.run(eq(run), any())).thenReturn(new ProductionProcessVo(0, false, false, "", ""));
-        var render = mock(NewsRenderStage.class, withSettings().useConstructor(processes, null, null));
+        var render = mock(VideoRenderStage.class, withSettings().useConstructor(processes, null, null));
         when(render.checkComposition(eq(run), eq(work), anyString())).thenReturn(JSON.readTree("{\"ok\":true}"));
         when(render.probeDuration(eq(run), any())).thenReturn(6.0);
         doAnswer(call -> {
@@ -217,7 +217,7 @@ class CreativeOpeningTest {
         }).when(render).render(eq(run), eq(work), eq(false), anyString(), anyString());
         when(render.contactSheet(eq(run), eq(work), any(), any(), anyList(), anyInt(), anyInt(), anyInt())).thenAnswer(call ->
             Files.writeString(call.<Path>getArgument(3), "sheet"));
-        var audio = mock(NewsAudioStage.class);
+        var audio = mock(VideoAudioStage.class);
         when(audio.mixOpening(eq(run), eq(work), eq(12_000), isNull(), isNull(), isNull())).thenReturn(work.resolve("opening.mp4"));
         var agent = mock(ShotDirectorAgent.class);
         when(agent.enabled()).thenReturn(true);
@@ -262,7 +262,7 @@ class CreativeOpeningTest {
         }
         var processes = mock(ProductionProcessService.class);
         when(processes.run(eq(run), any())).thenReturn(new ProductionProcessVo(0, false, false, "", ""));
-        var render = mock(NewsRenderStage.class, withSettings().useConstructor(processes, null, null));
+        var render = mock(VideoRenderStage.class, withSettings().useConstructor(processes, null, null));
         when(render.checkComposition(eq(run), eq(work), anyString())).thenReturn(JSON.readTree("{\"ok\":true}"));
         when(render.probeDuration(eq(run), any())).thenReturn(6.0);
         doAnswer(call -> {
@@ -271,7 +271,7 @@ class CreativeOpeningTest {
         }).when(render).render(eq(run), eq(work), eq(false), anyString(), anyString());
         when(render.contactSheet(eq(run), eq(work), any(), any(), anyList(), anyInt(), anyInt(), anyInt())).thenAnswer(call ->
             Files.writeString(call.<Path>getArgument(3), "sheet"));
-        var audio = mock(NewsAudioStage.class);
+        var audio = mock(VideoAudioStage.class);
         when(audio.mixOpening(eq(run), eq(work), eq(12_000), isNull(), isNull(), isNull())).thenReturn(work.resolve("opening.mp4"));
         var agent = mock(ShotDirectorAgent.class);
         var versions = new java.util.concurrent.atomic.AtomicInteger();
@@ -327,7 +327,7 @@ class CreativeOpeningTest {
         }
         var processes = mock(ProductionProcessService.class);
         when(processes.run(eq(run), any())).thenReturn(new ProductionProcessVo(0, false, false, "", ""));
-        var render = mock(NewsRenderStage.class, withSettings().useConstructor(processes, null, null));
+        var render = mock(VideoRenderStage.class, withSettings().useConstructor(processes, null, null));
         when(render.checkComposition(eq(run), eq(work), eq("composition"))).thenReturn(JSON.readTree(
             "{\"ok\":false,\"lint\":{\"errorCount\":2},\"layout\":{\"errorCount\":0}}"));
         when(render.checkComposition(eq(run), eq(work), eq("creative-staging/s1")))
@@ -339,7 +339,7 @@ class CreativeOpeningTest {
             Files.writeString(work.resolve(call.<String>getArgument(4)), "video");
             return null;
         }).when(render).render(eq(run), eq(work), eq(false), anyString(), anyString());
-        var audio = mock(NewsAudioStage.class);
+        var audio = mock(VideoAudioStage.class);
         var agent = mock(ShotDirectorAgent.class);
         when(agent.enabled()).thenReturn(true);
         when(agent.direct(eq(run), any(), anyString(), any(), any())).thenAnswer(call -> {
@@ -373,7 +373,7 @@ class CreativeOpeningTest {
         }
         var processes = mock(ProductionProcessService.class);
         when(processes.run(eq(run), any())).thenReturn(new ProductionProcessVo(0, false, false, "", ""));
-        var render = mock(NewsRenderStage.class, withSettings().useConstructor(processes, null, null));
+        var render = mock(VideoRenderStage.class, withSettings().useConstructor(processes, null, null));
         when(render.checkComposition(eq(run), eq(work), anyString())).thenReturn(JSON.readTree("{\"ok\":true}"));
         when(render.probeDuration(eq(run), any())).thenReturn(6.0);
         doAnswer(call -> {
@@ -382,7 +382,7 @@ class CreativeOpeningTest {
         }).when(render).render(eq(run), eq(work), eq(false), anyString(), anyString());
         when(render.contactSheet(eq(run), eq(work), any(), any(), anyList(), anyInt(), anyInt(), anyInt())).thenAnswer(call ->
             Files.writeString(call.<Path>getArgument(3), "sheet"));
-        var audio = mock(NewsAudioStage.class);
+        var audio = mock(VideoAudioStage.class);
         var agent = mock(ShotDirectorAgent.class);
         when(agent.enabled()).thenReturn(true);
         when(agent.direct(eq(run), any(), anyString(), any(), any())).thenAnswer(call -> {
@@ -418,7 +418,7 @@ class CreativeOpeningTest {
         }
         var processes = mock(ProductionProcessService.class);
         when(processes.run(eq(run), any())).thenReturn(new ProductionProcessVo(0, false, false, "", ""));
-        var render = mock(NewsRenderStage.class, withSettings().useConstructor(processes, null, null));
+        var render = mock(VideoRenderStage.class, withSettings().useConstructor(processes, null, null));
         when(render.checkComposition(eq(run), eq(work), anyString())).thenReturn(JSON.readTree("{\"ok\":true}"));
         when(render.probeDuration(eq(run), any())).thenReturn(6.0);
         doAnswer(call -> {
@@ -427,7 +427,7 @@ class CreativeOpeningTest {
         }).when(render).render(eq(run), eq(work), eq(false), anyString(), anyString());
         when(render.contactSheet(eq(run), eq(work), any(), any(), anyList(), anyInt(), anyInt(), anyInt())).thenAnswer(call ->
             Files.writeString(call.<Path>getArgument(3), "sheet"));
-        var audio = mock(NewsAudioStage.class);
+        var audio = mock(VideoAudioStage.class);
         when(audio.mixOpening(eq(run), eq(work), eq(12_000), isNull(), isNull(), isNull())).thenReturn(work.resolve("opening.mp4"));
         var agent = mock(ShotDirectorAgent.class);
         when(agent.enabled()).thenReturn(true);

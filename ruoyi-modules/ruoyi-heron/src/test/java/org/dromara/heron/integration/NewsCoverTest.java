@@ -6,8 +6,8 @@ import org.dromara.heron.domain.enums.ProductionBizType;
 import org.dromara.heron.domain.bo.ProductionProcessBo;
 import org.dromara.heron.domain.vo.ProductionProcessVo;
 import org.dromara.heron.domain.vo.ProductionRunVo;
-import org.dromara.heron.video.media.NewsCover;
-import org.dromara.heron.video.media.NewsNarrationTiming;
+import org.dromara.heron.video.media.VideoCover;
+import org.dromara.heron.video.media.VideoNarrationTiming;
 import org.dromara.heron.kernel.artifact.ProductionArtifactService;
 import org.dromara.heron.kernel.support.ProductionProcessService;
 import org.junit.jupiter.api.DisplayName;
@@ -35,8 +35,8 @@ class NewsCoverTest {
     void selectsMostChangedFrameInsideFirstScene(@TempDir Path root) throws Exception {
         Fixture fixture = new Fixture(root, false);
 
-        NewsCover.Result result = NewsCover.create(fixture.processes, fixture.run, fixture.work,
-            fixture.work.resolve("final.mp4"), 160, 284, new NewsNarrationTiming.Span("scene_001", 0, 3000, false));
+        VideoCover.Result result = VideoCover.create(fixture.processes, fixture.run, fixture.work,
+            fixture.work.resolve("final.mp4"), 160, 284, new VideoNarrationTiming.Span("scene_001", 0, 3000, false));
 
         assertEquals(1500L, result.gate().measured().get("atMs"));
         assertEquals(0L, result.gate().measured().get("startMs"));
@@ -62,8 +62,8 @@ class NewsCoverTest {
         Fixture fixture = new Fixture(root, false, true);
 
         HeronBusinessException error = assertThrows(HeronBusinessException.class,
-            () -> NewsCover.create(fixture.processes, fixture.run, fixture.work, fixture.work.resolve("final.mp4"),
-                160, 284, new NewsNarrationTiming.Span("scene_001", 0, 3000, false)));
+            () -> VideoCover.create(fixture.processes, fixture.run, fixture.work, fixture.work.resolve("final.mp4"),
+                160, 284, new VideoNarrationTiming.Span("scene_001", 0, 3000, false)));
 
         assertEquals("news_cover_invalid", error.getCode());
     }
@@ -74,8 +74,8 @@ class NewsCoverTest {
         Fixture fixture = new Fixture(root, true);
 
         HeronBusinessException error = assertThrows(HeronBusinessException.class,
-            () -> NewsCover.create(fixture.processes, fixture.run, fixture.work, fixture.work.resolve("final.mp4"),
-                160, 284, new NewsNarrationTiming.Span("scene_001", 0, 3000, false)));
+            () -> VideoCover.create(fixture.processes, fixture.run, fixture.work, fixture.work.resolve("final.mp4"),
+                160, 284, new VideoNarrationTiming.Span("scene_001", 0, 3000, false)));
 
         assertEquals("news_cover_invalid", error.getCode());
         assertTrue(error.getMessage().contains("纯色"));

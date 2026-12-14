@@ -8,7 +8,7 @@ import org.dromara.heron.domain.PublishRequest;
 import org.dromara.heron.domain.bo.NewsReviewBo;
 import org.dromara.heron.domain.vo.NewsVideoVersionVo;
 import org.dromara.heron.api.IPublishAdapter;
-import org.dromara.heron.video.pipeline.NewsWorkServiceImpl;
+import org.dromara.heron.video.pipeline.VideoWorkServiceImpl;
 import org.dromara.heron.distribution.publish.NewsPublishAttempts;
 import org.dromara.heron.kernel.support.HeronAccessService;
 import org.junit.jupiter.api.Test;
@@ -54,7 +54,7 @@ class NewsPublishTransactionTest {
         final NewsVideoVersionVo view = new NewsVideoVersionVo();
         boolean replay;
         boolean failReceipt;
-        final NewsWorkServiceImpl service;
+        final VideoWorkServiceImpl service;
 
         Fixture() {
             view.setId(4L);
@@ -62,7 +62,7 @@ class NewsPublishTransactionTest {
             when(attempts.latest(anyList())).thenReturn(Map.of());
             var clock = Clock.fixed(Instant.parse("2026-11-18T08:10:00Z"), ZoneOffset.UTC);
             var clocks = new StaticListableBeanFactory(Map.of("clock", clock)).getBeanProvider(Clock.class);
-            service = new NewsWorkServiceImpl(null, null, null, null, null, access, null, null, null, null,
+            service = new VideoWorkServiceImpl(null, null, null, null, null, access, null, null, null, null,
                 tx, clocks, adapter, new HeronNewsProperties(), new HeronPublishProperties(), attempts, null, null) {
                 @Override public PreparedPublish prepareConfirm(long work, long version, NewsReviewBo review, long actor, boolean system) {
                     assertTrue(TransactionSynchronizationManager.isActualTransactionActive());

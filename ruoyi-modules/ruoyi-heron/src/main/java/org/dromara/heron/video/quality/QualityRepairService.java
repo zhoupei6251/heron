@@ -98,7 +98,7 @@ public class QualityRepairService {
 
     public QualityRepairService(HeronVideoVersionMapper versionMapper, HeronNewsWorkMapper workMapper,
                                 IProductionService production, IProductionDomainView domain,
-                                @Qualifier("newsModelScriptAuthor") NewsScriptAuthor author,
+                                @Qualifier("videoScriptModelAuthor") NewsScriptAuthor author,
                                 KnowledgeScriptAuthor knowledgeAuthor,
                                 DatasetScriptAuthor datasetAuthor, Environment environment,
                                 HeronScheduleRegistry schedule) {

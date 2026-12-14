@@ -28,7 +28,7 @@ import java.util.stream.Collectors;
 
 /**
  * 编辑运行只读视图。槽位表本来就是「一次运行一行」，这里只负责把决策字段翻译成页面能读的形状，
- * 不做任何写入——运行由 {@link NewsAutoService} 产生。
+ * 不做任何写入——运行由 {@link VideoAutoService} 产生。
  */
 @Service
 @RequiredArgsConstructor

@@ -15,11 +15,11 @@ import java.util.Map;
 
 /** 导演提示与返工辅助：镜头任务卡拼装、审稿笔记解析、画面焦点映射。 */
 @Slf4j
-public final class NewsDirectorStage {
+public final class VideoDirectorStage {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
-    private NewsDirectorStage() {
+    private VideoDirectorStage() {
     }
 
     static String shotGoal(DirectorPipeline.Shot shot, JsonNode script,

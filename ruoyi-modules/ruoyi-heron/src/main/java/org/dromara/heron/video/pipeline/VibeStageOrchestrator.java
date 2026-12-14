@@ -8,12 +8,12 @@ import org.dromara.heron.domain.vo.ProductionArtifactVo;
 import org.dromara.heron.domain.vo.ProductionResultVo;
 import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.domain.enums.ProductionBizType;
-import org.dromara.heron.video.media.NewsNarrationTiming;
+import org.dromara.heron.video.media.VideoNarrationTiming;
 import org.dromara.heron.api.contract.ProductionGate;
 import org.dromara.heron.video.evidence.dataset.DatasetPlaceholders;
 import org.dromara.heron.video.evidence.knowledge.KnowledgePack;
 import org.dromara.heron.video.media.BgmCatalog;
-import org.dromara.heron.video.media.NewsCover;
+import org.dromara.heron.video.media.VideoCover;
 import org.dromara.heron.video.media.SoundCue;
 import org.dromara.heron.video.media.SoundCueMixer;
 import org.dromara.heron.video.media.SubtitleBurn;
@@ -39,7 +39,7 @@ import java.util.function.Supplier;
 
 import static org.dromara.heron.domain.CreativeContracts.*;
 import static org.dromara.heron.video.pipeline.DeliveryFiles.*;
-import static org.dromara.heron.video.pipeline.NewsDeliveryOrchestrator.*;
+import static org.dromara.heron.video.pipeline.VideoDeliveryOrchestrator.*;
 import static org.dromara.heron.video.pipeline.ProductionGates.*;
 
 /**
@@ -67,10 +67,10 @@ public final class VibeStageOrchestrator {
     private static final String STATE_FILE = "stage-state.json";
     private static final Set<String> VISUAL_ASSET_TYPES = Set.of("CHARACTER", "SCENE", "PROP", "STYLE");
 
-    private final NewsProductionPipeline video;
+    private final VideoProductionPipeline video;
     private final RunAssetResolver runAssets;
 
-    VibeStageOrchestrator(NewsProductionPipeline video, RunAssetResolver runAssets) {
+    VibeStageOrchestrator(VideoProductionPipeline video, RunAssetResolver runAssets) {
         this.video = video;
         this.runAssets = runAssets;
     }
@@ -116,7 +116,7 @@ public final class VibeStageOrchestrator {
         JsonNode input = stateInput(run);
         if (run.bizType() != ProductionBizType.vibe_video
             || !source.kind().equals(input.path("kind").asString(""))
-            || !NewsProductionDomain.sourceTypeOf(source, input.path("evidence")).equals(input.path("sourceType").asString(""))
+            || !VideoProductionDomain.sourceTypeOf(source, input.path("evidence")).equals(input.path("sourceType").asString(""))
             || !CreativeDirector.MODE.equals(input.path("creativeMode").asString(""))) {
             throw new HeronBusinessException(409, "news_line_conflict", "统一产线缺少相符的冻结来源或创作协议");
         }
@@ -141,12 +141,12 @@ public final class VibeStageOrchestrator {
         log.info("阶段 evidence.check 输入 runId={} source={} dataset={} trend={}",
             run.taskId(), source, state.dataset == null ? "null" : state.dataset.toString(),
             state.trend == null ? "null" : state.trend.toString());
-        var review = new NewsProductionPipeline.ReviewOutcome();
+        var review = new VideoProductionPipeline.ReviewOutcome();
         review.script = state.scriptJson;
         review.record = state.reviewRecord;
         review.hookType = state.hookType;
         var data = state.dataset == null ? null
-            : new NewsProductionPipeline.DataInput(null, state.dataset, false, null);
+            : new VideoProductionPipeline.DataInput(null, state.dataset, false, null);
         var validated = video.lanes().validate(run, new VideoLanePipelines.Prepared(source, lane, review, data, state.trend));
         state.scriptJson = JSON.writeValueAsString(validated.script());
         state.citations = validated.citations();
@@ -289,7 +289,7 @@ public final class VibeStageOrchestrator {
         var plan = plan(state);
         var profile = video.beginStage(run, source(run, state)).profile();
         Path composition = work.resolve(COMPOSITION_DIR);
-        List<NewsNarrationTiming.Span> timeline = timeline(state);
+        List<VideoNarrationTiming.Span> timeline = timeline(state);
         List<ProductionGate> gates = gates(state);
         gates.add(renderGate(Path.of(state.rawFile), state.renderMs == null ? 0 : state.renderMs, state.audioSeconds));
         gates.add(decodeGate(video.renderStage().decode(run, Path.of(state.rawFile)), state.audioSeconds,
@@ -392,14 +392,14 @@ public final class VibeStageOrchestrator {
         JsonNode script = script(state);
         JsonNode dataset = state.dataset;
         JsonNode trendDoc = state.trend;
-        String subtitles = NewsCompositionStage.subtitleJson(state.vtt);
+        String subtitles = VideoCompositionStage.subtitleJson(state.vtt);
         Path finalFile = Path.of(state.finalFile);
         Path sheet = Path.of(state.finalSheet);
         List<ProductionGate> gates = gates(state);
         int[] canvas = new int[]{profile.width(), profile.height()};
         var samples = samples(state);
-        NewsCover.Result cover = video.newsProperties().getCover().isEnabled()
-            ? NewsCover.create(video.processes(), run, work, finalFile, canvas[0], canvas[1], timeline(state).getFirst())
+        VideoCover.Result cover = video.newsProperties().getCover().isEnabled()
+            ? VideoCover.create(video.processes(), run, work, finalFile, canvas[0], canvas[1], timeline(state).getFirst())
             : null;
         if (cover != null) {
             // 封面硬门：三张图都生成不算通过，主文案必须与钩子/首镜同一主体。
@@ -464,7 +464,7 @@ public final class VibeStageOrchestrator {
         result.put("artifactManifestSha256", DigestUtil.sha256Hex(JSON.writeValueAsString(files)));
         if (cover != null) {
             ProductionArtifactVo coverArtifact = files.stream().filter(file -> "cover".equals(file.kind())).findFirst().orElseThrow();
-            result.put("coverUrl", NewsDeliveryOrchestrator.coverUrl(run.bizId(), run.versionId(), coverArtifact.artifactId()));
+            result.put("coverUrl", VideoDeliveryOrchestrator.coverUrl(run.bizId(), run.versionId(), coverArtifact.artifactId()));
         }
         if (burned(state) != null) {
             result.put("subtitlesBurned", true);
@@ -857,8 +857,8 @@ public final class VibeStageOrchestrator {
         return new ArrayList<>(List.of(JSON.treeToValue(state.gates, ProductionGate[].class)));
     }
 
-    private List<NewsNarrationTiming.Span> timeline(State state) {
-        return List.of(JSON.treeToValue(state.timeline, NewsNarrationTiming.Span[].class));
+    private List<VideoNarrationTiming.Span> timeline(State state) {
+        return List.of(JSON.treeToValue(state.timeline, VideoNarrationTiming.Span[].class));
     }
 
     private List<DirectorVisualRework.Sample> samples(State state) {

@@ -2,7 +2,7 @@ package org.dromara.heron.integration;
 
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.video.evidence.knowledge.KnowledgePack;
-import org.dromara.heron.video.pipeline.NewsProductionPipeline;
+import org.dromara.heron.video.pipeline.VideoProductionPipeline;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -47,7 +47,7 @@ class KnowledgeCitationGateTest {
     }
 
     private static String citations(String scriptJson) {
-        return pack.citationsJson(NewsProductionPipeline.sceneRefs(JSON.readTree(scriptJson)));
+        return pack.citationsJson(VideoProductionPipeline.sceneRefs(JSON.readTree(scriptJson)));
     }
 
     @Test
@@ -55,7 +55,7 @@ class KnowledgeCitationGateTest {
     void passesResolvableCitations() {
         String json = script("把这几件事先做完。 " + pack.attribution(), "05-01", "05-02");
         // 通过即不抛：Gate 是流水线内部类型，不断言它的字段
-        NewsProductionPipeline.citationGate(JSON.readTree(json), citations(json), pack, 20);
+        VideoProductionPipeline.citationGate(JSON.readTree(json), citations(json), pack, 20);
     }
 
     @Test
@@ -63,7 +63,7 @@ class KnowledgeCitationGateTest {
     void rejectsUnknownEntry() {
         String json = script("收个尾。 " + pack.attribution(), "99-99");
         assertThrows(HeronBusinessException.class,
-            () -> NewsProductionPipeline.citationGate(JSON.readTree(json), citations(json), pack, 20));
+            () -> VideoProductionPipeline.citationGate(JSON.readTree(json), citations(json), pack, 20));
     }
 
     @Test
@@ -71,7 +71,7 @@ class KnowledgeCitationGateTest {
     void rejectsSceneWithoutEntry() {
         String json = script("收个尾。 " + pack.attribution(), "05-01", "");
         assertThrows(HeronBusinessException.class,
-            () -> NewsProductionPipeline.citationGate(JSON.readTree(json), citations(json), pack, 20));
+            () -> VideoProductionPipeline.citationGate(JSON.readTree(json), citations(json), pack, 20));
     }
 
     @Test
@@ -79,7 +79,7 @@ class KnowledgeCitationGateTest {
     void rejectsMissingAttribution() {
         String json = script("把这几件事先做完。", "05-01");
         assertThrows(HeronBusinessException.class,
-            () -> NewsProductionPipeline.citationGate(JSON.readTree(json), citations(json), pack, 20));
+            () -> VideoProductionPipeline.citationGate(JSON.readTree(json), citations(json), pack, 20));
     }
 
     @Test
@@ -92,14 +92,14 @@ class KnowledgeCitationGateTest {
         scene.put("body", copied.length() > 24 ? copied.substring(0, 24) : copied);
         String json = script.toString();
         assertThrows(HeronBusinessException.class,
-            () -> NewsProductionPipeline.citationGate(JSON.readTree(json), citations(json), pack, 20));
+            () -> VideoProductionPipeline.citationGate(JSON.readTree(json), citations(json), pack, 20));
     }
 
     @Test
     @DisplayName("最长连续相同片段按字符算，不看空白")
     void longestRunCountsCharacters() {
-        assertEquals(5, NewsProductionPipeline.longestCommonRun("abc def", "xabcdey"));
-        assertEquals(0, NewsProductionPipeline.longestCommonRun("", "任意文本"));
-        assertEquals(4, NewsProductionPipeline.longestCommonRun("甲乙丙丁", "戊甲乙丙丁己"));
+        assertEquals(5, VideoProductionPipeline.longestCommonRun("abc def", "xabcdey"));
+        assertEquals(0, VideoProductionPipeline.longestCommonRun("", "任意文本"));
+        assertEquals(4, VideoProductionPipeline.longestCommonRun("甲乙丙丁", "戊甲乙丙丁己"));
     }
 }

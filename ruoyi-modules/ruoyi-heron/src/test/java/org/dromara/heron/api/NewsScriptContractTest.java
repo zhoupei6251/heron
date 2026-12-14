@@ -5,7 +5,7 @@ import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.enums.ProductionBizType;
 import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.api.contract.NewsArticleBody;
-import org.dromara.heron.video.script.NewsModelScriptAuthor;
+import org.dromara.heron.video.script.VideoScriptModelAuthor;
 import org.dromara.heron.kernel.support.OpenAiModelClient;
 import org.dromara.heron.api.contract.NewsScriptContract;
 import org.dromara.heron.intake.source.NewsSourceFetcher;
@@ -133,8 +133,8 @@ class NewsScriptContractTest {
     }
 
     /** 正文由冻结层提供：单测里用假 mapper（读不到已冻结正文）让它走「抓取后冻结」这条真实路径。 */
-    private static NewsModelScriptAuthor author(ScriptClient client) {
-        return new NewsModelScriptAuthor(client, new org.dromara.heron.video.pipeline.FrozenArticleService(
+    private static VideoScriptModelAuthor author(ScriptClient client) {
+        return new VideoScriptModelAuthor(client, new org.dromara.heron.video.pipeline.FrozenArticleService(
             org.mockito.Mockito.mock(org.dromara.heron.persistence.mapper.HeronProductionArtifactMapper.class),
             new StubFetcher()), new org.dromara.heron.config.properties.HeronProductionProperties());
     }

@@ -8,11 +8,11 @@ import org.dromara.heron.api.INewsSourceService;
 import org.dromara.heron.intake.source.ApacheNewsTransport;
 import org.dromara.heron.video.evidence.dataset.DataOpportunityRunner;
 import org.dromara.heron.video.evidence.dataset.DataOpportunityService;
-import org.dromara.heron.video.pipeline.NewsAutoRunner;
-import org.dromara.heron.video.pipeline.NewsAutoService;
-import org.dromara.heron.video.pipeline.NewsCleanupRunner;
+import org.dromara.heron.video.pipeline.VideoAutoRunner;
+import org.dromara.heron.video.pipeline.VideoAutoService;
+import org.dromara.heron.video.pipeline.VideoCleanupRunner;
 import org.dromara.heron.intake.research.NewsSourceRunner;
-import org.dromara.heron.video.pipeline.NewsWorkServiceImpl;
+import org.dromara.heron.video.pipeline.VideoWorkServiceImpl;
 import org.dromara.heron.video.evidence.trend.TrendCollectRunner;
 import org.dromara.heron.video.evidence.trend.TrendCollectService;
 import org.dromara.heron.kernel.schedule.HeronScheduleRegistry;
@@ -50,10 +50,10 @@ public class HeronNewsConfiguration {
     /** Vibe 自动产出只在部署显式打开时装配；自动发布走库存择优，不再旁路直发。 */
     @Bean
     @ConditionalOnProperty(prefix = "heron.vibe.auto", name = "enabled", havingValue = "true")
-    public NewsAutoRunner newsAutoRunner(NewsAutoService auto, HeronVibeProperties vibe,
+    public VideoAutoRunner newsAutoRunner(VideoAutoService auto, HeronVibeProperties vibe,
                                          org.dromara.heron.distribution.publish.PublishScheduler publisher,
                                          HeronScheduleRegistry schedule) {
-        return new NewsAutoRunner(auto, vibe, publisher, schedule);
+        return new VideoAutoRunner(auto, vibe, publisher, schedule);
     }
 
     /** 数据机会分析同样只在显式打开时装配：第一步不接入生产，默认不跑。 */
@@ -66,8 +66,8 @@ public class HeronNewsConfiguration {
 
     /** 成片本地副本保留 15 天，到期定时清理；清理自带发布保护与 .keep，无需额外开关。 */
     @Bean
-    public NewsCleanupRunner newsCleanupRunner(NewsWorkServiceImpl maintenance, HeronScheduleRegistry schedule) {
-        return new NewsCleanupRunner(maintenance, schedule);
+    public VideoCleanupRunner newsCleanupRunner(VideoWorkServiceImpl maintenance, HeronScheduleRegistry schedule) {
+        return new VideoCleanupRunner(maintenance, schedule);
     }
 
     /** 抖音热点采集只在显式打开时装配：默认不出网、不占浏览器。 */

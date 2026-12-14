@@ -1,6 +1,6 @@
 package org.dromara.heron.video.pipeline;
 
-import org.dromara.heron.video.media.NewsNarrationTiming;
+import org.dromara.heron.video.media.VideoNarrationTiming;
 import cn.hutool.core.util.EscapeUtil;
 import lombok.extern.slf4j.Slf4j;
 import org.dromara.heron.domain.HeronBusinessException;
@@ -21,7 +21,7 @@ import java.util.Map;
 /**
  * 导演链的确定性落盘层：物化视觉 Profile、按实测旁白窗生成分镜、写出 composition 运行时文件。
  *
- * <p>镜头时间只取 {@link NewsNarrationTiming} 的实测窗，不用模型声明时长推算；
+ * <p>镜头时间只取 {@link VideoNarrationTiming} 的实测窗，不用模型声明时长推算；
  * Treatment 缺席时回退固定镜头规则——规划是自由度，不是可用性依赖。
  */
 @Slf4j
@@ -56,7 +56,7 @@ public final class DirectorPipeline {
     }
 
     public static List<Shot> storyboard(JsonNode script, JsonNode dataset, Map<String, String> images,
-                                 List<NewsNarrationTiming.Span> timeline, ProfileRegistry.Profile profile) {
+                                 List<VideoNarrationTiming.Span> timeline, ProfileRegistry.Profile profile) {
         return storyboard(script, dataset, images, timeline, profile, null);
     }
 
@@ -68,7 +68,7 @@ public final class DirectorPipeline {
      * 镜头数与实测窗对齐：Treatment 镜头数必须等于 timeline 段数，否则视同规划失败。
      */
     public static List<Shot> storyboard(JsonNode script, JsonNode dataset, Map<String, String> images,
-                                 List<NewsNarrationTiming.Span> timeline, ProfileRegistry.Profile profile,
+                                 List<VideoNarrationTiming.Span> timeline, ProfileRegistry.Profile profile,
                                  TreatmentDirector.Treatment treatment) {
         JsonNode scenes = script.path("scenes");
         if (timeline.size() != scenes.size() + 1 || timeline.getFirst().startMs() != 0

@@ -8,13 +8,13 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-class NewsProductionDomainSelectionTest {
+class VideoProductionDomainSelectionTest {
 
     @Test
     void selectionNode_dualWritesEvidenceSource() {
         var selection = new EditorialSelection(EditorialSelection.DATA_BOARD, 1L, "src", false,
             "tpl", "angle", List.of("e1"));
-        var node = NewsProductionDomain.selectionNode(selection);
+        var node = VideoProductionDomain.selectionNode(selection);
         assertEquals(EditorialSelection.DATA_BOARD, node.get("line"));
         assertEquals(EditorialSelection.DATA_BOARD, node.get("evidenceSource"));
         assertEquals(1L, node.get("candidateId"));
@@ -22,7 +22,7 @@ class NewsProductionDomainSelectionTest {
 
     @Test
     void kindOfLine_prefersEvidenceSource() {
-        assertEquals("data_board", NewsProductionDomain.kindOfLine(Map.of(
+        assertEquals("data_board", VideoProductionDomain.kindOfLine(Map.of(
             "evidenceSource", EditorialSelection.DATA_BOARD,
             "line", EditorialSelection.NEWS_EXPLAINER)));
     }

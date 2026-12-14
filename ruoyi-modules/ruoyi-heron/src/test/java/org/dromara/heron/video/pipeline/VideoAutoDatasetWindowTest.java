@@ -1,7 +1,7 @@
 package org.dromara.heron.video.pipeline;
 
 import org.dromara.heron.domain.HeronDataSource;
-import org.dromara.heron.video.pipeline.NewsAutoService;
+import org.dromara.heron.video.pipeline.VideoAutoService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -15,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** 数据集取窗必须逐日轮换：字母序截断会永久饿死排在后面的源（geo 验收时实际发生）。 */
-class NewsAutoDatasetWindowTest {
+class VideoAutoDatasetWindowTest {
 
     private static List<HeronDataSource> sources(int count) {
         return IntStream.range(0, count).mapToObj(i -> {
@@ -29,15 +29,15 @@ class NewsAutoDatasetWindowTest {
     @DisplayName("不足上限时原样返回")
     void smallListUnchanged() {
         List<HeronDataSource> all = sources(5);
-        assertSame(all, NewsAutoService.datasetWindow(all, 327, 20));
+        assertSame(all, VideoAutoService.datasetWindow(all, 327, 20));
     }
 
     @Test
     @DisplayName("超上限时取满且同一天结果确定")
     void windowSizeAndDeterminism() {
         List<HeronDataSource> all = sources(94);
-        List<HeronDataSource> a = NewsAutoService.datasetWindow(all, 327, 20);
-        List<HeronDataSource> b = NewsAutoService.datasetWindow(all, 327, 20);
+        List<HeronDataSource> a = VideoAutoService.datasetWindow(all, 327, 20);
+        List<HeronDataSource> b = VideoAutoService.datasetWindow(all, 327, 20);
         assertEquals(20, a.size());
         assertEquals(a, b);
     }
@@ -48,7 +48,7 @@ class NewsAutoDatasetWindowTest {
         List<HeronDataSource> all = sources(94);
         Set<String> seen = new HashSet<>();
         for (int day = 1; day <= 10; day++) {
-            NewsAutoService.datasetWindow(all, day, 20)
+            VideoAutoService.datasetWindow(all, day, 20)
                 .forEach(source -> seen.add(source.getSourceKey()));
         }
         assertEquals(94, seen.size());

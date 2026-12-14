@@ -7,7 +7,7 @@ import org.dromara.heron.intake.topic.TopicDecisionService;
 import org.dromara.heron.api.IRunTaskService;
 import org.dromara.heron.api.contract.NewsArticleBody;
 import org.dromara.heron.config.properties.HeronProductionProperties;
-import org.dromara.heron.video.script.NewsModelScriptAuthor;
+import org.dromara.heron.video.script.VideoScriptModelAuthor;
 import org.dromara.heron.intake.source.NewsSourceFetcher;
 import org.dromara.heron.domain.EditorialSelection;
 import org.dromara.heron.domain.HeronNewsCandidate;
@@ -26,7 +26,7 @@ import org.dromara.heron.persistence.mapper.HeronProductionTaskMapper;
 import org.dromara.heron.persistence.mapper.HeronTopicMapper;
 import org.dromara.heron.persistence.mapper.HeronVideoProjectMapper;
 import org.dromara.heron.video.pipeline.FrozenArticleService;
-import org.dromara.heron.video.pipeline.NewsWorkServiceImpl;
+import org.dromara.heron.video.pipeline.VideoWorkServiceImpl;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -64,7 +64,7 @@ class TopicVibeLaunchServiceTest {
     private HeronProductionTaskMapper tasks;
     private HeronVideoProjectMapper videoProjects;
     private HeronProductionTaskMapper productions;
-    private NewsWorkServiceImpl newsWork;
+    private VideoWorkServiceImpl newsWork;
     private IRunTaskService runTasks;
     private TopicFrozenSourceResolver frozenSources;
 
@@ -77,7 +77,7 @@ class TopicVibeLaunchServiceTest {
         tasks = mock(HeronProductionTaskMapper.class);
         videoProjects = mock(HeronVideoProjectMapper.class);
         productions = mock(HeronProductionTaskMapper.class);
-        newsWork = mock(NewsWorkServiceImpl.class);
+        newsWork = mock(VideoWorkServiceImpl.class);
         runTasks = mock(IRunTaskService.class);
         frozenSources = mock(TopicFrozenSourceResolver.class);
     }
@@ -268,7 +268,7 @@ class TopicVibeLaunchServiceTest {
 
         FrozenArticleService articles = new FrozenArticleService(null, new FakeFetcher());
         StubModelClient model = new StubModelClient(STORYBOARD_SCRIPT);
-        NewsModelScriptAuthor author = new NewsModelScriptAuthor(model, articles,
+        VideoScriptModelAuthor author = new VideoScriptModelAuthor(model, articles,
             new HeronProductionProperties());
 
         ProductionRunVo run = new ProductionRunVo(0L, ProductionBizType.news_explainer, 0L, 0L,

@@ -14,10 +14,10 @@ import org.dromara.heron.kernel.artifact.ProductionArtifactService;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import static org.dromara.heron.video.pipeline.DeliveryFiles.*;
-import static org.dromara.heron.video.pipeline.NewsAudioStage.size;
-import static org.dromara.heron.video.pipeline.NewsAudioStage.flat;
-import static org.dromara.heron.video.pipeline.NewsAudioStage.safeTail;
-import static org.dromara.heron.video.pipeline.NewsAudioStage.round2;
+import static org.dromara.heron.video.pipeline.VideoAudioStage.size;
+import static org.dromara.heron.video.pipeline.VideoAudioStage.flat;
+import static org.dromara.heron.video.pipeline.VideoAudioStage.safeTail;
+import static org.dromara.heron.video.pipeline.VideoAudioStage.round2;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -35,7 +35,7 @@ import java.util.stream.Stream;
 
 /** 渲染与交付文件阶段：模板/Profile 定位、渲染命令、联络表、静音音轨。 */
 @Slf4j
-public final class NewsRenderStage {
+public final class VideoRenderStage {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
@@ -43,7 +43,7 @@ final ProductionProcessService processes;
 final HeronProductionProperties properties;
 final ProductionArtifactService artifacts;
 
-    public NewsRenderStage(ProductionProcessService processes, HeronProductionProperties properties,
+    public VideoRenderStage(ProductionProcessService processes, HeronProductionProperties properties,
                            ProductionArtifactService artifacts) {
         this.processes = processes;
         this.properties = properties;

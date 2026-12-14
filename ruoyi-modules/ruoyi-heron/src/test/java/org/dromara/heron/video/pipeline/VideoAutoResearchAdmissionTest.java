@@ -1,7 +1,7 @@
 package org.dromara.heron.video.pipeline;
 
 import org.dromara.heron.domain.HeronDataSource;
-import org.dromara.heron.video.pipeline.NewsAutoService;
+import org.dromara.heron.video.pipeline.VideoAutoService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -17,7 +17,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * 一个默认放行的实现，等于把所有 Agent 衍生的选题一次性推进自动发布。
  */
 @DisplayName("研究候选自动准入：默认关闭，需显式开启且探测 ok")
-class NewsAutoResearchAdmissionTest {
+class VideoAutoResearchAdmissionTest {
 
     private static HeronDataSource source(String key, String enabled, String autoEnabled, String probe) {
         HeronDataSource row = new HeronDataSource();
@@ -31,7 +31,7 @@ class NewsAutoResearchAdmissionTest {
     @Test
     @DisplayName("默认不放行：auto_enabled 为 1 或不填都不进")
     void defaultsToDenied() {
-        Set<String> keys = NewsAutoService.autoResearchSources(List.of(
+        Set<String> keys = VideoAutoService.autoResearchSources(List.of(
             source("a", "0", "1", "ok"),
             source("b", "0", null, "ok")));
 
@@ -41,7 +41,7 @@ class NewsAutoResearchAdmissionTest {
     @Test
     @DisplayName("显式开启且探测 ok 才放行")
     void admitsOnlyExplicitlyEnabledAndHealthy() {
-        Set<String> keys = NewsAutoService.autoResearchSources(List.of(
+        Set<String> keys = VideoAutoService.autoResearchSources(List.of(
             source("ok-source", "0", "0", "ok"),
             source("blocked-source", "0", "0", "blocked")));
 
@@ -53,11 +53,11 @@ class NewsAutoResearchAdmissionTest {
     @DisplayName("源探测一旦回退，准入立即失效")
     void revokesWhenProbeDegrades() {
         HeronDataSource row = source("a", "0", "0", "ok");
-        assertTrue(NewsAutoService.autoResearchSources(List.of(row)).contains("a"));
+        assertTrue(VideoAutoService.autoResearchSources(List.of(row)).contains("a"));
 
         row.setProbeStatus("blocked");
 
-        assertFalse(NewsAutoService.autoResearchSources(List.of(row)).contains("a"),
+        assertFalse(VideoAutoService.autoResearchSources(List.of(row)).contains("a"),
             "探测回退后仍放行，等于没有灰度");
     }
 }

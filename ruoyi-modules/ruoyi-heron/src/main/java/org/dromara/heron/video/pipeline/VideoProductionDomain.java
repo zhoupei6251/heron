@@ -38,9 +38,9 @@ import java.util.stream.Stream;
 
 /** 新闻固定业务接缝。只依赖持久层、文件校验和能力，不反向注入生产提交服务。 */
 @Slf4j
-@Service("newsProductionDomain")
+@Service("videoProductionDomain")
 @RequiredArgsConstructor
-public class NewsProductionDomain implements IProductionDomain, IProductionObjectScope, IProductionDomainView {
+public class VideoProductionDomain implements IProductionDomain, IProductionObjectScope, IProductionDomainView {
     private static final Set<String> KINDS = Set.of("mp4", "contact_sheet", "script", "subtitles", "checks", "asset_manifest");
     private static final Set<String> GATES = Set.of("schema", "evidence", "audio", "audio_mix", "subtitles", "render",
         "decode", "visual", "aigc_metadata", "aigc_visible", "assets");
@@ -460,7 +460,7 @@ public class NewsProductionDomain implements IProductionDomain, IProductionObjec
             .findFirst().orElse(null);
         String coverUrl = content.path("coverUrl").asString(null);
         if ((cover == null) != (coverUrl == null)
-            || (cover != null && !NewsProductionPipeline.coverUrl(task.getBizId(), task.getVersionId(), cover.artifactId())
+            || (cover != null && !VideoProductionPipeline.coverUrl(task.getBizId(), task.getVersionId(), cover.artifactId())
                 .equals(coverUrl))) {
             throw conflict("cover_invalid", "封面地址必须指向本版本清单里的原比例封面");
         }

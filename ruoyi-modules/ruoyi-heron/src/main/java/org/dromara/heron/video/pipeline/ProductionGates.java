@@ -5,7 +5,7 @@ import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.vo.MediaAssetSelectionVo;
 import org.dromara.heron.domain.MediaAssetLicensePolicy;
 import org.dromara.heron.api.contract.NewsScriptContract;
-import org.dromara.heron.video.media.NewsNarrationTiming;
+import org.dromara.heron.video.media.VideoNarrationTiming;
 import org.dromara.heron.api.contract.ProductionGate;
 import org.dromara.heron.video.evidence.dataset.DatasetScriptContract;
 import org.dromara.heron.video.evidence.dataset.DatasetStoryContract;
@@ -20,10 +20,10 @@ import org.dromara.heron.video.evidence.trend.TrendContract;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import static org.dromara.heron.video.pipeline.DeliveryFiles.*;
-import static org.dromara.heron.video.pipeline.NewsAudioStage.round2;
-import static org.dromara.heron.video.pipeline.NewsAudioStage.size;
-import static org.dromara.heron.video.pipeline.NewsCompositionStage.rate;
-import static org.dromara.heron.video.pipeline.NewsCompositionStage.millis;
+import static org.dromara.heron.video.pipeline.VideoAudioStage.round2;
+import static org.dromara.heron.video.pipeline.VideoAudioStage.size;
+import static org.dromara.heron.video.pipeline.VideoCompositionStage.rate;
+import static org.dromara.heron.video.pipeline.VideoCompositionStage.millis;
 
 import java.nio.charset.StandardCharsets;
 import java.io.IOException;
@@ -278,7 +278,7 @@ public final class ProductionGates {
         measured.put("blankFrames", blank);
         measured.put("checkErrors", errors);
         measured.put("checkWarnings", warnings);
-        // inputLocator 与 reason 都禁含路径分隔符（NewsProductionDomain.validateChecks），只能用 # 定位。
+        // inputLocator 与 reason 都禁含路径分隔符（VideoProductionDomain.validateChecks），只能用 # 定位。
         return new ProductionGate("visual", "composition#index.html", "check 无 error 且联络表逐格非空白", measured);
     }
 
@@ -413,7 +413,7 @@ public final class ProductionGates {
         return new ProductionGate("audio", VOICE_FILE, "edge-tts 退出 0、实测时长为正且不低于 30 秒", measured);
     }
 
-    static ProductionGate subtitleGate(Path vtt, double audioSeconds, List<NewsNarrationTiming.Span> timeline) {
+    static ProductionGate subtitleGate(Path vtt, double audioSeconds, List<VideoNarrationTiming.Span> timeline) {
         String text = read(vtt);
         int cues = 0;
         long covered = 0;
@@ -426,7 +426,7 @@ public final class ProductionGates {
         return subtitleGate(cues, covered, audioSeconds, timeline);
     }
 
-    static ProductionGate subtitleGate(JsonNode subtitles, double audioSeconds, List<NewsNarrationTiming.Span> timeline) {
+    static ProductionGate subtitleGate(JsonNode subtitles, double audioSeconds, List<VideoNarrationTiming.Span> timeline) {
         int cues = subtitles.size();
         long covered = 0;
         for (JsonNode cue : subtitles) {
@@ -436,7 +436,7 @@ public final class ProductionGates {
     }
 
     static ProductionGate subtitleGate(int cues, long covered, double audioSeconds,
-                                     List<NewsNarrationTiming.Span> timeline) {
+                                     List<VideoNarrationTiming.Span> timeline) {
         long audioMs = Math.round(audioSeconds * 1000);
         // 末条 cue 早于音频收尾是 edge-tts 的常态（尾部静音），按覆盖比例判而不是卡绝对差。
         if (cues == 0 || covered * 10 < audioMs * 9) {
@@ -448,8 +448,8 @@ public final class ProductionGates {
         measured.put("coveredMs", covered);
         measured.put("cues", cues);
         measured.put("alignedScenes", timeline.size() - 1);
-        measured.put("interpolatedBoundaries", timeline.stream().filter(NewsNarrationTiming.Span::cueInterpolated).count());
-        for (NewsNarrationTiming.Span span : timeline) {
+        measured.put("interpolatedBoundaries", timeline.stream().filter(VideoNarrationTiming.Span::cueInterpolated).count());
+        for (VideoNarrationTiming.Span span : timeline) {
             String key = "closing-slot".equals(span.id()) ? "closing" : span.id().replace("-", "");
             measured.put(key + "StartMs", span.startMs());
             measured.put(key + "EndMs", span.endMs());

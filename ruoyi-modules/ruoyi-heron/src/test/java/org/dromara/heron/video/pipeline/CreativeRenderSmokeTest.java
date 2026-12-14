@@ -39,7 +39,7 @@ class CreativeRenderSmokeTest {
         var run = new ProductionRunVo(1, ProductionBizType.knowledge_explainer, 2, 3, 1, UUID.randomUUID().toString(), "{}");
         var artifacts = new ProductionArtifactService(properties, null);
         var process = new ProductionProcessService(properties, artifacts);
-        var renderer = new NewsRenderStage(process, properties, artifacts);
+        var renderer = new VideoRenderStage(process, properties, artifacts);
         var work = artifacts.prepareWorkDirectory(run);
         var profile = new ProfileRegistry(properties).load(run.bizType(), "knowledge", ProfileRegistry.voice("default"));
         var composition = DirectorPipeline.prepare(work, profile);
@@ -69,7 +69,7 @@ class CreativeRenderSmokeTest {
         renderer.render(run, work, false, "composition", "raw.mp4");
         var subtitles = SubtitleBurn.prepare(work, composition, CreativeTimeline.vtt(board));
         var track = new BgmCatalog.Track("test", "test.mp3", 1, java.util.Set.of(), java.util.Set.of(), java.util.Set.of());
-        var mixed = new NewsAudioStage(process, properties).mixAndTag(run, work, CreativeTimeline.spans(board).getLast(), null,
+        var mixed = new VideoAudioStage(process, properties).mixAndTag(run, work, CreativeTimeline.spans(board).getLast(), null,
             subtitles, new BgmCatalog.Pick(track, music, "test", Map.of()), true);
         assertFalse((Boolean) mixed.gate().measured().get("voiceEnabled"));
         assertFalse((Boolean) mixed.gate().measured().get("bgmDropped"));
@@ -77,7 +77,7 @@ class CreativeRenderSmokeTest {
         assertTrue(renderer.aigcMetadataGate(run, mixed.finalFile()).passed());
         assertTrue(SubtitleBurn.verify(process, run, work, "raw.mp4", "final.mp4", subtitles).passed());
         Files.copy(work.resolve("raw.mp4"), work.resolve("opening-raw.mp4"));
-        var opening = new NewsAudioStage(process, properties).mixOpening(run, work, 2000, music, null, subtitles);
+        var opening = new VideoAudioStage(process, properties).mixOpening(run, work, 2000, music, null, subtitles);
         assertEquals(2, renderer.probeDuration(run, opening), .05);
         assertTrue(SubtitleBurn.verify(process, run, work, "opening-raw.mp4", "opening.mp4", subtitles).passed());
         // 卡点闸：两个镜头在 1 秒处硬切，实测切换点应落回分镜起点。

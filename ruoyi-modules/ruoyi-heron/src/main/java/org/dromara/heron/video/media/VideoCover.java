@@ -4,7 +4,7 @@ import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.bo.ProductionProcessBo;
 import org.dromara.heron.domain.vo.ProductionProcessVo;
 import org.dromara.heron.domain.vo.ProductionRunVo;
-import org.dromara.heron.video.media.NewsNarrationTiming;
+import org.dromara.heron.video.media.VideoNarrationTiming;
 import org.dromara.heron.api.contract.ProductionGate;
 import org.dromara.heron.kernel.support.ProductionProcessService;
 import tools.jackson.databind.JsonNode;
@@ -32,17 +32,17 @@ import java.util.Map;
 import java.util.TreeMap;
 
 /** 从首屏运动代表帧生成三版钩子封面、原比例封面与平台方图。 */
-public final class NewsCover {
+public final class VideoCover {
     private static final Duration TIMEOUT = Duration.ofSeconds(120);
     private static final int THUMB_SIZE = 1080;
     private static final int CANDIDATES = 5;
     private static final JsonMapper JSON = JsonMapper.builder().build();
-    private static final System.Logger LOG = System.getLogger(NewsCover.class.getName());
+    private static final System.Logger LOG = System.getLogger(VideoCover.class.getName());
     /** 三版共用一套字体；17MB 的 Noto 每次重读会让封面阶段白等几秒。 */
     private static Font baseFont;
     private static Path cachedFontRoot;
 
-    private NewsCover() { }
+    private VideoCover() { }
 
     /**
      * @param variants 三版候选文件，顺序固定 v1–v3
@@ -61,7 +61,7 @@ public final class NewsCover {
 
     /** 在 work 目录内生成封面，等价于把输出目录设为 work。 */
     public static Result create(ProductionProcessService processes, ProductionRunVo run, Path work, Path finalFile,
-                         int width, int height, NewsNarrationTiming.Span first) {
+                         int width, int height, VideoNarrationTiming.Span first) {
         return create(processes, run, work, finalFile, width, height, first, work);
     }
 
@@ -73,7 +73,7 @@ public final class NewsCover {
      * @throws HeronBusinessException 409 首屏窗无效、封面为纯色或尺寸不符；503 抽帧/裁切失败
      */
     public static Result create(ProductionProcessService processes, ProductionRunVo run, Path work, Path finalFile,
-                         int width, int height, NewsNarrationTiming.Span first, Path outputDirectory) {
+                         int width, int height, VideoNarrationTiming.Span first, Path outputDirectory) {
         return create(processes, run, work, finalFile, width, height, first, outputDirectory, readBrief(work));
     }
 
@@ -81,7 +81,7 @@ public final class NewsCover {
      * 带文案卡的三版封面生成。{@code brief} 为 null 时退回抽帧底图，仍然输出三版供人工挑。
      */
     public static Result create(ProductionProcessService processes, ProductionRunVo run, Path work, Path finalFile,
-                         int width, int height, NewsNarrationTiming.Span first, Path outputDirectory, CoverBrief brief) {
+                         int width, int height, VideoNarrationTiming.Span first, Path outputDirectory, CoverBrief brief) {
         int[] size = sizeOf(width, height);
         Path fontRoot = dataRoot(work);
         List<Long> times = candidateTimes(first);
@@ -195,7 +195,7 @@ public final class NewsCover {
         }
     }
 
-    private static List<Long> candidateTimes(NewsNarrationTiming.Span first) {
+    private static List<Long> candidateTimes(VideoNarrationTiming.Span first) {
         if (first == null || first.endMs() <= first.startMs()) {
             throw new HeronBusinessException(409, "news_cover_invalid", "首屏没有可用于封面的实测时间窗");
         }

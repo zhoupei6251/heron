@@ -7,7 +7,7 @@ import org.dromara.heron.domain.enums.ProductionBizType;
 import org.dromara.heron.video.evidence.dataset.DatasetScriptAuthor;
 import org.dromara.heron.video.evidence.dataset.DatasetScriptContract;
 import org.dromara.heron.video.evidence.dataset.DatasetTitleAuthor;
-import org.dromara.heron.video.pipeline.NewsProductionPipeline;
+import org.dromara.heron.video.pipeline.VideoProductionPipeline;
 import org.dromara.heron.video.evidence.dataset.SinaFuturesDatasetAdapter;
 import org.dromara.heron.kernel.support.OpenAiModelClient;
 import org.junit.jupiter.api.DisplayName;
@@ -176,9 +176,9 @@ class DatasetScriptAuthorTest {
             assertEquals(String.format("scene_%03d", index + 1), script.path("scenes").get(index).path("scene_id").asString());
         }
         for (int index = 0; index < script.path("scenes").size(); index++) {
-            assertEquals(index, NewsProductionPipeline.sceneIndex(script, String.format("scene_%03d", index + 1)));
+            assertEquals(index, VideoProductionPipeline.sceneIndex(script, String.format("scene_%03d", index + 1)));
         }
-        assertTrue(NewsProductionPipeline.replaceSceneBySceneId("scene_002", script,
+        assertTrue(VideoProductionPipeline.replaceSceneBySceneId("scene_002", script,
             script.path("scenes").get(1)).path("scenes").get(1).path("scene_id").asString().equals("scene_002"));
         int planCall = model.prompts.indexOf(model.prompts.stream()
             .filter(item -> item.startsWith("dataset-story-plan\n")).findFirst().orElseThrow());
@@ -329,7 +329,7 @@ class DatasetScriptAuthorTest {
         String dataset = dataset();
         String script = author(new StubModel(reply("上涨 {{facts.change}} 美元。")))
             .author(null, dataset, false).script();
-        JsonNode vars = JSON.readTree(NewsProductionPipeline.dataTemplateVariables(JSON.readTree(script),
+        JsonNode vars = JSON.readTree(VideoProductionPipeline.dataTemplateVariables(JSON.readTree(script),
             JSON.readTree(dataset)));
         assertEquals("line", vars.path("chart").asString());
         assertEquals(JSON.readTree(dataset).path("data_sha256").asString(),

@@ -43,7 +43,7 @@ class CreativeDeliveryGateTest {
         var properties = new HeronProductionProperties();
         properties.setDataRoot(dataRoot);
         var service = new ProductionArtifactService(properties, null);
-        var domain = new NewsProductionDomain(null, null, null, null, null, null, null, service, properties, null);
+        var domain = new VideoProductionDomain(null, null, null, null, null, null, null, service, properties, null);
         var run = new ProductionRunVo(1, ProductionBizType.knowledge_explainer, 2, 3, 1, UUID.randomUUID().toString(), "{}");
         String videoSha = DigestUtil.sha256Hex("fixture video bytes");
         var video = new ProductionArtifactVo("clip", "mp4", "fixture", 19, videoSha, "video/mp4");

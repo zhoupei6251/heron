@@ -1,6 +1,6 @@
 package org.dromara.heron.video.pipeline;
 
-import org.dromara.heron.video.media.NewsNarrationTiming;
+import org.dromara.heron.video.media.VideoNarrationTiming;
 import org.dromara.heron.api.contract.ProductionGate;
 import org.dromara.heron.video.media.ImageChecks;
 import org.dromara.heron.kernel.support.ProductionProcessService;
@@ -45,7 +45,7 @@ import org.dromara.heron.video.evidence.trend.TrendContract;
 import org.dromara.heron.video.media.AudioLoudness;
 import org.dromara.heron.video.media.BgmCatalog;
 import org.dromara.heron.video.media.MediaAssetStorage;
-import org.dromara.heron.video.media.NewsCover;
+import org.dromara.heron.video.media.VideoCover;
 import org.dromara.heron.video.media.SoundCue;
 import org.dromara.heron.video.media.SoundCueMixer;
 import org.dromara.heron.video.media.SubtitleBurn;
@@ -60,18 +60,18 @@ import org.dromara.heron.kernel.support.ModelJson;
 import tools.jackson.databind.JsonNode;
 
 import static org.dromara.heron.video.pipeline.ProductionGates.*;
-import static org.dromara.heron.video.pipeline.NewsAudioStage.fmt;
-import static org.dromara.heron.video.pipeline.NewsAudioStage.round2;
-import static org.dromara.heron.video.pipeline.NewsAudioStage.size;
-import static org.dromara.heron.video.pipeline.NewsAudioStage.safeTail;
-import static org.dromara.heron.video.pipeline.NewsAudioStage.flat;
+import static org.dromara.heron.video.pipeline.VideoAudioStage.fmt;
+import static org.dromara.heron.video.pipeline.VideoAudioStage.round2;
+import static org.dromara.heron.video.pipeline.VideoAudioStage.size;
+import static org.dromara.heron.video.pipeline.VideoAudioStage.safeTail;
+import static org.dromara.heron.video.pipeline.VideoAudioStage.flat;
 import static org.dromara.heron.video.pipeline.DeliveryFiles.*;
-import static org.dromara.heron.video.pipeline.NewsDirectorStage.*;
-import static org.dromara.heron.video.pipeline.NewsCompositionStage.*;
-import static org.dromara.heron.video.pipeline.NewsCompositionStage.sceneText;
-import static org.dromara.heron.video.pipeline.NewsCompositionStage.applyTimeline;
-import static org.dromara.heron.video.pipeline.NewsRenderStage.relative;
-import static org.dromara.heron.video.pipeline.NewsRenderStage.copyDirectory;
+import static org.dromara.heron.video.pipeline.VideoDirectorStage.*;
+import static org.dromara.heron.video.pipeline.VideoCompositionStage.*;
+import static org.dromara.heron.video.pipeline.VideoCompositionStage.sceneText;
+import static org.dromara.heron.video.pipeline.VideoCompositionStage.applyTimeline;
+import static org.dromara.heron.video.pipeline.VideoRenderStage.relative;
+import static org.dromara.heron.video.pipeline.VideoRenderStage.copyDirectory;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.JsonNodeFactory;
@@ -112,7 +112,7 @@ import java.util.stream.Stream;
  * 任何一步失败即抛出，不给半份结果入库的路径；字幕只到 cue 级，因为 edge-tts 的 CLI 给不出词级。
  */
 @lombok.extern.slf4j.Slf4j
-public class NewsProductionPipeline {
+public class VideoProductionPipeline {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final Duration CHECK_TIMEOUT = Duration.ofSeconds(240);
@@ -146,7 +146,7 @@ public class NewsProductionPipeline {
     /** 阶段执行时读取 Run 绑定资产；测试或未接 Spring 时为空，等价于没有绑定。 */
     private RunAssetResolver runAssets;
 
-    public NewsProductionPipeline(NewsScriptAuthor author, KnowledgeScriptAuthor knowledgeAuthor,
+    public VideoProductionPipeline(NewsScriptAuthor author, KnowledgeScriptAuthor knowledgeAuthor,
                                   ProductionProcessService processes,
                                   ProductionArtifactService artifacts, HeronProductionProperties properties,
                                   ProductionStageReporter stages, DatasetRouter router,
@@ -157,7 +157,7 @@ public class NewsProductionPipeline {
             reviewer, qualityReviewer, fetcher, contexts, null);
     }
 
-    public NewsProductionPipeline(NewsScriptAuthor author, KnowledgeScriptAuthor knowledgeAuthor,
+    public VideoProductionPipeline(NewsScriptAuthor author, KnowledgeScriptAuthor knowledgeAuthor,
                                   ProductionProcessService processes,
                                   ProductionArtifactService artifacts, HeronProductionProperties properties,
                                   ProductionStageReporter stages, DatasetRouter router,
@@ -169,7 +169,7 @@ public class NewsProductionPipeline {
             reviewer, qualityReviewer, fetcher, contexts, mediaAssets, new HeronNewsProperties());
     }
 
-    public NewsProductionPipeline(NewsScriptAuthor author, KnowledgeScriptAuthor knowledgeAuthor,
+    public VideoProductionPipeline(NewsScriptAuthor author, KnowledgeScriptAuthor knowledgeAuthor,
                                   ProductionProcessService processes,
                                   ProductionArtifactService artifacts, HeronProductionProperties properties,
                                   ProductionStageReporter stages, DatasetRouter router,
@@ -181,7 +181,7 @@ public class NewsProductionPipeline {
             reviewer, qualityReviewer, fetcher, contexts, mediaAssets, newsProperties, null, null, null, null, null);
     }
 
-    public NewsProductionPipeline(NewsScriptAuthor author, KnowledgeScriptAuthor knowledgeAuthor,
+    public VideoProductionPipeline(NewsScriptAuthor author, KnowledgeScriptAuthor knowledgeAuthor,
                                   ProductionProcessService processes,
                                   ProductionArtifactService artifacts, HeronProductionProperties properties,
                                   ProductionStageReporter stages, DatasetRouter router,
@@ -219,8 +219,8 @@ public class NewsProductionPipeline {
      * 冻结输入的读取口径：有上下文行的任务必须与冻结 hash 吻合，没有的是迁移前的老任务。
      * 校验失败在这里就抛，不会走到任何取数/写稿步骤。
      */
-    NewsRenderStage renderStage() {
-        return new NewsRenderStage(processes, properties, artifacts);
+    VideoRenderStage renderStage() {
+        return new VideoRenderStage(processes, properties, artifacts);
     }
 
     /** 分阶段执行复用的共享入口。 */
@@ -228,8 +228,8 @@ public class NewsProductionPipeline {
         return lanes;
     }
 
-    NewsAudioStage audioStage() {
-        return new NewsAudioStage(processes, properties);
+    VideoAudioStage audioStage() {
+        return new VideoAudioStage(processes, properties);
     }
 
     TreatmentDirector treatmentDirector() {
@@ -256,21 +256,21 @@ public class NewsProductionPipeline {
         return newsProperties;
     }
 
-    private NewsRepairStage repairStage() {
-        return new NewsRepairStage(processes, newsProperties, renderStage(), qualityStage());
+    private VideoRepairStage repairStage() {
+        return new VideoRepairStage(processes, newsProperties, renderStage(), qualityStage());
     }
 
-    NewsDirectorExecutionStage directorExecutionStage() {
-        return new NewsDirectorExecutionStage(shotDirector, qualityReviewer, processes, artifacts,
+    VideoDirectorExecutionStage directorExecutionStage() {
+        return new VideoDirectorExecutionStage(shotDirector, qualityReviewer, processes, artifacts,
             properties, renderStage(), referenceCards);
     }
 
-    NewsQualityStage qualityStage() {
-        return new NewsQualityStage(qualityReviewer);
+    VideoQualityStage qualityStage() {
+        return new VideoQualityStage(qualityReviewer);
     }
 
-    private NewsAssetStage assetStage() {
-        return new NewsAssetStage(mediaAssets, assetHttp, fetcher);
+    private VideoAssetStage assetStage() {
+        return new VideoAssetStage(mediaAssets, assetHttp, fetcher);
     }
 
     private JsonNode frozenInput(ProductionRunVo run) {
@@ -305,7 +305,7 @@ public class NewsProductionPipeline {
             var source = ProductionBizType.fromKind(snapshot.path("kind").asString(""));
             if (run.bizType() != ProductionBizType.vibe_video
                 || !source.kind().equals(snapshot.path("kind").asString(""))
-                || !NewsProductionDomain.sourceTypeOf(source, snapshot.path("evidence")).equals(snapshot.path("sourceType").asString(""))
+                || !VideoProductionDomain.sourceTypeOf(source, snapshot.path("evidence")).equals(snapshot.path("sourceType").asString(""))
                 || !CreativeDirector.MODE.equals(snapshot.path("creativeMode").asString(""))) {
                 throw new HeronBusinessException(409, "news_line_conflict", "统一产线缺少相符的冻结来源或创作协议");
             }
@@ -888,7 +888,7 @@ public class NewsProductionPipeline {
 
     /** 弹药库根目录：镜头配方/风格配方/官方组件的参照资产，与 Profile 根平级（data/creative-knowledge）。目录缺失时返回 null，镜头 Agent 照常创作。 */
 
-    /** 冻结快照 kind → 编辑线（BgmCatalog 按线过滤用），与 NewsProductionDomain.kindOfLine 同一口径。 */
+    /** 冻结快照 kind → 编辑线（BgmCatalog 按线过滤用），与 VideoProductionDomain.kindOfLine 同一口径。 */
 
 
 
@@ -950,79 +950,79 @@ public class NewsProductionPipeline {
     }
     /** 音频渲染委托；保留原入口给流水线和测试。 */
     public SoundCueMixer.Result renderSoundCues(ProductionRunVo run, Path work,
-                                                   List<NewsNarrationTiming.Span> timeline,
+                                                   List<VideoNarrationTiming.Span> timeline,
                                                    JsonNode subtitles, JsonNode script) {
-        return new NewsAudioStage(processes, properties).renderSoundCues(run, work, timeline, subtitles, script);
+        return new VideoAudioStage(processes, properties).renderSoundCues(run, work, timeline, subtitles, script);
     }
 
     /** 混音滤镜委托。 */
     public static String mixFilter(String envelope, double voiceGain, double bgmGain, boolean withBgm) {
-        return NewsAudioStage.mixFilter(envelope, voiceGain, bgmGain, withBgm);
+        return VideoAudioStage.mixFilter(envelope, voiceGain, bgmGain, withBgm);
     }
 
     /** 配乐包络委托。 */
-    public static String bgmEnvelope(NewsNarrationTiming.Span closing) {
-        return NewsAudioStage.bgmEnvelope(closing);
+    public static String bgmEnvelope(VideoNarrationTiming.Span closing) {
+        return VideoAudioStage.bgmEnvelope(closing);
     }
 
     /** 混音委托；保留原入口给流水线和测试。 */
     public void mixTo(ProductionRunVo run, Path work, Path bgm, String envelope,
                       double voiceGain, double bgmGain, Path sfxBed) {
-        new NewsAudioStage(processes, properties).mixTo(run, work, bgm, envelope, voiceGain, bgmGain, sfxBed);
+        new VideoAudioStage(processes, properties).mixTo(run, work, bgm, envelope, voiceGain, bgmGain, sfxBed);
     }
 
     /** 混音委托（带字幕烧录）。 */
     public void mixTo(ProductionRunVo run, Path work, Path bgm, String envelope,
                       double voiceGain, double bgmGain, Path sfxBed, SubtitleBurn.Prepared subtitles) {
-        new NewsAudioStage(processes, properties).mixTo(run, work, bgm, envelope, voiceGain, bgmGain, sfxBed, subtitles);
+        new VideoAudioStage(processes, properties).mixTo(run, work, bgm, envelope, voiceGain, bgmGain, sfxBed, subtitles);
     }
 
     public static String templateVariables(JsonNode script) {
-        return NewsCompositionStage.templateVariables(script);
+        return VideoCompositionStage.templateVariables(script);
     }
 
     public static String templateVariables(JsonNode script, Map<String, String> images) {
-        return NewsCompositionStage.templateVariables(script, images);
+        return VideoCompositionStage.templateVariables(script, images);
     }
 
     public static String templateVariables(JsonNode script, Map<String, String> images, Set<String> declared) {
-        return NewsCompositionStage.templateVariables(script, images, declared);
+        return VideoCompositionStage.templateVariables(script, images, declared);
     }
 
     public static String dataTemplateVariables(JsonNode script, JsonNode dataset) {
-        return NewsCompositionStage.dataTemplateVariables(script, dataset);
+        return VideoCompositionStage.dataTemplateVariables(script, dataset);
     }
 
     public static String dataTemplateVariables(JsonNode script, JsonNode dataset, Set<String> declared) {
-        return NewsCompositionStage.dataTemplateVariables(script, dataset, declared);
+        return VideoCompositionStage.dataTemplateVariables(script, dataset, declared);
     }
 
     public static String dataTemplateVariables(JsonNode script, JsonNode dataset, JsonNode trend, Set<String> declared) {
-        return NewsCompositionStage.dataTemplateVariables(script, dataset, trend, declared);
+        return VideoCompositionStage.dataTemplateVariables(script, dataset, trend, declared);
     }
 
     public static String bindVariablesString(String html, String variablesJson) {
-        return NewsCompositionStage.bindVariablesString(html, variablesJson);
+        return VideoCompositionStage.bindVariablesString(html, variablesJson);
     }
 
     public static String timeCompositionString(String html, JsonNode script, double totalSeconds, String vtt) {
-        return NewsCompositionStage.timeCompositionString(html, script, totalSeconds, vtt);
+        return VideoCompositionStage.timeCompositionString(html, script, totalSeconds, vtt);
     }
 
     public static String subtitleJson(String vtt) {
-        return NewsCompositionStage.subtitleJson(vtt);
+        return VideoCompositionStage.subtitleJson(vtt);
     }
 
     static String scriptToVtt(JsonNode script, double totalSeconds) {
-        return NewsCompositionStage.scriptToVtt(script, totalSeconds);
+        return VideoCompositionStage.scriptToVtt(script, totalSeconds);
     }
 
     static double estimateScriptSeconds(JsonNode script) {
-        return NewsCompositionStage.estimateScriptSeconds(script);
+        return VideoCompositionStage.estimateScriptSeconds(script);
     }
 
     static Set<String> declaredVariables(Path templateDir) {
-        return NewsCompositionStage.declaredVariables(templateDir);
+        return VideoCompositionStage.declaredVariables(templateDir);
     }
 
 
@@ -1054,14 +1054,14 @@ public class NewsProductionPipeline {
         return new VibeStageOrchestrator(this, runAssets).execute(run, nodeKey, priorStateJson);
     }
 
-    NewsDeliveryOrchestrator orchestrator() {
-        return new NewsDeliveryOrchestrator(artifacts, processes, properties, newsProperties, stages, shotDirector,
-            repairAgent, treatmentDirector, beatAnalysis, renderStage(), new NewsAudioStage(processes, properties),
+    VideoDeliveryOrchestrator orchestrator() {
+        return new VideoDeliveryOrchestrator(artifacts, processes, properties, newsProperties, stages, shotDirector,
+            repairAgent, treatmentDirector, beatAnalysis, renderStage(), new VideoAudioStage(processes, properties),
             assetStage(), directorExecutionStage(), qualityStage(), repairStage());
     }
 
     public static String coverUrl(long workId, long versionId, String artifactId) {
-        return NewsDeliveryOrchestrator.coverUrl(workId, versionId, artifactId);
+        return VideoDeliveryOrchestrator.coverUrl(workId, versionId, artifactId);
     }
 
 }

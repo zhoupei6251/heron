@@ -15,10 +15,10 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Vibe 统一队列下的<strong>证据来源适配器</strong>：按冻结快照中的证据类型跑取证、写稿评审与附加闸，
- * 再进入同一 {@link NewsProductionPipeline} 创意交付。
+ * 再进入同一 {@link VideoProductionPipeline} 创意交付。
  *
  * <p>创意引擎开启后新任务只入 {@link ProductionBizType#vibe_video} 队列；本类由
- * {@link NewsProductionPipeline#vibeVideo()} 调用，不是四条并列产品线。
+ * {@link VideoProductionPipeline#vibeVideo()} 调用，不是四条并列产品线。
  *
  * @param video           共享视频生产管线
  * @param articleAuthor   新闻文稿证据写稿
@@ -27,14 +27,14 @@ import tools.jackson.databind.json.JsonMapper;
  * @param properties      生产配置
  */
 @Slf4j
-public record VideoLanePipelines(NewsProductionPipeline video, NewsScriptAuthor articleAuthor,
+public record VideoLanePipelines(VideoProductionPipeline video, NewsScriptAuthor articleAuthor,
                           KnowledgeScriptAuthor knowledgeAuthor, DatasetScriptAuthor datasetAuthor,
                           HeronProductionProperties properties) {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     /** 同一内容处理供统一队列及排空期间的旧执行器复用。 */
-    ProductionResultVo execute(ProductionRunVo run, ProductionBizType source, NewsProductionPipeline.LaneInput input) {
+    ProductionResultVo execute(ProductionRunVo run, ProductionBizType source, VideoProductionPipeline.LaneInput input) {
         log.info("视频执行开始 taskId={} source={} attempt={}", run.taskId(), source, run.attemptNo());
         long began = System.nanoTime();
         Prepared prepared = prepare(run, source, input);
@@ -57,7 +57,7 @@ public record VideoLanePipelines(NewsProductionPipeline video, NewsScriptAuthor 
         return prepare(run, source, video.beginStage(run, source));
     }
 
-    private Prepared prepare(ProductionRunVo run, ProductionBizType source, NewsProductionPipeline.LaneInput input) {
+    private Prepared prepare(ProductionRunVo run, ProductionBizType source, VideoProductionPipeline.LaneInput input) {
         return switch (source) {
             case news_explainer -> newsExplainer(run, input);
             case data_board -> dataBoard(run, input);
@@ -77,30 +77,30 @@ public record VideoLanePipelines(NewsProductionPipeline video, NewsScriptAuthor 
     Validated validate(ProductionRunVo run, Prepared prepared) {
         var lane = prepared.lane();
         var data = prepared.data();
-        var script = NewsProductionPipeline.validateDraft(lane, prepared.review(), data);
+        var script = VideoProductionPipeline.validateDraft(lane, prepared.review(), data);
         String citations = null;
         if (prepared.source() == ProductionBizType.trend_insight) {
             lane.gates().add(ProductionGates.trendGate(prepared.trend(), script, data.dataset()));
         }
         if (prepared.source() == ProductionBizType.knowledge_explainer) {
             var pack = video.knowledgePack(lane.snapshot());
-            citations = pack.citationsJson(NewsProductionPipeline.sceneRefs(script));
-            lane.gates().add(NewsProductionPipeline.citationGate(script, citations, pack,
+            citations = pack.citationsJson(VideoProductionPipeline.sceneRefs(script));
+            lane.gates().add(VideoProductionPipeline.citationGate(script, citations, pack,
                 properties.getKnowledgeVerbatimMaxChars()));
         }
         return new Validated(script, citations);
     }
 
-    private Prepared newsExplainer(ProductionRunVo run, NewsProductionPipeline.LaneInput input) {
+    private Prepared newsExplainer(ProductionRunVo run, VideoProductionPipeline.LaneInput input) {
         if (!properties.isArticleEnabled()) {
             throw new HeronBusinessException(409, "article_disabled", "文稿解说线未启用");
         }
-        var review = video.reviewScript(run, articleAuthor.author(run), NewsProductionPipeline.evidenceQuotes(input.snapshot()),
+        var review = video.reviewScript(run, articleAuthor.author(run), VideoProductionPipeline.evidenceQuotes(input.snapshot()),
             null, null, null, null, articleAuthor, "evidence-review");
         return new Prepared(ProductionBizType.news_explainer, input, review, null, null);
     }
 
-    private Prepared dataBoard(ProductionRunVo run, NewsProductionPipeline.LaneInput input) {
+    private Prepared dataBoard(ProductionRunVo run, VideoProductionPipeline.LaneInput input) {
         var data = video.fetchData(run, input);
         var draft = datasetAuthor.author(run, data.fetched().json(), data.digest(), data.story());
         var review = video.reviewScript(run, draft.script(), data.dataset().path("facts").toString(), data.fetched(),
@@ -108,7 +108,7 @@ public record VideoLanePipelines(NewsProductionPipeline video, NewsScriptAuthor 
         return new Prepared(ProductionBizType.data_board, input, review, data, null);
     }
 
-    private Prepared trendInsight(ProductionRunVo run, NewsProductionPipeline.LaneInput input) {
+    private Prepared trendInsight(ProductionRunVo run, VideoProductionPipeline.LaneInput input) {
         var data = video.fetchData(run, input);
         var trend = TrendAnalysis.analyze(data.dataset());
         var draft = datasetAuthor.authorTrend(run, data.fetched().json(), JSON.writeValueAsString(trend), data.digest());
@@ -117,17 +117,17 @@ public record VideoLanePipelines(NewsProductionPipeline video, NewsScriptAuthor 
         return new Prepared(ProductionBizType.trend_insight, input, review, data, trend);
     }
 
-    private Prepared knowledgeExplainer(ProductionRunVo run, NewsProductionPipeline.LaneInput input) {
+    private Prepared knowledgeExplainer(ProductionRunVo run, VideoProductionPipeline.LaneInput input) {
         var pack = video.knowledgePack(input.snapshot());
-        var entries = pack.require(NewsProductionPipeline.selecteds(input.snapshot()));
+        var entries = pack.require(VideoProductionPipeline.selecteds(input.snapshot()));
         var review = video.reviewScript(run, knowledgeAuthor.author(run), pack.evidenceJson(entries),
             null, null, null, null, knowledgeAuthor, "knowledge-review");
         return new Prepared(ProductionBizType.knowledge_explainer, input, review, null, null);
     }
 
     /** 写稿阶段结果：稿件在 {@code review.script} 里，大文件仍由后续阶段落盘。 */
-    record Prepared(ProductionBizType source, NewsProductionPipeline.LaneInput lane,
-                    NewsProductionPipeline.ReviewOutcome review, NewsProductionPipeline.DataInput data, JsonNode trend) { }
+    record Prepared(ProductionBizType source, VideoProductionPipeline.LaneInput lane,
+                    VideoProductionPipeline.ReviewOutcome review, VideoProductionPipeline.DataInput data, JsonNode trend) { }
 
     /** 证据闸结果：校验后的稿件与引用清单。 */
     record Validated(JsonNode script, String citations) { }

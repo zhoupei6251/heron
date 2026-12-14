@@ -7,7 +7,7 @@ import org.dromara.heron.domain.enums.ProductionBizType;
 import org.dromara.heron.domain.bo.*;
 import org.dromara.heron.domain.vo.*;
 import org.dromara.heron.api.*;
-import org.dromara.heron.video.pipeline.NewsWorkServiceImpl;
+import org.dromara.heron.video.pipeline.VideoWorkServiceImpl;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;
@@ -35,7 +35,7 @@ public abstract class NewsMysqlTestSupport extends HeronMysqlTestSupport {
     protected static final long OWNER = 101L;
     protected static final long OTHER = 102L;
     @Autowired protected INewsWorkService news;
-    @Autowired protected NewsWorkServiceImpl maintenance;
+    @Autowired protected VideoWorkServiceImpl maintenance;
     @Autowired protected IProductionExecutionService execution;
     @Autowired protected HeronProductionProperties properties;
     @Autowired protected MutableClock clock;

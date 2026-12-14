@@ -19,7 +19,7 @@ import java.util.TreeMap;
  * <p>只纳入两阶段实际会读的字段，审计字段（create/update/claimed/published）一律不进来——
  * 否则一次无关的认领写库就会让同一份逻辑候选算出不同 hash，校验立刻变成噪音。
  *
- * <p>唯一实现放在这里：{@code NewsProductionDomain.canonical()} 是快照专用的，不要合并。
+ * <p>唯一实现放在这里：{@code VideoProductionDomain.canonical()} 是快照专用的，不要合并。
  */
 public final class PoolDigest {
 

@@ -9,17 +9,17 @@ import tools.jackson.databind.json.JsonMapper;
 
 import java.nio.file.Path;
 import static org.dromara.heron.video.pipeline.DeliveryFiles.SHEET_TILES;
-import static org.dromara.heron.video.pipeline.NewsDirectorStage.focusMap;
+import static org.dromara.heron.video.pipeline.VideoDirectorStage.focusMap;
 
 /** 成片质量审稿：把冻结输入与成片证据交给质检，审稿失败不阻断草稿交付。 */
 @Slf4j
-public final class NewsQualityStage {
+public final class VideoQualityStage {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     private final QualityReviewer qualityReviewer;
 
-    public NewsQualityStage(QualityReviewer qualityReviewer) {
+    public VideoQualityStage(QualityReviewer qualityReviewer) {
         this.qualityReviewer = qualityReviewer;
     }
 

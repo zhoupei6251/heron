@@ -49,7 +49,7 @@ class ProductionTransactionTest extends HeronMysqlTestSupport {
     private IProductionExecutionService executionService;
 
     @Autowired
-    @Qualifier("newsProductionDomain")
+    @Qualifier("videoProductionDomain")
     private TestProductionDomain newsDomain;
 
     @BeforeEach

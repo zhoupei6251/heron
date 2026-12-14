@@ -102,8 +102,8 @@ class CreativeFourGenresRealTest {
         properties.setNode(System.getenv().getOrDefault("HERON_TEST_NODE", "node"));
         var artifacts = new ProductionArtifactService(properties, null);
         var processes = new ProductionProcessService(properties, artifacts);
-        var render = new NewsRenderStage(processes, properties, artifacts);
-        var audio = new NewsAudioStage(processes, properties);
+        var render = new VideoRenderStage(processes, properties, artifacts);
+        var audio = new VideoAudioStage(processes, properties);
         var agent = new ShotDirectorAgent(modelProvider(base, model, key), usage);
         org.dromara.heron.video.quality.QualityReviewer reviewer;
         // jev 仲裁：HERON_REAL_JEV=1 时给真审片接上 typesafe/jev 独立裁决（未设则旁路）。
@@ -256,7 +256,7 @@ class CreativeFourGenresRealTest {
             Files.copy(original.resolve(file), composition.resolve(file));
         }
         for (String dir : List.of("fonts", "vendor", "shots")) {
-            NewsRenderStage.copyDirectory(original.resolve(dir), composition.resolve(dir));
+            VideoRenderStage.copyDirectory(original.resolve(dir), composition.resolve(dir));
         }
         var previewShots = plan.storyboard().body().shots().stream().filter(s -> s.startMs() < OPENING_MS).toList();
         var manifests = new java.util.ArrayList<Artifact<SceneManifest>>();

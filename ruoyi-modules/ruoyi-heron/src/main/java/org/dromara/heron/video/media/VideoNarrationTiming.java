@@ -10,11 +10,11 @@ import java.util.List;
 import java.util.regex.Pattern;
 
 /** 以实际字幕文字和句界定位分镜，不以模型声明时长推算配音。 */
-public final class NewsNarrationTiming {
+public final class VideoNarrationTiming {
     private static final long MAX_INTERPOLATION_MS = 1000;
     private static final Pattern SENTENCE_END = Pattern.compile("[。！？.!?][”’\"']?$");
 
-    private NewsNarrationTiming() { }
+    private VideoNarrationTiming() { }
 
     /** 一个画面窗口；cueInterpolated 表示起点只在短字幕内部插值，不能冒称词级精度。 */
     public record Span(String id, long startMs, long endMs, boolean cueInterpolated) { }
@@ -56,7 +56,7 @@ public final class NewsNarrationTiming {
             previousStart = start;
             previousEnd = end;
         }
-        List<String> normalizedSegments = segments.stream().map(NewsNarrationTiming::normalized).toList();
+        List<String> normalizedSegments = segments.stream().map(VideoNarrationTiming::normalized).toList();
         if (normalizedSegments.stream().anyMatch(String::isEmpty)
             || !String.join("", normalizedSegments).contentEquals(actual)) {
             throw invalid("字幕文字与口播稿不一致，不能确定分镜句界");

@@ -1,7 +1,7 @@
 package org.dromara.heron.video.pipeline;
 
 import org.dromara.heron.domain.HeronBusinessException;
-import org.dromara.heron.video.pipeline.NewsWorkServiceImpl;
+import org.dromara.heron.video.pipeline.VideoWorkServiceImpl;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -15,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class EditorialPublishGateTest {
 
     private static String errorCode(String raw) {
-        return assertThrows(HeronBusinessException.class, () -> NewsWorkServiceImpl.checkEditorialPass(raw)).getCode();
+        return assertThrows(HeronBusinessException.class, () -> VideoWorkServiceImpl.checkEditorialPass(raw)).getCode();
     }
 
     @Test
@@ -92,7 +92,7 @@ class EditorialPublishGateTest {
     @Test
     @DisplayName("干净的 PASS 才能放行")
     void cleanPassIsAllowed() {
-        assertDoesNotThrow(() -> NewsWorkServiceImpl.checkEditorialPass("""
+        assertDoesNotThrow(() -> VideoWorkServiceImpl.checkEditorialPass("""
             {"schemaVersion":"1.0","result":"PASS","issues":[],"repairAttempts":0}
             """));
     }
@@ -100,7 +100,7 @@ class EditorialPublishGateTest {
     @Test
     @DisplayName("PASS 只带 MINOR 也放行（当前契约记录）")
     void passWithOnlyMinorIsAllowed() {
-        assertDoesNotThrow(() -> NewsWorkServiceImpl.checkEditorialPass("""
+        assertDoesNotThrow(() -> VideoWorkServiceImpl.checkEditorialPass("""
             {"schemaVersion":"1.0","result":"PASS","issues":[
               {"severity":"MINOR","segmentId":"closing","description":"结尾略拖","suggestion":"压短"}
             ],"repairAttempts":1}
@@ -168,7 +168,7 @@ class EditorialPublishGateTest {
     @Test
     @DisplayName("解说线记录确认核心断言有据：放行")
     void evidenceReviewWithSupportedCoreFactsPasses() {
-        assertDoesNotThrow(() -> NewsWorkServiceImpl.checkEditorialPass("""
+        assertDoesNotThrow(() -> VideoWorkServiceImpl.checkEditorialPass("""
             {"schemaVersion":"1.0","result":"PASS","promptVersion":"evidence-review",
              "coreFacts":"supported","issues":[],"repairAttempts":0}
             """));
@@ -178,7 +178,7 @@ class EditorialPublishGateTest {
     @Test
     @DisplayName("数据看板线记录不要求 coreFacts")
     void editorialReviewDoesNotRequireCoreFacts() {
-        assertDoesNotThrow(() -> NewsWorkServiceImpl.checkEditorialPass("""
+        assertDoesNotThrow(() -> VideoWorkServiceImpl.checkEditorialPass("""
             {"schemaVersion":"1.0","result":"PASS","promptVersion":"editorial-review",
              "issues":[],"repairAttempts":0}
             """));

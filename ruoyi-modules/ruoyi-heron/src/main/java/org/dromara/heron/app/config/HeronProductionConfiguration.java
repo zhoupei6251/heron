@@ -20,7 +20,7 @@ import org.dromara.heron.kernel.support.ModelPriceConfig;
 import org.dromara.heron.intake.source.NewsSourceFetcher;
 import org.dromara.heron.intake.research.EditorialReviewer;
 import org.dromara.heron.video.pipeline.FrozenContextService;
-import org.dromara.heron.video.pipeline.NewsProductionPipeline;
+import org.dromara.heron.video.pipeline.VideoProductionPipeline;
 import org.dromara.heron.kernel.artifact.ProductionArtifactCleanupRunner;
 import org.dromara.heron.kernel.artifact.ProductionArtifactService;
 import org.dromara.heron.kernel.support.ProductionProcessService;
@@ -79,7 +79,7 @@ public class HeronProductionConfiguration {
 
     @Bean
     @ConditionalOnProperty(prefix = "heron.vibe", name = "pipeline-enabled", havingValue = "true")
-    public NewsProductionPipeline videoDelivery(@Qualifier("newsModelScriptAuthor") NewsScriptAuthor author,
+    public VideoProductionPipeline videoDelivery(@Qualifier("videoScriptModelAuthor") NewsScriptAuthor author,
                                                          KnowledgeScriptAuthor knowledgeAuthor,
                                                          ProductionProcessService processes,
                                                          ProductionArtifactService artifacts,
@@ -100,7 +100,7 @@ public class HeronProductionConfiguration {
                                                          org.dromara.heron.video.pipeline.BeatAnalysis beatAnalysis,
                                                          ReferenceCardService referenceCards,
                                                          org.dromara.heron.kernel.artifact.RunAssetResolver runAssetResolver) {
-        NewsProductionPipeline pipeline = new NewsProductionPipeline(author, knowledgeAuthor, processes, artifacts,
+        VideoProductionPipeline pipeline = new VideoProductionPipeline(author, knowledgeAuthor, processes, artifacts,
             properties, execution::beginStage, datasetRouter, datasetFetch, datasetAuthor, reviewer, qualityReviewer,
             newsSourceFetcher, frozenContexts, mediaAssets, newsProperties, repairAgent, shotDirector, treatmentDirector,
             beatAnalysis, referenceCards);
@@ -111,31 +111,31 @@ public class HeronProductionConfiguration {
     /** 证据来源适配入口；新任务在创意引擎下走 {@link org.dromara.heron.domain.enums.ProductionBizType#vibe_video}，本 Bean 供历史队列排空。 */
     @Bean
     @ConditionalOnProperty(prefix = "heron.vibe", name = "pipeline-enabled", havingValue = "true")
-    public IProductionPipeline newsExplainerPipeline(NewsProductionPipeline delivery) {
+    public IProductionPipeline newsExplainerPipeline(VideoProductionPipeline delivery) {
         return delivery.newsExplainer();
     }
 
     @Bean
     @ConditionalOnProperty(prefix = "heron.vibe", name = "pipeline-enabled", havingValue = "true")
-    public IProductionPipeline dataBoardPipeline(NewsProductionPipeline delivery) {
+    public IProductionPipeline dataBoardPipeline(VideoProductionPipeline delivery) {
         return delivery.dataBoard();
     }
 
     @Bean
     @ConditionalOnProperty(prefix = "heron.vibe", name = "pipeline-enabled", havingValue = "true")
-    public IProductionPipeline trendInsightPipeline(NewsProductionPipeline delivery) {
+    public IProductionPipeline trendInsightPipeline(VideoProductionPipeline delivery) {
         return delivery.trendInsight();
     }
 
     @Bean
     @ConditionalOnProperty(prefix = "heron.vibe", name = "pipeline-enabled", havingValue = "true")
-    public IProductionPipeline knowledgeExplainerPipeline(NewsProductionPipeline delivery) {
+    public IProductionPipeline knowledgeExplainerPipeline(VideoProductionPipeline delivery) {
         return delivery.knowledgeExplainer();
     }
 
     @Bean
     @ConditionalOnProperty(prefix = "heron.vibe", name = "pipeline-enabled", havingValue = "true")
-    public IProductionPipeline vibeVideoPipeline(NewsProductionPipeline delivery) {
+    public IProductionPipeline vibeVideoPipeline(VideoProductionPipeline delivery) {
         return delivery.vibeVideo();
     }
 

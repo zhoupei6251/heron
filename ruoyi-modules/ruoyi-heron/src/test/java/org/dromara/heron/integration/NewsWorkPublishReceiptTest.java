@@ -31,8 +31,8 @@ import org.dromara.heron.persistence.mapper.HeronProductionLaneMapper;
 import org.dromara.heron.persistence.mapper.HeronProductionTaskMapper;
 import org.dromara.heron.persistence.mapper.HeronVideoVersionMapper;
 import org.dromara.heron.api.IPublishAdapter;
-import org.dromara.heron.video.pipeline.NewsProductionDomain;
-import org.dromara.heron.video.pipeline.NewsWorkServiceImpl;
+import org.dromara.heron.video.pipeline.VideoProductionDomain;
+import org.dromara.heron.video.pipeline.VideoWorkServiceImpl;
 import org.dromara.heron.kernel.artifact.ProductionArtifactService;
 import org.dromara.heron.distribution.publish.NewsPublishAttempts;
 import org.dromara.heron.distribution.publish.YouTubePublishAdapter;
@@ -247,7 +247,7 @@ class NewsWorkPublishReceiptTest {
         final HeronVideoVersion version = new HeronVideoVersion();
         final HeronNewsCandidate candidate = new HeronNewsCandidate();
         final AtomicReference<HeronNewsPublishAttempt> storedAttempt = new AtomicReference<>();
-        final NewsWorkServiceImpl service;
+        final VideoWorkServiceImpl service;
         final ProductionArtifactService artifacts;
 
         Fixture(Outlet outlet) {
@@ -290,7 +290,7 @@ class NewsWorkPublishReceiptTest {
             var lanes = mock(HeronProductionLaneMapper.class);
             var tasks = mock(HeronProductionTaskMapper.class);
             var access = mock(HeronAccessService.class);
-            var domain = mock(NewsProductionDomain.class);
+            var domain = mock(VideoProductionDomain.class);
             artifacts = mock(ProductionArtifactService.class);
             var clocks = new StaticListableBeanFactory(Map.of("clock",
                 Clock.fixed(Instant.parse("2026-11-24T10:30:15.123456789Z"), ZoneOffset.UTC)))
@@ -336,7 +336,7 @@ class NewsWorkPublishReceiptTest {
                     attempt.setUpdatedAt(call.getArgument(5));
                     return 1;
                 });
-            service = new NewsWorkServiceImpl(candidates, works, versions, lanes, tasks, access, null, domain,
+            service = new VideoWorkServiceImpl(candidates, works, versions, lanes, tasks, access, null, domain,
                 null, artifacts, null, clocks, adapter, new HeronNewsProperties(), new HeronPublishProperties(),
                 new NewsPublishAttempts(attemptMapper), null, null);
         }

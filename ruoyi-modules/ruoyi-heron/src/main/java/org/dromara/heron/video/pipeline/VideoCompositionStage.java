@@ -2,14 +2,14 @@ package org.dromara.heron.video.pipeline;
 
 import cn.hutool.core.util.EscapeUtil;
 import org.dromara.heron.domain.HeronBusinessException;
-import org.dromara.heron.video.media.NewsNarrationTiming;
+import org.dromara.heron.video.media.VideoNarrationTiming;
 import org.dromara.heron.video.evidence.dataset.DatasetPlaceholders;
 import org.dromara.heron.video.evidence.dataset.DatasetScriptContract;
 import org.dromara.heron.video.evidence.dataset.DatasetVisualFocus;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
-import static org.dromara.heron.video.pipeline.NewsAudioStage.round2;
+import static org.dromara.heron.video.pipeline.VideoAudioStage.round2;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -27,7 +27,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /** 模板变量、时间轴与字幕 JSON 的纯合成逻辑；不持有流水线状态。 */
-public final class NewsCompositionStage {
+public final class VideoCompositionStage {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final int MAX_SCENE_SLOTS = 6;
@@ -35,7 +35,7 @@ public final class NewsCompositionStage {
         "(?m)^(\\d+):(\\d+):(\\d+)[.,](\\d+) --> (\\d+):(\\d+):(\\d+)[.,](\\d+)[^\\r\\n]*\\r?\\n"
             + "([\\s\\S]*?)(?=\\r?\\n\\s*\\r?\\n|\\z)");
 
-    private NewsCompositionStage() {
+    private VideoCompositionStage() {
     }
 
     /** 生成模板变量：标题、结尾、来源与最多 6 段场景的文本，不绑定配图。 */
@@ -188,17 +188,17 @@ public final class NewsCompositionStage {
 
     /** 把字幕 JSON 对齐出的时间轴写回模板：每个槽位只改 data-start / data-duration，不动画面结构。 */
     public static String timeCompositionString(String html, JsonNode script, double totalSeconds, String vtt) {
-        return applyTimeline(html, NewsNarrationTiming.align(script, JSON.readTree(subtitleJson(vtt)),
+        return applyTimeline(html, VideoNarrationTiming.align(script, JSON.readTree(subtitleJson(vtt)),
             Math.round(totalSeconds * 1000)), totalSeconds);
     }
 
-    static String applyTimeline(String html, List<NewsNarrationTiming.Span> timeline, double totalSeconds) {
+    static String applyTimeline(String html, List<VideoNarrationTiming.Span> timeline, double totalSeconds) {
         String patched = replaceTiming(html, "root", 0, totalSeconds);
         patched = replaceTiming(patched, "narration", 0, totalSeconds);
         // 常驻层也要跟成片走：模板默认 45 秒，长片超过 45 秒会整层消失。
         patched = replaceTimingIfPresent(patched, "title-card", 0, totalSeconds);
         patched = replaceTimingIfPresent(patched, "chart-slot", 0, totalSeconds);
-        for (NewsNarrationTiming.Span span : timeline) {
+        for (VideoNarrationTiming.Span span : timeline) {
             patched = replaceTiming(patched, span.id(), span.startMs() / 1000.0,
                 (span.endMs() - span.startMs()) / 1000.0);
         }

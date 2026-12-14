@@ -112,7 +112,7 @@ public enum ProductionBizType {
         if (this == article_v3) {
             return "articleProductionDomain";
         }
-        return "newsProductionDomain";
+        return "videoProductionDomain";
     }
 
     /**

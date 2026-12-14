@@ -6,7 +6,7 @@ import org.dromara.heron.domain.enums.ProductionBizType;
 import org.dromara.heron.video.evidence.dataset.DatasetScriptAuthor;
 import org.dromara.heron.video.evidence.dataset.DatasetTitleAuthor;
 import org.dromara.heron.video.evidence.trend.TrendAnalysis;
-import org.dromara.heron.video.pipeline.NewsProductionPipeline;
+import org.dromara.heron.video.pipeline.VideoProductionPipeline;
 import org.dromara.heron.kernel.support.OpenAiModelClient;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -158,7 +158,7 @@ class DatasetTrendScriptAuthorTest {
         for (int index = 0; index < script.path("scenes").size(); index++) {
             String sceneId = String.format("scene_%03d", index + 1);
             assertEquals(sceneId, script.path("scenes").get(index).path("scene_id").asString());
-            assertEquals(index, NewsProductionPipeline.sceneIndex(script, sceneId));
+            assertEquals(index, VideoProductionPipeline.sceneIndex(script, sceneId));
         }
 
         String writerPrompt = model.prompts.stream()

@@ -27,10 +27,10 @@ import java.util.Map;
  * 改槽位要改配置并重启，这是刻意的——定时是部署决定，不是运行期状态。
  */
 @Slf4j
-public class NewsAutoRunner {
+public class VideoAutoRunner {
     private static final int POLL_SECONDS = 30;
 
-    private final NewsAutoService auto;
+    private final VideoAutoService auto;
     private final HeronVibeProperties vibe;
     private final PublishScheduler publisher;
     private final HeronScheduleRegistry schedule;
@@ -39,7 +39,7 @@ public class NewsAutoRunner {
     private final Map<String, CronExpression> publishCrons = new LinkedHashMap<>();
     private final Map<String, LocalDateTime> publishNext = new LinkedHashMap<>();
 
-    public NewsAutoRunner(NewsAutoService auto, HeronVibeProperties vibe, PublishScheduler publisher,
+    public VideoAutoRunner(VideoAutoService auto, HeronVibeProperties vibe, PublishScheduler publisher,
                          HeronScheduleRegistry schedule) {
         this.auto = auto;
         this.vibe = vibe;

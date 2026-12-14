@@ -2,9 +2,9 @@ package org.dromara.heron.video.pipeline;
 
 import org.dromara.heron.config.properties.HeronNewsProperties;
 import org.dromara.heron.domain.vo.ProductionRunVo;
-import org.dromara.heron.video.media.NewsNarrationTiming;
+import org.dromara.heron.video.media.VideoNarrationTiming;
 import org.dromara.heron.api.contract.ProductionGate;
-import org.dromara.heron.video.media.NewsCover;
+import org.dromara.heron.video.media.VideoCover;
 import org.dromara.heron.video.media.SubtitleBurn;
 import org.dromara.heron.kernel.support.ProductionProcessService;
 import tools.jackson.databind.JsonNode;
@@ -22,8 +22,8 @@ import java.util.Set;
 import static org.dromara.heron.video.pipeline.DeliveryFiles.*;
 import static org.dromara.heron.video.pipeline.DeliveryFiles.RAW_FILE;
 import static org.dromara.heron.video.pipeline.DeliveryFiles.SHEET_FILE;
-import static org.dromara.heron.video.pipeline.NewsRenderStage.relative;
-import static org.dromara.heron.video.pipeline.NewsRenderStage.copyDirectory;
+import static org.dromara.heron.video.pipeline.VideoRenderStage.relative;
+import static org.dromara.heron.video.pipeline.VideoRenderStage.copyDirectory;
 import static org.dromara.heron.video.pipeline.ProductionGates.aigcVisibleGate;
 import static org.dromara.heron.video.pipeline.ProductionGates.decodeGate;
 import static org.dromara.heron.video.pipeline.ProductionGates.gateJson;
@@ -31,17 +31,17 @@ import static org.dromara.heron.video.pipeline.ProductionGates.renderGate;
 import static org.dromara.heron.video.pipeline.ProductionGates.visualGate;
 
 /** 整片返工：重排问题镜头、重渲染、复核闸与质量报告。 */
-public final class NewsRepairStage {
+public final class VideoRepairStage {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     private final ProductionProcessService processes;
     private final HeronNewsProperties newsProperties;
-    private final NewsRenderStage renderStage;
-    private final NewsQualityStage qualityStage;
+    private final VideoRenderStage renderStage;
+    private final VideoQualityStage qualityStage;
 
-    public NewsRepairStage(ProductionProcessService processes, HeronNewsProperties newsProperties,
-                           NewsRenderStage renderStage, NewsQualityStage qualityStage) {
+    public VideoRepairStage(ProductionProcessService processes, HeronNewsProperties newsProperties,
+                           VideoRenderStage renderStage, VideoQualityStage qualityStage) {
         this.processes = processes;
         this.newsProperties = newsProperties;
         this.renderStage = renderStage;
@@ -51,14 +51,14 @@ public final class NewsRepairStage {
 
 
     record ReworkedVideo(Path finalFile, Path sheet, Path composition, String checks, JsonNode report,
-                                 NewsCover.Result cover) { }
+                                 VideoCover.Result cover) { }
 
     ReworkedVideo renderRepair(ProductionRunVo run, Path work, ProfileRegistry.Profile profile,
                                        Path originalComposition, JsonNode script, JsonNode renderScript, JsonNode dataset,
                                        List<DirectorPipeline.Shot> shots, List<DirectorVisualRework.Sample> samples,
                                        DirectorVisualRework.Patch patch, Path originalFinal, SubtitleBurn.Prepared burn,
                                        double audioSeconds, String subtitles, List<ProductionGate> originalGates,
-                                       NewsNarrationTiming.Span first) throws IOException {
+                                       VideoNarrationTiming.Span first) throws IOException {
         Path attempt = Files.createDirectory(work.resolve("visual-rework"));
         Path composition = DirectorPipeline.prepare(attempt, profile);
         Files.copy(originalComposition.resolve(VOICE_FILE), composition.resolve(VOICE_FILE));
@@ -94,8 +94,8 @@ public final class NewsRepairStage {
         checked.add(visualGate(check, sheet));
         checked.add(renderStage.videoSignalGate(run, work, finalFile));
         checked.add(aigcVisibleGate(check, composition));
-        NewsCover.Result cover = newsProperties.getCover().isEnabled()
-            ? NewsCover.create(processes, run, work, finalFile, profile.width(), profile.height(), first, attempt) : null;
+        VideoCover.Result cover = newsProperties.getCover().isEnabled()
+            ? VideoCover.create(processes, run, work, finalFile, profile.width(), profile.height(), first, attempt) : null;
         if (cover != null) checked.add(cover.gate());
         checked.sort(java.util.Comparator.comparing(ProductionGate::gate));
         String checks = gateJson(checked);

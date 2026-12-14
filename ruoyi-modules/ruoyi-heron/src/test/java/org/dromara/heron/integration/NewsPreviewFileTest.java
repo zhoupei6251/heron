@@ -4,7 +4,7 @@ import org.dromara.heron.config.properties.HeronProductionProperties;
 import org.dromara.heron.domain.HeronAccessException;
 import org.dromara.heron.domain.HeronVideoVersion;
 import org.dromara.heron.domain.vo.ProductionArtifactVo;
-import org.dromara.heron.video.pipeline.NewsProductionDomain;
+import org.dromara.heron.video.pipeline.VideoProductionDomain;
 import org.dromara.heron.kernel.artifact.ProductionArtifactService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -23,7 +23,7 @@ class NewsPreviewFileTest {
         var artifacts = mock(ProductionArtifactService.class);
         var properties = new HeronProductionProperties();
         properties.setDataRoot(root);
-        var domain = new NewsProductionDomain(null, null, null, null, null, null, null, artifacts, properties, null);
+        var domain = new VideoProductionDomain(null, null, null, null, null, null, null, artifacts, properties, null);
         var version = new HeronVideoVersion();
         version.setWorkId(1L);
         version.setVersionNo(2);
@@ -41,11 +41,11 @@ class NewsPreviewFileTest {
 
     @Test
     void previewPolicyKeepsInternalArtifactsPrivate() {
-        assertEquals(".mp4", NewsProductionDomain.requirePreviewKind("mp4"));
-        assertEquals("-contact.png", NewsProductionDomain.requirePreviewKind("contact_sheet"));
-        assertEquals("-subtitles.json", NewsProductionDomain.requirePreviewKind("subtitles"));
+        assertEquals(".mp4", VideoProductionDomain.requirePreviewKind("mp4"));
+        assertEquals("-contact.png", VideoProductionDomain.requirePreviewKind("contact_sheet"));
+        assertEquals("-subtitles.json", VideoProductionDomain.requirePreviewKind("subtitles"));
         for (String kind : new String[] { "script", "checks", "asset_manifest", "dataset", "../subtitles" }) {
-            assertThrows(HeronAccessException.class, () -> NewsProductionDomain.requirePreviewKind(kind));
+            assertThrows(HeronAccessException.class, () -> VideoProductionDomain.requirePreviewKind(kind));
         }
     }
 }

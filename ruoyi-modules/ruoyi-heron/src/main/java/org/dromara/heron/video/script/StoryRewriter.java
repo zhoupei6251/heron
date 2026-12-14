@@ -25,7 +25,7 @@ import java.util.Map;
  * <p>喂给模型的是「当前故事 + 这份数据的 facts + 审稿意见」三件东西，不放数据选材：
  * 改的是这条片子讲什么事，不是拿哪份数据。数字只能来自 facts，所以引用不会凭空长出来。
  *
- * <p>改写本身不做校验：校验在生产侧同一处（{@code NewsWorkServiceImpl#reproduceWithStoryForAuto}），
+ * <p>改写本身不做校验：校验在生产侧同一处（{@code VideoWorkServiceImpl#reproduceWithStoryForAuto}），
  * 改写器只管产出候选，过不了闸就退回换选题。
  */
 @Service

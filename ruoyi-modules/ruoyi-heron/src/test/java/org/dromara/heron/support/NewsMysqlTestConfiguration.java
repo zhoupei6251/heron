@@ -5,10 +5,10 @@ import org.dromara.heron.config.properties.HeronNewsProperties;
 import org.dromara.heron.config.properties.HeronPublishProperties;
 import org.dromara.heron.config.properties.HeronVibeProperties;
 import org.dromara.heron.intake.research.NewsCandidateCollector;
-import org.dromara.heron.video.pipeline.NewsProductionDomain;
+import org.dromara.heron.video.pipeline.VideoProductionDomain;
 import org.dromara.heron.intake.source.NewsSourceFetcher;
 import org.dromara.heron.intake.research.NewsSourceServiceImpl;
-import org.dromara.heron.video.pipeline.NewsWorkServiceImpl;
+import org.dromara.heron.video.pipeline.VideoWorkServiceImpl;
 import org.dromara.heron.distribution.publish.SandboxPublishAdapter;
 import org.dromara.heron.intake.research.NewsMetricServiceImpl;
 import org.dromara.heron.distribution.publish.NewsPublishAttempts;
@@ -31,7 +31,7 @@ import java.util.List;
 /** N1 独立装配：复用真实 MySQL 设施，按名字替换测试域，不用 @Primary 掩盖同名域。 */
 @TestConfiguration
 @org.springframework.transaction.annotation.EnableTransactionManagement(proxyTargetClass = true)
-@Import({HeronMysqlTestConfiguration.class, NewsWorkServiceImpl.class, NewsSourceServiceImpl.class,
+@Import({HeronMysqlTestConfiguration.class, VideoWorkServiceImpl.class, NewsSourceServiceImpl.class,
     NewsSourceFetcher.class, NewsCandidateCollector.class, SandboxPublishAdapter.class,
     NewsMetricServiceImpl.class, NewsPublishAttempts.class, PublishInventoryService.class,
     PublishInventorySync.class, QualityFrameService.class, DatasetFetchService.class, SpringUtils.class,
@@ -43,11 +43,11 @@ public class NewsMysqlTestConfiguration {
     static BeanFactoryPostProcessor newsDomainBinding() {
         return factory -> {
             BeanDefinitionRegistry registry = (BeanDefinitionRegistry) factory;
-            registry.removeBeanDefinition("newsProductionDomain");
+            registry.removeBeanDefinition("videoProductionDomain");
             registry.removeBeanDefinition("newsExplainerPipeline");
-            RootBeanDefinition definition = new RootBeanDefinition(NewsProductionDomain.class);
+            RootBeanDefinition definition = new RootBeanDefinition(VideoProductionDomain.class);
             definition.setAutowireMode(AbstractBeanDefinition.AUTOWIRE_CONSTRUCTOR);
-            registry.registerBeanDefinition("newsProductionDomain", definition);
+            registry.registerBeanDefinition("videoProductionDomain", definition);
         };
     }
 

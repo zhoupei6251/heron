@@ -59,7 +59,7 @@ import java.util.*;
 @Slf4j
 @Service
 @RequiredArgsConstructor
-public class NewsWorkServiceImpl implements INewsWorkService {
+public class VideoWorkServiceImpl implements INewsWorkService {
     /** 四条视频线共用一套权限；容量锁行也只认其中一行，具体是哪一条不影响语义。 */
     private static final ProductionBizType LANE = ProductionBizType.news_explainer;
     private static final int RETENTION_DAYS = 15;
@@ -76,7 +76,7 @@ public class NewsWorkServiceImpl implements INewsWorkService {
     private final HeronProductionTaskMapper taskMapper;
     private final HeronAccessService access;
     private final IProductionService production;
-    private final NewsProductionDomain domain;
+    private final VideoProductionDomain domain;
     private final PublishInventorySync inventorySync;
     private final ProductionArtifactService artifacts;
     private final PlatformTransactionManager transactionManager;
@@ -383,7 +383,7 @@ public class NewsWorkServiceImpl implements INewsWorkService {
         if (work == null) throw new HeronAccessException();
         if (requestKey == null || !requestKey.matches("[a-zA-Z0-9._:-]{1,64}")) throw invalid("生成请求不合法");
         return production.submit(new ProductionSubmitBo(
-            ProductionBizType.fromKind(NewsProductionDomain.kindOf(selection)), workId, requestKey,
+            ProductionBizType.fromKind(VideoProductionDomain.kindOf(selection)), workId, requestKey,
             work.getRevision(), decision, selection, null, topic));
     }
 
@@ -497,7 +497,7 @@ public class NewsWorkServiceImpl implements INewsWorkService {
         newEditorial.put("storyEditedBy", actor);
         newEditorial.put("storyEditedAt", now().toString());
         return production.submit(new ProductionSubmitBo(
-            ProductionBizType.fromKind(snapshot.path("kind").asString(NewsProductionDomain.kindOfLine(newSelection))), work.getId(),
+            ProductionBizType.fromKind(snapshot.path("kind").asString(VideoProductionDomain.kindOfLine(newSelection))), work.getId(),
             bo.requestKey(), bo.expectedRevision(), null, null,
             new EditorialOverride(newSelection, newEditorial)));
     }
@@ -522,7 +522,7 @@ public class NewsWorkServiceImpl implements INewsWorkService {
     public NewsVideoVersionVo version(long workId, long versionId) {
         var version = requireVersion(requireWork(workId, "query"), versionId);
         var view = withPublishAttempt(versionView(version));
-        if (NewsProductionDomain.creativeVersion(version) && view.getArtifacts().stream()
+        if (VideoProductionDomain.creativeVersion(version) && view.getArtifacts().stream()
             .anyMatch(file -> "creative".equals(file.kind()) && file.available())) {
             JsonNode delivery = domain.creativeDelivery(parseManifest(version));
             var summary = JSON.createObjectNode();
@@ -756,7 +756,7 @@ public class NewsWorkServiceImpl implements INewsWorkService {
             throw conflict("publish_unknown", "该选题的另一版本已有发布尝试，请先核对结果");
         }
         List<ProductionArtifactVo> publishFiles = readyFiles(version);
-        if (NewsProductionDomain.creativeVersion(version)) {
+        if (VideoProductionDomain.creativeVersion(version)) {
             var creative = domain.creativeDelivery(publishFiles);
             if (!creative.path("mediaPublishEligible").asBoolean(false)) {
                 throw conflict("creative_media_not_cleared", "创意视频仅供试听：配乐或音效缺少可发布的授权记录");
@@ -958,7 +958,7 @@ public class NewsWorkServiceImpl implements INewsWorkService {
     public NewsFileVo preview(long workId, long versionId, String artifactId) {
         HeronVideoVersion version = lockVersion(workId, versionId, "reviewPreview");
         ProductionArtifactVo selected = byId(parseManifest(version), artifactId);
-        NewsProductionDomain.requirePreviewKind(selected.kind());
+        VideoProductionDomain.requirePreviewKind(selected.kind());
         readyFiles(version);
         return domain.openFile(version, selected);
     }

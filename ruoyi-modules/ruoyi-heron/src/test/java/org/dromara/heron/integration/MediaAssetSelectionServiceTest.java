@@ -13,7 +13,7 @@ import org.dromara.heron.domain.vo.MediaAssetSelectionVo;
 import org.dromara.heron.persistence.mapper.MediaAssetMapper;
 import org.dromara.heron.video.media.MediaAssetServiceImpl;
 import org.dromara.heron.video.media.MediaAssetStorage;
-import org.dromara.heron.video.pipeline.NewsProductionDomain;
+import org.dromara.heron.video.pipeline.VideoProductionDomain;
 import org.dromara.heron.support.MediaAssetTestSupport;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
@@ -49,7 +49,7 @@ class MediaAssetSelectionServiceTest {
         when(assets.selectById(7L)).thenReturn(eligibleAsset());
         MediaAssetSelectionVo selected = service.selectForScene(request().assetId(7L).build());
         MediaAssetSelectionVo fallback = service.selectForScene(request().sceneType("chart").build());
-        NewsProductionDomain domain = new NewsProductionDomain(null, null, null, null, null, null, null, null,
+        VideoProductionDomain domain = new VideoProductionDomain(null, null, null, null, null, null, null, null,
             new HeronProductionProperties(), null);
 
         domain.validateChecks(JsonUtils.toJsonString(List.of(selected.getGate())), Set.of("assets"));
@@ -80,7 +80,7 @@ class MediaAssetSelectionServiceTest {
         when(assets.findForScene(any())).thenReturn(null);
 
         MediaAssetSelectionVo result = service.selectForScene(request().sceneId(sceneId).build());
-        NewsProductionDomain domain = new NewsProductionDomain(null, null, null, null, null, null, null, null,
+        VideoProductionDomain domain = new VideoProductionDomain(null, null, null, null, null, null, null, null,
             new HeronProductionProperties(), null);
 
         assertEquals(256, result.getGate().getInputLocator().length());

@@ -13,13 +13,13 @@ import org.dromara.heron.domain.vo.ProductionResultVo;
 import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.domain.enums.ProductionBizType;
 import org.dromara.heron.api.ProductionStageReporter;
-import org.dromara.heron.video.media.NewsNarrationTiming;
+import org.dromara.heron.video.media.VideoNarrationTiming;
 import org.dromara.heron.api.contract.ProductionGate;
 import org.dromara.heron.video.evidence.dataset.DatasetPlaceholders;
 import org.dromara.heron.video.evidence.knowledge.KnowledgePack;
 import org.dromara.heron.video.media.BgmCatalog;
 import org.dromara.heron.video.media.CoverBrief;
-import org.dromara.heron.video.media.NewsCover;
+import org.dromara.heron.video.media.VideoCover;
 import org.dromara.heron.video.media.SoundCueMixer;
 import org.dromara.heron.video.media.SubtitleBurn;
 import org.dromara.heron.video.quality.RetentionCliff;
@@ -44,13 +44,13 @@ import java.util.Set;
 import java.util.stream.Stream;
 
 import static org.dromara.heron.video.pipeline.DeliveryFiles.*;
-import static org.dromara.heron.video.pipeline.NewsCompositionStage.*;
-import static org.dromara.heron.video.pipeline.NewsDirectorStage.withRepairNote;
+import static org.dromara.heron.video.pipeline.VideoCompositionStage.*;
+import static org.dromara.heron.video.pipeline.VideoDirectorStage.withRepairNote;
 import static org.dromara.heron.video.pipeline.ProductionGates.*;
 
 /** 单条成片的交付编排：准备输入、配音、渲染、闸门、审稿与返工、产物落库。 */
 @Slf4j
-public final class NewsDeliveryOrchestrator {
+public final class VideoDeliveryOrchestrator {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
@@ -63,20 +63,20 @@ public final class NewsDeliveryOrchestrator {
     private final DirectorRepairAgent repairAgent;
     private final TreatmentDirector treatmentDirector;
     private final BeatAnalysis beatAnalysis;
-    private final NewsRenderStage renderStage;
-    private final NewsAudioStage audioStage;
-    private final NewsAssetStage assetStage;
-    private final NewsDirectorExecutionStage directorExecutionStage;
-    private final NewsQualityStage qualityStage;
-    private final NewsRepairStage repairStage;
+    private final VideoRenderStage renderStage;
+    private final VideoAudioStage audioStage;
+    private final VideoAssetStage assetStage;
+    private final VideoDirectorExecutionStage directorExecutionStage;
+    private final VideoQualityStage qualityStage;
+    private final VideoRepairStage repairStage;
 
-    public NewsDeliveryOrchestrator(ProductionArtifactService artifacts, ProductionProcessService processes,
+    public VideoDeliveryOrchestrator(ProductionArtifactService artifacts, ProductionProcessService processes,
                                     HeronProductionProperties properties, HeronNewsProperties newsProperties,
                                     ProductionStageReporter stages, ShotDirectorAgent shotDirector,
                                     DirectorRepairAgent repairAgent, TreatmentDirector treatmentDirector,
-                                    BeatAnalysis beatAnalysis, NewsRenderStage renderStage, NewsAudioStage audioStage,
-                                    NewsAssetStage assetStage, NewsDirectorExecutionStage directorExecutionStage,
-                                    NewsQualityStage qualityStage, NewsRepairStage repairStage) {
+                                    BeatAnalysis beatAnalysis, VideoRenderStage renderStage, VideoAudioStage audioStage,
+                                    VideoAssetStage assetStage, VideoDirectorExecutionStage directorExecutionStage,
+                                    VideoQualityStage qualityStage, VideoRepairStage repairStage) {
         this.artifacts = artifacts;
         this.processes = processes;
         this.properties = properties;
@@ -149,7 +149,7 @@ public final class NewsDeliveryOrchestrator {
         }
     }
 
-    private void timeComposition(Path composition, List<NewsNarrationTiming.Span> timeline, double totalSeconds) {
+    private void timeComposition(Path composition, List<VideoNarrationTiming.Span> timeline, double totalSeconds) {
         write(composition.resolve("index.html"),
             applyTimeline(read(composition.resolve("index.html")), timeline, totalSeconds));
     }
@@ -236,8 +236,8 @@ public final class NewsDeliveryOrchestrator {
         return hashes;
     }
 
-    ProductionResultVo deliver(ProductionRunVo run, NewsProductionPipeline.LaneInput lane, NewsProductionPipeline.ReviewOutcome review, JsonNode script,
-                               NewsProductionPipeline.DataInput evidence, JsonNode trendDoc, String citations, KnowledgePack pack) {
+    ProductionResultVo deliver(ProductionRunVo run, VideoProductionPipeline.LaneInput lane, VideoProductionPipeline.ReviewOutcome review, JsonNode script,
+                               VideoProductionPipeline.DataInput evidence, JsonNode trendDoc, String citations, KnowledgePack pack) {
         JsonNode input = lane.snapshot();
         boolean vibe = CreativeDirector.MODE.equals(input.path("creativeMode").asString(""));
         JsonNode locked = input.path("assets");
@@ -313,7 +313,7 @@ public final class NewsDeliveryOrchestrator {
         Path voice = composition.resolve(VOICE_FILE);
         double audioSeconds;
         String vtt;
-        List<NewsNarrationTiming.Span> timeline;
+        List<VideoNarrationTiming.Span> timeline;
         if (creativePlan != null) {
             stages.beginStage(run, "creative-timeline", 25);
             audioSeconds = creativePlan.music().body().durationMs() / 1000.0;
@@ -346,7 +346,7 @@ public final class NewsDeliveryOrchestrator {
             write(composition.resolve(SUBTITLES_FILE), vtt);
             // 空音轨：混音时 BGM 是唯一音源，不需要旁白文件
             renderStage.writeSilentAudio(run, work, voice, audioSeconds);
-            timeline = NewsNarrationTiming.align(renderScript, JSON.readTree(subtitleJson(vtt)),
+            timeline = VideoNarrationTiming.align(renderScript, JSON.readTree(subtitleJson(vtt)),
                 Math.round(audioSeconds * 1000));
             log.info("无旁白模式：跳过 TTS，时间轴按脚本估算 {}s（versionId={}）", audioSeconds, run.versionId());
         } else {
@@ -355,7 +355,7 @@ public final class NewsDeliveryOrchestrator {
             audioSeconds = renderStage.probeDuration(run, voice);
             gates.add(voiceGate(voice, audioSeconds));
             vtt = read(composition.resolve(SUBTITLES_FILE));
-            timeline = NewsNarrationTiming.align(renderScript, JSON.readTree(subtitleJson(vtt)),
+            timeline = VideoNarrationTiming.align(renderScript, JSON.readTree(subtitleJson(vtt)),
                 Math.round(audioSeconds * 1000));
             gates.add(subtitleGate(composition.resolve(SUBTITLES_FILE), audioSeconds, timeline));
         }
@@ -484,8 +484,8 @@ public final class NewsDeliveryOrchestrator {
             gates.add(new ProductionGate("creative_qa", "creative.json#finalReview", "逐镜、开头及整片联系表审片通过",
                 Map.of("shots", produced.scenes().size(), "score", report.score(), "repairRounds", repairRounds)));
         }
-        NewsCover.Result cover = newsProperties.getCover().isEnabled()
-            ? NewsCover.create(processes, run, work, finalFile, canvas[0], canvas[1], timeline.get(0), work,
+        VideoCover.Result cover = newsProperties.getCover().isEnabled()
+            ? VideoCover.create(processes, run, work, finalFile, canvas[0], canvas[1], timeline.get(0), work,
                 coverBrief(creativePlan)) : null;
         if (cover != null) {
             gates.add(cover.gate());

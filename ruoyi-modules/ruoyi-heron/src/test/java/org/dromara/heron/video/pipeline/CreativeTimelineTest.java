@@ -21,7 +21,7 @@ class CreativeTimelineTest {
     @Test
     void captionsComeFromStoryboardWindowsNotOriginalScript() {
         var board = new Storyboard(VideoSpec.VERTICAL_NO_VOICE, List.of(shot("s1", 0, 7000), shot("s2", 7000, 60_000)));
-        var cues = JsonMapper.builder().build().readTree(NewsCompositionStage.subtitleJson(CreativeTimeline.vtt(board)));
+        var cues = JsonMapper.builder().build().readTree(VideoCompositionStage.subtitleJson(CreativeTimeline.vtt(board)));
         assertEquals(2, cues.size());
         assertEquals(7000, cues.get(1).path("startMs").asInt());
         assertEquals("字幕s2", cues.get(1).path("text").asString());

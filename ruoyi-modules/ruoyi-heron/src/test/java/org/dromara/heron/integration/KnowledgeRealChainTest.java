@@ -12,7 +12,7 @@ import org.dromara.heron.api.NewsScriptAuthor;
 import org.dromara.heron.video.evidence.knowledge.KnowledgePack;
 import org.dromara.heron.video.evidence.knowledge.KnowledgeScriptAuthor;
 import org.dromara.heron.video.pipeline.FrozenContextService;
-import org.dromara.heron.video.pipeline.NewsProductionPipeline;
+import org.dromara.heron.video.pipeline.VideoProductionPipeline;
 import org.dromara.heron.kernel.artifact.ProductionArtifactService;
 import org.dromara.heron.kernel.support.ProductionProcessService;
 import org.dromara.heron.intake.research.EditorialReviewer;
@@ -111,7 +111,7 @@ class KnowledgeRealChainTest {
         };
 
         KnowledgeScriptAuthor knowledgeAuthor = new KnowledgeScriptAuthor(model, properties);
-        NewsProductionPipeline pipeline = new NewsProductionPipeline(
+        VideoProductionPipeline pipeline = new VideoProductionPipeline(
             unusedAuthor(), knowledgeAuthor,
             new ProductionProcessService(properties, new ProductionArtifactService(properties, null)),
             new ProductionArtifactService(properties, null), properties, (run, stage, progress) -> true,

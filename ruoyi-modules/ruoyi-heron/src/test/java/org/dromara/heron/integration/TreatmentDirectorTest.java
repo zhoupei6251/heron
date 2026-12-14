@@ -3,7 +3,7 @@ package org.dromara.heron.integration;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.enums.ProductionBizType;
 import org.dromara.heron.video.pipeline.DirectorPipeline;
-import org.dromara.heron.video.media.NewsNarrationTiming;
+import org.dromara.heron.video.media.VideoNarrationTiming;
 import org.dromara.heron.video.pipeline.ProfileRegistry;
 import org.dromara.heron.video.pipeline.TreatmentDirector;
 import org.junit.jupiter.api.DisplayName;
@@ -101,9 +101,9 @@ class TreatmentDirectorTest {
         var script = JSON.readTree("""
             {"title":"测试","scenes":[{"lead":"一","body":"甲"},{"lead":"二","body":"乙"}]}
             """);
-        var timeline = List.of(new NewsNarrationTiming.Span("scene-1", 0, 3000, false),
-            new NewsNarrationTiming.Span("scene-2", 3000, 6000, true),
-            new NewsNarrationTiming.Span("closing-slot", 6000, 9000, false));
+        var timeline = List.of(new VideoNarrationTiming.Span("scene-1", 0, 3000, false),
+            new VideoNarrationTiming.Span("scene-2", 3000, 6000, true),
+            new VideoNarrationTiming.Span("closing-slot", 6000, 9000, false));
         // 缺席：回退规则（首镜 hook、尾镜 close）
         var fallback = DirectorPipeline.storyboard(script, null, Map.of(), timeline, profile, null);
         assertEquals("hook", fallback.get(0).treatment());
@@ -114,7 +114,7 @@ class TreatmentDirectorTest {
         assertEquals("reveal", planned.get(2).treatment());
         assertTrue(planned.get(0).title().toString().contains("让观众先体验"));
         // 规划镜头数与实测段数不符：视同规划失败
-        var shortTimeline = List.<NewsNarrationTiming.Span>of(new NewsNarrationTiming.Span("scene-1", 0, 3000, false));
+        var shortTimeline = List.<VideoNarrationTiming.Span>of(new VideoNarrationTiming.Span("scene-1", 0, 3000, false));
         assertThrows(HeronBusinessException.class,
             () -> DirectorPipeline.storyboard(script, null, Map.of(), shortTimeline, profile, treatment));
     }

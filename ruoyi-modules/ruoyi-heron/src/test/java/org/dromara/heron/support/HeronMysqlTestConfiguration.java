@@ -146,7 +146,7 @@ public class HeronMysqlTestConfiguration {
         return new ProductionNotificationService(access);
     }
 
-    @Bean("newsProductionDomain")
+    @Bean("videoProductionDomain")
     public TestProductionDomain newsProductionDomain(JdbcTemplate jdbc) {
         return new TestProductionDomain(jdbc);
     }

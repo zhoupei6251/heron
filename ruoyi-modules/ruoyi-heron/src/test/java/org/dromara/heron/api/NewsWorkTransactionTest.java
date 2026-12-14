@@ -194,7 +194,7 @@ class NewsWorkTransactionTest extends NewsMysqlTestSupport {
         var tx = new org.springframework.transaction.support.TransactionTemplate(context.getBean(org.springframework.transaction.PlatformTransactionManager.class));
         tx.executeWithoutResult(status -> {
             context.getBean(org.dromara.heron.persistence.mapper.HeronProductionLaneMapper.class).lockByType(ProductionBizType.news_explainer);
-            var domain = context.getBean("newsProductionDomain", IProductionDomain.class);
+            var domain = context.getBean("videoProductionDomain", IProductionDomain.class);
             domain.lockObject(work.getId());
             domain.release(stale);
         });

@@ -43,7 +43,7 @@ class ProductionLeaseTest extends HeronMysqlTestSupport {
     private MutableClock clock;
 
     @Autowired
-    @Qualifier("newsProductionDomain")
+    @Qualifier("videoProductionDomain")
     private TestProductionDomain newsDomain;
 
     @BeforeEach

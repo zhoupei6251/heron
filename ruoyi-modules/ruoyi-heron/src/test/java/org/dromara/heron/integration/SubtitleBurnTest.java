@@ -3,7 +3,7 @@ package org.dromara.heron.integration;
 import org.dromara.heron.config.properties.HeronNewsProperties;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.video.media.SubtitleBurn;
-import org.dromara.heron.video.media.NewsNarrationTiming;
+import org.dromara.heron.video.media.VideoNarrationTiming;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -89,7 +89,7 @@ class SubtitleBurnTest {
             """);
 
         SubtitleBurn.Prepared prepared = SubtitleBurn.prepareJson(work, profile, subtitles,
-            new NewsNarrationTiming.Span("scene_002", 1500, 2500, false));
+            new VideoNarrationTiming.Span("scene_002", 1500, 2500, false));
         String ass = Files.readString(prepared.file());
 
         assertEquals("scene.ass", prepared.file().getFileName().toString());

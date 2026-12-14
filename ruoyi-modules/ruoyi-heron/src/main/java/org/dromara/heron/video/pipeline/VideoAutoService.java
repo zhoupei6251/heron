@@ -64,7 +64,7 @@ import java.util.stream.Collectors;
  */
 @Service
 @Slf4j
-public class NewsAutoService {
+public class VideoAutoService {
     private static final int POOL_LIMIT = 50;
     private static final int SWEEP_LIMIT = 10;
     private static final int DATASET_POOL_LIMIT = 20;
@@ -116,11 +116,11 @@ public class NewsAutoService {
     private final HeronAutoSlotMapper slotMapper;
     private final HeronDataOpportunityMapper opportunityMapper;
     private final HeronDataSourceMapper dataSourceMapper;
-    private final NewsWorkServiceImpl newsWork;
+    private final VideoWorkServiceImpl newsWork;
     private final AutoPauseStore pauseStore;
     private final NewsCandidateScreener screener;
     private final EditorialDecisionService editorial;
-    private final NewsProductionDomain domain;
+    private final VideoProductionDomain domain;
     private final EditorialLineEditor lineEditor;
     private final DatasetRouter datasetRouter;
     private final StrategyReferenceService references;
@@ -130,13 +130,13 @@ public class NewsAutoService {
     private final Clock clock;
 
     @org.springframework.beans.factory.annotation.Autowired
-    public NewsAutoService(HeronNewsProperties news, HeronVibeProperties vibe, HeronNewsSourceMapper sourceMapper,
+    public VideoAutoService(HeronNewsProperties news, HeronVibeProperties vibe, HeronNewsSourceMapper sourceMapper,
                            HeronNewsCandidateMapper candidateMapper, HeronNewsWorkMapper workMapper,
                            HeronVideoVersionMapper versionMapper, HeronAutoSlotMapper slotMapper,
                            HeronDataOpportunityMapper opportunityMapper,
                            HeronDataSourceMapper dataSourceMapper,
-                           NewsWorkServiceImpl newsWork, AutoPauseStore pauseStore, NewsCandidateScreener screener,
-                           EditorialDecisionService editorial, NewsProductionDomain domain, EditorialLineEditor lineEditor,
+                           VideoWorkServiceImpl newsWork, AutoPauseStore pauseStore, NewsCandidateScreener screener,
+                           EditorialDecisionService editorial, VideoProductionDomain domain, EditorialLineEditor lineEditor,
                            DatasetRouter datasetRouter, StrategyReferenceService references,
                            KnowledgeCandidateCollector knowledgeCollector, StoryRewriter storyRewriter) {
         this(news, vibe, sourceMapper, candidateMapper, workMapper, versionMapper, slotMapper, opportunityMapper,
@@ -145,13 +145,13 @@ public class NewsAutoService {
             storyRewriter, Clock.systemUTC());
     }
 
-    public NewsAutoService(HeronNewsProperties news, HeronVibeProperties vibe, HeronNewsSourceMapper sourceMapper,
+    public VideoAutoService(HeronNewsProperties news, HeronVibeProperties vibe, HeronNewsSourceMapper sourceMapper,
                            HeronNewsCandidateMapper candidateMapper, HeronNewsWorkMapper workMapper,
                            HeronVideoVersionMapper versionMapper, HeronAutoSlotMapper slotMapper,
                            HeronDataOpportunityMapper opportunityMapper,
                            HeronDataSourceMapper dataSourceMapper,
-                           NewsWorkServiceImpl newsWork, AutoPauseStore pauseStore, NewsCandidateScreener screener,
-                           EditorialDecisionService editorial, NewsProductionDomain domain, EditorialLineEditor lineEditor,
+                           VideoWorkServiceImpl newsWork, AutoPauseStore pauseStore, NewsCandidateScreener screener,
+                           EditorialDecisionService editorial, VideoProductionDomain domain, EditorialLineEditor lineEditor,
                            DatasetRouter datasetRouter, StrategyReferenceService references,
                            KnowledgeCandidateCollector knowledgeCollector, StoryRewriter storyRewriter, Clock clock) {
         this.news = news;

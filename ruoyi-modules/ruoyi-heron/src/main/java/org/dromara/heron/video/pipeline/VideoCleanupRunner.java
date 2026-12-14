@@ -12,13 +12,13 @@ import java.time.Duration;
  * 固定延时的 future 不会因此被取消。
  */
 @Slf4j
-public class NewsCleanupRunner {
+public class VideoCleanupRunner {
 
     private static final int POLL_SECONDS = 3600;
-    private final NewsWorkServiceImpl maintenance;
+    private final VideoWorkServiceImpl maintenance;
     private final HeronScheduleRegistry schedule;
 
-    public NewsCleanupRunner(NewsWorkServiceImpl maintenance, HeronScheduleRegistry schedule) {
+    public VideoCleanupRunner(VideoWorkServiceImpl maintenance, HeronScheduleRegistry schedule) {
         this.maintenance = maintenance;
         this.schedule = schedule;
     }

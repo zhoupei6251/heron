@@ -4,7 +4,7 @@ import org.dromara.heron.kernel.support.ProductionProcessService;
 import org.dromara.heron.domain.CreativeContracts.Storyboard;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.vo.ProductionRunVo;
-import org.dromara.heron.video.media.NewsNarrationTiming;
+import org.dromara.heron.video.media.VideoNarrationTiming;
 import org.dromara.heron.video.media.AudioLoudness;
 import org.dromara.heron.video.media.SoundCue;
 import org.dromara.heron.video.media.SoundCueMixer;
@@ -28,19 +28,19 @@ import java.util.TreeMap;
 
 /** 音频渲染与混音滤镜：不持有流水线状态，只读配置与进程服务。 */
 @lombok.extern.slf4j.Slf4j
-public final class NewsAudioStage {
+public final class VideoAudioStage {
 
     private final ProductionProcessService processes;
     private final HeronProductionProperties properties;
 
-    public NewsAudioStage(ProductionProcessService processes, HeronProductionProperties properties) {
+    public VideoAudioStage(ProductionProcessService processes, HeronProductionProperties properties) {
         this.processes = processes;
         this.properties = properties;
     }
 
     /** V3：只使用实测场景窗与字幕句窗规划，音效床非空时才作为额外混音输入。 */
     public SoundCueMixer.Result renderSoundCues(ProductionRunVo run, Path work,
-                                                   List<NewsNarrationTiming.Span> timeline,
+                                                   List<VideoNarrationTiming.Span> timeline,
                                                    JsonNode subtitles, JsonNode script) {
         List<SoundCue.Window> scenes = timeline.stream()
             .map(span -> new SoundCue.Window(span.id(), span.startMs(), span.endMs())).toList();
@@ -109,7 +109,7 @@ public final class NewsAudioStage {
     /**
      * 正文配乐增益0.22，实际结尾内平滑升至0.40，完整片尾淡出；短结尾缩短两段过渡。
      */
-    public static String bgmEnvelope(NewsNarrationTiming.Span closing) {
+    public static String bgmEnvelope(VideoNarrationTiming.Span closing) {
         if (closing == null || !"closing-slot".equals(closing.id()) || closing.startMs() < 0
             || closing.endMs() <= closing.startMs()) {
             throw new HeronBusinessException(409, "news_audio_alignment", "配乐缺少有效的实际结尾时间");
@@ -133,7 +133,7 @@ public final class NewsAudioStage {
 
     record AudioMix(Path finalFile, ProductionGate gate) { }
 
-    AudioMix mixAndTag(ProductionRunVo run, Path work, NewsNarrationTiming.Span closing, Path sfxBed,
+    AudioMix mixAndTag(ProductionRunVo run, Path work, VideoNarrationTiming.Span closing, Path sfxBed,
                        SubtitleBurn.Prepared subtitles, BgmCatalog.Pick pick, boolean musicMain) {
         // 无旁白时静音轨只用于时长对齐，不能拿 -Inf LUFS 归一化它。
         AudioLoudness.Measurement voice = musicMain ? null : AudioLoudness.measureFile(processes, run, work, RAW_FILE);
@@ -176,7 +176,7 @@ public final class NewsAudioStage {
     Path mixOpening(ProductionRunVo run, Path work, int durationMs, Path bgm, Path sfxBed,
                     SubtitleBurn.Prepared subtitles) {
         String output = "opening.mp4";
-        String envelope = bgmEnvelope(new NewsNarrationTiming.Span("closing-slot", Math.max(0, durationMs - 1200), durationMs, false));
+        String envelope = bgmEnvelope(new VideoNarrationTiming.Span("closing-slot", Math.max(0, durationMs - 1200), durationMs, false));
         double gain = AudioLoudness.voiceGain(AudioLoudness.measureBgm(processes, run, work, bgm, envelope));
         var attempt = mixAndMeasure(run, work, "opening-raw.mp4", output, bgm, envelope, 0, gain, sfxBed, subtitles, true);
         if (!attempt.ok()) {
@@ -417,7 +417,7 @@ public final class NewsAudioStage {
         if (voiceKey.isBlank()) {
             throw new HeronBusinessException(503, "news_assets_unconfigured", "没有锁定配音音色");
         }
-        write(work.resolve("narration.txt"), String.join("\n", NewsNarrationTiming.spoken(script)));
+        write(work.resolve("narration.txt"), String.join("\n", VideoNarrationTiming.spoken(script)));
         List<String> args = new ArrayList<>(List.of("-m", "edge_tts", "-f", "narration.txt", "-v", voiceKey,
             "--no-progress",
             "--write-media", COMPOSITION_DIR + "/" + VOICE_FILE,

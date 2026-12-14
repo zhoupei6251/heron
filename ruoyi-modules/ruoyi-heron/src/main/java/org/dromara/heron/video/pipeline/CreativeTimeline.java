@@ -1,7 +1,7 @@
 package org.dromara.heron.video.pipeline;
 
 import org.dromara.heron.domain.HeronBusinessException;
-import org.dromara.heron.video.media.NewsNarrationTiming.Span;
+import org.dromara.heron.video.media.VideoNarrationTiming.Span;
 import org.dromara.heron.video.evidence.knowledge.KnowledgePack;
 import tools.jackson.databind.JsonNode;
 
@@ -21,7 +21,7 @@ final class CreativeTimeline {
         List<Evidence> evidence = new ArrayList<>();
         List<Fact> facts = new ArrayList<>();
         if (pack != null) {
-            for (var entry : pack.require(NewsProductionPipeline.selecteds(frozen))) {
+            for (var entry : pack.require(VideoProductionPipeline.selecteds(frozen))) {
                 String id = "e" + (evidence.size() + 1);
                 evidence.add(new Evidence(id, pack.originUrl() + "@" + pack.pinnedCommit() + "#" + entry.entryId(),
                     entry.sourceText().isBlank() ? entry.plain() : entry.sourceText()));
@@ -62,8 +62,8 @@ final class CreativeTimeline {
     static String vtt(Storyboard board) {
         StringBuilder result = new StringBuilder("WEBVTT\n");
         for (ShotPlan shot : board.shots()) {
-            result.append('\n').append(NewsCompositionStage.vttTime(shot.startMs() / 1000.0)).append(" --> ")
-                .append(NewsCompositionStage.vttTime(shot.endMs() / 1000.0)).append('\n').append(shot.caption()).append('\n');
+            result.append('\n').append(VideoCompositionStage.vttTime(shot.startMs() / 1000.0)).append(" --> ")
+                .append(VideoCompositionStage.vttTime(shot.endMs() / 1000.0)).append('\n').append(shot.caption()).append('\n');
         }
         return result.toString();
     }

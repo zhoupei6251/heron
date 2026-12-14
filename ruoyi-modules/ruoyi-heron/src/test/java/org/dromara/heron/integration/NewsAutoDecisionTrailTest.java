@@ -7,7 +7,7 @@ import org.dromara.heron.domain.EditorialSelection;
 import org.dromara.heron.domain.HeronDataSource;
 import org.dromara.heron.domain.HeronNewsCandidate;
 import org.dromara.heron.domain.HeronNewsWork;
-import org.dromara.heron.video.pipeline.NewsAutoService;
+import org.dromara.heron.video.pipeline.VideoAutoService;
 import org.dromara.heron.intake.research.EditorialDecisionService;
 import org.dromara.heron.intake.research.OpportunityFacts;
 import org.dromara.heron.intake.research.OpportunityScore;
@@ -66,7 +66,7 @@ class NewsAutoDecisionTrailTest {
             List.of(candidate(101L, "正文A")), item -> true,
             List.of(dataset("worldbank-gdp", "世界银行 GDP")), List.of(), List.of(recent));
 
-        EditorialDecisionService.Pools pools = NewsAutoService.pools(pool);
+        EditorialDecisionService.Pools pools = VideoAutoService.pools(pool);
 
         assertEquals(pool.poolId(), pools.poolId());
         assertEquals(pool.poolHash(), pools.poolHash());
@@ -90,10 +90,10 @@ class NewsAutoDecisionTrailTest {
         off.setAuto(false);
 
         assertEquals(java.util.Set.of("how-to-live-better"),
-            NewsAutoService.knowledgeKeys(List.of(on, off), false));
+            VideoAutoService.knowledgeKeys(List.of(on, off), false));
         assertEquals(java.util.Set.of("how-to-live-better", "second-book"),
-            NewsAutoService.knowledgeKeys(List.of(on, off), true));
-        assertEquals(java.util.Set.of(), NewsAutoService.knowledgeKeys(null, false));
+            VideoAutoService.knowledgeKeys(List.of(on, off), true));
+        assertEquals(java.util.Set.of(), VideoAutoService.knowledgeKeys(null, false));
     }
 
     @Test
@@ -105,7 +105,7 @@ class NewsAutoDecisionTrailTest {
         EditorialCandidatePool pool = EditorialCandidatePool.of(
             List.of(knowledge), item -> true, List.of(), List.of(), List.of());
 
-        EditorialDecisionService.Pools pools = NewsAutoService.pools(pool);
+        EditorialDecisionService.Pools pools = VideoAutoService.pools(pool);
 
         assertEquals(List.of(), pools.hot());
         assertEquals(List.of(), pools.articles());
@@ -118,14 +118,14 @@ class NewsAutoDecisionTrailTest {
     void trailKeepsOriginalLine() {
         EditorialCandidatePool pool = EditorialCandidatePool.of(
             List.of(candidate(101L, "正文A")), item -> true, List.of(), List.of(), List.of());
-        EditorialDecisionService.Pools pools = NewsAutoService.pools(pool);
+        EditorialDecisionService.Pools pools = VideoAutoService.pools(pool);
         EditorialDecision decision = decision(EditorialDecisionService.DATA_BOARD);
         EditorialChoice choice = new EditorialChoice(explainer(), EditorialDecisionService.DATA_BOARD,
             true, "data_board_empty");
 
-        assertEquals(EditorialDecisionService.NEWS_EXPLAINER, NewsAutoService.executedLine(decision, choice));
+        assertEquals(EditorialDecisionService.NEWS_EXPLAINER, VideoAutoService.executedLine(decision, choice));
 
-        JsonNode trail = JSON.readTree(NewsAutoService.decisionTrail(pools, decision, choice));
+        JsonNode trail = JSON.readTree(VideoAutoService.decisionTrail(pools, decision, choice));
         // 前端按这 4 个键直接解析，一个都不能少、不能改类型
         assertTrue(trail.path("hotHeadlines").isArray());
         assertTrue(trail.path("articleCandidates").isArray());
@@ -145,19 +145,19 @@ class NewsAutoDecisionTrailTest {
     void trailWithoutFallback() {
         EditorialCandidatePool pool = EditorialCandidatePool.of(
             List.of(candidate(101L, "正文A")), item -> true, List.of(), List.of(), List.of());
-        EditorialDecisionService.Pools pools = NewsAutoService.pools(pool);
+        EditorialDecisionService.Pools pools = VideoAutoService.pools(pool);
         EditorialChoice choice = new EditorialChoice(explainer(), EditorialDecisionService.NEWS_EXPLAINER,
             false, null);
 
-        JsonNode trail = JSON.readTree(NewsAutoService.decisionTrail(pools,
+        JsonNode trail = JSON.readTree(VideoAutoService.decisionTrail(pools,
             decision(EditorialDecisionService.NEWS_EXPLAINER), choice));
         assertFalse(trail.path("decision").path("fallbackApplied").asBoolean());
         assertTrue(trail.path("decision").path("fallbackReason").isNull());
 
         EditorialDecision noPublish =
             new EditorialDecision("NO_PUBLISH", "", "撑不起一条片子", "", null);
-        assertEquals(EditorialDecisionService.NO_PUBLISH, NewsAutoService.executedLine(noPublish, null));
-        JsonNode noPublishTrail = JSON.readTree(NewsAutoService.decisionTrail(pools, noPublish, null));
+        assertEquals(EditorialDecisionService.NO_PUBLISH, VideoAutoService.executedLine(noPublish, null));
+        JsonNode noPublishTrail = JSON.readTree(VideoAutoService.decisionTrail(pools, noPublish, null));
         assertEquals(EditorialDecisionService.NO_PUBLISH, noPublishTrail.path("decision").path("originalLine").asString());
         assertEquals(EditorialDecisionService.NO_PUBLISH, noPublishTrail.path("decision").path("finalLine").asString());
     }
@@ -168,19 +168,19 @@ class NewsAutoDecisionTrailTest {
         EditorialCandidatePool pool = EditorialCandidatePool.of(
             List.of(candidate(101L, "正文A")), item -> true,
             List.of(dataset("sina-gold-xau", "新浪黄金")), List.of(), List.of());
-        EditorialDecisionService.Pools pools = NewsAutoService.pools(pool);
+        EditorialDecisionService.Pools pools = VideoAutoService.pools(pool);
         EditorialDecision decision = decision(EditorialDecisionService.DATA_BOARD);
 
         EditorialSelection withReason = new EditorialSelection(EditorialDecisionService.DATA_BOARD, null,
             "sina-gold-xau", false, "data-9x16", "金价站上关键位", List.of(), null, null, null)
             .withSourceReason("降级速览：市场 当日轮换（sina-gold-xau，cadence=daily）；模型判 none");
-        JsonNode trail = JSON.readTree(NewsAutoService.decisionTrail(pools, decision,
+        JsonNode trail = JSON.readTree(VideoAutoService.decisionTrail(pools, decision,
             new EditorialChoice(withReason, EditorialDecisionService.DATA_BOARD, false, null)));
         assertEquals("降级速览：市场 当日轮换（sina-gold-xau，cadence=daily）；模型判 none",
             trail.path("decision").path("sourceReason").asString());
 
         // 解说线没有选源这回事：给 null 而不是留一句空话
-        JsonNode explainerTrail = JSON.readTree(NewsAutoService.decisionTrail(pools, decision,
+        JsonNode explainerTrail = JSON.readTree(VideoAutoService.decisionTrail(pools, decision,
             new EditorialChoice(explainer(), EditorialDecisionService.NEWS_EXPLAINER, false, null)));
         assertTrue(explainerTrail.path("decision").path("sourceReason").isNull());
     }
@@ -190,9 +190,9 @@ class NewsAutoDecisionTrailTest {
     void trailWithoutScoresKeepsLegacyShape() {
         EditorialCandidatePool pool = EditorialCandidatePool.of(
             List.of(candidate(101L, "正文A")), item -> true, List.of(), List.of(), List.of());
-        EditorialDecisionService.Pools pools = NewsAutoService.pools(pool);
+        EditorialDecisionService.Pools pools = VideoAutoService.pools(pool);
 
-        JsonNode trail = JSON.readTree(NewsAutoService.decisionTrail(pools,
+        JsonNode trail = JSON.readTree(VideoAutoService.decisionTrail(pools,
             decision(EditorialDecisionService.NEWS_EXPLAINER),
             new EditorialChoice(explainer(), EditorialDecisionService.NEWS_EXPLAINER, false, null)));
 
@@ -211,16 +211,16 @@ class NewsAutoDecisionTrailTest {
     void scoresDoNotEnterPoolDigest() {
         EditorialCandidatePool pool = EditorialCandidatePool.of(
             List.of(candidate(101L, "正文A")), item -> true, List.of(), List.of(), List.of());
-        EditorialDecisionService.Pools pools = NewsAutoService.pools(pool);
+        EditorialDecisionService.Pools pools = VideoAutoService.pools(pool);
         EditorialChoice choice = new EditorialChoice(explainer(), EditorialDecisionService.NEWS_EXPLAINER,
             false, null);
         OpportunityScore score = new OpportunityScore("candidate:101", "article", "正文A", 44,
             new OpportunityScore.Dimensions(30, 100, 100, 50, 0, 0),
             OpportunityScore.Gate.PASS, null);
 
-        JsonNode scored = JSON.readTree(NewsAutoService.decisionTrail(pools,
+        JsonNode scored = JSON.readTree(VideoAutoService.decisionTrail(pools,
             decision(EditorialDecisionService.NEWS_EXPLAINER), choice, List.of(score)));
-        JsonNode plain = JSON.readTree(NewsAutoService.decisionTrail(pools,
+        JsonNode plain = JSON.readTree(VideoAutoService.decisionTrail(pools,
             decision(EditorialDecisionService.NEWS_EXPLAINER), choice));
 
         assertEquals(plain.path("poolHash").asString(), scored.path("poolHash").asString());
@@ -256,7 +256,7 @@ class NewsAutoDecisionTrailTest {
         var config = OpportunityScorer.OpportunityScoringConfig
             .defaults(java.time.LocalDateTime.of(2026, 11, 25, 12, 0));
 
-        List<OpportunityScore> scores = NewsAutoService.scorePool(pool,
+        List<OpportunityScore> scores = VideoAutoService.scorePool(pool,
             List.of(new OpportunityFacts.Publication(77L, "另一条", "same-key",
                 java.time.LocalDateTime.of(2026, 11, 20, 12, 0))), config, List.of("内幕"));
 
@@ -274,13 +274,13 @@ class NewsAutoDecisionTrailTest {
     @Test
     @DisplayName("只数末尾连续失败：中间成功过一次就不合并成一次刹车")
     void autoStopStreakCountsOnlyTrailingFailures() {
-        assertEquals(0, NewsAutoService.consecutiveFailedStreak(List.of()), "没有槽位就没有连败");
-        assertEquals(0, NewsAutoService.consecutiveFailedStreak(List.of("produced", "failed", "failed")));
-        assertEquals(2, NewsAutoService.consecutiveFailedStreak(List.of("failed", "failed", "produced")));
-        assertEquals(3, NewsAutoService.consecutiveFailedStreak(List.of("failed", "failed", "failed")));
-        assertEquals(2, NewsAutoService.consecutiveFailedStreak(List.of("failed", "failed")));
-        assertEquals(NewsAutoService.AUTO_STOP_FAILURE_STREAK,
-            NewsAutoService.consecutiveFailedStreak(List.of("failed", "failed", "failed")),
+        assertEquals(0, VideoAutoService.consecutiveFailedStreak(List.of()), "没有槽位就没有连败");
+        assertEquals(0, VideoAutoService.consecutiveFailedStreak(List.of("produced", "failed", "failed")));
+        assertEquals(2, VideoAutoService.consecutiveFailedStreak(List.of("failed", "failed", "produced")));
+        assertEquals(3, VideoAutoService.consecutiveFailedStreak(List.of("failed", "failed", "failed")));
+        assertEquals(2, VideoAutoService.consecutiveFailedStreak(List.of("failed", "failed")));
+        assertEquals(VideoAutoService.AUTO_STOP_FAILURE_STREAK,
+            VideoAutoService.consecutiveFailedStreak(List.of("failed", "failed", "failed")),
             "恰好到阈值就该刹车");
     }
 }

@@ -24,14 +24,14 @@ import java.util.Map;
 
 import static org.dromara.heron.video.pipeline.DeliveryFiles.PACKAGE_TIMEOUT;
 import static org.dromara.heron.video.pipeline.DeliveryFiles.RENDER_TIMEOUT;
-import static org.dromara.heron.video.pipeline.NewsDirectorStage.parseShotFindings;
-import static org.dromara.heron.video.pipeline.NewsDirectorStage.shotGoal;
-import static org.dromara.heron.video.pipeline.NewsDirectorStage.visualWorldGoal;
-import static org.dromara.heron.video.pipeline.NewsRenderStage.relative;
+import static org.dromara.heron.video.pipeline.VideoDirectorStage.parseShotFindings;
+import static org.dromara.heron.video.pipeline.VideoDirectorStage.shotGoal;
+import static org.dromara.heron.video.pipeline.VideoDirectorStage.visualWorldGoal;
+import static org.dromara.heron.video.pipeline.VideoRenderStage.relative;
 
 /** 导演执行：Agent 镜头创作、单镜返工与知识根定位。 */
 @Slf4j
-public final class NewsDirectorExecutionStage {
+public final class VideoDirectorExecutionStage {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
@@ -40,14 +40,14 @@ public final class NewsDirectorExecutionStage {
     private final ProductionProcessService processes;
     private final ProductionArtifactService artifacts;
     private final HeronProductionProperties properties;
-    private final NewsRenderStage renderStage;
+    private final VideoRenderStage renderStage;
     private final ReferenceCardService referenceCards;
     private Map<String, ReferenceCardService.Card> databaseShelf;
 
     /** 装配本任务的执行阶段；本地测试可不绑定数据库货架。 */
-    public NewsDirectorExecutionStage(ShotDirectorAgent shotDirector, QualityReviewer qualityReviewer,
+    public VideoDirectorExecutionStage(ShotDirectorAgent shotDirector, QualityReviewer qualityReviewer,
                                       ProductionProcessService processes, ProductionArtifactService artifacts,
-                                      HeronProductionProperties properties, NewsRenderStage renderStage,
+                                      HeronProductionProperties properties, VideoRenderStage renderStage,
                                       ReferenceCardService referenceCards) {
         this.shotDirector = shotDirector;
         this.qualityReviewer = qualityReviewer;
@@ -165,12 +165,12 @@ public final class NewsDirectorExecutionStage {
         }
     }
 
-    CreativeScenes creativeScenes(NewsAudioStage audio) {
+    CreativeScenes creativeScenes(VideoAudioStage audio) {
         return creativeScenes(audio, false);
     }
 
     /** 阶段 DAG 重试时复用已过审镜头；缓存键包含分镜 id 与场景输入，不会串到另一份分镜。 */
-    CreativeScenes creativeScenes(NewsAudioStage audio, boolean resume) {
+    CreativeScenes creativeScenes(VideoAudioStage audio, boolean resume) {
         return new CreativeScenes(shotDirector, qualityReviewer, renderStage, audio, creativeKnowledgeRoot(), resume,
             databaseShelf());
     }

@@ -8,7 +8,7 @@ import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.api.IProductionExecutionService;
 import org.dromara.heron.api.IProductionPipeline;
 import org.dromara.heron.video.pipeline.FrozenContextService;
-import org.dromara.heron.video.pipeline.NewsProductionPipeline;
+import org.dromara.heron.video.pipeline.VideoProductionPipeline;
 import org.dromara.heron.video.pipeline.ReferenceCardService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -31,14 +31,14 @@ class HeronProductionConfigurationTest {
         newsProperties.getSubtitles().setBurn(true);
 
         var referenceCards = mock(ReferenceCardService.class);
-        NewsProductionPipeline pipeline = new HeronProductionConfiguration().videoDelivery(
+        VideoProductionPipeline pipeline = new HeronProductionConfiguration().videoDelivery(
             null, null, null, null, new HeronProductionProperties(), mock(IProductionExecutionService.class),
             null, null, null, null, null, null, null, null, newsProperties, null, null, null, null, referenceCards, null);
 
-        Field field = NewsProductionPipeline.class.getDeclaredField("newsProperties");
+        Field field = VideoProductionPipeline.class.getDeclaredField("newsProperties");
         field.setAccessible(true);
         assertSame(newsProperties, field.get(pipeline));
-        Field shelf = NewsProductionPipeline.class.getDeclaredField("referenceCards");
+        Field shelf = VideoProductionPipeline.class.getDeclaredField("referenceCards");
         shelf.setAccessible(true);
         assertSame(referenceCards, shelf.get(pipeline));
     }

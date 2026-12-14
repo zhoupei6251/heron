@@ -1,7 +1,7 @@
 package org.dromara.heron.video.pipeline;
 
 import org.dromara.heron.domain.HeronNewsCandidate;
-import org.dromara.heron.video.pipeline.NewsAutoService;
+import org.dromara.heron.video.pipeline.VideoAutoService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -20,7 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * <p>现在按采集时写进 evidence 的 sourceId 判，host 只给没写 sourceId 的旧数据兜底。
  */
 @DisplayName("自动池准入：按 sourceId 判，不再按 host")
-class NewsAutoSourceAdmissionTest {
+class VideoAutoSourceAdmissionTest {
 
     private static final long AUTO_SOURCE = 920013L;
     private static final Set<Long> AUTO_IDS = Set.of(AUTO_SOURCE);
@@ -40,7 +40,7 @@ class NewsAutoSourceAdmissionTest {
     @Test
     @DisplayName("开了自动的源采到的候选进池，哪怕链接指向别的域")
     void candidateFromAutoSourceIsAdmitted() {
-        assertTrue(NewsAutoService.fromAutoSource(
+        assertTrue(VideoAutoService.fromAutoSource(
             candidate(item(AUTO_SOURCE, "https://s.weibo.com/weibo?q=x")), AUTO_IDS, AUTO_HOSTS),
             "sourceId 命中即为准入：条目链接在原站是正常的");
     }
@@ -48,7 +48,7 @@ class NewsAutoSourceAdmissionTest {
     @Test
     @DisplayName("没开自动的源采到的候选不进池，哪怕同一个 host")
     void candidateFromManualSourceIsRejected() {
-        assertFalse(NewsAutoService.fromAutoSource(
+        assertFalse(VideoAutoService.fromAutoSource(
             candidate(item(920004L, "https://wallstreetcn.com/a")), AUTO_IDS, AUTO_HOSTS),
             "同域不等于同源：这是可下架的边界，不是权重");
     }
@@ -57,21 +57,21 @@ class NewsAutoSourceAdmissionTest {
     @DisplayName("老候选没写 sourceId 时退回 host 比，不至于升级后全部掉出池")
     void legacyCandidateFallsBackToHost() {
         String legacy = "{\"items\":[{\"sourceUrl\":\"https://newsnow.busiyi.world/api/s?id=weibo\"}]}";
-        assertTrue(NewsAutoService.fromAutoSource(candidate(legacy), AUTO_IDS, AUTO_HOSTS));
+        assertTrue(VideoAutoService.fromAutoSource(candidate(legacy), AUTO_IDS, AUTO_HOSTS));
     }
 
     @Test
     @DisplayName("多源合并的候选：任一条来自自动源就准入")
     void mergedCandidateAdmitsIfAnyItemMatches() {
         String merged = "{\"items\":[{\"sourceId\":920004},{\"sourceId\":" + AUTO_SOURCE + "}]}";
-        assertTrue(NewsAutoService.fromAutoSource(candidate(merged), AUTO_IDS, AUTO_HOSTS),
+        assertTrue(VideoAutoService.fromAutoSource(candidate(merged), AUTO_IDS, AUTO_HOSTS),
             "同一话题被多个源采到是常态，命中一个就够");
     }
 
     @Test
     @DisplayName("evidence 读不出来时不放行：证明不了来源就不进自动池")
     void unreadableEvidenceIsRejected() {
-        assertFalse(NewsAutoService.fromAutoSource(candidate("not-json"), AUTO_IDS, AUTO_HOSTS));
-        assertFalse(NewsAutoService.fromAutoSource(candidate(null), AUTO_IDS, AUTO_HOSTS));
+        assertFalse(VideoAutoService.fromAutoSource(candidate("not-json"), AUTO_IDS, AUTO_HOSTS));
+        assertFalse(VideoAutoService.fromAutoSource(candidate(null), AUTO_IDS, AUTO_HOSTS));
     }
 }

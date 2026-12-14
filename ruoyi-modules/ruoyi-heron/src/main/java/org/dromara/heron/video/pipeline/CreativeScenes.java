@@ -27,7 +27,7 @@ import java.util.Map;
 
 import static org.dromara.heron.domain.CreativeContracts.*;
 import static org.dromara.heron.video.pipeline.DeliveryFiles.*;
-import static org.dromara.heron.video.pipeline.NewsRenderStage.relative;
+import static org.dromara.heron.video.pipeline.VideoRenderStage.relative;
 
 /** 确定性逐镜渲染。只组合通过 QA 的 MP4，不能退回占位图。 */
 @Slf4j
@@ -123,8 +123,8 @@ final class CreativeScenes {
     private static final int GROUP_SIZE = 4;
     private final ShotDirectorAgent agent;
     private final QualityReviewer reviewer;
-    private final NewsRenderStage render;
-    private final NewsAudioStage audio;
+    private final VideoRenderStage render;
+    private final VideoAudioStage audio;
     private final Path references;
     private final Map<String, ReferenceCardService.Card> databaseShelf;
     /** 逐镜续跑：已通过检查的镜头带 manifest 落盘，重跑时复用，只有失败镜头重新创作。 */
@@ -139,26 +139,26 @@ final class CreativeScenes {
     /** 指标出口：契约拒绝、修复类别与出片结果都从这里记录；单测默认 noop。 */
     private final RunMetrics metrics;
 
-    CreativeScenes(ShotDirectorAgent agent, QualityReviewer reviewer, NewsRenderStage render,
-                   NewsAudioStage audio, Path references) {
+    CreativeScenes(ShotDirectorAgent agent, QualityReviewer reviewer, VideoRenderStage render,
+                   VideoAudioStage audio, Path references) {
         this(agent, reviewer, render, audio, references, false);
     }
 
-    CreativeScenes(ShotDirectorAgent agent, QualityReviewer reviewer, NewsRenderStage render,
-                   NewsAudioStage audio, Path references, boolean resume) {
+    CreativeScenes(ShotDirectorAgent agent, QualityReviewer reviewer, VideoRenderStage render,
+                   VideoAudioStage audio, Path references, boolean resume) {
         this(agent, reviewer, render, audio, references, resume, null);
     }
 
     /** 参考卡走任务快照；HeronKit 脚本仍从原目录装配。 */
-    CreativeScenes(ShotDirectorAgent agent, QualityReviewer reviewer, NewsRenderStage render,
-                   NewsAudioStage audio, Path references, boolean resume,
+    CreativeScenes(ShotDirectorAgent agent, QualityReviewer reviewer, VideoRenderStage render,
+                   VideoAudioStage audio, Path references, boolean resume,
                    Map<String, ReferenceCardService.Card> databaseShelf) {
         this(agent, reviewer, render, audio, references, resume, databaseShelf, RunMetrics.noop());
     }
 
     /** 参考卡走任务快照；HeronKit 脚本仍从原目录装配；指标出口可替换为宿主注入的 RunMetrics。 */
-    CreativeScenes(ShotDirectorAgent agent, QualityReviewer reviewer, NewsRenderStage render,
-                   NewsAudioStage audio, Path references, boolean resume,
+    CreativeScenes(ShotDirectorAgent agent, QualityReviewer reviewer, VideoRenderStage render,
+                   VideoAudioStage audio, Path references, boolean resume,
                    Map<String, ReferenceCardService.Card> databaseShelf, RunMetrics metrics) {
         this.agent = agent;
         this.reviewer = reviewer;

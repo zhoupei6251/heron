@@ -11,9 +11,9 @@ import org.dromara.heron.video.media.SoundCue;
 import org.dromara.heron.video.media.SoundCueMixer;
 import org.dromara.heron.video.media.SubtitleBurn;
 import org.dromara.heron.video.pipeline.FrozenContextService;
-import org.dromara.heron.video.media.NewsNarrationTiming;
-import org.dromara.heron.video.pipeline.NewsProductionDomain;
-import org.dromara.heron.video.pipeline.NewsProductionPipeline;
+import org.dromara.heron.video.media.VideoNarrationTiming;
+import org.dromara.heron.video.pipeline.VideoProductionDomain;
+import org.dromara.heron.video.pipeline.VideoProductionPipeline;
 import org.dromara.heron.kernel.artifact.ProductionArtifactService;
 import org.dromara.heron.kernel.support.ProductionProcessService;
 import org.junit.jupiter.api.DisplayName;
@@ -50,11 +50,11 @@ class NewsProductionPipelineSoundIntegrationTest {
     void keepsMissingCueAsHandledNonBlockingCheck(@TempDir Path root) throws Exception {
         HeronProductionProperties properties = properties(root);
         ProductionProcessService processes = mock(ProductionProcessService.class);
-        NewsProductionPipeline pipeline = pipeline(properties, processes);
+        VideoProductionPipeline pipeline = pipeline(properties, processes);
         ProductionRunVo run = run();
         Path work = Files.createDirectories(root.resolve("work"));
-        var timeline = List.of(new NewsNarrationTiming.Span("scene_001", 0, 3000, false),
-            new NewsNarrationTiming.Span("closing-slot", 3000, 4000, false));
+        var timeline = List.of(new VideoNarrationTiming.Span("scene_001", 0, 3000, false),
+            new VideoNarrationTiming.Span("closing-slot", 3000, 4000, false));
         JsonNode subtitles = JSON.readTree("[{\"startMs\":100,\"endMs\":2500,\"text\":\"旁白\"}]");
         JsonNode script = JSON.readTree("{\"scenes\":[{\"on_screen_text\":\"第 1 期\"}]}");
 
@@ -62,7 +62,7 @@ class NewsProductionPipelineSoundIntegrationTest {
 
         org.junit.jupiter.api.Assertions.assertNull(result.bed());
         assertFalse(result.checks().isEmpty());
-        String checks = NewsProductionPipeline.gateJson(result.checks().stream()
+        String checks = VideoProductionPipeline.gateJson(result.checks().stream()
             .map(ProductionGates::soundCueGate).toList());
         for (JsonNode check : JSON.readTree(checks)) {
             assertTrue(check.path("passed").asBoolean(), check.toString());
@@ -71,7 +71,7 @@ class NewsProductionPipelineSoundIntegrationTest {
             assertTrue(check.path("measured").path("skipped").asBoolean());
             assertFalse(check.path("measured").path("rendered").asBoolean());
         }
-        NewsProductionDomain domain = new NewsProductionDomain(null, null, null, null, null, null, null, null,
+        VideoProductionDomain domain = new VideoProductionDomain(null, null, null, null, null, null, null, null,
             properties, null);
         org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> domain.validateChecks(checks, Set.of("sfx")));
     }
@@ -88,14 +88,14 @@ class NewsProductionPipelineSoundIntegrationTest {
             Files.writeString(command.workDirectory().resolve("final.mp4"), "mixed");
             return new ProductionProcessVo(0, false, false, "", "");
         }).when(processes).run(any(), any());
-        NewsProductionPipeline pipeline = pipeline(properties, processes);
+        VideoProductionPipeline pipeline = pipeline(properties, processes);
         Path work = Files.createDirectories(root.resolve("work"));
         Path bgm = work.resolve("bgm.mp3");
         Path bed = work.resolve("sfx-bed.wav");
         Files.writeString(bgm, "bgm");
         Files.writeString(bed, "sfx");
-        String envelope = NewsProductionPipeline.bgmEnvelope(
-            new NewsNarrationTiming.Span("closing-slot", 3000, 4000, false));
+        String envelope = VideoProductionPipeline.bgmEnvelope(
+            new VideoNarrationTiming.Span("closing-slot", 3000, 4000, false));
 
         pipeline.mixTo(run(), work, bgm, envelope, 0, -6, bed);
 
@@ -121,7 +121,7 @@ class NewsProductionPipelineSoundIntegrationTest {
             Files.writeString(command.workDirectory().resolve("final.mp4"), "burned");
             return new ProductionProcessVo(0, false, false, "", "");
         }).when(processes).run(any(), any());
-        NewsProductionPipeline pipeline = pipeline(properties, processes);
+        VideoProductionPipeline pipeline = pipeline(properties, processes);
         Path work = Files.createDirectories(root.resolve("work"));
         SubtitleBurn.Prepared subtitles = subtitles(root, work);
 
@@ -144,7 +144,7 @@ class NewsProductionPipelineSoundIntegrationTest {
         ProductionProcessService processes = mock(ProductionProcessService.class);
         org.mockito.Mockito.doReturn(new ProductionProcessVo(1, false, false, "", "ass font missing"))
             .when(processes).run(any(), any());
-        NewsProductionPipeline pipeline = pipeline(properties, processes);
+        VideoProductionPipeline pipeline = pipeline(properties, processes);
         Path work = Files.createDirectories(root.resolve("work"));
         SubtitleBurn.Prepared subtitles = subtitles(root, work);
 
@@ -197,7 +197,7 @@ class NewsProductionPipelineSoundIntegrationTest {
         properties.setNewsTemplate(templateRoot);
         ProductionArtifactService artifacts = new ProductionArtifactService(properties, null);
         ProductionProcessService processes = new ProductionProcessService(properties, artifacts);
-        NewsProductionPipeline pipeline = pipeline(properties, processes);
+        VideoProductionPipeline pipeline = pipeline(properties, processes);
         ProductionRunVo run = run();
         Path work = artifacts.prepareWorkDirectory(run);
         ProductionProcessVo created = processes.run(run, new ProductionProcessBo("ffmpeg", List.of(
@@ -207,16 +207,16 @@ class NewsProductionPipelineSoundIntegrationTest {
             "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-af", "volume=-7dB",
             "raw.mp4"), work, Duration.ofMinutes(2)));
         assertEquals(0, created.exitCode(), created.stderr());
-        var timeline = List.of(new NewsNarrationTiming.Span("scene_001", 0, 1500, false),
-            new NewsNarrationTiming.Span("scene_002", 1500, 3000, false),
-            new NewsNarrationTiming.Span("closing-slot", 3000, 4000, false));
+        var timeline = List.of(new VideoNarrationTiming.Span("scene_001", 0, 1500, false),
+            new VideoNarrationTiming.Span("scene_002", 1500, 3000, false),
+            new VideoNarrationTiming.Span("closing-slot", 3000, 4000, false));
         JsonNode subtitles = JSON.readTree("[{\"startMs\":100,\"endMs\":2500,\"text\":\"旁白\"}]");
         JsonNode script = JSON.readTree("{\"scenes\":[{\"on_screen_text\":\"第 1 期\"},"
             + "{\"on_screen_text\":\"第二幕\"}]}");
         SoundCueMixer.Result sound = pipeline.renderSoundCues(run, work, timeline, subtitles, script);
         assertTrue(Files.isRegularFile(sound.bed()), "真实音效床必须生成");
         assertEquals(3, sound.checks().stream().filter(SoundCue.Check::passed).count(), sound.checks().toString());
-        String envelope = NewsProductionPipeline.bgmEnvelope(timeline.getLast());
+        String envelope = VideoProductionPipeline.bgmEnvelope(timeline.getLast());
         AudioLoudness.Measurement voice = AudioLoudness.measureFile(processes, run, work, "raw.mp4");
         AudioLoudness.Measurement music = AudioLoudness.measureBgm(processes, run, work, bgm, envelope);
 
@@ -229,8 +229,8 @@ class NewsProductionPipelineSoundIntegrationTest {
         System.out.println("V3_THREE_WAY_LOUDNESS=" + finalMix);
     }
 
-    private static NewsProductionPipeline pipeline(HeronProductionProperties properties, ProductionProcessService processes) {
-        return new NewsProductionPipeline(null, null, processes,
+    private static VideoProductionPipeline pipeline(HeronProductionProperties properties, ProductionProcessService processes) {
+        return new VideoProductionPipeline(null, null, processes,
             new ProductionArtifactService(properties, null), properties, (run, stage, progress) -> true,
             null, null, null, null, null, null, mock(FrozenContextService.class));
     }

@@ -16,9 +16,9 @@ import org.springframework.stereotype.Component;
 @Component
 public class VideoStageExecutor implements IProductionStageExecutor {
 
-    private final ObjectProvider<NewsProductionPipeline> delivery;
+    private final ObjectProvider<VideoProductionPipeline> delivery;
 
-    public VideoStageExecutor(@Qualifier("videoDelivery") ObjectProvider<NewsProductionPipeline> delivery) {
+    public VideoStageExecutor(@Qualifier("videoDelivery") ObjectProvider<VideoProductionPipeline> delivery) {
         this.delivery = delivery;
     }
 

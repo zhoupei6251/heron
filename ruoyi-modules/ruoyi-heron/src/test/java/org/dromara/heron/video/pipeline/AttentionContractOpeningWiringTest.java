@@ -59,7 +59,7 @@ class AttentionContractOpeningWiringTest {
         }
         var processes = mock(ProductionProcessService.class);
         when(processes.run(eq(run), any())).thenReturn(new ProductionProcessVo(0, false, false, "", ""));
-        var render = mock(NewsRenderStage.class, withSettings().useConstructor(processes, null, null));
+        var render = mock(VideoRenderStage.class, withSettings().useConstructor(processes, null, null));
         when(render.checkComposition(eq(run), any(), anyString())).thenReturn(JSON.readTree("{\"ok\":true}"));
         when(render.probeDuration(eq(run), any())).thenReturn(6.0);
         doAnswer(call -> {
@@ -68,7 +68,7 @@ class AttentionContractOpeningWiringTest {
         }).when(render).render(eq(run), eq(work), eq(false), anyString(), anyString());
         when(render.contactSheet(eq(run), eq(work), any(), any(), anyList(), anyInt(), anyInt(), anyInt())).thenAnswer(call ->
             Files.writeString(call.<Path>getArgument(3), "sheet"));
-        var audio = mock(NewsAudioStage.class);
+        var audio = mock(VideoAudioStage.class);
         when(audio.mixOpening(eq(run), eq(work), eq(12_000), isNull(), isNull(), isNull())).thenReturn(work.resolve("opening.mp4"));
         var agent = mock(ShotDirectorAgent.class);
         when(agent.enabled()).thenReturn(true);
