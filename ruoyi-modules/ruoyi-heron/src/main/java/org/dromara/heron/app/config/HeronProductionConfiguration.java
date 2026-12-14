@@ -32,7 +32,7 @@ import org.dromara.heron.kernel.execution.DagRunWorker;
 import org.dromara.heron.api.IRunTaskService;
 import org.dromara.heron.persistence.mapper.HeronProductionTaskMapper;
 import org.dromara.heron.kernel.execution.ProductionExecutorStatusReporter;
-import org.dromara.heron.video.pipeline.ReferenceCardService;
+import org.dromara.heron.video.media.ReferenceCardService;
 import org.dromara.heron.kernel.support.ProductionUsageService;
 import org.dromara.heron.video.quality.QualityReviewer;
 import org.dromara.system.api.ConfigService;
@@ -97,7 +97,7 @@ public class HeronProductionConfiguration {
                                                          DirectorRepairAgent repairAgent,
                                                          ShotDirectorAgent shotDirector,
                                                          org.dromara.heron.video.pipeline.TreatmentDirector treatmentDirector,
-                                                         org.dromara.heron.video.pipeline.BeatAnalysis beatAnalysis,
+                                                         org.dromara.heron.video.director.BeatAnalysis beatAnalysis,
                                                          ReferenceCardService referenceCards,
                                                          org.dromara.heron.kernel.artifact.RunAssetResolver runAssetResolver) {
         VideoProductionPipeline pipeline = new VideoProductionPipeline(author, knowledgeAuthor, processes, artifacts,

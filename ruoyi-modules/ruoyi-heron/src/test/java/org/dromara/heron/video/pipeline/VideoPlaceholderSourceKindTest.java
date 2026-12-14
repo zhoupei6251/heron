@@ -8,7 +8,7 @@ import org.dromara.heron.domain.HeronNewsCandidate;
 import org.dromara.heron.domain.HeronProductionLane;
 import org.dromara.heron.persistence.mapper.HeronNewsCandidateMapper;
 import org.dromara.heron.persistence.mapper.HeronProductionLaneMapper;
-import org.dromara.heron.video.pipeline.VideoWorkServiceImpl;
+import org.dromara.heron.video.workbench.VideoWorkServiceImpl;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

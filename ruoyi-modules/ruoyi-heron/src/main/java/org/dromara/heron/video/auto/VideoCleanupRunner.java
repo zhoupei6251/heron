@@ -1,5 +1,6 @@
-package org.dromara.heron.video.pipeline;
+package org.dromara.heron.video.auto;
 
+import org.dromara.heron.video.workbench.VideoWorkServiceImpl;
 import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
 import org.dromara.heron.kernel.schedule.HeronScheduleRegistry;

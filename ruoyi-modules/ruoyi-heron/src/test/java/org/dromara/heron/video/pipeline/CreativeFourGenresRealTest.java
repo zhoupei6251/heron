@@ -1,5 +1,7 @@
 package org.dromara.heron.video.pipeline;
 
+import org.dromara.heron.video.director.ProfileRegistry;
+import org.dromara.heron.video.director.BeatAnalysis;
 import cn.hutool.crypto.digest.DigestUtil;
 import org.dromara.heron.video.director.ShotDirectorAgent;
 import org.dromara.heron.config.properties.HeronProductionProperties;

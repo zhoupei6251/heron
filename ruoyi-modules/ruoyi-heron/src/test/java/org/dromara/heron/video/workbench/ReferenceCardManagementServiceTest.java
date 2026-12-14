@@ -1,5 +1,6 @@
-package org.dromara.heron.video.pipeline;
+package org.dromara.heron.video.workbench;
 
+import org.dromara.heron.video.media.ReferenceCardService;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;

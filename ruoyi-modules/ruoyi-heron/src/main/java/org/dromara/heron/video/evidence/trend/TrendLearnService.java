@@ -2,7 +2,6 @@ package org.dromara.heron.video.evidence.trend;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.dromara.heron.video.evidence.trend.TrendLearningAgent;
 import org.dromara.heron.config.properties.HeronNewsProperties;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.HeronTrendVideo;
@@ -10,7 +9,7 @@ import org.dromara.heron.domain.enums.TrendLearnState;
 import org.dromara.heron.domain.TrendTechniqueCard;
 import org.dromara.heron.persistence.mapper.HeronTrendVideoMapper;
 import org.dromara.heron.video.media.ReferenceVideoDownloader;
-import org.dromara.heron.video.pipeline.ReferenceCardService;
+import org.dromara.heron.video.media.ReferenceCardService;
 import org.dromara.heron.kernel.support.OpenAiModelClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;

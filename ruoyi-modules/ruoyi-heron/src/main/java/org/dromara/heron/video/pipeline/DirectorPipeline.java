@@ -1,5 +1,7 @@
 package org.dromara.heron.video.pipeline;
 
+import org.dromara.heron.video.director.ProfileRegistry;
+import org.dromara.heron.video.pipeline.TreatmentDirector;
 import org.dromara.heron.video.media.VideoNarrationTiming;
 import cn.hutool.core.util.EscapeUtil;
 import lombok.extern.slf4j.Slf4j;
@@ -151,7 +153,7 @@ public final class DirectorPipeline {
     }
 
     /** 生成镜头 Agent 的任务卡：画面目的、镜头类型、旁白与整片导演给出的技法词。 */
-    static String shotBrief(JsonNode script, Shot shot) {
+    public static String shotBrief(JsonNode script, Shot shot) {
         JsonNode scenes = script.path("scenes");
         int index = shot.id().startsWith("scene-") ? Integer.parseInt(shot.id().substring(6)) - 1 : scenes.size();
         JsonNode scene = index < scenes.size() ? scenes.get(index) : null;

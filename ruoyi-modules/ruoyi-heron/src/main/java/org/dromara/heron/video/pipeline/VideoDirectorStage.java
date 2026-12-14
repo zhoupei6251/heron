@@ -1,5 +1,6 @@
 package org.dromara.heron.video.pipeline;
 
+import org.dromara.heron.video.director.BeatAnalysis;
 import lombok.extern.slf4j.Slf4j;
 import org.dromara.heron.video.evidence.dataset.DatasetVisualFocus;
 import org.dromara.heron.kernel.support.ModelJson;

@@ -1,5 +1,8 @@
 package org.dromara.heron.video.pipeline;
 
+import org.dromara.heron.video.director.ProfileRegistry;
+import org.dromara.heron.video.director.BeatAnalysis;
+import org.dromara.heron.video.media.ReferenceCardService;
 import lombok.extern.slf4j.Slf4j;
 import org.dromara.heron.video.director.ShotDirectorAgent;
 import org.dromara.heron.video.director.ShotRenderTools;

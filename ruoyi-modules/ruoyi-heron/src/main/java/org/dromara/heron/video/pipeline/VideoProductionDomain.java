@@ -1,5 +1,6 @@
 package org.dromara.heron.video.pipeline;
 
+import org.dromara.heron.video.director.ProfileRegistry;
 import org.dromara.heron.api.contract.VisualMode;
 import org.dromara.heron.kernel.artifact.ProductionArtifactService;
 import cn.hutool.core.util.IdUtil;
@@ -563,7 +564,7 @@ public class VideoProductionDomain implements IProductionDomain, IProductionObje
         return knowledgeExplainer(JsonUtils.getJsonMapper().readTree(version.getInputSnapshot()));
     }
 
-    static boolean creativeVersion(HeronVideoVersion version) {
+    public static boolean creativeVersion(HeronVideoVersion version) {
         return version.getInputSnapshot() != null && CreativeDirector.MODE.equals(JsonUtils.getJsonMapper()
             .readTree(version.getInputSnapshot()).path("creativeMode").asString(""));
     }
@@ -670,7 +671,7 @@ public class VideoProductionDomain implements IProductionDomain, IProductionObje
     }
 
     /** 只信任当前交付清单中与本成片字节绑定的创意审片件。 */
-    JsonNode creativeDelivery(List<ProductionArtifactVo> files) {
+    public JsonNode creativeDelivery(List<ProductionArtifactVo> files) {
         var creative = files.stream().filter(file -> "creative".equals(file.kind())).findFirst()
             .orElseThrow(() -> conflict("creative_delivery_missing", "创意交付记录缺失"));
         var video = files.stream().filter(file -> "mp4".equals(file.kind())).findFirst().orElseThrow();

@@ -1,4 +1,4 @@
-package org.dromara.heron.video.pipeline;
+package org.dromara.heron.video.director;
 
 import cn.hutool.crypto.digest.DigestUtil;
 import org.dromara.heron.config.properties.HeronProductionProperties;
@@ -22,8 +22,8 @@ import java.util.Map;
 public final class ProfileRegistry {
 
     public static final String DEFAULT_VOICE = "zh-CN-XiaoxiaoNeural";
-    static final String FONT = "fonts/NotoSansSC-Regular.otf";
-    static final String GSAP = "vendor/gsap.min.js";
+    public static final String FONT = "fonts/NotoSansSC-Regular.otf";
+    public static final String GSAP = "vendor/gsap.min.js";
     /**
      * 允许声明给本链路的渲染器：Canvas 2D 与「Canvas 2D + 手写透视」。
      *
@@ -59,7 +59,7 @@ public final class ProfileRegistry {
         return landscape ? style + LANDSCAPE : style;
     }
 
-    static String voice(String value) {
+    public static String voice(String value) {
         return value == null || value.isBlank() || "default".equals(value) ? DEFAULT_VOICE : value;
     }
 
@@ -69,7 +69,7 @@ public final class ProfileRegistry {
      */
     public record Profile(String id, int version, String line, String mode, String voice, String accent, int width, int height,
                    int subtitleTop, Map<String, Path> files, String fingerprint, String renderMode) {
-        Map<String, Object> lock() {
+        public Map<String, Object> lock() {
             return Map.of("profileId", id, "styleKey", id, "profileVersion", version,
                 "profileSha256", fingerprint, "voiceKey", voice);
         }
@@ -140,7 +140,7 @@ public final class ProfileRegistry {
     }
 
     /** 按文件名排序拼接「文件名:sha256」后再整体取 SHA-256，保证目录遍历顺序不影响指纹。 */
-    static String fingerprint(Map<String, Path> files, Map<String, byte[]> read) throws IOException {
+    public static String fingerprint(Map<String, Path> files, Map<String, byte[]> read) throws IOException {
         StringBuilder hashes = new StringBuilder();
         for (String name : files.keySet().stream().sorted().toList()) {
             String hash;

@@ -1,4 +1,4 @@
-package org.dromara.heron.video.pipeline;
+package org.dromara.heron.video.auto;
 
 import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;

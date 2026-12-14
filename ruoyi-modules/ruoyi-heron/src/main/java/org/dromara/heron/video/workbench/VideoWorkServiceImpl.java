@@ -1,5 +1,7 @@
-package org.dromara.heron.video.pipeline;
+package org.dromara.heron.video.workbench;
 
+import org.dromara.heron.video.director.ProfileRegistry;
+import org.dromara.heron.video.pipeline.VideoProductionDomain;
 import org.dromara.heron.kernel.artifact.ProductionArtifactService;
 import cn.hutool.core.util.IdUtil;
 import cn.hutool.crypto.digest.DigestUtil;

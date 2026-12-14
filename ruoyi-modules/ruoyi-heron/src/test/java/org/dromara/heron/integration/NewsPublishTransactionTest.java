@@ -8,7 +8,7 @@ import org.dromara.heron.domain.PublishRequest;
 import org.dromara.heron.domain.bo.NewsReviewBo;
 import org.dromara.heron.domain.vo.NewsVideoVersionVo;
 import org.dromara.heron.api.IPublishAdapter;
-import org.dromara.heron.video.pipeline.VideoWorkServiceImpl;
+import org.dromara.heron.video.workbench.VideoWorkServiceImpl;
 import org.dromara.heron.distribution.publish.NewsPublishAttempts;
 import org.dromara.heron.kernel.support.HeronAccessService;
 import org.junit.jupiter.api.Test;

@@ -1,5 +1,7 @@
-package org.dromara.heron.video.pipeline;
+package org.dromara.heron.video.auto;
 
+import org.dromara.heron.video.workbench.VideoWorkServiceImpl;
+import org.dromara.heron.video.pipeline.VideoProductionDomain;
 import lombok.extern.slf4j.Slf4j;
 import org.dromara.common.json.utils.JsonUtils;
 import org.dromara.common.mybatis.core.query.QueryBuilder;

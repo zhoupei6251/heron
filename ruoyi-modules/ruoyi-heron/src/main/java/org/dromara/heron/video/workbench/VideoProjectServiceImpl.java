@@ -1,5 +1,6 @@
-package org.dromara.heron.video.pipeline;
+package org.dromara.heron.video.workbench;
 
+import org.dromara.heron.video.director.ProfileRegistry;
 import cn.hutool.core.util.IdUtil;
 import cn.hutool.crypto.digest.DigestUtil;
 import lombok.RequiredArgsConstructor;

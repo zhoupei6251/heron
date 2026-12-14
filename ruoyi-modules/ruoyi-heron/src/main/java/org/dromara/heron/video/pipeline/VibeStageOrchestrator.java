@@ -1,5 +1,7 @@
 package org.dromara.heron.video.pipeline;
 
+import org.dromara.heron.video.director.AttentionContract;
+import org.dromara.heron.video.director.ProfileRegistry;
 import cn.hutool.crypto.digest.DigestUtil;
 import lombok.extern.slf4j.Slf4j;
 import org.dromara.heron.domain.CreativeContracts;
@@ -17,7 +19,6 @@ import org.dromara.heron.video.media.VideoCover;
 import org.dromara.heron.video.media.SoundCue;
 import org.dromara.heron.video.media.SoundCueMixer;
 import org.dromara.heron.video.media.SubtitleBurn;
-import org.dromara.heron.video.script.ContentProfileWriter;
 import org.dromara.heron.kernel.artifact.BoundAsset;
 import org.dromara.heron.kernel.artifact.RunAssetResolver;
 import tools.jackson.databind.JsonNode;

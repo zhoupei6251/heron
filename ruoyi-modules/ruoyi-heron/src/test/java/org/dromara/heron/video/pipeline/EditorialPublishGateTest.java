@@ -1,7 +1,7 @@
 package org.dromara.heron.video.pipeline;
 
 import org.dromara.heron.domain.HeronBusinessException;
-import org.dromara.heron.video.pipeline.VideoWorkServiceImpl;
+import org.dromara.heron.video.workbench.VideoWorkServiceImpl;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 

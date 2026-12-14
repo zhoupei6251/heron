@@ -1,5 +1,6 @@
 package org.dromara.heron.video.pipeline;
 
+import org.dromara.heron.video.director.ProfileRegistry;
 import org.dromara.heron.config.properties.HeronProductionProperties;
 import org.dromara.heron.domain.enums.ProductionBizType;
 import org.dromara.heron.domain.vo.ProductionCapabilitiesVo;

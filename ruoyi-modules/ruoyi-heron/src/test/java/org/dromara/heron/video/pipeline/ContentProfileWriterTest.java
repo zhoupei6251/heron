@@ -1,6 +1,5 @@
-package org.dromara.heron.video.script;
+package org.dromara.heron.video.pipeline;
 
-import org.dromara.heron.video.script.ContentProfileWriter;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;

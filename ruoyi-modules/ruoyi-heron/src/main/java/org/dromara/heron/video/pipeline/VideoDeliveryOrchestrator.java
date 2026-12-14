@@ -1,5 +1,6 @@
 package org.dromara.heron.video.pipeline;
 
+import org.dromara.heron.video.director.BeatAnalysis;
 import cn.hutool.crypto.digest.DigestUtil;
 import lombok.extern.slf4j.Slf4j;
 import org.dromara.heron.video.director.DirectorRepairAgent;
@@ -23,7 +24,6 @@ import org.dromara.heron.video.media.VideoCover;
 import org.dromara.heron.video.media.SoundCueMixer;
 import org.dromara.heron.video.media.SubtitleBurn;
 import org.dromara.heron.video.quality.RetentionCliff;
-import org.dromara.heron.video.script.ContentProfileWriter;
 import org.dromara.heron.kernel.artifact.ProductionArtifactService;
 import org.dromara.heron.kernel.support.ProductionProcessService;
 import tools.jackson.databind.JsonNode;

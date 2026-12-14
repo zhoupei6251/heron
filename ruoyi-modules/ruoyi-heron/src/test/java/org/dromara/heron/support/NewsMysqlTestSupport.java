@@ -7,7 +7,7 @@ import org.dromara.heron.domain.enums.ProductionBizType;
 import org.dromara.heron.domain.bo.*;
 import org.dromara.heron.domain.vo.*;
 import org.dromara.heron.api.*;
-import org.dromara.heron.video.pipeline.VideoWorkServiceImpl;
+import org.dromara.heron.video.workbench.VideoWorkServiceImpl;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;

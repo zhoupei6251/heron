@@ -3,7 +3,7 @@ package org.dromara.heron.api;
 import org.dromara.heron.config.properties.HeronNewsProperties;
 import org.dromara.heron.config.properties.HeronVibeProperties;
 import org.dromara.heron.persistence.mapper.*;
-import org.dromara.heron.video.pipeline.VideoAutoService;
+import org.dromara.heron.video.auto.VideoAutoService;
 import org.dromara.heron.intake.research.NewsCandidateScreener;import org.dromara.heron.support.NewsMysqlTestSupport;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;

@@ -7,6 +7,7 @@ import com.tngtech.archunit.lang.ArchRule;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.slices;
 
 /**
  * 包边界契约：docs/architecture/2026-12-11-two-line-architecture.md §3.1 的可执行版本，无豁免。
@@ -84,6 +85,16 @@ class PackageBoundaryTest {
     static final ArchRule video_does_not_depend_on_article = noClasses()
         .that().resideInAPackage(VIDEO)
         .should().dependOnClassesThat().resideInAnyPackage(APP, ARTICLE);
+
+    /** 顶层包之间无环：上面的方向规则之外再兜一层。 */
+    @ArchTest
+    static final ArchRule top_level_packages_are_free_of_cycles = slices()
+        .matching(ROOT + ".(*)..").should().beFreeOfCycles();
+
+    /** 视频线子包无环：director 不依赖 pipeline，workbench/auto 依赖 pipeline 而不被反向依赖。 */
+    @ArchTest
+    static final ArchRule video_subpackages_are_free_of_cycles = slices()
+        .matching(ROOT + ".video.(*)..").should().beFreeOfCycles();
 
     @ArchTest
     static final ArchRule controllers_do_not_touch_mappers = noClasses()

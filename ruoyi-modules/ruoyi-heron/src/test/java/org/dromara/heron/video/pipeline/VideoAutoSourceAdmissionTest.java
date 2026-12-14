@@ -1,7 +1,7 @@
 package org.dromara.heron.video.pipeline;
 
 import org.dromara.heron.domain.HeronNewsCandidate;
-import org.dromara.heron.video.pipeline.VideoAutoService;
+import org.dromara.heron.video.auto.VideoAutoService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 

@@ -19,7 +19,7 @@ import org.dromara.heron.intake.topic.TopicIngestService;
 import org.dromara.heron.intake.topic.TopicQueryService;
 import org.dromara.heron.intake.topic.TopicReservationService;
 import org.dromara.heron.intake.topic.TopicSnapshotService;
-import org.dromara.heron.video.pipeline.TopicVibeLaunchService;
+import org.dromara.heron.video.workbench.TopicVibeLaunchService;
 import org.dromara.heron.domain.HeronTopic;
 import org.dromara.heron.domain.HeronTopicDecision;
 import org.dromara.heron.domain.HeronTopicReservation;

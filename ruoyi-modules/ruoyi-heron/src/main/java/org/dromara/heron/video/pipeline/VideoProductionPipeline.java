@@ -1,5 +1,8 @@
 package org.dromara.heron.video.pipeline;
 
+import org.dromara.heron.video.director.ProfileRegistry;
+import org.dromara.heron.video.media.ReferenceCardService;
+import org.dromara.heron.video.director.BeatAnalysis;
 import org.dromara.heron.video.media.VideoNarrationTiming;
 import org.dromara.heron.api.contract.ProductionGate;
 import org.dromara.heron.video.media.ImageChecks;
@@ -52,7 +55,6 @@ import org.dromara.heron.video.media.SubtitleBurn;
 import org.dromara.heron.video.quality.QualityCriteria;
 import org.dromara.heron.video.quality.QualityReviewer;
 import org.dromara.heron.video.quality.VideoSignalCheck;
-import org.dromara.heron.video.script.ContentProfileWriter;
 import org.dromara.heron.intake.research.EditorialReviewer;
 import org.dromara.heron.intake.source.NewsSourceFetcher;
 import org.dromara.heron.kernel.artifact.RunAssetResolver;

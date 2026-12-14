@@ -1,7 +1,9 @@
 package org.dromara.heron.video.pipeline;
 
-import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.dromara.heron.video.director.ShotDirectorAgent;
+import org.dromara.heron.video.director.ProfileRegistry;
+import org.dromara.heron.video.director.AttentionContract;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.dromara.heron.domain.CreativeSceneSpec;
 import org.dromara.heron.domain.CreativeContracts.HookPlan;
 import org.dromara.heron.domain.CreativeContracts.HookPlan.HookScore;

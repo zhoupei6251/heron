@@ -15,7 +15,7 @@ import org.dromara.common.redis.annotation.RepeatSubmit;
 import org.dromara.common.web.core.BaseController;
 import org.dromara.heron.domain.bo.ReferenceCardDraftBo;
 import org.dromara.heron.domain.vo.ReferenceCardVo;
-import org.dromara.heron.video.pipeline.ReferenceCardManagementService;
+import org.dromara.heron.video.workbench.ReferenceCardManagementService;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;

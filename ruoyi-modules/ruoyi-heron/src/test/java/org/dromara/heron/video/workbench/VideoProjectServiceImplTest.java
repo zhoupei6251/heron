@@ -1,4 +1,4 @@
-package org.dromara.heron.video.pipeline;
+package org.dromara.heron.video.workbench;
 
 import org.dromara.heron.domain.HeronVideoProject;
 import org.dromara.heron.domain.bo.VideoProjectBo;

@@ -9,7 +9,7 @@ import org.dromara.heron.api.IProductionExecutionService;
 import org.dromara.heron.api.IProductionPipeline;
 import org.dromara.heron.video.pipeline.FrozenContextService;
 import org.dromara.heron.video.pipeline.VideoProductionPipeline;
-import org.dromara.heron.video.pipeline.ReferenceCardService;
+import org.dromara.heron.video.media.ReferenceCardService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 

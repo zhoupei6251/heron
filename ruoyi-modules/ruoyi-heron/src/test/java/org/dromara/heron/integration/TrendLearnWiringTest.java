@@ -8,7 +8,7 @@ import org.dromara.heron.persistence.mapper.HeronReferenceCardMapper;
 import org.dromara.heron.persistence.mapper.HeronTrendVideoMapper;
 import org.dromara.heron.persistence.mapper.TrendLearnOssMapper;
 import org.dromara.heron.video.media.ReferenceVideoDownloader;
-import org.dromara.heron.video.pipeline.ReferenceCardService;
+import org.dromara.heron.video.media.ReferenceCardService;
 import org.dromara.heron.video.evidence.trend.TrendLearnDocuments;
 import org.dromara.heron.video.evidence.trend.TrendLearnService;
 import org.dromara.heron.video.evidence.trend.TrendLearnStorage;

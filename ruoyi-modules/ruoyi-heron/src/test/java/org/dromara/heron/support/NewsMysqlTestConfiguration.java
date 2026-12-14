@@ -8,7 +8,7 @@ import org.dromara.heron.intake.research.NewsCandidateCollector;
 import org.dromara.heron.video.pipeline.VideoProductionDomain;
 import org.dromara.heron.intake.source.NewsSourceFetcher;
 import org.dromara.heron.intake.research.NewsSourceServiceImpl;
-import org.dromara.heron.video.pipeline.VideoWorkServiceImpl;
+import org.dromara.heron.video.workbench.VideoWorkServiceImpl;
 import org.dromara.heron.distribution.publish.SandboxPublishAdapter;
 import org.dromara.heron.intake.research.NewsMetricServiceImpl;
 import org.dromara.heron.distribution.publish.NewsPublishAttempts;

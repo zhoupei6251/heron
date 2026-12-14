@@ -1,7 +1,6 @@
-package org.dromara.heron.video.pipeline;
+package org.dromara.heron.video.auto;
 
-import org.dromara.heron.video.pipeline.VideoCleanupRunner;
-import org.dromara.heron.video.pipeline.VideoWorkServiceImpl;
+import org.dromara.heron.video.workbench.VideoWorkServiceImpl;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 

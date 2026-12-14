@@ -1,4 +1,4 @@
-package org.dromara.heron.video.pipeline;
+package org.dromara.heron.video.media;
 
 import cn.hutool.core.util.IdUtil;
 import lombok.RequiredArgsConstructor;

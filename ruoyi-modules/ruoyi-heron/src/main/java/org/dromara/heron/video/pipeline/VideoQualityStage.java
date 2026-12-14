@@ -1,5 +1,6 @@
 package org.dromara.heron.video.pipeline;
 
+import org.dromara.heron.video.director.ProfileRegistry;
 import lombok.extern.slf4j.Slf4j;
 import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.video.quality.QualityCriteria;

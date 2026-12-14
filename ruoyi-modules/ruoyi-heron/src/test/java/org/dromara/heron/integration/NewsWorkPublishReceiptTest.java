@@ -32,7 +32,7 @@ import org.dromara.heron.persistence.mapper.HeronProductionTaskMapper;
 import org.dromara.heron.persistence.mapper.HeronVideoVersionMapper;
 import org.dromara.heron.api.IPublishAdapter;
 import org.dromara.heron.video.pipeline.VideoProductionDomain;
-import org.dromara.heron.video.pipeline.VideoWorkServiceImpl;
+import org.dromara.heron.video.workbench.VideoWorkServiceImpl;
 import org.dromara.heron.kernel.artifact.ProductionArtifactService;
 import org.dromara.heron.distribution.publish.NewsPublishAttempts;
 import org.dromara.heron.distribution.publish.YouTubePublishAdapter;

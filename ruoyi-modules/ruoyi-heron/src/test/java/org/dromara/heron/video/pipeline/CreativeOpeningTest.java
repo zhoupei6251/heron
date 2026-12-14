@@ -1,5 +1,6 @@
 package org.dromara.heron.video.pipeline;
 
+import org.dromara.heron.video.director.ProfileRegistry;
 import org.dromara.heron.video.director.ShotDirectorAgent;
 import org.dromara.heron.domain.CreativeSceneSpec;
 import org.dromara.heron.domain.HeronBusinessException;

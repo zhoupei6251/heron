@@ -1,4 +1,4 @@
-package org.dromara.heron.video.pipeline;
+package org.dromara.heron.video.director;
 
 import org.dromara.heron.config.properties.HeronProductionProperties;
 import org.dromara.heron.domain.HeronBusinessException;

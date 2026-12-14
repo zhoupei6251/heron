@@ -1,4 +1,4 @@
-package org.dromara.heron.video.script;
+package org.dromara.heron.video.pipeline;
 
 import org.dromara.heron.video.evidence.dataset.DatasetTitleAuthor;
 import tools.jackson.databind.JsonNode;

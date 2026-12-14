@@ -1,4 +1,4 @@
-package org.dromara.heron.video.pipeline;
+package org.dromara.heron.video.director;
 
 import org.dromara.heron.kernel.support.ProductionProcessService;
 import lombok.RequiredArgsConstructor;
@@ -62,7 +62,7 @@ public class BeatAnalysis {
     }
 
     /** 使用实际音频窗口计算拍点和 1 秒能量采样，不循环短曲伪造乐句。 */
-    MusicMap analyzeMusic(ProductionRunVo run, Path work, Path bgm, String assetId, String source,
+    public MusicMap analyzeMusic(ProductionRunVo run, Path work, Path bgm, String assetId, String source,
                           String license, String useScope, int durationMs) {
         var audio = envelope(run, work, bgm);
         return musicMap(audio.rms(), audio.step(), assetId, source, license, useScope, durationMs);

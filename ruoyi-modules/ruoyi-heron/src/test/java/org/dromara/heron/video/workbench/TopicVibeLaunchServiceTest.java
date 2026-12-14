@@ -1,4 +1,4 @@
-package org.dromara.heron.video.pipeline;
+package org.dromara.heron.video.workbench;
 
 import org.dromara.heron.intake.topic.TopicSourceRef;
 import org.dromara.heron.intake.topic.TopicReservationService;
@@ -26,7 +26,6 @@ import org.dromara.heron.persistence.mapper.HeronProductionTaskMapper;
 import org.dromara.heron.persistence.mapper.HeronTopicMapper;
 import org.dromara.heron.persistence.mapper.HeronVideoProjectMapper;
 import org.dromara.heron.video.pipeline.FrozenArticleService;
-import org.dromara.heron.video.pipeline.VideoWorkServiceImpl;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

@@ -1,4 +1,4 @@
-package org.dromara.heron.video.pipeline;
+package org.dromara.heron.video.director;
 
 import org.dromara.heron.domain.CreativeSceneSpec;
 import org.dromara.heron.domain.CreativeContracts.HookPlan;
