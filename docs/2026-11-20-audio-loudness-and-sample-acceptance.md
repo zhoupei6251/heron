@@ -26,7 +26,7 @@
 | 混完复测 | 无 | 有：不达标按实测差值修正旁白增益再混，最多三轮 |
 | 失败处理 | 无 | 两级：旁白自身不达标 → 409 阻塞出片；配乐导致超标 → 去掉配乐重混一次，不阻塞，并在 `checks` 与 L3 报告里留痕 |
 
-新增 [AudioLoudness.java](ruoyi-modules/ruoyi-heron/src/main/java/org/dromara/heron/service/impl/AudioLoudness.java)（测量与口径）、
+新增 [AudioLoudness.java](../ruoyi-modules/ruoyi-heron/src/main/java/org/dromara/heron/video/media/AudioLoudness.java)（测量与口径）、
 `audio_mix` 闸（实测值全部留痕）、L3 报告备注 `audio_bgm_dropped`。
 
 ### 1.2 一个必须记下来的坑：EBU R128 的门控
@@ -58,7 +58,7 @@
 仓库 6 首 BGM 自身响度跨度 8 dB（−23.2 ~ −31.1 LUFS），固定增益对不同曲目不可能都对。
 现在配乐增益由**实测配乐响度**反算，与旁白多响无关；混合后再测一次，不达标就重来。
 
-回归测试：[AudioLoudnessRenderTest](ruoyi-modules/ruoyi-heron/src/test/java/org/dromara/heron/service/impl/AudioLoudnessRenderTest.java)
+回归测试：[AudioLoudnessRenderTest](../ruoyi-modules/ruoyi-heron/src/test/java/org/dromara/heron/integration/AudioLoudnessRenderTest.java)
 拿仓库里最响的那首 `stereotype-news.mp3` 走完整链路，并断言旧口径下它确实会压过轻旁白
 （把这个前提钉住：将来谁把增益改回固定值，这条测试会红）。
 
@@ -78,7 +78,7 @@
 
 **修法**：比**规范化后的内容**（解析 → 规范化 → 再序列化），不比两个不同字节层面的摘要；
 两边都从库里读，落到同一套表示上，比的就是内容本身。
-回归测试见 [FrozenContextServiceTest](ruoyi-modules/ruoyi-heron/src/test/java/org/dromara/heron/service/impl/FrozenContextServiceTest.java)：
+回归测试见 [FrozenContextServiceTest](../ruoyi-modules/ruoyi-heron/src/test/java/org/dromara/heron/video/pipeline/FrozenContextServiceTest.java)：
 「只是小数表示不同，内容没被改过」不再被判成不一致；「真的被改过」照旧拒绝。
 
 **代价与取舍**：用摘要比能发现「MySQL 归一化会抹平的那类改动」（例如把一个小数的末位改掉）。
@@ -92,9 +92,9 @@
 报告契约因此**拒掉整份报告**。七条已经判清楚的结论跟着消失。
 
 **修法**（两处）：
-- 机器判据只对白名单内的判据标「可修」（[QualityCriteria.judge](ruoyi-modules/ruoyi-heron/src/main/java/org/dromara/heron/service/impl/QualityCriteria.java)）；
+- 机器判据只对白名单内的判据标「可修」（[QualityCriteria.judge](../ruoyi-modules/ruoyi-heron/src/main/java/org/dromara/heron/video/quality/QualityCriteria.java)）；
 - 契约遇到白名单外的「可修」只**降级这一条**，不作废整份报告
-  （[QualityReportContract](ruoyi-modules/ruoyi-heron/src/main/java/org/dromara/heron/service/impl/QualityReportContract.java)），
+  （[QualityReportContract](../ruoyi-modules/ruoyi-heron/src/main/java/org/dromara/heron/video/quality/QualityReportContract.java)），
   与「模型给的客观结论只丢弃那一条」的处理保持一致。
 
 ### 2.3 Node 版本导致渲染失败（环境问题，非缺陷）

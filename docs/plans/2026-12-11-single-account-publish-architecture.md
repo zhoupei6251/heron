@@ -78,10 +78,10 @@
 
 | 问题 | 证据 | 影响 |
 | --- | --- | --- |
-| 手动/自动并发打开同一 profile | [ArticlePublishTransport.java:87](../../ruoyi-modules/ruoyi-heron/src/main/java/org/dromara/heron/content/publish/toutiao/ArticlePublishTransport.java:87) 和 [ToutiaoArticleWorker.java:90](../../ruoyi-modules/ruoyi-heron/src/main/java/org/dromara/heron/content/article/ToutiaoArticleWorker.java:90) 都直接 `launchPersistentContext`，无共享租约 | 会话损坏、重复点击 |
+| 手动/自动并发打开同一 profile | ArticlePublishTransport.java:87（已删除）和 ToutiaoArticleWorker.java:90（已删除）都直接 `launchPersistentContext`，无共享租约 | 会话损坏、重复点击 |
 | 审批是手改 JSON | `account.json` 的 `approved` / `takedownVerified` / `authorizationRef`；应用自己可写 | 不可审计、不会过期、不能撤销 |
-| 关 live 锁死对账 | [ArticlePublishService.java:141](../../ruoyi-modules/ruoyi-heron/src/main/java/org/dromara/heron/content/publish/toutiao/ArticlePublishService.java:141) 的 `reconcile` 和 [ArticleAutoRunner.java:573](../../ruoyi-modules/ruoyi-heron/src/main/java/org/dromara/heron/content/article/ArticleAutoRunner.java:573) 都要求 `live-enabled` | `UNKNOWN` 永久锁账号 |
-| 发布与产稿耦合 | [ArticleAutoRunner.java:377](../../ruoyi-modules/ruoyi-heron/src/main/java/org/dromara/heron/content/article/ArticleAutoRunner.java:377) 在槽位内直接调用 worker | session 过期浪费一篇稿 |
+| 关 live 锁死对账 | [ArticlePublishService.java:141](../../ruoyi-modules/ruoyi-heron/src/main/java/org/dromara/heron/article/publish/toutiao/ArticlePublishService.java#L141) 的 `reconcile` 和 [ArticleAutoRunner.java:573](../../ruoyi-modules/ruoyi-heron/src/main/java/org/dromara/heron/article/pipeline/ArticleAutoRunner.java#L573) 都要求 `live-enabled` | `UNKNOWN` 永久锁账号 |
+| 发布与产稿耦合 | [ArticleAutoRunner.java:377](../../ruoyi-modules/ruoyi-heron/src/main/java/org/dromara/heron/article/pipeline/ArticleAutoRunner.java#L377) 在槽位内直接调用 worker | session 过期浪费一篇稿 |
 | 两份 worker 调用 | `ArticlePublishTransport` 与 `ToutiaoArticleWorker` 各自实现超时、输出校验、脚本路径 | 行为漂移，修一处漏一处 |
 
 另外，生产 compose 仍是 `privileged: true`、`network_mode: host`，Dockerfile `USER root`，浏览器会话和 DB/Redis/MinIO 凭据在同一个容器里。单账号不等于可以忽略这个边界。

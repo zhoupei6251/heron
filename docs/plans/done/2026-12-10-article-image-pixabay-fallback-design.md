@@ -10,11 +10,11 @@
 
 图文线已经有两个图源：
 
-- `openverse`：只查 `source=wikimedia`、`license=by,cc0`，下载前回查 Wikimedia Commons 原页与许可（[ArticleImageSources.java:56](../../ruoyi-modules/ruoyi-heron/src/main/java/org/dromara/heron/content/article/ArticleImageSources.java:56)）。零 key，但覆盖面实际是 Commons 的 CC0/CC BY。
+- `openverse`：只查 `source=wikimedia`、`license=by,cc0`，下载前回查 Wikimedia Commons 原页与许可（[ArticleImageSources.java:56](../../../ruoyi-modules/ruoyi-heron/src/main/java/org/dromara/heron/article/image/ArticleImageSources.java#L56)）。零 key，但覆盖面实际是 Commons 的 CC0/CC BY。
 - `pexels`：Pexels API，需 `PEXELS_API_KEY`，按图片 ID 回查摄影师、原页和文件身份。
-- 自动线每次运行只用一个 provider（`heron.news.auto.image-provider`，默认 `openverse`，[ArticleAutoProperties.java:18](../../ruoyi-modules/ruoyi-heron/src/main/java/org/dromara/heron/config/properties/ArticleAutoProperties.java:18)）。
-- 缺图的硬闸：一段的检索词链全部无候选时，`buildOffers` 抛 `article_auto_image_missing`（[ArticleAutoContent.java:1689](../../ruoyi-modules/ruoyi-heron/src/main/java/org/dromara/heron/content/article/ArticleAutoContent.java:1689)），整篇进入修复或失败，而不是「这段没图、别段补上」。
-- `IMAGE_QUERY` 只允许小写 ASCII（[ArticleAutoContent.java:88](../../ruoyi-modules/ruoyi-heron/src/main/java/org/dromara/heron/content/article/ArticleAutoContent.java:88)），当前无法直接用中文检索词。
+- 自动线每次运行只用一个 provider（`heron.news.auto.image-provider`，默认 `openverse`，[ArticleAutoProperties.java:18](../../../ruoyi-modules/ruoyi-heron/src/main/java/org/dromara/heron/config/properties/ArticleAutoProperties.java#L18)）。
+- 缺图的硬闸：一段的检索词链全部无候选时，`buildOffers` 抛 `article_auto_image_missing`（[ArticleAutoContent.java:1689](../../../ruoyi-modules/ruoyi-heron/src/main/java/org/dromara/heron/article/pipeline/ArticleAutoContent.java#L1689)），整篇进入修复或失败，而不是「这段没图、别段补上」。
+- `IMAGE_QUERY` 只允许小写 ASCII（[ArticleAutoContent.java:88](../../../ruoyi-modules/ruoyi-heron/src/main/java/org/dromara/heron/article/pipeline/ArticleAutoContent.java#L88)），当前无法直接用中文检索词。
 
 Pixabay 的公开 API 允许按英文检索，免费 key，默认 100 请求/分钟；库比 Commons 大，通用检索词的命中率更高。它的许可模型是整站单一的 Content License，因此可以按 provider 固定许可类型，和 Pexels 的处理方式一致。
 
@@ -149,11 +149,11 @@ if found 为空:
 
 ### 授权状态
 
-[ArticleAutoContent.java:1950](../../ruoyi-modules/ruoyi-heron/src/main/java/org/dromara/heron/content/article/ArticleAutoContent.java:1950) 的 `rightsStatus` 增加 `PIXABAY`，映射到 `LICENSED`。漏掉这一步，Pixabay 图会在发布准入被判 `UNKNOWN`，整篇卡住。
+[ArticleAutoContent.java:1950](../../../ruoyi-modules/ruoyi-heron/src/main/java/org/dromara/heron/article/pipeline/ArticleAutoContent.java#L1950) 的 `rightsStatus` 增加 `PIXABAY`，映射到 `LICENSED`。漏掉这一步，Pixabay 图会在发布准入被判 `UNKNOWN`，整篇卡住。
 
 ### 头条发布
 
-[ToutiaoArticleWorker.java:74](../../ruoyi-modules/ruoyi-heron/src/main/java/org/dromara/heron/content/article/ToutiaoArticleWorker.java:74) 现在把 `provider=pexels` 当作 stock，并写死「图片来源 Pexels / 图片原页 Wikimedia Commons」。需要：
+ToutiaoArticleWorker.java:74（已删除）现在把 `provider=pexels` 当作 stock，并写死「图片来源 Pexels / 图片原页 Wikimedia Commons」。需要：
 
 - `stock` 覆盖 `pexels` 和 `pixabay`。
 - 来源链接文案按 provider 显示名：Pexels / Pixabay / Wikimedia Commons。
@@ -161,7 +161,7 @@ if found 为空:
 
 ### Markdown 导出
 
-[ArticleMarkdown.java:55](../../ruoyi-modules/ruoyi-heron/src/main/java/org/dromara/heron/content/article/ArticleMarkdown.java:55) 的两值三元改成 provider 显示名映射，否则 Pixabay 会被导出成「来源 Wikimedia Commons」。
+[ArticleMarkdown.java:55](../../../ruoyi-modules/ruoyi-heron/src/main/java/org/dromara/heron/article/workbench/ArticleMarkdown.java#L55) 的两值三元改成 provider 显示名映射，否则 Pixabay 会被导出成「来源 Wikimedia Commons」。
 
 建议在 `ArticleImageSources` 增加一个小的 `sourceLabel(provider)`，返回 `Pexels` / `Pixabay` / `Wikimedia Commons`，供上述两处共用，避免文案分叉。
 

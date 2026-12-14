@@ -41,12 +41,12 @@ NewsNow 的 43 个源里，A 类约占一半，B/C 类占另一半——这正�
 
 ### 1. 解析器数量
 
-现状：[NewsSourceFetcher.java](file:///d:/zhoupei/heron/ruoyi-modules/ruoyi-heron/src/main/java/org/dromara/heron/service/impl/NewsSourceFetcher.java#L68-L76) 只有 5 类解析：`rss/atom`、`text`、`weibo`、`baidu`、`newsnow`。
+现状：[NewsSourceFetcher.java](../../ruoyi-modules/ruoyi-heron/src/main/java/org/dromara/heron/intake/source/NewsSourceFetcher.java#L68-L76) 只有 5 类解析：`rss/atom`、`text`、`weibo`、`baidu`、`newsnow`。
 全量直连要写 43 个解析器，每个平均 50–150 行，加上单测与样本固化，是一次持续投入，不是一次性开发。
 
 ### 2. 出网闸是否需要重做
 
-不需要。[ApacheNewsTransport.java](file:///d:/zhoupei/heron/ruoyi-modules/ruoyi-heron/src/main/java/org/dromara/heron/service/impl/ApacheNewsTransport.java#L68-L72) 已经固定 `User-Agent` + 同源 `Referer`，逐跳执行、禁自动重定向；[NewsUrlPolicy.java](file:///d:/zhoupei/heron/ruoyi-modules/ruoyi-heron/src/main/java/org/dromara/heron/service/impl/NewsUrlPolicy.java#L82-L89) 的白名单与地址策略对任意平台通用。
+不需要。[ApacheNewsTransport.java](../../ruoyi-modules/ruoyi-heron/src/main/java/org/dromara/heron/intake/source/ApacheNewsTransport.java#L68-L72) 已经固定 `User-Agent` + 同源 `Referer`，逐跳执行、禁自动重定向；[NewsUrlPolicy.java](../../ruoyi-modules/ruoyi-heron/src/main/java/org/dromara/heron/intake/source/NewsUrlPolicy.java#L82-L89) 的白名单与地址策略对任意平台通用。
 真正要加的是：按站点区分 Referer/UA（微博已证明 Referer 是开关）、少量站点要 Cookie，以及白名单从现在的 9 条扩到 60+ 条。
 
 ### 3. 并发与频控
