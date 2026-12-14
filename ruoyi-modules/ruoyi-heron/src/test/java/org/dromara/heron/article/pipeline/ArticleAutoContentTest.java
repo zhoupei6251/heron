@@ -103,6 +103,38 @@ class ArticleAutoContentTest {
             && payload.contains("Storage sync settings")), eq(ArticleAutoContent.MODEL), nullable(Duration.class));
     }
 
+    /** 篇幅由素材决定：策划没给目标时按卡数补一个，并且落在格式区间内。 */
+    @Test
+    void planFreezesBodyTargetFromEvidenceCardCount() {
+        var plan = plan();
+        plan.remove("body_target");
+        when(llm.modelName()).thenReturn(ArticleAutoContent.MODEL);
+        when(llm.chatWithoutUsage(anyString(), anyString(), eq(ArticleAutoContent.MODEL), nullable(Duration.class)))
+            .thenReturn(plan.toString());
+
+        var planned = content.planStage("同步功能开始开放", SOURCE, null, null, null, null);
+
+        // 8 张卡 × 300 字 = 2400，落在标准档案 1800-3000 内。
+        assertEquals(2400, planned.plan().path("body_target").asInt());
+    }
+
+    /** 增量必须挂到真实存在、且靠前的证据卡上；挂在后段等于读者看不到。 */
+    @Test
+    void planRejectsDeltaThatMissesTheOpeningCards() {
+        var plan = plan();
+        var delta = plan.putArray("delta");
+        delta.addObject().put("point", "同题报道只说了开放，没说分批顺序").put("claim", 7);
+        when(llm.modelName()).thenReturn(ArticleAutoContent.MODEL);
+        when(llm.chatWithoutUsage(anyString(), anyString(), eq(ArticleAutoContent.MODEL), nullable(Duration.class)))
+            .thenReturn(plan.toString(), plan.toString(), plan.toString(), plan.toString());
+
+        var error = assertThrows(HeronBusinessException.class,
+            () -> content.planStage("同步功能开始开放", SOURCE, null, null, null, null));
+
+        assertEquals("article_auto_plan", error.getCode());
+        assertTrue(error.getMessage().contains("至少一条 delta 要落在前 2 张证据卡上"));
+    }
+
     /** 修复稿回填的 card 不作依据：只取 text，段卡仍按原文绑定，否则一处回填偏差就整篇退稿。 */
     @Test
     void draftRepairKeepsTheFrozenCardWhenTheRepairEchoesAnotherCard() {
@@ -410,7 +442,7 @@ class ArticleAutoContentTest {
         String issues = JSON.readTree(request.getValue()).path("issues").toString();
         assertTrue(issues.contains("第 1 段") && issues.contains("20-120"));
         assertTrue(issues.contains("第 2 段") && issues.contains("第 4 段") && issues.contains("6,460"));
-        assertTrue(issues.contains("正文实测") && issues.contains("已在 2200–3000 字区间"));
+        assertTrue(issues.contains("正文实测") && issues.contains("已在 1800–3000 字区间"));
         assertFalse(issues.contains("不得短于原文"));
     }
 
@@ -553,7 +585,7 @@ class ArticleAutoContentTest {
     @Test
     void v3RepairsStrengthWordIntroducedByWholeDraftFallback() {
         var low = review();
-        ((ObjectNode) low.path("quality")).put("readability", 6).put("clarity", 7);
+        ((ObjectNode) low.path("quality")).put("readability", 5).put("clarity", 6);
         var bad = draft();
         ((ObjectNode) bad.path("paragraphs").get(4)).put("text",
             PARAGRAPHS.get(4) + "这种情况下用户只能先关闭开关再处理本机内容。");
@@ -571,7 +603,7 @@ class ArticleAutoContentTest {
     @Test
     void v3FallsBackToWholeDraftRepairOnceWhenOnlyEditorialFails() {
         var low = review();
-        ((ObjectNode) low.path("quality")).put("readability", 6).put("clarity", 7);
+        ((ObjectNode) low.path("quality")).put("readability", 5).put("clarity", 6);
         var repaired = draft();
         ((ObjectNode) repaired.path("paragraphs").get(0)).put("text",
             PARAGRAPHS.get(0).replace("先看设置页，再确认自己是否在首批范围，别在论坛里找版本号。",

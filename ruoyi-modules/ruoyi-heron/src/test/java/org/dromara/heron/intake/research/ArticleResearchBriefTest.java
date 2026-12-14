@@ -55,6 +55,24 @@ class ArticleResearchBriefTest {
             .hasMessageContaining("两个来源");
     }
 
+    /** 同题共识是信息增量的判断基线；旧简报没有这个字段，按空处理，不因此退稿。 */
+    @Test
+    void consensusIsOptionalAndRoundTrips() {
+        ArticleResearchBrief legacy = ArticleResearchBrief.from(JSON.readTree("""
+            {"confirmed_facts": [], "conflicts": [], "new_information": [], "background": [],
+             "inferences": [], "gaps": []}
+            """), 1);
+        assertThat(legacy.consensus()).isEmpty();
+
+        ArticleResearchBrief brief = ArticleResearchBrief.from(JSON.readTree("""
+            {"confirmed_facts": [], "conflicts": [], "new_information": [], "background": [],
+             "inferences": [], "gaps": [], "consensus": ["各来源都提到 12 月 8 日开放"]}
+            """), 1);
+        assertThat(brief.promptText()).contains("同题共识");
+        assertThat(ArticleResearchBrief.read(brief.toJson(), 1).consensus())
+            .containsExactly("各来源都提到 12 月 8 日开放");
+    }
+
     @Test
     void hashIsStableAcrossRoundTrip() {
         String json = """

@@ -82,8 +82,8 @@ final class ArticleRepairer {
         return ArticlePrompts.voiceAware(system, account, voiceProfiles);
     }
 
-    private ArticleClaimGate.Options v2Options(ArticleFormatProfile format) {
-        return ArticlePlanner.v2Options(format, v2Policy);
+    private ArticleClaimGate.Options v2Options(ArticleFormatProfile format, JsonNode plan) {
+        return ArticlePlanner.v2Options(format, v2Policy, plan.path("body_target").asInt(0));
     }
 
     /**
@@ -562,8 +562,10 @@ final class ArticleRepairer {
                 return null;
             }
             DraftResult nextResult = visuals.materialize(repair.draft(), plan, nextReview, source, offers, provider);
-            var nextReport = quality.evaluate(nextResult.article(), plan, source, nextReview, title, format.limits(), format.gate());
-            var nextCompiled = compiler.compile(evidence.url(), source, nextResult.article(), plan, v2Options(format));
+            var nextReport = quality.evaluate(nextResult.article(), plan, source, nextReview, title,
+                format.limitsFor(plan.path("body_target").asInt(0)), format.gate());
+            var nextCompiled = compiler.compile(evidence.url(), source, nextResult.article(), plan,
+                v2Options(format, plan));
             if (!nextReport.pass() || !nextCompiled.pass()) {
                 log.info("成稿润色未采用：复审后未过闸 report={} v2={}",
                     nextReport.summary(), nextCompiled.gate().summary());

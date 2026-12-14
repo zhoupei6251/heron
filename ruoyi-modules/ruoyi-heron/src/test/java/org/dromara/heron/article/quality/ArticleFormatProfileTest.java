@@ -23,10 +23,32 @@ class ArticleFormatProfileTest {
         assertThat(standard.maxCards()).isEqualTo(10);
         assertThat(standard.minParagraphs()).isEqualTo(18);
         assertThat(standard.maxParagraphs()).isEqualTo(30);
-        assertThat(standard.minBody()).isEqualTo(2200);
+        // P2 起篇幅按格式拉开：标准 1800-3000，快讯 600-1200。
+        assertThat(standard.minBody()).isEqualTo(1800);
         assertThat(standard.maxBody()).isEqualTo(3000);
         assertThat(ArticleFormatProfile.resolve(null)).isSameAs(standard);
         assertThat(ArticleFormatProfile.resolve("  ")).isSameAs(standard);
+    }
+
+    /** 篇幅按格式拉开：快讯不该被要求写到两千字，数据故事不该被逼到三千字。 */
+    @Test
+    void bodyRangeDiffersByFormat() {
+        assertThat(ArticleFormatProfile.resolve("breaking-news").maxBody()).isLessThanOrEqualTo(1200);
+        assertThat(ArticleFormatProfile.resolve("data-story").maxBody()).isLessThanOrEqualTo(2200);
+        assertThat(ArticleFormatProfile.resolve("deep-explainer").minBody()).isGreaterThanOrEqualTo(1800);
+    }
+
+    /** 策划目标收窄浮动带：目标 1500 时区间是 1200-1800，且不越出格式两端。 */
+    @Test
+    void limitsFollowThePlannedBodyTarget() {
+        ArticleFormatProfile standard = ArticleFormatProfile.standard();
+        var narrowed = standard.limitsFor(1500);
+        assertThat(narrowed.minBody()).isEqualTo(1800);
+        assertThat(narrowed.maxBody()).isEqualTo(1800);
+        var wide = ArticleFormatProfile.resolve("breaking-news").limitsFor(1000);
+        assertThat(wide.minBody()).isEqualTo(800);
+        assertThat(wide.maxBody()).isEqualTo(1200);
+        assertThat(standard.limitsFor(0)).isEqualTo(standard.limits());
     }
 
     @Test

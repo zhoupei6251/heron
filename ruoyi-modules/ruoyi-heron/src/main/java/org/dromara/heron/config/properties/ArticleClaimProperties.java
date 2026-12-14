@@ -13,7 +13,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 @ConfigurationProperties(prefix = "heron.article.toutiao.v2")
 public class ArticleClaimProperties {
 
-    private int minBodyChars = 2200;
+    private int minBodyChars = 1800;
     private int maxBodyChars = 3000;
     private int minTitleChars = 18;
     private int maxTitleChars = 30;

@@ -93,8 +93,8 @@ final class ArticleAuditor {
         return ArticlePrompts.voiceAware(system, account, voiceProfiles);
     }
 
-    private ArticleClaimGate.Options v2Options(ArticleFormatProfile format) {
-        return ArticlePlanner.v2Options(format, v2Policy);
+    private ArticleClaimGate.Options v2Options(ArticleFormatProfile format, JsonNode plan) {
+        return ArticlePlanner.v2Options(format, v2Policy, plan.path("body_target").asInt(0));
     }
 
     /**
@@ -174,8 +174,10 @@ final class ArticleAuditor {
                 } else {
                     try {
                         result = visuals.materialize(draft, plan, review, source, offers, provider);
-                        report = quality.evaluate(result.article(), plan, source, review, title, format.limits(), format.gate());
-                        compiled = compiler.compile(evidence.url(), source, result.article(), plan, v2Options(format));
+                        report = quality.evaluate(result.article(), plan, source, review, title,
+                            format.limitsFor(plan.path("body_target").asInt(0)), format.gate());
+                        compiled = compiler.compile(evidence.url(), source, result.article(), plan,
+                            v2Options(format, plan));
                         if (report.pass() && compiled.pass()) break;
                         if (!report.pass()) {
                             failureCode = "article_auto_quality";
@@ -277,7 +279,7 @@ final class ArticleAuditor {
             log.info("图文第 {} 轮审核未过，进入定向修复 issues={} detail={}", round + 1, issues.size(), issues);
             List<String> repairIssues = new ArrayList<>(issues);
             if (issues.stream().anyMatch(item -> item.contains("正文") && item.contains("字"))) {
-                repairIssues.add(bodyGap(draft, format));
+                repairIssues.add(bodyGap(draft, format, plan));
             }
             draft = model.call(repairSystem, JSON.writeValueAsString(repairPayload(modelSource, plan, draft, repairIssues, review)));
             draft = drafter.ensureDraftShape(draft, planned, 1, repairSystem, null);

@@ -20,7 +20,8 @@ import java.util.Set;
  */
 public record ArticleResearchBrief(List<Fact> confirmedFacts, List<Conflict> conflicts,
                                   List<String> newInformation, List<String> background,
-                                  List<String> inferences, List<String> gaps, String contentHash) {
+                                  List<String> inferences, List<String> gaps, List<String> consensus,
+                                  String contentHash) {
 
     /** 被多个来源共同支持的事实；sources 是 1 基来源编号。 */
     public record Fact(String fact, List<Integer> sources) { }
@@ -43,11 +44,13 @@ public record ArticleResearchBrief(List<Fact> confirmedFacts, List<Conflict> con
         background = clean(background);
         inferences = clean(inferences);
         gaps = clean(gaps);
+        // 同题共识是判断信息增量的基线：缺字段按空处理，旧存档与旧桩不必因此失败。
+        consensus = clean(consensus);
         if (confirmedFacts.size() > MAX_FACTS || conflicts.size() > MAX_CONFLICTS) {
             throw invalid("研究简报事实或冲突数量超过上限");
         }
         contentHash = DigestUtil.sha256Hex(JSON.writeValueAsString(canonical(
-            confirmedFacts, conflicts, newInformation, background, inferences, gaps)));
+            confirmedFacts, conflicts, newInformation, background, inferences, gaps, consensus)));
     }
 
     /** 从模型输出解析；sourceCount 用于拒绝指向不存在来源的编号。 */
@@ -73,7 +76,8 @@ public record ArticleResearchBrief(List<Fact> confirmedFacts, List<Conflict> con
             conflicts.add(new Conflict(topic, List.copyOf(positions), text(item, "handling", 4, 200)));
         }
         return new ArticleResearchBrief(facts, conflicts, list(node, "new_information"),
-            list(node, "background"), list(node, "inferences"), list(node, "gaps"), null);
+            list(node, "background"), list(node, "inferences"), list(node, "gaps"),
+            list(node, "consensus"), null);
     }
 
     /** 从已冻结产物回读；来源数用于重新校验编号。 */
@@ -109,6 +113,7 @@ public record ArticleResearchBrief(List<Fact> confirmedFacts, List<Conflict> con
         putList(node, "background", background);
         putList(node, "inferences", inferences);
         putList(node, "gaps", gaps);
+        putList(node, "consensus", consensus);
         node.put("content_hash", contentHash);
         return node.toString();
     }
@@ -128,6 +133,7 @@ public record ArticleResearchBrief(List<Fact> confirmedFacts, List<Conflict> con
         appendList(out, "背景", background);
         appendList(out, "推断（不得写成事实）", inferences);
         appendList(out, "缺口", gaps);
+        appendList(out, "同题共识（判断信息增量的基线）", consensus);
         return out.toString().strip();
     }
 
@@ -150,7 +156,8 @@ public record ArticleResearchBrief(List<Fact> confirmedFacts, List<Conflict> con
     }
 
     private static ObjectNode canonical(List<Fact> facts, List<Conflict> conflicts, List<String> news,
-                                        List<String> background, List<String> inferences, List<String> gaps) {
+                                        List<String> background, List<String> inferences, List<String> gaps,
+                                        List<String> consensus) {
         ObjectNode node = JSON.createObjectNode();
         ArrayNode factArray = node.putArray("confirmed_facts");
         for (Fact fact : facts) {
@@ -171,6 +178,7 @@ public record ArticleResearchBrief(List<Fact> confirmedFacts, List<Conflict> con
         putList(node, "background", background);
         putList(node, "inferences", inferences);
         putList(node, "gaps", gaps);
+        putList(node, "consensus", consensus);
         return node;
     }
 
@@ -182,6 +190,7 @@ public record ArticleResearchBrief(List<Fact> confirmedFacts, List<Conflict> con
 
     private static List<String> list(JsonNode node, String field) {
         List<String> values = new ArrayList<>();
+        if (node.path(field).isMissingNode()) return values;
         for (JsonNode item : array(node, field)) {
             String text = item.asString("").strip();
             if (text.isEmpty()) continue;

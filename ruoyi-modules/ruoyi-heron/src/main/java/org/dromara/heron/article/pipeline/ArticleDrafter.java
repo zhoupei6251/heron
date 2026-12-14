@@ -104,10 +104,11 @@ final class ArticleDrafter {
                 } else {
                     issues.add(e.getMessage());
                 }
-                issues.add("必须满足：" + shapeRule(effectiveFormat) + "保留策划锁定的段卡、标题及结尾问题。"
+                issues.add("必须满足：" + shapeRule(effectiveFormat, planned.plan())
+                    + "保留策划锁定的段卡、标题及结尾问题。"
                     + "数字只能来自本段证据卡，标题数字逐字照抄原文；引号里只能放原文原句，转述不要加引号。"
                     + "若 issues 提到事实强度闸或只能/只要/唯一/全部等词，删掉该词或改弱为 evidence_card.claim 允许的表述。");
-                issues.add(bodyGap(draft, effectiveFormat));
+                issues.add(bodyGap(draft, effectiveFormat, planned.plan()));
                 JsonNode proposed = model.call(repairSystem, JSON.writeValueAsString(
                     repairPayload(planned.modelSource(), planned.plan(), draft, issues)), budget);
                 JsonNode originalParts = draft.path("paragraphs");
@@ -134,28 +135,30 @@ final class ArticleDrafter {
         }
     }
 
-    static String shapeRule(ArticleFormatProfile format) {
+    static String shapeRule(ArticleFormatProfile format, JsonNode plan) {
+        var limits = format.limitsFor(plan.path("body_target").asInt(0));
         return "标题18-30字；证据卡" + format.minCards() + "-" + format.maxCards() + "张、每卡展开一到三段；正文"
             + format.minParagraphs() + "-" + format.maxParagraphs()
-            + "段、合计" + format.minBody() + "-" + format.maxBody() + "字；每段"
+            + "段、合计" + limits.minBody() + "-" + limits.maxBody() + "字；每段"
             + MIN_PARAGRAPH + "-" + MAX_PARAGRAPH + "字；首段不超过" + LEAD_MAX
             + "字；" + MIN_IMAGE_PARAGRAPHS + "-" + MAX_IMAGE_PARAGRAPHS + "个image_query；";
     }
 
     /** 只报实测篇幅和冻结范围的差额，避免向超长段发出不能缩短的指令。 */
-    static String bodyGap(JsonNode draft, ArticleFormatProfile format) {
+    static String bodyGap(JsonNode draft, ArticleFormatProfile format, JsonNode plan) {
+        var limits = format.limitsFor(plan.path("body_target").asInt(0));
         int body = 0;
         for (JsonNode part : draft.path("paragraphs")) {
             body += ArticleQualityGate.codePoints(part.path("text").asString("").strip());
         }
         String measured = "正文实测 " + body + " 字，";
-        if (body < format.minBody()) {
-            return measured + "低于下限 " + (format.minBody() - body) + " 字。";
+        if (body < limits.minBody()) {
+            return measured + "低于下限 " + (limits.minBody() - body) + " 字。";
         }
-        if (body > format.maxBody()) {
-            return measured + "超出上限 " + (body - format.maxBody()) + " 字。";
+        if (body > limits.maxBody()) {
+            return measured + "超出上限 " + (body - limits.maxBody()) + " 字。";
         }
-        return measured + "已在 " + format.minBody() + "–" + format.maxBody() + " 字区间。";
+        return measured + "已在 " + limits.minBody() + "–" + limits.maxBody() + " 字区间。";
     }
 
     static void rejectDraftShape(JsonNode draft, JsonNode plan, String source, ArticleFormatProfile format) {
@@ -230,9 +233,10 @@ final class ArticleDrafter {
             }
         }
         if (!paragraphErrors.isEmpty()) throw new DraftParagraphException(paragraphErrors);
-        if (bodyLength < effective.minBody() || bodyLength > effective.maxBody()) {
+        var bodyLimits = effective.limitsFor(plan.path("body_target").asInt(0));
+        if (bodyLength < bodyLimits.minBody() || bodyLength > bodyLimits.maxBody()) {
             throw denied("article_auto_contract", "成稿结构闸：正文 " + bodyLength + " 字，应为 "
-                + effective.minBody() + "–" + effective.maxBody() + "（格式 " + effective.id() + "）");
+                + bodyLimits.minBody() + "–" + bodyLimits.maxBody() + "（格式 " + effective.id() + "）");
         }
         if (imageQueries < MIN_IMAGE_PARAGRAPHS || imageQueries > MAX_IMAGE_PARAGRAPHS) {
             throw denied("article_auto_contract", "成稿结构闸：需要 " + MIN_IMAGE_PARAGRAPHS + "–" + MAX_IMAGE_PARAGRAPHS + " 段配图检索词");

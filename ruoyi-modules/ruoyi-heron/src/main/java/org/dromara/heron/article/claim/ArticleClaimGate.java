@@ -189,7 +189,7 @@ public final class ArticleClaimGate {
         }
 
         public Options {
-            minBodyChars = minBodyChars <= 0 ? 2200 : minBodyChars;
+            minBodyChars = minBodyChars <= 0 ? 1800 : minBodyChars;
             maxBodyChars = maxBodyChars <= 0 ? 3000 : maxBodyChars;
             minTitleChars = minTitleChars <= 0 ? 18 : minTitleChars;
             maxTitleChars = maxTitleChars <= 0 ? 30 : maxTitleChars;
@@ -199,7 +199,7 @@ public final class ArticleClaimGate {
         }
 
         public static Options defaults() {
-            return new Options(2200, 3000, 18, 30, 350, 18, 30);
+            return new Options(1800, 3000, 18, 30, 350, 18, 30);
         }
     }
 

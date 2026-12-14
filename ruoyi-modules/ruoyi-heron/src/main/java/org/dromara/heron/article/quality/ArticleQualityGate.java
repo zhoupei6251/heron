@@ -106,8 +106,8 @@ public final class ArticleQualityGate {
             + ":" + MIN_PARAGRAPH + "-" + MAX_PARAGRAPH
             + ":" + MIN_IMAGE_PARAGRAPHS + "-" + MAX_IMAGE_PARAGRAPHS + ":" + EARLY_STAKE_PARAGRAPHS
             + ":" + policy.hook() + "," + policy.clarity() + "," + policy.specificity() + ","
-            + policy.insight() + "," + policy.emotional() + "," + policy.readability() + ","
-            + policy.platform() + "," + policy.earlyStake()
+            + policy.insight() + "," + policy.informationGain() + "," + policy.emotional() + ","
+            + policy.readability() + "," + policy.platform() + "," + policy.earlyStake()
             + ":" + CLICKBAIT.hashCode() + ":" + AI_SLOP_FINGERPRINT.hashCode();
     }
 
@@ -267,12 +267,16 @@ public final class ArticleQualityGate {
         int clarity = score(quality, "clarity");
         int specificity = score(quality, "specificity");
         int insight = score(quality, "insight");
+        // 信息增量单独成维：结构、清晰度都合格但没比同题报道多讲东西的稿子，在这里扣分。
+        // 旧审稿输出与旧存档没有这一维，按 insight 计，不把缺字段当成 0 分。
+        int informationGain = quality.has("information_gain") ? score(quality, "information_gain") : insight;
         int emotional = score(quality, "emotional_pull");
         int readability = score(quality, "readability");
         int platform = score(quality, "platform_fit");
         int aiSmell = score(quality, "ai_smell");
         int editorialRaw = hook * policy.hook() + clarity * policy.clarity() + specificity * policy.specificity()
-            + insight * policy.insight() + emotional * policy.emotional() + readability * policy.readability()
+            + insight * policy.insight() + informationGain * policy.informationGain()
+            + emotional * policy.emotional() + readability * policy.readability()
             + platform * policy.platform();
         // AI 味由 >4 的硬闸兜底，不再在编辑分里重复扣分，避免同一问题双重惩罚。
         int editorial = Math.max(0, Math.min(100, editorialRaw / 10));
@@ -320,6 +324,7 @@ public final class ArticleQualityGate {
         dimensions.put("clarity", clarity);
         dimensions.put("specificity", specificity);
         dimensions.put("insight", insight);
+        dimensions.put("information_gain", informationGain);
         dimensions.put("emotional_pull", emotional);
         dimensions.put("readability", readability);
         dimensions.put("platform_fit", platform);

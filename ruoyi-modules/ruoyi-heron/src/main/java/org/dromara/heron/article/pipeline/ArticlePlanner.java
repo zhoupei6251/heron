@@ -44,6 +44,12 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j(topic = "org.dromara.heron.article.pipeline.ArticleAutoContent")
 final class ArticlePlanner {
 
+    /** 一张证据卡能撑起的新信息上限；正文目标超过卡数×这个值就是注水。 */
+    static final int BODY_PER_CARD = 300;
+
+    /** 信息增量必须在前几张卡上兑现：读者只给开头几秒决定走不走。 */
+    static final int DELTA_LEAD_CARDS = 2;
+
     private final ArticleModelCall model;
     private final ArticleClaimProperties v2Policy;
 
@@ -145,20 +151,15 @@ final class ArticlePlanner {
         node.put("format_profile_hash", format.contentHash());
     }
 
-    static ArticleClaimGate.Options v2Options(ArticleFormatProfile format, ArticleClaimProperties v2Policy) {
+    /** Claim 闸的编辑契约：篇幅取策划目标与格式区间的浮动带，标题与来源下限仍沿用部署配置。 */
+    static ArticleClaimGate.Options v2Options(ArticleFormatProfile format, ArticleClaimProperties v2Policy,
+                                              int bodyTarget) {
         ArticleFormatProfile effective = format == null ? ArticleFormatProfile.standard() : format;
-        if (v2Policy == null) {
-            return new ArticleClaimGate.Options(effective.minBody(), effective.maxBody(), 18, 30, 350,
-                effective.minParagraphs(), effective.maxParagraphs());
-        }
-        if (effective.isDefault()) {
-            return new ArticleClaimGate.Options(v2Policy.getMinBodyChars(), v2Policy.getMaxBodyChars(),
-                v2Policy.getMinTitleChars(), v2Policy.getMaxTitleChars(), v2Policy.getMinSourceChars(),
-                effective.minParagraphs(), effective.maxParagraphs());
-        }
-        // 格式档案决定编辑契约；标题与来源下限仍沿用部署配置。
-        return new ArticleClaimGate.Options(effective.minBody(), effective.maxBody(),
-            v2Policy.getMinTitleChars(), v2Policy.getMaxTitleChars(), v2Policy.getMinSourceChars(),
+        var limits = effective.limitsFor(bodyTarget);
+        int minTitle = v2Policy == null ? 18 : v2Policy.getMinTitleChars();
+        int maxTitle = v2Policy == null ? 30 : v2Policy.getMaxTitleChars();
+        int minSource = v2Policy == null ? 350 : v2Policy.getMinSourceChars();
+        return new ArticleClaimGate.Options(limits.minBody(), limits.maxBody(), minTitle, maxTitle, minSource,
             effective.minParagraphs(), effective.maxParagraphs());
     }
 
@@ -245,6 +246,19 @@ final class ArticlePlanner {
             issues.add("证据卡/结构推进点应为 " + effective.minCards() + "-" + effective.maxCards()
                 + " 条（格式 " + effective.id() + "；每卡展开一到三段短段）");
         }
+        // 篇幅由素材决定：一张证据卡最多撑起 BODY_PER_CARD 字，目标不得超出格式区间与素材上限。
+        int cards = outline.isArray() ? outline.size() : 0;
+        int targetHigh = Math.min(effective.maxBody(), cards * BODY_PER_CARD);
+        freezeBodyTarget(plan, effective, cards);
+        int bodyTarget = plan.path("body_target").asInt(0);
+        if (cards * BODY_PER_CARD < effective.minBody()) {
+            issues.add("证据卡 " + cards + " 张撑不起格式下限 " + effective.minBody()
+                + " 字：加卡，或把 viral_potential 打到 7 以下退稿，不靠注水凑篇幅");
+        } else if (bodyTarget < effective.minBody() || bodyTarget > targetHigh) {
+            issues.add("body_target 应为 " + effective.minBody() + "-" + targetHigh
+                + " 字（上限取证据卡数×" + BODY_PER_CARD + "）：素材不够就取下限");
+        }
+        collectDelta(plan, cards, issues);
         collectPlanQuotes(plan, source, issues);
         if (outline.isArray()) collectEvidenceCards(plan, outline.size(), source, issues);
         collectTitleIssues(plan, source, issues);
@@ -282,6 +296,46 @@ final class ArticlePlanner {
             seenFormulas.add(formula);
         }
         if (seenFormulas.size() < 3) issues.add("标题公式过于单一");
+    }
+
+    /**
+     * 信息增量进策划：1-3 条，每条必须挂到一张存在的证据卡上。
+     * 旧的策划存档没有 delta 时不因此退稿，但新策划必须给出——增量是「读者读完有收获」的唯一硬承诺。
+     */
+    static void collectDelta(JsonNode plan, int cards, List<String> issues) {
+        JsonNode delta = plan.path("delta");
+        if (delta.isMissingNode()) return;
+        if (!delta.isArray() || delta.isEmpty() || delta.size() > 3) {
+            issues.add("delta 应为 1-3 条信息增量");
+            return;
+        }
+        boolean early = false;
+        for (int i = 0; i < delta.size(); i++) {
+            var item = delta.get(i);
+            String point = item.path("point").asString("").strip();
+            int card = item.path("claim").asInt(0);
+            if (point.length() < 8 || point.length() > 80) {
+                issues.add("delta 第 " + (i + 1) + " 条的 point 应为 8-80 字");
+            }
+            if (card < 1 || card > cards) {
+                issues.add("delta 第 " + (i + 1) + " 条必须指向 1-" + cards + " 号证据卡");
+            } else if (card <= DELTA_LEAD_CARDS) {
+                early = true;
+            }
+        }
+        // 增量埋在第十几段等于没有：读者在信息流里只看到标题和开头就决定走不走。
+        if (!early) issues.add("至少一条 delta 要落在前 " + DELTA_LEAD_CARDS + " 张证据卡上（标题与首段要能兑现）");
+    }
+
+    /**
+     * 策划没给 {@code body_target} 时按证据卡数补一个：卡数×每卡上限，夹进格式区间。
+     * 旧策划（新字段出现前的存档、单测桩）不必因此退稿；模型给的值仍按区间校验。
+     */
+    static void freezeBodyTarget(JsonNode plan, ArticleFormatProfile format, int cards) {
+        if (!(plan instanceof ObjectNode node) || node.path("body_target").asInt(0) > 0) return;
+        int byCards = cards * BODY_PER_CARD;
+        int target = Math.max(format.minBody(), Math.min(format.maxBody(), byCards));
+        node.put("body_target", target);
     }
 
     private static void collectImageIntentIssues(JsonNode plan, int outlineSize, List<String> issues) {

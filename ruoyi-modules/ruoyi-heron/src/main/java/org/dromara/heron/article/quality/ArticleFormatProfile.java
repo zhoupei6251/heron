@@ -44,17 +44,18 @@ public record ArticleFormatProfile(String id, String version, String narrative, 
      * 档案不承诺人物出场，置 0 而不是把别的格式的风格要求强加给它。
      */
     public record GatePolicy(int threshold, int maxAiSmell, int hook, int clarity, int specificity,
-                             int insight, int emotional, int readability, int platform, int earlyStake) {
+                             int insight, int informationGain, int emotional, int readability, int platform,
+                             int earlyStake) {
         public GatePolicy {
-            int sum = hook + clarity + specificity + insight + emotional + readability + platform;
+            int sum = hook + clarity + specificity + insight + informationGain + emotional + readability + platform;
             if (sum != 100) throw new IllegalArgumentException("编辑分权重必须合计 100：" + sum);
             if (threshold < 0 || threshold > 100) throw new IllegalArgumentException("通过线不合法：" + threshold);
             if (maxAiSmell < 0 || earlyStake < 0) throw new IllegalArgumentException("闸门策略权重不能为负");
         }
 
-        /** 历史默认策略：与引入格式闸门前完全一致。 */
+        /** 默认策略：七维之外单独度量「信息增量」，避免合规稿拿高分却什么都没多讲。 */
         public static GatePolicy standard() {
-            return new GatePolicy(78, 3, 18, 12, 18, 16, 12, 14, 10, 6);
+            return new GatePolicy(78, 3, 16, 10, 16, 14, 14, 10, 12, 8, 6);
         }
     }
 
@@ -148,6 +149,22 @@ public record ArticleFormatProfile(String id, String version, String narrative, 
         return new ArticleQualityGate.Limits(minParagraphs, maxParagraphs, minBody, maxBody);
     }
 
+    /**
+     * 按策划定下的正文目标收窄篇幅区间：目标上下浮动 20%，并落在格式允许区间内。
+     *
+     * <p>素材只够一千字的题，不该为了格式下限注水到两千二；目标由策划按证据卡数给出，
+     * 写稿与质量闸都按这条浮动带判，而不是按格式的两端。
+     *
+     * @param bodyTarget 策划给出的正文目标字数；0 或越界时退回格式区间
+     */
+    public ArticleQualityGate.Limits limitsFor(int bodyTarget) {
+        if (bodyTarget <= 0) return limits();
+        int low = Math.max(minBody, (int) Math.round(bodyTarget * 0.8));
+        int high = Math.min(maxBody, (int) Math.round(bodyTarget * 1.2));
+        if (low > high) return limits();
+        return new ArticleQualityGate.Limits(minParagraphs, maxParagraphs, low, high);
+    }
+
     private static JsonNode readDefinition() {
         try (InputStream stream = ArticleFormatProfile.class
             .getResourceAsStream("/prompt/toutiao-article/article-formats.json")) {
@@ -170,7 +187,8 @@ public record ArticleFormatProfile(String id, String version, String narrative, 
                 node.path("minBody").asInt(), node.path("maxBody").asInt(),
                 new GatePolicy(gate.path("threshold").asInt(), gate.path("maxAiSmell").asInt(),
                     gate.path("hook").asInt(), gate.path("clarity").asInt(), gate.path("specificity").asInt(),
-                    gate.path("insight").asInt(), gate.path("emotional").asInt(), gate.path("readability").asInt(),
+                    gate.path("insight").asInt(), gate.path("informationGain").asInt(),
+                    gate.path("emotional").asInt(), gate.path("readability").asInt(),
                     gate.path("platform").asInt(), gate.path("earlyStake").asInt()));
             if (map.put(profile.id(), profile) != null) {
                 throw new IllegalStateException("文章格式定义重复：" + profile.id());

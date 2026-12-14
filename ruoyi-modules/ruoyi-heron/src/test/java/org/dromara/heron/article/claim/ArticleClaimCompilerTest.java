@@ -103,7 +103,7 @@ class ArticleClaimCompilerTest {
     void defaultGateRequiresLongFormEvenWhenClaimsAreSupported() {
         var compiled = new ArticleClaimCompiler().compile("https://example.test/news", SOURCE, validArticle(), validPlan());
         assertFalse(compiled.pass());
-        assertTrue(compiled.gate().issues().stream().anyMatch(issue -> issue.contains("2200")));
+        assertTrue(compiled.gate().issues().stream().anyMatch(issue -> issue.contains("1800")));
     }
 
     @Test
