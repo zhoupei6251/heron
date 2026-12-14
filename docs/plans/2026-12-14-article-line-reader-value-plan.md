@@ -1,6 +1,6 @@
 # 图文线改造计划：从「合规能发」到「读者愿意读完」
 
-> 状态：进行中。P0 评测集与跑批已落地、基线待跑；P1 写作证据闸已落地，启动入口待做。各阶段单独立项、单独合并，不授权一次性实施。
+> 状态：进行中。P0 评测集与跑批已落地、基线待跑；P1 写作证据闸与按来源类型的启动入口已落地（知识包条目选择、一句话意图入口待做）；P2、P3 已落地，基线统一在最后跑一次。
 > 基线：`dev` `f579b0b43`（2026-12-14）。
 > 上位文档：[热点图文线设计](2026-12-03-hot-article-toutiao-line-design.md)、[爆款质量层](2026-12-04-article-viral-quality-layer-design.md)、[两条业务线目标架构](../architecture/2026-12-11-two-line-architecture.md)。
 
@@ -65,7 +65,7 @@
 
 **风险**：非新闻来源在取证之后的阶段（策划、引文核验）此前没有被真实跑过，P1 预计会暴露下游假设，按暴露的点逐个修，不在本阶段扩大范围。P1 的工作量主要在这三道写作证据闸，不在启动服务。
 
-**落地（2026-12-14，只落写作侧）**：`ArticleEvidenceText` 把数据集 / 趋势 / 知识包的冻结快照确定性渲染成整句证据文本 + 研究简报（变化量、排名、均值由代码算好，模型只能引用），`ArticleAutoContent` 对非新闻研究包改走这条证据闸后进入同一条策划 → 初稿 → 视觉 → 审核链路，引文闸、数字闸、强度闸一条不少；证据不全在调用模型前具名拒绝（`article_evidence_<类型>:<原因>`）。趋势的 `time_range` 取值一并修正为 dataset/1 实际的 `start` / `end`，并补上 `source_url`。跑批把 12 道非新闻题按生产的 `DatasetSnapshot.build` 与 `TrendAnalysis.analyze` 组装研究包，离线单测覆盖 12 题都能过闸。**未落**：启动入口（`TopicArticleLaunchService` 的 HTTPS 正文 + 选择器强制）与「一句话意图」入口仍只认新闻，属 P1 剩余部分。
+**落地（2026-12-14，只落写作侧）**：`ArticleEvidenceText` 把数据集 / 趋势 / 知识包的冻结快照确定性渲染成整句证据文本 + 研究简报（变化量、排名、均值由代码算好，模型只能引用），`ArticleAutoContent` 对非新闻研究包改走这条证据闸后进入同一条策划 → 初稿 → 视觉 → 审核链路，引文闸、数字闸、强度闸一条不少；证据不全在调用模型前具名拒绝（`article_evidence_<类型>:<原因>`）。趋势的 `time_range` 取值一并修正为 dataset/1 实际的 `start` / `end`，并补上 `source_url`。跑批把 12 道非新闻题按生产的 `DatasetSnapshot.build` 与 `TrendAnalysis.analyze` 组装研究包，离线单测覆盖 12 题都能过闸。**落地（2026-12-14，启动入口）**：`TopicArticleLaunchService` / `TopicArticleConsumer` 按决策的来源类型分支——`news` 维持 HTTPS 正文 + 选择器；`dataset` / `trend` 用 `TopicFrozenSourceResolver.firstOfType` 取冻结来源条目，不要求 URL 与选择器，条目 id 作为证据键写进 Run 输入（`datasetId`），`research.fetch` 按 `sourceType` 自动选适配器（此前数据集选题会被当成新闻去抓 HTML，属静默错适配器）。`ArticleLaunchService` 按类型校验：新闻要 URL + 选择器，其余要证据定位，缺任一在建模前具名拒绝。**未落**：`knowledge_pack` 选题层没有条目选择的存储，启动时以 `topic_source_entries_missing` 具名拒绝，放开需要补条目选择存储；「一句话意图」入口仍未做。
 
 ### P2 篇幅由素材决定（G2）
 
@@ -84,6 +84,8 @@
 - 标题与首段要求至少体现一条 `delta`（初稿结构闸检查）。
 
 **验收**：P0 重跑，「信息增量」均分高于基线；`delta` 校验与结构检查有单测。
+
+**落地（2026-12-14）**：研究简报带出同题共识；策划 `delta` 必填、逐条挂 claim，空或引用失效进 `plan-repair`，并要求至少一条挂在前两张卡上；审稿新增 `information_gain` 维度，9–10 分必须点名段号。标题/首段的 delta 检查**不另写关键词闸**——同义改写的假拒是这条线一直在付的代价，改为写稿契约（`draft-contract.md`）要求前两张卡那条 delta 必须进标题或前两段，由 `information_gain` 语义核对，不新增确定性检查。
 
 ### P4 质量分对齐读者（G3）
 
