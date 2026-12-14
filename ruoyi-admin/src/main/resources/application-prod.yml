@@ -35,7 +35,9 @@ heron:
       cron: "0 0 11,17 * * *"
       account: toutiao
       owner-id: 1761100000000000001
-      image-provider: openverse
+      # Pixabay 优先；搜不到、下载失败或授权不过时，同一检索词再走 openverse。
+      image-provider: pixabay
+      image-provider-fallback: openverse
       sources:
         2119000000000000002: ".article-body" # 少数派
         2119000000000000011: "article.js-article" # 爱范儿

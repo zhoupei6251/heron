@@ -24,6 +24,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -57,6 +58,8 @@ public class ArticleImageSources {
     private final ApacheNewsTransport transport;
     private final String pexelsKey;
     private final String pixabayKey;
+    static final String USER_AGENT = "heron-article/1.0";
+    private final String userAgent;
     /** Redis 跨进程/重启共享 24h 检索缓存；不可用时退回进程内缓存，保证单测与无 Redis 场景可用。 */
     private final RedissonClient redisson;
     private final Map<String, CacheEntry> localCache = new ConcurrentHashMap<>();
@@ -64,22 +67,43 @@ public class ArticleImageSources {
 
     private record CacheEntry(String json, Instant expiresAt) { }
 
-    /** 单测与脚本直连构造：没有 Redis 时只用进程内缓存。 */
-    public ArticleImageSources(ApacheNewsTransport transport,
-                               @Value("${heron.article.pexels-api-key:${PEXELS_API_KEY:}}") String pexelsKey,
-                               @Value("${heron.article.pixabay-api-key:${PIXABAY_API_KEY:}}") String pixabayKey) {
-        this(transport, pexelsKey, pixabayKey, null);
+    /** 单测与脚本直连构造：没有 Redis 时只用进程内缓存，UA 不带联系方式。 */
+    public ArticleImageSources(ApacheNewsTransport transport, String pexelsKey, String pixabayKey) {
+        this(transport, pexelsKey, pixabayKey, "", null);
+    }
+
+    /** 评测与脚本直连构造：带上 UA 联系方式，请求形态与生产一致。 */
+    public ArticleImageSources(ApacheNewsTransport transport, String pexelsKey, String pixabayKey, String contact) {
+        this(transport, pexelsKey, pixabayKey, contact, null);
     }
 
     @Autowired
     public ArticleImageSources(ApacheNewsTransport transport,
                                @Value("${heron.article.pexels-api-key:${PEXELS_API_KEY:}}") String pexelsKey,
                                @Value("${heron.article.pixabay-api-key:${PIXABAY_API_KEY:}}") String pixabayKey,
+                               @Value("${heron.article.image-contact:${ARTICLE_IMAGE_CONTACT:}}") String contact,
                                ObjectProvider<RedissonClient> redisson) {
         this.transport = transport;
         this.pexelsKey = pexelsKey.strip();
         this.pixabayKey = pixabayKey.strip();
+        this.userAgent = userAgent(contact);
         this.redisson = redisson == null ? null : redisson.getIfAvailable();
+        if (USER_AGENT.equals(userAgent)) {
+            log.warn("未配置 ARTICLE_IMAGE_CONTACT：图片请求 UA 不带联系方式，Wikimedia 系图源更容易限流");
+        }
+    }
+
+    /**
+     * Wikimedia UA 政策要求「应用名/版本 (联系方式)」；其他图源带上也无副作用。
+     * 联系方式来自配置，只收单行短文本，防止经配置注入请求头。
+     */
+    static String userAgent(String contact) {
+        String value = contact == null ? "" : contact.strip();
+        if (value.isEmpty()) return USER_AGENT;
+        if (value.length() > 120 || value.chars().anyMatch(Character::isISOControl)) {
+            throw new IllegalArgumentException("ARTICLE_IMAGE_CONTACT 须为 120 字以内的单行文本");
+        }
+        return USER_AGENT + " (" + value + ")";
     }
 
     /** 固定图源单页检索；不下载、不接受调用者指定网络地址。 */
@@ -343,7 +367,9 @@ public class ArticleImageSources {
             // 配置走代理的图源主机由代理侧解析：本地 fake-ip 不进地址闸，也不再钉定直连地址。
             var address = transport.viaProxy(host) ? null
                 : NewsAddressPolicy.requirePublic(transport.resolve(host), host).getFirst();
-            var response = transport.get(new NewsTransport.Request(url, address), headers, maxBytes);
+            var merged = new LinkedHashMap<String, String>(headers);
+            merged.putIfAbsent("User-Agent", userAgent);
+            var response = transport.get(new NewsTransport.Request(url, address), merged, maxBytes);
             if (response.status() != 200) {
                 // 403 且非 JSON 通常是 Cloudflare 挑战页：浏览器能过，API 客户端过不了，按 key 被风控归因。
                 String hint = response.status() == 403 ? "（Cloudflare 挑战页：该 key 被风控，浏览器能打开不代表 API 客户端能过）" : "";

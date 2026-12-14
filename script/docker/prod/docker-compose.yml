@@ -117,6 +117,10 @@ services:
       HERON_TOUTIAO_AUTO_LIVE_ENABLED: ${HERON_TOUTIAO_AUTO_LIVE_ENABLED:-false}
       HERON_TOUTIAO_MANUAL_LIVE_ENABLED: ${HERON_TOUTIAO_MANUAL_LIVE_ENABLED:-false}
       HERON_JEV_API_KEY: ${HERON_JEV_API_KEY:-}
+      # 生产主图源，未配置时图文配图直接报 article_pixabay_not_configured，不会悄悄换源
+      PIXABAY_API_KEY: ${PIXABAY_API_KEY:-}
+      # 图片请求 User-Agent 的联系方式（Wikimedia UA 政策要求）
+      ARTICLE_IMAGE_CONTACT: ${ARTICLE_IMAGE_CONTACT:-}
     volumes:
       - /docker/server1/logs/:/heron/server/logs/
       - /docker/server1/toutiao:/var/lib/toutiao

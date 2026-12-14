@@ -20,6 +20,10 @@ class ArticleImageSourcesTest {
     private static final String COMMONS = "https://commons.wikimedia.org/wiki/File:Solar.jpg";
     private static final String UPLOAD = "https://upload.wikimedia.org/wikipedia/commons/a/ab/Solar.jpg";
     private static final String CC = "https://creativecommons.org/licenses/by/4.0/";
+    /** 每个图源请求都带 UA；凭据只出现在发给 Pexels API 的那一组头里，下载主机拿不到。 */
+    private static final Map<String, String> UA = Map.of("User-Agent", ArticleImageSources.USER_AGENT);
+    private static final Map<String, String> AUTH = Map.of("Authorization", "fixture-token",
+        "User-Agent", ArticleImageSources.USER_AGENT);
     private final ApacheNewsTransport transport = mock(ApacheNewsTransport.class);
     private final ArticleImageSources sources = new ArticleImageSources(transport, "fixture-token", "pixabay-token");
 
@@ -30,7 +34,7 @@ class ArticleImageSourcesTest {
 
     @Test
     void pexelsSearchReturnsOnlyCandidatesAndEncodesQuery() throws Exception {
-        when(transport.get(any(), eq(Map.of("Authorization", "fixture-token")), anyInt())).thenAnswer(call -> {
+        when(transport.get(any(), eq(AUTH), anyInt())).thenAnswer(call -> {
             NewsTransport.Request request = call.getArgument(0);
             assertEquals("api.pexels.com", request.url().getHost());
             assertEquals("/v1/search", request.url().getPath());
@@ -45,36 +49,36 @@ class ArticleImageSourcesTest {
     @Test
     void repeatedSearchOfSameQueryIsServedFromCache() throws Exception {
         // Pixabay 文档要求检索结果缓存 24h；同 query 再查一次不能再打上游。
-        when(transport.get(any(), eq(Map.of()), anyInt())).thenReturn(json("{\"results\":[" + openverse() + "]}"));
+        when(transport.get(any(), eq(UA), anyInt())).thenReturn(json("{\"results\":[" + openverse() + "]}"));
         assertEquals(1, sources.search("openverse", "solar").size());
         assertEquals(1, sources.search("openverse", "solar").size());
-        verify(transport, times(1)).get(any(), eq(Map.of()), anyInt());
+        verify(transport, times(1)).get(any(), eq(UA), anyInt());
     }
 
     @Test
     void upstreamFailureIsCachedBrieflySoTheSameQueryDoesNotHammerTheSource() throws Exception {
-        when(transport.get(any(), eq(Map.of()), anyInt())).thenThrow(new java.io.IOException("boom"));
+        when(transport.get(any(), eq(UA), anyInt())).thenThrow(new java.io.IOException("boom"));
         var first = assertThrows(HeronBusinessException.class, () -> sources.search("openverse", "solar"));
         var second = assertThrows(HeronBusinessException.class, () -> sources.search("openverse", "solar"));
         assertEquals("article_image_upstream", first.getCode());
         assertEquals("article_image_upstream", second.getCode());
-        verify(transport, times(1)).get(any(), eq(Map.of()), anyInt());
+        verify(transport, times(1)).get(any(), eq(UA), anyInt());
     }
 
     @Test
     void proxiedImageHostSkipsLocalAddressPolicyAndPinning() throws Exception {
         // Clash fake-ip 下 pixabay 本地解析会落在 198.18.x；配置走代理后必须由代理侧解析，不再本地钉定。
         when(transport.viaProxy("pixabay.com")).thenReturn(true);
-        when(transport.get(any(), eq(Map.of()), anyInt()))
+        when(transport.get(any(), eq(UA), anyInt()))
             .thenReturn(json("{\"hits\":[" + pixabay("https://pixabay.com/get/abc_1280.jpg") + "]}"));
         assertEquals(1, sources.search("pixabay", "solar").size());
         verify(transport, never()).resolve("pixabay.com");
-        verify(transport).get(argThat((NewsTransport.Request r) -> r.pinned() == null), eq(Map.of()), anyInt());
+        verify(transport).get(argThat((NewsTransport.Request r) -> r.pinned() == null), eq(UA), anyInt());
     }
 
     @Test
     void openverseSearchFiltersOutMatureAndUnknownLicense() throws Exception {
-        when(transport.get(any(), eq(Map.of()), anyInt())).thenReturn(json("{\"results\":[" + openverse()
+        when(transport.get(any(), eq(UA), anyInt())).thenReturn(json("{\"results\":[" + openverse()
             + "," + openverse().replace("false", "true") + "," + openverse().replace("\"by\"", "\"by-nc\"") + "]}"));
         var result = sources.search("openverse", "solar");
         assertEquals(List.of(OPEN_ID), result.stream().map(ArticleImageSources.Candidate::id).toList());
@@ -82,7 +86,7 @@ class ArticleImageSourcesTest {
 
     @Test
     void commonsLicenseMustMatchAuthoritativeFileRecordBeforeAnyDownload() throws Exception {
-        when(transport.get(any(), eq(Map.of()), anyInt())).thenAnswer(call -> {
+        when(transport.get(any(), eq(UA), anyInt())).thenAnswer(call -> {
             NewsTransport.Request request = call.getArgument(0);
             return switch (request.url().getHost()) {
                 case "api.openverse.org" -> json(openverse());
@@ -96,7 +100,7 @@ class ArticleImageSourcesTest {
 
     @Test
     void commonsDownloadUsesVerifiedCdnAndKeepsTheCredit() throws Exception {
-        when(transport.get(any(), eq(Map.of()), anyInt())).thenAnswer(call -> {
+        when(transport.get(any(), eq(UA), anyInt())).thenAnswer(call -> {
             NewsTransport.Request request = call.getArgument(0);
             return switch (request.url().getHost()) {
                 case "api.openverse.org" -> json(openverse());
@@ -114,7 +118,7 @@ class ArticleImageSourcesTest {
     @Test
     void resolvesCommonsCuridLinksReturnedByLiveOpenverse() throws Exception {
         String curid = "https://commons.wikimedia.org/w/index.php?curid=152";
-        when(transport.get(any(), eq(Map.of()), anyInt())).thenAnswer(call -> {
+        when(transport.get(any(), eq(UA), anyInt())).thenAnswer(call -> {
             NewsTransport.Request request = call.getArgument(0);
             return switch (request.url().getHost()) {
                 case "api.openverse.org" -> json(openverse().replace(COMMONS, curid));
@@ -132,7 +136,7 @@ class ArticleImageSourcesTest {
     @Test
     void acceptsOfficialCommonsTrackingWithoutChangingDownloadUrl() throws Exception {
         String tracked = UPLOAD + "?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original";
-        when(transport.get(any(), eq(Map.of()), anyInt())).thenAnswer(call -> {
+        when(transport.get(any(), eq(UA), anyInt())).thenAnswer(call -> {
             NewsTransport.Request request = call.getArgument(0);
             return switch (request.url().getHost()) {
                 case "api.openverse.org" -> json(openverse());
@@ -150,7 +154,7 @@ class ArticleImageSourcesTest {
     @Test
     void acceptsLocalizedCc0DeedsButKeepsTheCanonicalLicense() throws Exception {
         String zero = "https://creativecommons.org/publicdomain/zero/1.0/";
-        when(transport.get(any(), eq(Map.of()), anyInt())).thenAnswer(call -> {
+        when(transport.get(any(), eq(UA), anyInt())).thenAnswer(call -> {
             NewsTransport.Request request = call.getArgument(0);
             return switch (request.url().getHost()) {
                 case "api.openverse.org" -> json(openverse().replace("\"by\"", "\"cc0\"").replace(CC, zero + "deed.en/"));
@@ -168,7 +172,7 @@ class ArticleImageSourcesTest {
     void rejectsUnknownImageQueryAndDifferentOriginalEvenWithOfficialTracking() throws Exception {
         for (String url : List.of(UPLOAD + "?width=1200",
             UPLOAD.replace("Solar.jpg", "Different.jpg") + "?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original")) {
-            when(transport.get(any(), eq(Map.of()), anyInt())).thenAnswer(call -> {
+            when(transport.get(any(), eq(UA), anyInt())).thenAnswer(call -> {
                 NewsTransport.Request request = call.getArgument(0);
                 return switch (request.url().getHost()) {
                     case "api.openverse.org" -> json(openverse());
@@ -183,9 +187,9 @@ class ArticleImageSourcesTest {
 
     @Test
     void pexelsDownloadUsesCdnWithoutAuthorization() throws Exception {
-        when(transport.get(any(), eq(Map.of("Authorization", "fixture-token")), anyInt()))
+        when(transport.get(any(), eq(AUTH), anyInt()))
             .thenReturn(json(photo("https://images.pexels.com/photos/12/pexels-photo-12.jpeg")));
-        when(transport.get(any(), eq(Map.of()), anyInt())).thenAnswer(call -> {
+        when(transport.get(any(), eq(UA), anyInt())).thenAnswer(call -> {
             NewsTransport.Request request = call.getArgument(0);
             assertEquals("images.pexels.com", request.url().getHost());
             return new NewsTransport.Response(200, null, null, "image/jpeg", new byte[] {1});
@@ -195,7 +199,7 @@ class ArticleImageSourcesTest {
 
     @Test
     void pixabaySearchMapsCandidateAndEncodesQuery() throws Exception {
-        when(transport.get(any(), eq(Map.of()), anyInt())).thenAnswer(call -> {
+        when(transport.get(any(), eq(UA), anyInt())).thenAnswer(call -> {
             NewsTransport.Request request = call.getArgument(0);
             assertEquals("pixabay.com", request.url().getHost());
             assertEquals("/api/", request.url().getPath());
@@ -217,7 +221,7 @@ class ArticleImageSourcesTest {
 
     @Test
     void pixabayLoadUsesIdLookupAndDownloadsWithoutKey() throws Exception {
-        when(transport.get(any(), eq(Map.of()), anyInt())).thenAnswer(call -> {
+        when(transport.get(any(), eq(UA), anyInt())).thenAnswer(call -> {
             NewsTransport.Request request = call.getArgument(0);
             assertEquals("pixabay.com", request.url().getHost());
             if ("/api/".equals(request.url().getPath())) {
@@ -236,7 +240,7 @@ class ArticleImageSourcesTest {
 
     @Test
     void pixabayLoadRejectsThirdPartyFileHost() throws Exception {
-        when(transport.get(any(), eq(Map.of()), anyInt()))
+        when(transport.get(any(), eq(UA), anyInt()))
             .thenReturn(json("{\"hits\":[" + pixabay("https://evil.test/get/abc_1280.jpg") + "]}"));
         var error = assertThrows(HeronBusinessException.class, () -> sources.load("pixabay", "195893"));
         assertEquals("article_image_license", error.getCode());
@@ -245,7 +249,7 @@ class ArticleImageSourcesTest {
 
     @Test
     void pixabayLoadRejectsMismatchedPageId() throws Exception {
-        when(transport.get(any(), eq(Map.of()), anyInt()))
+        when(transport.get(any(), eq(UA), anyInt()))
             .thenReturn(json("{\"hits\":[" + pixabay("https://pixabay.com/get/abc_1280.jpg")
                 .replace("-195893/", "-999999/") + "]}"));
         var error = assertThrows(HeronBusinessException.class, () -> sources.load("pixabay", "195893"));
@@ -275,7 +279,7 @@ class ArticleImageSourcesTest {
 
     @Test
     void rejectsThirdPartyDownloadsAndDoesNotForwardTheApiKey() throws Exception {
-        when(transport.get(any(), eq(Map.of("Authorization", "fixture-token")), anyInt()))
+        when(transport.get(any(), eq(AUTH), anyInt()))
             .thenReturn(json(photo("https://images.pexels.com.evil.test/photos/12/pexels-photo-12.jpeg")));
         assertThrows(HeronBusinessException.class, () -> sources.load("pexels", "12"));
         verify(transport, never()).resolve("images.pexels.com.evil.test");
@@ -316,5 +320,14 @@ class ArticleImageSourcesTest {
         return "{\"query\":{\"pages\":[{\"title\":\"File:Solar.jpg\",\"imageinfo\":[{\"url\":\"" + UPLOAD
             + "\",\"descriptionurl\":\"" + COMMONS + "\",\"extmetadata\":{\"LicenseUrl\":{\"value\":\"" + licenseUrl
             + "\"},\"Artist\":{\"value\":\"<a href='https://example.test'>Author</a>\"}}}]}]}}";
+    }
+
+    /** UA 按 Wikimedia 政策带联系方式；只收单行短文本，防止经配置注入请求头。 */
+    @Test
+    void userAgentCarriesContactAndRejectsHeaderInjection() {
+        assertEquals("heron-article/1.0", ArticleImageSources.userAgent("  "));
+        assertEquals("heron-article/1.0 (ops@example.com)", ArticleImageSources.userAgent(" ops@example.com "));
+        assertThrows(IllegalArgumentException.class, () -> ArticleImageSources.userAgent("ops@example.com\r\nX-Evil: 1"));
+        assertThrows(IllegalArgumentException.class, () -> ArticleImageSources.userAgent("a".repeat(121)));
     }
 }

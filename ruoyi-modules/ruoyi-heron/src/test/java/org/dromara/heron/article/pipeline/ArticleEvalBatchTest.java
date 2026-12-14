@@ -77,7 +77,8 @@ import static org.mockito.Mockito.when;
 class ArticleEvalBatchTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final String DEFAULT_CASES = "/article-eval/topics.jsonl";
-    private static final String PROVIDER = "openverse";
+    /** 与生产 application-prod.yml 的图源链一致：Pixabay 优先，用不了再走 openverse。 */
+    private static final String PROVIDER = "pixabay,openverse";
     private static final SecureRandom RANDOM = new SecureRandom();
 
     @Test
@@ -106,7 +107,9 @@ class ArticleEvalBatchTest {
         List<Row> rows = new ArrayList<>();
         try (ApacheNewsTransport transport = new ApacheNewsTransport()) {
             OpenAiModelClient llm = new OpenAiModelClient(config, spring, mock(ProductionUsageService.class));
-            ArticleImageSources images = new ArticleImageSources(transport, "", "");
+            assertTrue(!env.getOrDefault("PIXABAY_API_KEY", "").isBlank(), "缺少 PIXABAY_API_KEY：生产主图源是 Pixabay，评测不能换源跑");
+            ArticleImageSources images = new ArticleImageSources(transport, "", env.get("PIXABAY_API_KEY"),
+                env.getOrDefault("ARTICLE_IMAGE_CONTACT", ""));
             ArticleAutoContent content = new ArticleAutoContent(llm, images);
 
             HeronNewsProperties properties = new HeronNewsProperties();

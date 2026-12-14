@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import org.dromara.heron.api.contract.ToutiaoArticleContract;
 import org.dromara.heron.article.claim.NumericTokens;
@@ -284,7 +285,8 @@ final class ArticleVisuals {
             if (slot == null || option < 1 || option > slot.size() || caption.isEmpty() || caption.length() > 100) {
                 throw denied("article_auto_image_review", "配图闸：第 " + paragraph + " 段选图或图注不合规");
             }
-            Pick pick = usablePick(slot, option, used, usedHashes, paragraph);
+            Pick pick = usablePick(slot, option, used, usedHashes, paragraph,
+                fallbackOffers(paragraphs, paragraph, slot, provider));
             picks.put(Integer.toString(paragraph), pick.selection());
             captions.put(paragraph, caption);
             rights.put(paragraph, pick.rightsStatus());
@@ -300,7 +302,8 @@ final class ArticleVisuals {
                 int paragraph = entry.getKey();
                 if (captions.containsKey(paragraph) || entry.getValue().isEmpty()) continue;
                 try {
-                    Pick pick = usablePick(entry.getValue(), 1, used, usedHashes, paragraph);
+                    Pick pick = usablePick(entry.getValue(), 1, used, usedHashes, paragraph,
+                        fallbackOffers(paragraphs, paragraph, entry.getValue(), provider));
                     picks.put(Integer.toString(paragraph), pick.selection());
                     captions.put(paragraph, defaultCaption(plan, cardIndex(paragraphs, paragraph)));
                     rights.put(paragraph, pick.rightsStatus());
@@ -320,7 +323,8 @@ final class ArticleVisuals {
             throw denied("article_auto_image_review", "配图闸：封面段没有可用候选图");
         }
         String coverAssetId = reserveCoverAssetId(picks.keySet());
-        Pick coverPick = usablePick(coverOffers, 1, used, usedHashes, coverParagraph);
+        Pick coverPick = usablePick(coverOffers, 1, used, usedHashes, coverParagraph,
+            fallbackOffers(paragraphs, coverParagraph, coverOffers, provider));
         picks.put(coverAssetId, coverPick.selection());
         var article = JSON.createObjectNode().put("title", cleanText(draft.path("title").asString("")))
             .put("cover_asset_id", coverAssetId)
@@ -359,7 +363,70 @@ final class ArticleVisuals {
      */
     Pick usablePick(List<ArticleImageSources.Candidate> slot, int option,
                             Set<String> used, List<Long> usedHashes, int paragraph) {
-        HeronBusinessException upstreamFailure = null;
+        return usablePick(slot, option, used, usedHashes, paragraph, List::of);
+    }
+
+    /**
+     * 主候选全部用不了（下载失败、授权不过或与已选图重复）时，才向 {@code fallback} 要回退图源的候选再顺延。
+     * 回退按需发生：主图源能用就不多打一次回退图源。
+     */
+    Pick usablePick(List<ArticleImageSources.Candidate> slot, int option, Set<String> used, List<Long> usedHashes,
+                    int paragraph, Supplier<List<ArticleImageSources.Candidate>> fallback) {
+        var upstream = new ArrayList<HeronBusinessException>(1);
+        Pick pick = firstUsable(slot, option, used, usedHashes, paragraph, upstream);
+        if (pick != null) return pick;
+        var spare = fallback.get();
+        if (!spare.isEmpty()) {
+            log.info("图文主图源候选均不可用，改走回退图源 paragraph={} provider={} candidates={}",
+                paragraph, spare.getFirst().provider(), spare.size());
+            pick = firstUsable(spare, 1, used, usedHashes, paragraph, upstream);
+            if (pick != null) return pick;
+        }
+        if (!upstream.isEmpty()) {
+            // 全部候选只因图源瞬断不可用时，保留可重试语义，不能伪装成“这一段没有可用的图”。
+            throw upstream.getFirst();
+        }
+        throw denied("article_auto_image_missing", "配图闸：第 " + paragraph + " 段候选图均无法读取或与已选图重复");
+    }
+
+    /**
+     * 这一段回退图源的候选：图源链里排在后面、这一段候选里还没出现过的图源，用同一检索词按需检索。
+     * 回退图源瞬断只记日志换下一个；授权、配置等确定性错误照常上抛。
+     */
+    Supplier<List<ArticleImageSources.Candidate>> fallbackOffers(JsonNode paragraphs, int paragraph,
+                                                                 List<ArticleImageSources.Candidate> slot, String provider) {
+        return () -> {
+            JsonNode part = paragraphs.path(paragraph - 1);
+            String query = imageQuery(part);
+            if (query == null) return List.of();
+            var present = new HashSet<String>();
+            slot.forEach(candidate -> present.add(candidate.provider()));
+            var queries = new ArrayList<String>();
+            queries.add(query);
+            queries.addAll(fallbackQueries(query));
+            for (String next : imageProviders(provider)) {
+                if (present.contains(next)) continue;
+                for (String candidateQuery : queries) {
+                    try {
+                        var results = images.search(next, candidateQuery);
+                        if (results.isEmpty()) continue;
+                        var relevant = relevantCandidates(part.path("text").asString(""), results);
+                        return (relevant.isEmpty() ? results : relevant).stream().limit(OFFER_LIMIT).toList();
+                    } catch (HeronBusinessException e) {
+                        if (!"article_image_upstream".equals(e.getCode())) throw e;
+                        log.warn("图文回退图源检索失败 paragraph={} provider={} query={} error={}",
+                            paragraph, next, candidateQuery, e.getMessage());
+                        break;
+                    }
+                }
+            }
+            return List.of();
+        };
+    }
+
+    /** 从 {@code option} 起顺延取第一张能用的图；图源瞬断记进 {@code upstream}，都不能用返回 null。 */
+    private Pick firstUsable(List<ArticleImageSources.Candidate> slot, int option, Set<String> used,
+                             List<Long> usedHashes, int paragraph, List<HeronBusinessException> upstream) {
         for (int i = option - 1; i < slot.size(); i++) {
             var candidate = slot.get(i);
             String key = candidate.provider() + ":" + candidate.id();
@@ -379,16 +446,12 @@ final class ArticleVisuals {
                 used.add(key);
                 return new Pick(new ArticleBundleService.Selection(candidate.provider(), candidate.id()), rights);
             } catch (HeronBusinessException e) {
-                if ("article_image_upstream".equals(e.getCode())) upstreamFailure = e;
+                if ("article_image_upstream".equals(e.getCode())) upstream.add(e);
                 log.warn("图文候选图不可用 paragraph={} provider={} id={} reason={}", paragraph,
                     candidate.provider(), candidate.id(), e.getMessage());
             }
         }
-        if (upstreamFailure != null) {
-            // 全部候选只因图源瞬断不可用时，保留可重试语义，不能伪装成“这一段没有可用的图”。
-            throw upstreamFailure;
-        }
-        throw denied("article_auto_image_missing", "配图闸：第 " + paragraph + " 段候选图均无法读取或与已选图重复");
+        return null;
     }
 
     /**
