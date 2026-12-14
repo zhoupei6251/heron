@@ -3,7 +3,6 @@ package org.dromara.heron.config.properties;
 import lombok.Data;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
-import java.nio.file.Path;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -24,8 +23,7 @@ public class ArticleAutoProperties {
     /** 真实发布是第二道开关，并须逐源开通、通过灰度和确认平台许可。 */
     private boolean liveEnabled;
     private Set<Long> liveSources = Set.of();
-    /** 私有账号配置，不纳入代码库；不放开放平台凭据或登录会话进数据库。 */
-    private Path browserProfileConfig;
+    // 浏览器 profile 只从 heron.publish.toutiao.browser-profile-config 读取，自动线不再保留第二份路径。
 
     /** 运行输入使用的图源链：主源[,兜底]；兜底为空或与主源相同的单值链。 */
     public String imageProviderChain() {

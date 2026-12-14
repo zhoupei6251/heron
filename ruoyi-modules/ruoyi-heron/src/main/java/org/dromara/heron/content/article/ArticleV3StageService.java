@@ -26,7 +26,6 @@ import org.dromara.heron.content.research.ResearchFetchService;
 import org.dromara.heron.content.research.ResearchOutcome;
 import org.dromara.heron.content.research.SourceType;
 import org.dromara.heron.content.source.ArticleResearchBodyFetcher;
-import org.dromara.heron.kernel.support.FirecrawlScrapeClient;
 import org.dromara.heron.content.topic.TopicFrozenSourceResolver;
 import org.dromara.heron.domain.AccountProfileSnapshot;
 import org.dromara.heron.domain.HeronArticleArtifact;
@@ -228,7 +227,7 @@ public class ArticleV3StageService {
                                        ArticleResearchPackage pkg, String selector) {
         NewsArticleBody primary = new NewsArticleBody(pkg.ref().url(), pkg.fetchedAt(),
             pkg.bodyHtml(), pkg.contentHash());
-        String primaryText = content.source(primary, bodySelector(pkg.bodyHtml(), selector));
+        String primaryText = content.source(primary, ArticleResearchBodyFetcher.bodySelector(pkg.bodyHtml(), selector));
         List<ArticleSourceCorpus.Source> supplements = new ArrayList<>();
         for (JsonNode spec : input.path("supplementarySources")) {
             String url = spec.path("url").asString("").strip();
@@ -509,7 +508,9 @@ public class ArticleV3StageService {
         ArticleFormatProfile format = format(input);
         NewsArticleBody body = body(input, sourceArtifactId);
         ArticleSourceCorpus corpus = frozenCorpus(input);
-        String source = corpus == null ? content.source(body, input.path("selector").asString("")) : corpus.text();
+        String source = corpus == null
+            ? content.source(body, ArticleResearchBodyFetcher.bodySelector(body.html(), input.path("selector").asString("")))
+            : corpus.text();
         List<String> frozenSources = corpus == null ? List.of(source) : corpus.sourceTexts();
         ArticleAutoContent.PlanStage planned = new ArticleAutoContent.PlanStage(plan, profile, account,
             source, content.sourceForModel(source), format);
@@ -640,7 +641,8 @@ public class ArticleV3StageService {
         long actor = input.path("ownerId").asLong(0);
         NewsArticleBody body = body(input, sourceArtifactId);
         ArticleAutoContent.Result draft = content.generate(input.path("title").asString(), body,
-            input.path("selector").asString(), input.path("provider").asString(), text(input, "accountId"));
+            ArticleResearchBodyFetcher.bodySelector(body.html(), input.path("selector").asString()),
+            input.path("provider").asString(), text(input, "accountId"));
         if (draft.v2() == null) {
             throw new HeronBusinessException(409, "article_v3_compile_missing", "生成结果缺少 V2 编译账本");
         }
@@ -901,7 +903,9 @@ public class ArticleV3StageService {
      */
     private String corpusText(JsonNode input, NewsArticleBody body) {
         ArticleSourceCorpus corpus = frozenCorpus(input);
-        return corpus == null ? content.source(body, input.path("selector").asString("")) : corpus.text();
+        return corpus == null
+            ? content.source(body, ArticleResearchBodyFetcher.bodySelector(body.html(), input.path("selector").asString("")))
+            : corpus.text();
     }
 
     private ArticleSourceCorpus frozenCorpus(JsonNode input) {
@@ -1109,12 +1113,6 @@ public class ArticleV3StageService {
             }
         }
         return current;
-    }
-
-    /** Firecrawl 包成固定容器；站点选择器对兜底正文不适用，与 {@link ArticleResearchBodyFetcher} 可读性判定一致。 */
-    private static String bodySelector(String html, String configured) {
-        return html != null && html.contains("heron-firecrawl-body")
-            ? FirecrawlScrapeClient.BODY_SELECTOR : configured;
     }
 
     private static String text(JsonNode input, String field) {

@@ -19,10 +19,12 @@ class ArticleFormatProfileTest {
     void defaultProfileKeepsHistoricalContract() {
         ArticleFormatProfile standard = ArticleFormatProfile.standard();
         assertThat(standard.id()).isEqualTo("standard");
-        assertThat(standard.minParagraphs()).isEqualTo(6);
-        assertThat(standard.maxParagraphs()).isEqualTo(9);
-        assertThat(standard.minBody()).isEqualTo(1300);
-        assertThat(standard.maxBody()).isEqualTo(2800);
+        assertThat(standard.minCards()).isEqualTo(6);
+        assertThat(standard.maxCards()).isEqualTo(10);
+        assertThat(standard.minParagraphs()).isEqualTo(18);
+        assertThat(standard.maxParagraphs()).isEqualTo(30);
+        assertThat(standard.minBody()).isEqualTo(2200);
+        assertThat(standard.maxBody()).isEqualTo(3000);
         assertThat(ArticleFormatProfile.resolve(null)).isSameAs(standard);
         assertThat(ArticleFormatProfile.resolve("  ")).isSameAs(standard);
     }
@@ -44,8 +46,9 @@ class ArticleFormatProfileTest {
 
     @Test
     void qualityGateAcceptsBreakingNewsShapeThatDefaultRejects() {
-        JsonNode article = article(5, 250);
-        JsonNode review = review(5);
+        // 17 段、每段 140 字：落在 breaking-news（16-24 段）内，但不够 standard 的 18 段下限。
+        JsonNode article = article(17, 140);
+        JsonNode review = review(17);
 
         ArticleQualityGate.Report standard = new ArticleQualityGate().evaluate(article, JSON.createObjectNode(),
             "来源正文", review, "标题", ArticleFormatProfile.standard().limits());
@@ -53,9 +56,7 @@ class ArticleFormatProfileTest {
             "来源正文", review, "标题", ArticleFormatProfile.resolve("breaking-news").limits());
 
         assertThat(standard.hardViolations()).anyMatch(v -> v.contains("正文段数"));
-        assertThat(standard.hardViolations()).anyMatch(v -> v.contains("正文不在"));
         assertThat(breaking.hardViolations()).noneMatch(v -> v.contains("正文段数"));
-        assertThat(breaking.hardViolations()).noneMatch(v -> v.contains("正文不在"));
     }
 
     @Test
@@ -93,8 +94,8 @@ class ArticleFormatProfileTest {
 
     @Test
     void gatePolicyChangesEditorialScoreForSameReview() {
-        JsonNode article = article(6, 250);
-        JsonNode review = review(6);
+        JsonNode article = article(18, 140);
+        JsonNode review = review(18);
         ((tools.jackson.databind.node.ObjectNode) review.path("quality")).put("emotional_pull", 5);
         ((tools.jackson.databind.node.ObjectNode) review.path("quality")).put("insight", 9);
 
@@ -113,7 +114,7 @@ class ArticleFormatProfileTest {
         article.put("title", "12月8日起桌面同步开放，首批用户怎么判断");
         ArrayNode body = article.putArray("paragraphs");
         for (int i = 0; i < paragraphs; i++) {
-            String text = "字".repeat(i == 0 ? 140 : paragraphChars);
+            String text = "字".repeat(i == 0 ? 80 : paragraphChars);
             body.addObject().put("text", text);
         }
         return article;

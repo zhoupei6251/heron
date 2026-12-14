@@ -20,18 +20,28 @@ import java.util.regex.Pattern;
  */
 final class ArticleQualityGate {
     /** 结构闸规则版本；阈值或正则变化时递增，防止阶段缓存复用旧审核结论。 */
-    static final String VERSION = "article-quality-gate/2026-12-10";
+    static final String VERSION = "article-quality-gate/2026-12-11";
     static final int THRESHOLD = 78;
     static final int MAX_AI_SMELL = 3;
     static final int MIN_TITLE = 18;
     static final int MAX_TITLE = 30;
-    static final int MIN_PARAGRAPHS = 6;
-    static final int MAX_PARAGRAPHS = 9;
-    static final int MIN_BODY = 1300;
-    static final int MAX_BODY = 2800;
-    static final int MIN_PARAGRAPH = 140;
-    static final int MAX_PARAGRAPH = 320;
-    static final int LEAD_MAX = 160;
+    static final int MIN_PARAGRAPHS = 18;
+    static final int MAX_PARAGRAPHS = 30;
+    static final int MIN_BODY = 2200;
+    static final int MAX_BODY = 3000;
+    /**
+     * 平台段落契约：头条爆款正文段长中位数约 50 字、P90 约 107 字，
+     * 140-320 字的长段在手机上会被折叠成一大块，读者扫读时抓不住要点。
+     */
+    static final int MIN_PARAGRAPH = 30;
+    static final int MAX_PARAGRAPH = 200;
+    /** 首段目标上限；样本首段中位数约 53 字，120 字已给足信息量。 */
+    static final int LEAD_MAX = 120;
+    /** 平台配图节奏：爆款样本配图中位数 9，4-8 张覆盖长篇与短篇。 */
+    static final int MIN_IMAGE_PARAGRAPHS = 4;
+    static final int MAX_IMAGE_PARAGRAPHS = 8;
+    /** 「前两段出现具体的人」放宽到前四段：短段结构下前两段往往只有一两句话。 */
+    static final int EARLY_STAKE_PARAGRAPHS = 4;
 
     private static final List<String> CLICKBAIT = List.of(
         "震惊", "重磅", "炸裂", "必看", "紧急", "出大事", "速看", "疯传", "刷屏", "不转不是");
@@ -93,7 +103,8 @@ final class ArticleQualityGate {
         return VERSION + ":" + policy.threshold() + ":" + policy.maxAiSmell() + ":" + MIN_TITLE + "-" + MAX_TITLE
             + ":" + limits.minParagraphs() + "-" + limits.maxParagraphs()
             + ":" + limits.minBody() + "-" + limits.maxBody()
-            + ":" + MIN_PARAGRAPH + "-" + MAX_PARAGRAPH + ":" + LEAD_MAX
+            + ":" + MIN_PARAGRAPH + "-" + MAX_PARAGRAPH
+            + ":" + MIN_IMAGE_PARAGRAPHS + "-" + MAX_IMAGE_PARAGRAPHS + ":" + EARLY_STAKE_PARAGRAPHS
             + ":" + policy.hook() + "," + policy.clarity() + "," + policy.specificity() + ","
             + policy.insight() + "," + policy.emotional() + "," + policy.readability() + ","
             + policy.platform() + "," + policy.earlyStake()
@@ -151,11 +162,7 @@ final class ArticleQualityGate {
             int length = codePoints(text);
             if (i == 0) leadLength = length;
             bodyLength += length;
-            if (i == 0) {
-                if (length >= 100 && length <= LEAD_MAX) inRange++;
-            } else if (length >= MIN_PARAGRAPH && length <= MAX_PARAGRAPH) {
-                inRange++;
-            }
+            if (length >= MIN_PARAGRAPH && length <= MAX_PARAGRAPH) inRange++;
         }
         double paragraphValue = count == 0 ? 0 : (double) inRange / count;
         boolean paragraphHard = count > 0 && inRange == 0;
@@ -168,19 +175,22 @@ final class ArticleQualityGate {
             "正文 " + bodyLength + " 字，要求 " + limits.minBody() + "-" + limits.maxBody() + " 字"));
         if (bodyHard) hard.add("正文不在 " + limits.minBody() + "-" + limits.maxBody() + " 字");
 
-        checks.add(new Check("lead_length", 7, leadLength <= LEAD_MAX ? 1 : leadLength <= LEAD_MAX + 20 ? 0.6 : 0,
-            leadLength > LEAD_MAX + 40, "首段 " + leadLength + " 字，目标不超过 " + LEAD_MAX + " 字"));
+        // 头条爆款首段中位数约 53 字；首段超过 120 字就失去“一条开头换点进来”的作用。
+        checks.add(new Check("lead_length", 7, leadLength <= LEAD_MAX ? 1 : leadLength <= LEAD_MAX + 40 ? 0.6 : 0,
+            leadLength > MAX_PARAGRAPH, "首段 " + leadLength + " 字，目标不超过 " + LEAD_MAX + " 字"));
 
         String body = body(article);
         boolean readerStake = body.contains("你") || body.contains("您");
         checks.add(new Check("reader_stake", 5, readerStake ? 1 : 0, false,
             readerStake ? "正文写到了读者自己的处境" : "正文没有一处写到读者自己（你/您），利害关系没有落到人身上"));
-        String head = count == 0 ? "" : text(paragraphs.get(0).path("text"))
-            + (count > 1 ? text(paragraphs.get(1).path("text")) : "");
+        String head = "";
+        for (int i = 0; i < Math.min(EARLY_STAKE_PARAGRAPHS, count); i++) {
+            head += text(paragraphs.get(i).path("text"));
+        }
         boolean earlyStake = List.of("你", "您", "车主", "用户", "司机", "读者", "乘客", "家长")
             .stream().anyMatch(head::contains);
         checks.add(new Check("early_stake", policy.earlyStake(), earlyStake ? 1 : 0, false,
-            earlyStake ? "前两段写到了具体的人" : "前两段没有具体的人，读者利害出现太晚"));
+            earlyStake ? "前四段写到了具体的人" : "前四段没有具体的人，读者利害出现太晚"));
         List<Integer> sentences = sentenceLengths(body);
         double avg = sentences.stream().mapToInt(Integer::intValue).average().orElse(0);
         int max = sentences.stream().mapToInt(Integer::intValue).max().orElse(0);
@@ -225,20 +235,25 @@ final class ArticleQualityGate {
                 lastImage = i + 1;
             }
         }
-        boolean imageRange = imageParagraphs >= 3 && imageParagraphs <= 4;
-        double imageValue = imageRange ? 1 : imageParagraphs == 5 ? 0.5 : 0;
-        if (imageRange && firstImage > 3) imageValue -= 0.3;
-        if (imageRange && maxGap > 2) imageValue -= 0.3;
+        boolean imageRange = imageParagraphs >= MIN_IMAGE_PARAGRAPHS && imageParagraphs <= MAX_IMAGE_PARAGRAPHS;
+        double imageValue = imageRange ? 1 : imageParagraphs == MIN_IMAGE_PARAGRAPHS - 1 ? 0.5 : 0;
+        // 多段短段结构下，首图位置和图片间隔都会按段数放大，阈值不能写死。
+        int allowedGap = Math.max(3, count / 3);
+        if (imageRange && firstImage > 4) imageValue -= 0.3;
+        if (imageRange && maxGap > allowedGap) imageValue -= 0.3;
         checks.add(new Check("image_rhythm", 6, Math.max(0, imageValue), !imageRange,
             "配图 " + imageParagraphs + " 处，首图第 " + (firstImage == 999 ? "-" : firstImage) + " 段，最大间隔 " + maxGap));
-        if (!imageRange) hard.add("配图意图不是 3-4 处");
+        if (!imageRange) hard.add("配图意图不是 " + MIN_IMAGE_PARAGRAPHS + "-" + MAX_IMAGE_PARAGRAPHS + " 处");
 
         boolean repeated = repeatedPhrase(body);
         checks.add(new Check("repetition", 5, repeated ? 0 : 1, false,
             repeated ? "正文有重复的 16 字片段" : "正文无明显重复片段"));
 
         int quoteCount = review.path("paragraph_quotes").isArray() ? review.path("paragraph_quotes").size() : 0;
-        boolean quoteShape = !review.path("title_quote").asString("").isBlank() && quoteCount == count;
+        int cardCount = plan.path("evidence_cards").isArray() ? plan.path("evidence_cards").size() : 0;
+        // 逐段引文与逐卡引文都合法：短段结构下一张卡可能展开多段。
+        boolean quoteShape = !review.path("title_quote").asString("").isBlank()
+            && (quoteCount == count || (cardCount > 0 && quoteCount == cardCount));
         checks.add(new Check("quote_shape", 8, quoteShape ? 1 : 0, !quoteShape,
             quoteShape ? "逐段引文齐全" : "逐段引文缺失或数量不匹配"));
         if (!quoteShape) hard.add("事实核验引文结构不完整");

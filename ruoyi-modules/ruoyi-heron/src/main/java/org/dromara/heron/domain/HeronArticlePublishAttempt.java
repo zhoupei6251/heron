@@ -19,11 +19,18 @@ public class HeronArticlePublishAttempt extends BaseEntity {
     private Long versionId;
     private String requestId;
     private String accountAlias;
+    /** MANUAL/AUTO；自动槽位只产稿入队，不再在 tick 内直接发布。 */
+    private String channel;
     private String status;
     private String externalId;
     private Long receiptArtifactId;
     private String errorCode;
     private String payloadHash;
+    /** 自动线冻结 ZIP 的 SHA；手动线等于 payloadHash。 */
+    private String bundleSha256;
+    private Integer attempts;
+    private LocalDateTime nextAttemptAt;
+    private Integer sessionGeneration;
     private String title;
     private LocalDateTime preparedAt;
     private LocalDateTime submittedAt;

@@ -12,7 +12,7 @@ class ArticleV2CompilerTest {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final ArticleV2Gate.Options LEGACY_SHAPE =
-        new ArticleV2Gate.Options(800, 1500, 12, 32, 350);
+        new ArticleV2Gate.Options(800, 1500, 12, 32, 350, 6, 9);
     private static final String SOURCE = """
         2026 年 12 月 8 日，桌面同步开始向第一批用户开放。用户在设置页看到“桌面同步”开关，就说明这一批已经覆盖到当前账号。
         第二批开放时间取决于网络情况，官方没有给出固定日期。设置页没有开关时，继续等待即可，不需要重装程序。
@@ -71,6 +71,25 @@ class ArticleV2CompilerTest {
     }
 
     @Test
+    void inlineImageGateAllowsEightImagesWithoutCountingCover() {
+        ObjectNode article = validArticle();
+        var paragraphs = article.withArray("paragraphs");
+        for (int count = 1; count <= 9; count++) {
+            if (paragraphs.size() < count) {
+                paragraphs.add(paragraphs.get(1).deepCopy());
+            }
+            ((ObjectNode) paragraphs.get(count - 1)).putObject("image")
+                .put("asset_id", Integer.toString(count + 1)).put("caption", "桌面同步设置页示意");
+            if (count >= 7) {
+                var compiled = new ArticleV2Compiler().compile("https://example.test/news", SOURCE, article, validPlan(), LEGACY_SHAPE);
+                var check = compiled.gate().checks().stream()
+                    .filter(item -> "inline_visuals".equals(item.id())).findFirst().orElseThrow();
+                assertEquals(count <= 8, check.pass(), check::detail);
+            }
+        }
+    }
+
+    @Test
     void gateRejectsNumberThatCannotBeFoundInSource() {
         ObjectNode article = validArticle();
         ((ObjectNode) article.path("paragraphs").path(1))
@@ -84,7 +103,7 @@ class ArticleV2CompilerTest {
     void defaultGateRequiresLongFormEvenWhenClaimsAreSupported() {
         var compiled = new ArticleV2Compiler().compile("https://example.test/news", SOURCE, validArticle(), validPlan());
         assertFalse(compiled.pass());
-        assertTrue(compiled.gate().issues().stream().anyMatch(issue -> issue.contains("1300")));
+        assertTrue(compiled.gate().issues().stream().anyMatch(issue -> issue.contains("2200")));
     }
 
     @Test

@@ -9,6 +9,8 @@ import org.dromara.heron.config.properties.ArticlePublishProperties;
 import org.dromara.heron.content.article.application.ArticleArtifactService;
 import org.dromara.heron.content.article.application.ArticlePublishAdmissionService;
 import org.dromara.heron.content.article.v2.ArticleDocument;
+import org.dromara.heron.content.publish.account.PublishSessionService;
+import org.dromara.heron.domain.HeronArticleAutoRun;
 import org.dromara.heron.domain.HeronArticleProject;
 import org.dromara.heron.domain.HeronArticlePublication;
 import org.dromara.heron.domain.HeronArticlePublishAttempt;
@@ -29,8 +31,14 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
 
-/** Prepare / Submit / Reconcile / Resolve；UNKNOWN 不自动重发。 */
+/**
+ * Prepare / Submit / Reconcile / Resolve。
+ *
+ * <p>P3 之后本类只负责写 outbox 和人工处置；真正发送统一走 {@link PublishDispatcher}。
+ * UNKNOWN 不自动重发。
+ */
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -43,7 +51,8 @@ public class ArticlePublishService {
     private final HeronArticleProjectMapper projects;
     private final ArticlePublishAdmissionService admission;
     private final ArticleArtifactService artifacts;
-    private final ArticlePublishTransport transport;
+    private final PublishSessionService sessions;
+    private final PublishDispatcher dispatcher;
     private final ArticlePublishProperties policy;
 
     @Transactional(rollbackFor = Exception.class)
@@ -75,8 +84,63 @@ public class ArticlePublishService {
         row.setVersionId(versionId);
         row.setRequestId(requestId);
         row.setAccountAlias(accountAlias);
+        row.setChannel("MANUAL");
         row.setStatus("PREPARED");
         row.setPayloadHash(payloadHash);
+        row.setBundleSha256(payloadHash);
+        row.setAttempts(0);
+        row.setSessionGeneration(sessions.generation(accountAlias));
+        row.setTitle(document.title());
+        row.setReceiptArtifactId(artifact.getId());
+        row.setPreparedAt(now);
+        row.setCreateBy(actor);
+        row.setUpdateBy(actor);
+        row.setCreateTime(now);
+        row.setUpdateTime(now);
+        attempts.insert(row);
+        return row;
+    }
+
+    /**
+     * 自动线只产稿入队：写 PREPARED attempt，不启动浏览器。
+     * 入队随机延迟 0..N 分钟，避免每个槽位整点同时点发布。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public HeronArticlePublishAttempt prepareAuto(HeronArticleAutoRun run, long actor) {
+        HeronArticleVersion version = version(run.getVersionId());
+        if (version.getProjectId() == null) {
+            throw new HeronBusinessException(409, "article_publish_project", "自动稿件没有 V2 项目，不能进入发布队列");
+        }
+        if (run.getBundleSha256() == null || !run.getBundleSha256().matches("[0-9a-f]{64}")) {
+            throw new HeronBusinessException(409, "article_auto_bundle_missing", "自动槽位缺少可核验的发布包指纹");
+        }
+        admission.requireEligible(version.getId(), version.getContentSha256(),
+            ArticlePublishAdmissionService.Channel.AUTOMATIC);
+        ArticleDocument document = ArticleDocument.fromLegacy(JSON.readTree(version.getContentSnapshot()));
+        String payloadHash = payloadHash(document, run.getAccount());
+        String requestId = UUID.nameUUIDFromBytes(("AUTO|" + run.getId() + "|" + version.getProjectId() + "|" + version.getId() + "|"
+            + run.getAccount() + "|" + payloadHash).getBytes(StandardCharsets.UTF_8)).toString();
+        HeronArticlePublishAttempt existing = attempts.selectOne(QueryBuilder.lambda(HeronArticlePublishAttempt.class)
+            .eq(HeronArticlePublishAttempt::getRequestId, requestId).build());
+        if (existing != null) return existing;
+        var artifact = artifacts.storeText(version.getProjectId(), null, null, version.getId(), "PUBLISH_PAYLOAD",
+            JSON.createObjectNode().put("accountAlias", run.getAccount()).put("payloadHash", payloadHash)
+                .set("article", document.toLegacy()).toString(),
+            "{\"requestId\":\"" + requestId + "\"}", actor);
+        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
+        HeronArticlePublishAttempt row = new HeronArticlePublishAttempt();
+        row.setId(IdUtil.getSnowflakeNextId());
+        row.setProjectId(version.getProjectId());
+        row.setVersionId(version.getId());
+        row.setRequestId(requestId);
+        row.setAccountAlias(run.getAccount());
+        row.setChannel("AUTO");
+        row.setStatus("PREPARED");
+        row.setPayloadHash(payloadHash);
+        row.setBundleSha256(run.getBundleSha256());
+        row.setAttempts(0);
+        row.setNextAttemptAt(now.plusMinutes(jitterMinutes()));
+        row.setSessionGeneration(sessions.generation(run.getAccount()));
         row.setTitle(document.title());
         row.setReceiptArtifactId(artifact.getId());
         row.setPreparedAt(now);
@@ -100,74 +164,13 @@ public class ArticlePublishService {
             .orderByDesc(HeronArticlePublishAttempt::getCreateTime).build());
     }
 
-    /** 只调用一次外部 worker；结果无法确认时进入 UNKNOWN，不因超时自动重发。 */
+    /** 手动提交入口；与自动 dispatcher 共用同一条发送路径。 */
     public HeronArticlePublishAttempt submit(long attemptId, long actor) {
-        HeronArticlePublishAttempt attempt = get(attemptId);
-        if (!"PREPARED".equals(attempt.getStatus())) {
-            throw new HeronBusinessException(409, "article_publish_state", "只有 PREPARED 可提交，当前：" + attempt.getStatus());
-        }
-        HeronArticleVersion version = version(attempt.getVersionId());
-        ArticleDocument document = ArticleDocument.fromLegacy(JSON.readTree(version.getContentSnapshot()));
-        admission.requireEligible(version.getId(), version.getContentSha256(),
-            ArticlePublishAdmissionService.Channel.MANUAL);
-        verifyAttemptPayload(attempt, document);
-        transport.preflight(attempt.getAccountAlias());
-        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
-        HeronArticlePublishAttempt patch = new HeronArticlePublishAttempt();
-        patch.setStatus("SUBMITTING");
-        patch.setSubmittedAt(now);
-        patch.setUpdateBy(actor);
-        patch.setUpdateTime(now);
-        int changed = attempts.update(patch, QueryBuilder.lambda(HeronArticlePublishAttempt.class)
-            .eq(HeronArticlePublishAttempt::getId, attemptId)
-            .eq(HeronArticlePublishAttempt::getStatus, "PREPARED").build());
-        if (changed != 1) throw new HeronBusinessException(409, "article_publish_race", "发布尝试已被其他请求提交");
-        try {
-            ArticlePublishTransport.Result result = transport.submit(attemptId, attempt.getAccountAlias(),
-                attempt.getTitle(), attempt.getPayloadHash(), document, false);
-            return settle(attempt, result, actor);
-        } catch (HeronBusinessException e) {
-            if (e.getStatus() == 503) {
-                return markUnknown(attemptId, null, actor);
-            }
-            markFailed(attemptId, e.getCode(), actor);
-            throw e;
-        } catch (RuntimeException e) {
-            log.warn("图文发布回执不可确认 attemptId={} reason={}", attemptId, e.getClass().getSimpleName());
-            return markUnknown(attemptId, null, actor);
-        }
+        return dispatcher.dispatch(attemptId, actor);
     }
 
     public HeronArticlePublishAttempt reconcile(long attemptId, long actor) {
-        if (!policy.isReconcileEnabled()) {
-            throw new HeronBusinessException(503, "article_reconcile_disabled", "发布对账未开启");
-        }
-        HeronArticlePublishAttempt attempt = get(attemptId);
-        if (!"UNKNOWN".equals(attempt.getStatus()) && !"SUBMITTING".equals(attempt.getStatus())) {
-            throw new HeronBusinessException(409, "article_publish_state", "只有 UNKNOWN 或 SUBMITTING 可对账");
-        }
-        HeronArticleVersion version = version(attempt.getVersionId());
-        ArticleDocument document = ArticleDocument.fromLegacy(JSON.readTree(version.getContentSnapshot()));
-        // 对账不是新提交，但载荷已变化时必须交人工处理，不能拿新正文查询旧 requestId。
-        verifyAttemptPayload(attempt, document);
-        transport.preflight(attempt.getAccountAlias());
-        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
-        HeronArticlePublishAttempt patch = new HeronArticlePublishAttempt();
-        patch.setStatus("RECONCILING");
-        patch.setUpdateBy(actor);
-        patch.setUpdateTime(now);
-        attempts.update(patch, QueryBuilder.lambda(HeronArticlePublishAttempt.class)
-            .eq(HeronArticlePublishAttempt::getId, attemptId)
-            .eq(HeronArticlePublishAttempt::getStatus, attempt.getStatus()).build());
-        try {
-            ArticlePublishTransport.Result result = transport.submit(attemptId, attempt.getAccountAlias(),
-                attempt.getTitle(), attempt.getPayloadHash(), document, true);
-            if ("published".equals(result.status())) return settle(attempt, result, actor);
-            return markUnknown(attemptId, result, actor);
-        } catch (RuntimeException e) {
-            log.warn("图文发布对账未确认 attemptId={} reason={}", attemptId, e.getClass().getSimpleName());
-            return markUnknown(attemptId, null, actor);
-        }
+        return dispatcher.reconcile(attemptId, actor);
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -199,56 +202,6 @@ public class ArticlePublishService {
         return attempts.selectById(attemptId);
     }
 
-    private HeronArticlePublishAttempt settle(HeronArticlePublishAttempt attempt, ArticlePublishTransport.Result result,
-                                              long actor) {
-        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
-        var receipt = artifacts.storeText(attempt.getProjectId(), null, null, attempt.getVersionId(),
-            "PUBLISH_RECEIPT", result.receiptJson(), "{\"status\":\"" + result.status() + "\"}", actor);
-        HeronArticlePublishAttempt patch = new HeronArticlePublishAttempt();
-        patch.setId(attempt.getId());
-        patch.setReceiptArtifactId(receipt.getId());
-        patch.setUpdateBy(actor);
-        patch.setUpdateTime(now);
-        if ("published".equals(result.status())) {
-            String externalId = externalId(result.url());
-            patch.setStatus("PUBLISHED");
-            patch.setExternalId(externalId);
-            attempts.updateById(patch);
-            createPublication(attempt, externalId, result.url(), now, actor);
-        } else if ("failed".equals(result.status()) || "need_reauth".equals(result.status())) {
-            patch.setStatus("FAILED");
-            patch.setErrorCode(result.code() == null ? "worker_failed" : result.code());
-            attempts.updateById(patch);
-        } else {
-            patch.setStatus("UNKNOWN");
-            patch.setErrorCode(result.code());
-            attempts.updateById(patch);
-        }
-        return attempts.selectById(attempt.getId());
-    }
-
-    private HeronArticlePublishAttempt markUnknown(long attemptId, ArticlePublishTransport.Result result, long actor) {
-        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
-        HeronArticlePublishAttempt patch = new HeronArticlePublishAttempt();
-        patch.setId(attemptId);
-        patch.setStatus("UNKNOWN");
-        patch.setUpdateBy(actor);
-        patch.setUpdateTime(now);
-        if (result != null && result.code() != null) patch.setErrorCode(result.code());
-        attempts.updateById(patch);
-        return attempts.selectById(attemptId);
-    }
-
-    private void markFailed(long attemptId, String code, long actor) {
-        HeronArticlePublishAttempt patch = new HeronArticlePublishAttempt();
-        patch.setId(attemptId);
-        patch.setStatus("FAILED");
-        patch.setErrorCode(code);
-        patch.setUpdateBy(actor);
-        patch.setUpdateTime(LocalDateTime.now(ZoneOffset.UTC));
-        attempts.updateById(patch);
-    }
-
     private void createPublication(HeronArticlePublishAttempt attempt, String externalId, String url,
                                    LocalDateTime publishedAt, long actor) {
         HeronArticlePublication existing = publications.selectOne(QueryBuilder.lambda(HeronArticlePublication.class)
@@ -271,12 +224,17 @@ public class ArticlePublishService {
         publications.insert(publication);
     }
 
-    private static String payloadHash(ArticleDocument document, String accountAlias) {
+    private int jitterMinutes() {
+        int max = Math.max(0, policy.getAutoEnqueueJitterMinutes());
+        return max == 0 ? 0 : ThreadLocalRandom.current().nextInt(max + 1);
+    }
+
+    static String payloadHash(ArticleDocument document, String accountAlias) {
         return DigestUtil.sha256Hex((document.canonicalJson() + "\n" + accountAlias + "\n"
             + document.title()).getBytes(StandardCharsets.UTF_8));
     }
 
-    private static void verifyAttemptPayload(HeronArticlePublishAttempt attempt, ArticleDocument document) {
+    static void verifyAttemptPayload(HeronArticlePublishAttempt attempt, ArticleDocument document) {
         String currentHash = payloadHash(document, attempt.getAccountAlias());
         if (!Objects.equals(attempt.getPayloadHash(), currentHash)
             || !Objects.equals(attempt.getTitle(), document.title())) {
@@ -291,7 +249,7 @@ public class ArticlePublishService {
         return version;
     }
 
-    private static String externalId(String url) {
+    static String externalId(String url) {
         var matcher = java.util.regex.Pattern.compile("^https://www\\.toutiao\\.com/article/([1-9][0-9]{7,24})/?$")
             .matcher(url == null ? "" : url);
         if (!matcher.matches()) throw new HeronBusinessException(503, "toutiao_worker_unverified", "官方文章 URL 不合法");

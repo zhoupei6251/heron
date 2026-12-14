@@ -31,6 +31,28 @@ heron:
 
 `cron` 按 Asia/Shanghai 解释；槽位账本按 UTC 分钟唯一，每槽最多一篇。`sources` 配的是原站正文选择器，请用该来源的真实正文样例核实，不用 `body` 选整站导航。`image-provider: pixabay` 需另给 `PIXABAY_API_KEY`；Pixabay API 需经 TUN/代理出口（且覆盖 WSL），直连会被 Cloudflare 403；`image-provider-fallback` 为空表示不兜底，`pexels` 需 `PEXELS_API_KEY`。新 [Flyway 迁移](../../ruoyi-admin/src/main/resources/db/migration/V20261203170000004__article_automatic_run.sql) 创建自动槽位账本；应用启动时由 Flyway 执行，不手工应用。
 
+## WSL 生产部署
+
+- `server1` 保留镜像名 `heron:prod`。头条生产构建仍用 `ruoyi-admin/Dockerfile`，加 `--build-arg RUNTIME=toutiao`，在同一镜像内装入锁定版本的 Playwright 和 Chromium；不带该参数时仍是原 Java 镜像。
+- 文章线生产配置在 [application-prod.yml](../../ruoyi-admin/src/main/resources/application-prod.yml) 的 `heron.news.auto` / `heron.publish.toutiao`；当前是北京时间 11:00、17:00 两个启动槽，少数派和爱范儿的正文选择器取自各自 RSS 文章。出网用 Openverse；WSL 到 Pixabay 的代理未验证可用。
+- `/docker/server1/toutiao` 是仓库外的私有目录（`0700`），容器内挂为 `/var/lib/toutiao`。账号模板在 [ruoyi-admin/src/main/resources/toutiao/toutiao-account.example.json](../../ruoyi-admin/src/main/resources/toutiao/toutiao-account.example.json)，镜像内为 `/heron/server/toutiao-account.example.json`；复制为 `account.json`（`0600`）后填身份、授权和选择器，其 `profileDir: profile` 对应同目录下的浏览器数据。模板未授权，不包含真实登录态。
+- 仅产稿进沙箱设 `HERON_TOUTIAO_AUTO_ENABLED=true`，两个 `*_LIVE_ENABLED` 都保持 `false`；手动和自动真实提交分别有独立开关。真实开通前需核对来源的「允许自动产出」、模型网关的作者和审稿型号、独立审稿结果及逐源灰度。不要因为只核对了登录就开真实出口。
+
+在仓库根目录产出经核验的生产 JAR 后构建；worker 文件由 Maven 自动复制到 `ruoyi-admin/target/toutiao`：
+
+```bash
+mvn -pl ruoyi-admin -am package
+docker build -t heron:prod -f ruoyi-admin/Dockerfile ruoyi-admin
+```
+
+账号操作人首次登录或登录失效时，在有 WSLg 的 WSL 终端使用同一浏览器版本和持久化目录；不要在发布任务占用 profile 时执行：
+
+```bash
+docker run --rm --pull=never -e DISPLAY -v /tmp/.X11-unix:/tmp/.X11-unix -v /docker/server1/toutiao:/var/lib/toutiao --entrypoint node heron:prod data/tools/toutiao/node_modules/playwright/cli.js open --user-data-dir=/var/lib/toutiao/profile https://mp.toutiao.com/
+```
+
+在官方页面完成登录和身份核对，关闭窗口让浏览器保存会话。账号授权、可下架、管理页状态及选择器仍按下节核对。此命令不传密码、不调用发布 worker。
+
 ## 真实出口的开通条件
 
 1. 先为各来源生成沙箱样本，从 `GET /heron/articleAuto/runs/{id}/bundle` 下载本次冻结包，在图文版本接口用对应稿件指纹审过至少 **3 篇**；只计同账号、同来源、最近 30 条成功沙箱槽位中的 `sandbox_approved` 版本。灰度之外的日常自动槽位不再逐篇等待人工。

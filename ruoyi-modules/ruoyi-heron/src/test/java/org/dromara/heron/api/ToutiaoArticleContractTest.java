@@ -16,15 +16,15 @@ class ToutiaoArticleContractTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     @Test
-    void acceptsThreeBodyImagesAndAllowsCoverReuseAndTextOnlyParagraphs() {
-        ObjectNode article = article(200, 3);
+    void acceptsFourBodyImagesAndAllowsCoverReuseAndTextOnlyParagraphs() {
+        ObjectNode article = article(200, 4);
         paragraphs(article).addObject().put("text", "看点");
         assertEquals(List.of(), ToutiaoArticleContract.violations(article));
     }
 
     @Test
     void countsTitleByCodePointRatherThanUtf16Units() {
-        ObjectNode article = article(200, 3).put("title", "𠀀".repeat(30));
+        ObjectNode article = article(200, 4).put("title", "𠀀".repeat(30));
         assertEquals(List.of(), ToutiaoArticleContract.violations(article));
         article.put("title", "𠀀".repeat(31));
         rejects(article, "title", "30");
@@ -32,32 +32,32 @@ class ToutiaoArticleContractTest {
 
     @Test
     void excludesCaptionsAndLeadingSpacesFromBodyLength() {
-        ObjectNode article = article(185, 3);
+        ObjectNode article = article(140, 4);
         ObjectNode first = paragraph(article, 0);
         first.put("text", " ".repeat(200) + first.path("text").asString());
         ((ObjectNode) first.path("image")).put("caption", "图".repeat(10));
-        rejects(article, "paragraphs", "1300");
-        assertEquals(List.of(), ToutiaoArticleContract.violations(article(200, 3)));
-        rejects(article(401, 3), "paragraphs", "2800");
+        rejects(article, "paragraphs", "1000");
+        assertEquals(List.of(), ToutiaoArticleContract.violations(article(200, 4)));
+        rejects(article(401, 8), "paragraphs", "3000");
     }
 
     @Test
     void checksBodyImageCountIndependentlyOfCover() {
-        rejects(article(200, 2), "paragraphs", "3–4");
-        rejects(article(200, 5), "paragraphs", "3–4");
-        assertEquals(List.of(), ToutiaoArticleContract.violations(article(200, 4)));
+        rejects(article(200, 3), "paragraphs", "4–8");
+        rejects(article(200, 9), "paragraphs", "4–8");
+        assertEquals(List.of(), ToutiaoArticleContract.violations(article(200, 8)));
     }
 
     @Test
     void locatesDuplicateBodyImage() {
-        ObjectNode article = article(200, 3);
+        ObjectNode article = article(200, 4);
         ((ObjectNode) paragraph(article, 2).path("image")).put("asset_id", "9007199254740993");
         rejects(article, "paragraphs[2].image.asset_id", "重复");
     }
 
     @Test
     void requiresCanonicalStringIdsAndCaptions() {
-        ObjectNode article = article(200, 3).put("cover_asset_id", "9223372036854775808");
+        ObjectNode article = article(200, 4).put("cover_asset_id", "9223372036854775808");
         ObjectNode image = (ObjectNode) paragraph(article, 0).path("image");
         image.put("asset_id", 9007199254740993L).put("caption", " ");
         rejects(article, "cover_asset_id", "ID");
@@ -69,7 +69,7 @@ class ToutiaoArticleContractTest {
 
     @Test
     void rejectsUnknownFieldsAndNonObjectParagraphs() {
-        ObjectNode article = article(200, 3).put("original", true);
+        ObjectNode article = article(200, 4).put("original", true);
         paragraphs(article).add("正文");
         rejects(article, "original", "未知");
         rejects(article, "paragraphs[7]", "对象");
@@ -82,7 +82,7 @@ class ToutiaoArticleContractTest {
         rejects(article, "paragraphs", "数组");
         rejects(article, "title", "非空");
         rejects(article, "cover_asset_id", "ID");
-        article = article(200, 3);
+        article = article(200, 4);
         paragraph(article, 0).put("text", 123);
         paragraph(article, 1).putNull("image");
         rejects(article, "paragraphs[0].text", "非空");

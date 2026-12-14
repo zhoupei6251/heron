@@ -30,6 +30,7 @@ import java.util.Map;
  * 改档案即改资源，版本与哈希随文件变化，不需要改 Java。
  */
 public record ArticleFormatProfile(String id, String version, String narrative, List<String> skeletons,
+                                   int minCards, int maxCards,
                                    int minParagraphs, int maxParagraphs, int minBody, int maxBody,
                                    GatePolicy gate) {
 
@@ -78,8 +79,16 @@ public record ArticleFormatProfile(String id, String version, String narrative, 
         if (skeletons == null || skeletons.isEmpty()) {
             throw new HeronBusinessException(400, "article_format_skeletons", "文章格式缺少结构骨架：" + id);
         }
-        if (minParagraphs < 1 || maxParagraphs > 12 || minParagraphs > maxParagraphs) {
+        if (minCards < 1 || maxCards > 12 || minCards > maxCards) {
+            throw new HeronBusinessException(400, "article_format_cards", "文章格式证据卡区间不合法：" + id);
+        }
+        if (minParagraphs < 1 || maxParagraphs > 40 || minParagraphs > maxParagraphs) {
             throw new HeronBusinessException(400, "article_format_paragraphs", "文章格式段数区间不合法：" + id);
+        }
+        // 每张证据卡至少展开一段；否则冻结卡数多于段数，写稿无法逐段备证据。
+        if (minParagraphs < minCards) {
+            throw new HeronBusinessException(400, "article_format_paragraphs",
+                "文章格式最少段数应不小于卡片数：" + id);
         }
         if (minBody < 300 || maxBody > 4000 || minBody > maxBody) {
             throw new HeronBusinessException(400, "article_format_body", "文章格式字数区间不合法：" + id);
@@ -122,6 +131,8 @@ public record ArticleFormatProfile(String id, String version, String narrative, 
         canonical.put("version", version);
         canonical.put("narrative", narrative);
         canonical.put("skeletons", skeletons);
+        canonical.put("minCards", minCards);
+        canonical.put("maxCards", maxCards);
         canonical.put("minParagraphs", minParagraphs);
         canonical.put("maxParagraphs", maxParagraphs);
         canonical.put("minBody", minBody);
@@ -154,6 +165,7 @@ public record ArticleFormatProfile(String id, String version, String narrative, 
             ArticleFormatProfile profile = new ArticleFormatProfile(
                 node.path("id").asString(), VERSION, node.path("narrative").asString(),
                 texts(node.path("skeletons")),
+                node.path("minCards").asInt(), node.path("maxCards").asInt(),
                 node.path("minParagraphs").asInt(), node.path("maxParagraphs").asInt(),
                 node.path("minBody").asInt(), node.path("maxBody").asInt(),
                 new GatePolicy(gate.path("threshold").asInt(), gate.path("maxAiSmell").asInt(),

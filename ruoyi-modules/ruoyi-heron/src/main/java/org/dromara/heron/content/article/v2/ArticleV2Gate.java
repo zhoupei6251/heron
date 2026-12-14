@@ -68,8 +68,8 @@ public final class ArticleV2Gate {
             "正文 " + body.size() + " 段，要求 " + options.minParagraphs() + "-" + options.maxParagraphs() + " 段");
         for (int i = 0; i < body.size(); i++) {
             int length = body.get(i).text().codePointCount(0, body.get(i).text().length());
-            if (length < 100 || length > 320) {
-                issues.add("第 " + (i + 1) + " 段长度 " + length + " 字，超出 100-320");
+            if (length < 20 || length > 200) {
+                issues.add("第 " + (i + 1) + " 段长度 " + length + " 字，超出 20-200");
             }
         }
 
@@ -153,8 +153,9 @@ public final class ArticleV2Gate {
     private static void checkInlineVisuals(ArticleDocument document, List<Check> checks, List<String> issues) {
         List<ArticleDocument.ArticleVisual> inline = document.visuals().stream()
             .filter(v -> ArticleDocument.ArticleVisual.ROLE_INLINE.equals(v.role())).toList();
-        boolean shape = inline.size() <= 6;
-        if (!shape) issues.add("正文图片超过 6 张");
+        int maxInlineImages = 8;
+        boolean shape = inline.size() <= maxInlineImages;
+        if (!shape) issues.add("正文图片超过 " + maxInlineImages + " 张");
         Set<String> assets = new HashSet<>();
         boolean valid = true;
         for (ArticleDocument.ArticleVisual visual : inline) {
@@ -188,17 +189,17 @@ public final class ArticleV2Gate {
         }
 
         public Options {
-            minBodyChars = minBodyChars <= 0 ? 1300 : minBodyChars;
-            maxBodyChars = maxBodyChars <= 0 ? 2800 : maxBodyChars;
+            minBodyChars = minBodyChars <= 0 ? 2200 : minBodyChars;
+            maxBodyChars = maxBodyChars <= 0 ? 3000 : maxBodyChars;
             minTitleChars = minTitleChars <= 0 ? 18 : minTitleChars;
             maxTitleChars = maxTitleChars <= 0 ? 30 : maxTitleChars;
             minSourceChars = minSourceChars <= 0 ? 350 : minSourceChars;
-            minParagraphs = minParagraphs <= 0 ? 6 : minParagraphs;
-            maxParagraphs = maxParagraphs <= 0 ? 9 : maxParagraphs;
+            minParagraphs = minParagraphs <= 0 ? 18 : minParagraphs;
+            maxParagraphs = maxParagraphs <= 0 ? 30 : maxParagraphs;
         }
 
         public static Options defaults() {
-            return new Options(1300, 2800, 18, 30, 350, 6, 9);
+            return new Options(2200, 3000, 18, 30, 350, 18, 30);
         }
     }
 

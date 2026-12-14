@@ -40,17 +40,29 @@ class ArticleAutoContentTest {
         "原文没有要求用户重装程序，也没有要求删除本机记录来触发同步。");
     private static final String SOURCE = String.join(" ", QUOTES);
     private static final List<String> PARAGRAPHS = List.of(
-        QUOTES.get(0) + "对普通用户来说，判断标准很直接：打开设置页，看有没有桌面同步入口。入口出现，说明这一批已经轮到当前账号；没有出现，先不要用版本号猜。先看设置页，再确认自己是否在首批范围，别在论坛里找版本号。",
-        QUOTES.get(1) + "先打开设置页核对状态，再判断自己是否在首批范围。同一批次里，桌面端和平板端的显示也可能不同步。如果设置页一直没有状态，先按官方建议保持原有使用习惯，等下一批开放。这一步不需要新账号，也不需要改系统设置。分批开放只是覆盖顺序不同，并不等于功能出了故障。设置页状态比版本号更直接，先看这里即可。",
-        QUOTES.get(2) + "如果你经常在飞机上改资料，这个顺序很重要。断网时不必停下来等同步，先保存本机修改，等联网后再看另一台设备。先本机后合并，也意味着断网期间的修改不会立刻出现在另一台设备上。这也是为什么断网时先保存，等联网后再检查另一台设备。把联网状态和本机修改分开看，更容易判断问题出在哪一步。联网后再对照另一台设备，顺序不会乱。",
-        QUOTES.get(3) + "平板端多一步手动开关，少一步检查就可能以为功能坏了。别把两个状态混在一起：桌面端是分批开放，平板端是手动开关。如果平板端没有开关，先确认功能是否已经推到这台设备。两条路径的检查点不一样，先看开关，再看联网状态。设置页里能看到开关，才说明这台设备已经拿到入口。",
-        QUOTES.get(4) + "关闭同步和删除本机资料是两件事，官方没有要求用删除来解决问题。如果只是暂时不用同步，关闭开关即可，不必动本机已经保存的内容。关闭之后，本机已经保存的修改仍然在，不会因为关闭同步被清空。清理资料前先确认自己要做的是停止同步，还是删除文件。",
-        QUOTES.get(5) + " " + QUOTES.get(6) + "把开关状态、联网情况和本机修改分开看，更容易判断问题出在哪一步。如果设置页一直没有状态，先保持原有使用习惯，等下一批开放。公开说明没有承诺固定的到账时间，也没有公布后续地区名单。",
-        "已经看到入口的用户，可以先在一台设备上打开同步，确认另一台设备能看到同一条修改。没有看到入口的用户，不必反复检查，等下一次设置页更新即可。账号登录状态和客户端版本都会影响入口显示。如果身边有人已经看到入口，不必借用对方账号，自己的账号状态要在自己的设置页里确认。先确认登录的是常用账号，再检查设置页有没有新的入口。检查时不要连续点击开关，等页面刷新完成再判断。",
-        QUOTES.get(7) + " " + QUOTES.get(8) + " 公开说明没有要求用户重装程序，也没有要求删除本机记录来触发同步。没有看到选项时，先确认登录的是常用账号，再等设置页更新。如果两台设备显示的状态不同，先等同步完成，再重新打开设置页确认。同步过程中不要强制关闭客户端，等状态变为已完成再操作。你手里的设备，设置页里出现同步状态了吗？");
+        QUOTES.get(0) + "对普通用户来说，判断标准很直接：打开设置页，看有没有桌面同步入口。先看设置页，再确认自己是否在首批范围，别在论坛里找版本号。",
+        QUOTES.get(1) + "先打开设置页核对状态，再判断自己是否在首批范围。同一批次里，桌面端和平板端的显示也可能不同步，所以先以当前设备的设置页为准。如果设置页一直没有状态，先按官方建议保持原有使用习惯，等下一批开放，不必为了试一次去改系统设置。",
+        QUOTES.get(2) + "如果你经常在飞机上改资料，这个顺序很重要。断网时不必停下来等同步，先保存本机修改，等联网后再看另一台设备。把联网状态与本机修改分开检查，问题出在哪个环节会更清楚。少一步核对，就容易把先后顺序当成功能故障。联网后再对照另一台设备，顺序不会乱。",
+        QUOTES.get(3) + "平板端多一步手动开关，少一步检查就可能以为功能坏了。别把两个状态混在一起：桌面端是分批开放，平板端是手动开关。如果平板端没有开关，先确认功能是否已经推到这台设备。两条路径的检查点不一样，先看开关，再看联网状态，别用桌面端的经验去猜平板端。",
+        QUOTES.get(4) + "关闭同步和删除本机资料是两件事，官方没有要求用删除来解决问题。如果只是暂时不用同步，关闭开关即可，不必动本机已经保存的内容，也不必清理缓存。关闭之后，本机已经保存的修改仍然在，不会因为关闭同步被清空。",
+        QUOTES.get(5) + "把开关状态、联网情况和本机修改分开看，更容易看出卡在哪一环。这一步不需要新账号，也不需要改系统设置。先做最容易确认的两步，再考虑别的可能，比反复卸载客户端省事得多。换账号不会让开放提前，只会让本机多一份记录。",
+        QUOTES.get(6) + "已经在用的人，先在一台设备上打开同步，确认另一台能看到同一条修改。如果设置页一直没有状态，先按原来的用法继续，等下一批再试，别为了碰运气去换账号，也别反复退出重登。",
+        QUOTES.get(7) + "没有看到入口的用户，不必反复检查，等下一次设置页更新即可。账号登录状态和客户端版本都会影响入口显示。如果身边有人已经看到入口，也不必借用对方账号。自己的账号状态要在自己的设置页里确认。借来的账号说明不了自己的状态，还会把两边的记录混在一起。",
+        QUOTES.get(8) + " 没有看到选项时，先确认登录的是常用账号，再等设置页更新。如果两台设备显示的状态不同，先等同步完成，再重新打开设置页确认，不要在两边来回切换，切换太快只会看到中间状态。",
+        "检查的顺序可以先固定下来：先看开关状态，再看联网情况，最后一并对照本机修改。同步过程中不要强制关闭客户端，等状态变为已完成再操作，中途退出会让上传从一半重新开始，之前等的时间也要重新算。",
+        "别急着换设备，也别反复卸载客户端或退出账号，先把这三步核对一遍。论坛里流传的开放时间表没有官方来源，按它调整自己的操作只会白等。设置页才是判断批次最直接的入口，看到什么就按什么判断。顺序一旦固定，排查时就不用凭记忆比对，也不容易被别人晒出的截图带偏。",
+        "已经保存的修改不会因为换设备消失，先把顺序走完再决定下一步。看到入口的时间有先后，不代表功能坏了，开放名单是按批次推进的。先后顺序本来就不一样，先把自己这一批确认清楚。论坛消息更新快，但开放时间只以设置页显示为准，看到入口再判断自己这一批是否覆盖到。",
+        "如果设置页一直停在加载中，先检查网络，再重新打开设置页。连续点击开关不会加快开放，只会让页面停在加载状态。等一会儿再刷新通常就能看到最新状态，也能排除网络本身的问题。如果接收方长时间没有变化，先确认两台设备登录的是同一个常用账号，再看网络是否稳定。",
+        "平板端和桌面端的入口显示时间可能不一样，先看当前设备，再去对照另一台设备。两条路径各自核对，比混在一起判断更清楚，也不容易把正常的分批开放当成故障。如果刷新几次仍然没有入口，可以先继续用手头的方式工作，等下一次更新再看，不必反复卸载。",
+        "断网期间保存的修改不会丢，联网后按先本机、后合并的顺序处理。如果两台设备同时改同一份内容，合并会多花一轮时间，先把一边处理完再切换到另一边。两边的差异往往来自开放顺序，而不是功能本身，先按各自的页面状态判断会更稳妥。",
+        "看到入口之前不用改系统设置，也不用删除本机记录。先确认客户端版本和登录状态，这两项确认过，再判断是不是这一批还没覆盖到你。文件不会因为切换设备被覆盖，前提是先处理完一边再切换，避免同一份内容出现两个版本。",
+        "把每一步的结果记下来，再对比就知道差在哪一环。同步状态从同步中变为已完成，才表示上传结束。中途看到的中间状态不能当成最终结果，等状态走完再下判断，也比凭感觉更可靠。客户端版本过低时入口不会显示，登录状态失效时页面也不会更新，这两项优先确认。",
+        "状态没更新时不要急着切换设备，等同步完成再重新打开页面确认。先确认入口有没有出现，再看两台设备的结果是否一致，单看一边的状态还看不出全貌。如果状态停在已完成但另一台设备没有内容，先重新打开页面加载一次，再判断是不是同步范围的问题。" + ENDING);
+    /** 每段绑定的证据卡序号；一张卡展开一到两段，卡号递增不倒退。 */
+    private static final List<Integer> CARDS = List.of(1, 2, 3, 4, 5, 6, 7, 7, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8);
     private static final String TITLE = "12月8日起桌面同步开放，首批用户怎么判断";
-    private static final String PLAIN_SENTENCE = "把开关状态、联网情况和本机修改分开看，更容易判断问题出在哪一步。";
-    private static final String NUMBERED_SENTENCE = "把开关状态、联网情况和本机修改分开看，450 天内更容易判断问题出在哪一步。";
+    private static final String PLAIN_SENTENCE = "把开关状态、联网情况和本机修改分开看，更容易看出卡在哪一环。";
+    private static final String NUMBERED_SENTENCE = "把开关状态、联网情况和本机修改分开看，450 天内更容易看出卡在哪一环。";
 
     private final OpenAiModelClient llm = mock(OpenAiModelClient.class);
     private final ArticleImageSources images = mock(ArticleImageSources.class);
@@ -69,11 +81,11 @@ class ArticleAutoContentTest {
     void planDraftAndReviewProduceAQualityCheckedArticle() {
         stub(plan(), draft(), review());
         var result = generate();
-        assertEquals(8, result.article().path("paragraphs").size());
+        assertEquals(18, result.article().path("paragraphs").size());
         assertFalse(result.article().path("paragraphs").path(1).has("image"));
         assertEquals("21", result.picks().get("1").id());
-        assertEquals(4, result.picks().size());
-        assertEquals(4, result.picks().values().stream().distinct().count());
+        assertEquals(6, result.picks().size());
+        assertEquals(6, result.picks().values().stream().distinct().count());
         assertEquals("2", result.article().path("cover_asset_id").asString());
         assertNotEquals(result.picks().get("1"), result.picks().get("2"));
         // 图注由渲染层统一加“资料图：”前缀，成稿里不能再带，否则预览页会出现“资料图：资料图：”。
@@ -282,6 +294,7 @@ class ArticleAutoContentTest {
         when(images.search("pexels", "smartphone")).thenReturn(List.of(image("20", "Decorative pattern")));
         when(images.search("pexels", "tablet settings")).thenReturn(List.of(image("22", "Tablet setup")));
         when(images.search("pexels", "storage sync")).thenReturn(List.of(image("23", "Storage sync settings")));
+        when(images.search("pexels", "sync status")).thenReturn(List.of(image("24", "Sync status panel")));
 
         var method = ArticleAutoContent.class.getDeclaredMethod("buildOffers", JsonNode.class, String.class);
         method.setAccessible(true);
@@ -290,7 +303,8 @@ class ArticleAutoContentTest {
 
         assertEquals("20", offers.get(1).getFirst().id());
         verify(images).search("pexels", "desktop app");
-        verify(images).search("pexels", "smartphone");
+        // 短段结构里多段共用同一张检索词，兜底查询会被每段各调用一次。
+        verify(images, times(3)).search("pexels", "smartphone");
     }
 
     @Test
@@ -352,6 +366,8 @@ class ArticleAutoContentTest {
     void draftRepairsAllFlaggedParagraphsTogetherWithoutAcceptingUnrelatedChanges() {
         var expected = draft();
         var broken = expected.deepCopy();
+        var lead = (ObjectNode) broken.path("paragraphs").path(0);
+        lead.put("text", lead.path("text").asString() + "这也是同一个判断。".repeat(5));
         for (int paragraph : List.of(2, 4)) {
             var part = (ObjectNode) broken.path("paragraphs").path(paragraph - 1);
             part.put("text", part.path("text").asString() + "需要等待 6,460 小时。");
@@ -365,9 +381,12 @@ class ArticleAutoContentTest {
         assertEquals(expected, content.draftStage("桌面同步", body(true), planned));
         var request = ArgumentCaptor.forClass(String.class);
         verify(llm).chatWithoutUsage(contains("头条图文定向修复"), request.capture(), eq(ArticleAutoContent.MODEL),
-            argThat(left -> !left.isNegative() && left.compareTo(Duration.ofMinutes(10)) <= 0));
+            argThat(left -> !left.isNegative() && left.compareTo(Duration.ofMinutes(20)) <= 0));
         String issues = JSON.readTree(request.getValue()).path("issues").toString();
+        assertTrue(issues.contains("第 1 段") && issues.contains("20-120"));
         assertTrue(issues.contains("第 2 段") && issues.contains("第 4 段") && issues.contains("6,460"));
+        assertTrue(issues.contains("正文实测") && issues.contains("已在 2200–3000 字区间"));
+        assertFalse(issues.contains("不得短于原文"));
     }
 
     @Test
@@ -492,8 +511,8 @@ class ArticleAutoContentTest {
     void v3SplitsLongSentencesAfterPassing() {
         var longSentence = draft();
         ((ObjectNode) longSentence.path("paragraphs").get(2)).put("text",
-            PARAGRAPHS.get(2).substring(0, 120)
-                + "这是一句刻意写得很长的话，用来验证成稿过线之后句长闸仍然会驱动一次只拆句、不改事实的段落修订，它不能改变任何已经核实过的数字和结论。");
+            PARAGRAPHS.get(2).substring(0, 90)
+                + "这是一句刻意写得很长的话，用来验证成稿过线之后句长闸仍然会驱动一次只拆句、不改事实的段落修订，它不能改变任何已经核实过的数字、日期和结论，也不能新增原文里没有的细节。");
         when(llm.modelName()).thenReturn(ArticleAutoContent.MODEL);
         when(llm.chatWithoutUsage(anyString(), anyString(), eq(ArticleAutoContent.MODEL), nullable(Duration.class)))
             .thenReturn(review().toString(), JSON.createObjectNode().put("text", PARAGRAPHS.get(2)).toString(),
@@ -572,7 +591,7 @@ class ArticleAutoContentTest {
             .thenReturn(plan().toString(), draft().toString(), bad.toString(), draft().toString(), review().toString());
         stubImages();
         var result = generate();
-        assertEquals(8, result.article().path("paragraphs").size());
+        assertEquals(18, result.article().path("paragraphs").size());
         assertTrue(result.qualityReport().path("scores").path("pass").asBoolean());
         verify(llm, times(5)).chatWithoutUsage(anyString(), anyString(), eq(ArticleAutoContent.MODEL), nullable(Duration.class));
         verify(llm).chatWithoutUsage(contains("定向修复"), contains("开头不够具体"), eq(ArticleAutoContent.MODEL), nullable(Duration.class));
@@ -750,7 +769,7 @@ class ArticleAutoContentTest {
     @ValueSource(strings = {"keeps-number", "multiple-sentences", "no-change"})
     void v3StopsWhenTheNumberRepairDoesNotRemoveTheUnsupportedNumber(String invalid) {
         String after = switch (invalid) {
-            case "keeps-number" -> "把开关状态、联网情况和本机修改分开看，450 天后更容易判断问题出在哪一步。";
+            case "keeps-number" -> "把开关状态、联网情况和本机修改分开看，450 天后更容易看出卡在哪一环。";
             case "multiple-sentences" -> "把开关状态、联网情况和本机修改分开看。先看本机修改。";
             case "no-change" -> NUMBERED_SENTENCE;
             default -> throw new AssertionError(invalid);
@@ -774,7 +793,7 @@ class ArticleAutoContentTest {
         var original = draft();
         String revised2 = PARAGRAPHS.get(1).replace("先打开设置页核对状态，再判断自己是否在首批范围。",
             "看完首批范围，再打开设置页确认账号状态。");
-        String revised3 = PARAGRAPHS.get(2).replace("把联网状态和本机修改分开看，更容易判断问题出在哪一步。",
+        String revised3 = PARAGRAPHS.get(2).replace("把联网状态与本机修改分开检查，问题出在哪个环节会更清楚。",
             "联网状态和本机修改分开看，问题更容易定位。");
         var expected = original.deepCopy();
         ((ObjectNode) expected.path("paragraphs").get(1)).put("text", revised2);
@@ -859,7 +878,7 @@ class ArticleAutoContentTest {
             .put("draft", "这句是审稿改写过的，稿子里并没有逐字出现。")
             .put("source", QUOTES.get(5)).put("fix", "改成卡内的表述。");
         findings.addObject().put("paragraph", 6)
-            .put("draft", "450 天内更容易判断问题出在哪一步。")
+            .put("draft", "450 天内更容易看出卡在哪一环。")
             .put("source", QUOTES.get(5)).put("fix", "删去 450 天，改回原句。");
         when(llm.chatWithoutUsage(anyString(), anyString(), eq(ArticleAutoContent.MODEL), nullable(Duration.class))).thenReturn(
             rejection.toString(), JSON.createObjectNode().put("text", PARAGRAPHS.get(5)).toString(), review().toString());
@@ -878,7 +897,7 @@ class ArticleAutoContentTest {
     @Test
     void v3DiscardsCrossCardRewriteAndRetriesOnceFromTheOriginalParagraph() {
         var original = draft();
-        var rejection = factRejection(6, "更容易判断问题出在哪一步。", QUOTES.get(5), "收回到原文边界。");
+        var rejection = factRejection(6, "更容易看出卡在哪一环。", QUOTES.get(5), "收回到原文边界。");
         String bad = PARAGRAPHS.get(5).replace(PLAIN_SENTENCE, "还可花 6,460 元把设备换新。");
         String good = PARAGRAPHS.get(5).replace(PLAIN_SENTENCE, "先核对开关，再把联网情况与本机修改分开检查。");
         when(llm.chatWithoutUsage(anyString(), anyString(), eq(ArticleAutoContent.MODEL), nullable(Duration.class))).thenReturn(
@@ -901,7 +920,7 @@ class ArticleAutoContentTest {
     @Test
     void v3StopsRatherThanReauditingWhenBothParagraphCandidatesAreInvalid() {
         var original = draft();
-        var rejection = factRejection(6, "更容易判断问题出在哪一步。", QUOTES.get(5), "收回到原文边界。");
+        var rejection = factRejection(6, "更容易看出卡在哪一环。", QUOTES.get(5), "收回到原文边界。");
         String reply = JSON.createObjectNode().put("text", PARAGRAPHS.get(5) + "还可花 6,460 元把设备换新。").toString();
         when(llm.chatWithoutUsage(anyString(), anyString(), eq(ArticleAutoContent.MODEL), nullable(Duration.class)))
             .thenReturn(rejection.toString(), reply, reply);
@@ -916,7 +935,7 @@ class ArticleAutoContentTest {
 
     @Test
     void v3DoesNotSpendAnotherModelCallOnAnUnchangedParagraphBlocker() {
-        var rejection = factRejection(6, "更容易判断问题出在哪一步。", QUOTES.get(5), "收回到原文边界。");
+        var rejection = factRejection(6, "更容易看出卡在哪一环。", QUOTES.get(5), "收回到原文边界。");
         String revised = PARAGRAPHS.get(5) + "建议先核对设置页的显示状态。";
         when(llm.chatWithoutUsage(anyString(), anyString(), eq(ArticleAutoContent.MODEL), nullable(Duration.class)))
             .thenReturn(rejection.toString(), JSON.createObjectNode().put("text", revised).toString(), rejection.toString());
@@ -943,7 +962,7 @@ class ArticleAutoContentTest {
         assertEquals("article_auto_model_budget", failure.getCode());
         assertTrue(failure.getMessage().contains("quality.audit") && failure.getMessage().contains("12"));
         verify(llm, times(12)).chatWithoutUsage(anyString(), anyString(), eq(ArticleAutoContent.MODEL),
-            argThat(left -> !left.isNegative() && left.compareTo(Duration.ofMinutes(15)) <= 0));
+            argThat(left -> !left.isNegative() && left.compareTo(Duration.ofMinutes(30)) <= 0));
         assertEquals(3, reviews.get());
     }
 
@@ -1052,6 +1071,22 @@ class ArticleAutoContentTest {
     }
 
     @Test
+    void planRepairCannotSilentlyChangeTopicOrViralPotential() {
+        var format = ArticleFormatProfile.resolve("practical-guide");
+        var bad = plan().put("skeleton", "机制解释");
+        // 修复模型顺手把已过闸的题材和潜力分改掉；这类改动不能让整篇从选题闸退稿。
+        var repaired = plan().put("category", "life").put("viral_potential", 4);
+        when(llm.modelName()).thenReturn(ArticleAutoContent.MODEL);
+        when(llm.chatWithoutUsage(anyString(), anyString(), eq(ArticleAutoContent.MODEL), nullable(Duration.class)))
+            .thenReturn(bad.toString(), repaired.toString());
+
+        var result = content.planStage("同步功能开始开放", SOURCE, "简报不替代原文", "fixture", frozenProfile(), format);
+
+        assertEquals("technology", result.plan().path("category").asString());
+        assertEquals(8, result.plan().path("viral_potential").asInt());
+    }
+
+    @Test
     void missingProfileKeepsLegacyOutputWithoutProfileKeys() {
         when(llm.modelName()).thenReturn(ArticleAutoContent.MODEL);
         when(llm.chatWithoutUsage(anyString(), anyString(), eq(ArticleAutoContent.MODEL), nullable(Duration.class)))
@@ -1082,7 +1117,8 @@ class ArticleAutoContentTest {
         var planned = new ArticleAutoContent.PlanStage(plan(), null, "", SOURCE, SOURCE, ArticleFormatProfile.standard());
         return content.auditStage("同步功能开始开放", body(true), planned, draft, Map.of(
             1, List.of(image("20", "Decorative pattern"), image("21", "Desktop app")),
-            3, List.of(image("22", "Tablet setup")), 5, List.of(image("23", "Storage sync settings"))),
+            3, List.of(image("22", "Tablet setup")), 5, List.of(image("23", "Storage sync settings")),
+            8, List.of(image("24", "Sync status panel")), 9, List.of(image("25", "Smartphone"))),
             "pexels", frozenSources);
     }
 
@@ -1152,6 +1188,8 @@ class ArticleAutoContentTest {
         when(images.search("pexels", "desktop app")).thenReturn(List.of(image("20", "Decorative pattern"), image("21", "Desktop app")));
         when(images.search("pexels", "tablet settings")).thenReturn(List.of(image("22", "Tablet setup")));
         when(images.search("pexels", "storage sync")).thenReturn(List.of(image("23", "Storage sync settings")));
+        when(images.search("pexels", "sync status")).thenReturn(List.of(image("24", "Sync status panel")));
+        when(images.search("pexels", "smartphone")).thenReturn(List.of(image("25", "Smartphone")));
     }
 
     private static ObjectNode plan() {
@@ -1189,6 +1227,8 @@ class ArticleAutoContentTest {
         intents.addObject().put("section", 1).put("role", "scene").put("query", "desktop app").put("caption_hint", "资料图：桌面程序界面");
         intents.addObject().put("section", 3).put("role", "contrast").put("query", "tablet settings").put("caption_hint", "资料图：平板设置页面");
         intents.addObject().put("section", 5).put("role", "data").put("query", "storage sync").put("caption_hint", "资料图：同步设置页面");
+        intents.addObject().put("section", 7).put("role", "scene").put("query", "sync status").put("caption_hint", "资料图：同步状态页");
+        intents.addObject().put("section", 8).put("role", "scene").put("query", "smartphone").put("caption_hint", "资料图：手机端同步页");
         return plan;
     }
 
@@ -1204,10 +1244,12 @@ class ArticleAutoContentTest {
             .put("title_formula", "数字清单").put("hook_type", "fact");
         var parts = draft.putArray("paragraphs");
         for (int i = 0; i < PARAGRAPHS.size(); i++) {
-            var part = parts.addObject().put("text", PARAGRAPHS.get(i)).put("card", i + 1);
+            var part = parts.addObject().put("text", PARAGRAPHS.get(i)).put("card", CARDS.get(i));
             if (i == 0) part.put("image_query", "desktop app");
             if (i == 2) part.put("image_query", "tablet settings");
             if (i == 4) part.put("image_query", "storage sync");
+            if (i == 7) part.put("image_query", "sync status");
+            if (i == 8) part.put("image_query", "smartphone");
         }
         return draft;
     }
@@ -1216,14 +1258,14 @@ class ArticleAutoContentTest {
         var response = JSON.createObjectNode().put("pass", true).put("title_quote", QUOTES.get(0)).put("cover_paragraph", 1);
         var quotes = response.putArray("paragraph_quotes");
         for (int i = 0; i < PARAGRAPHS.size(); i++) {
-            quotes.add(i == PARAGRAPHS.size() - 1
-                ? QUOTES.get(7) + " " + QUOTES.get(8)
-                : QUOTES.get(i));
+            quotes.add(QUOTES.get(CARDS.get(i) - 1));
         }
         var chosen = response.putArray("images");
         chosen.addObject().put("paragraph", 1).put("option", 2).put("caption", "资料图：桌面程序界面");
         chosen.addObject().put("paragraph", 3).put("option", 1).put("caption", "资料图：平板设置页面");
         chosen.addObject().put("paragraph", 5).put("option", 1).put("caption", "资料图：同步设置页面");
+        chosen.addObject().put("paragraph", 8).put("option", 1).put("caption", "资料图：同步状态页");
+        chosen.addObject().put("paragraph", 9).put("option", 1).put("caption", "资料图：手机端同步页");
         var quality = response.putObject("quality");
         quality.put("hook", 9).put("clarity", 8).put("specificity", 8).put("insight", 8)
             .put("emotional_pull", 7).put("readability", 9).put("platform_fit", 9).put("ai_smell", 1)

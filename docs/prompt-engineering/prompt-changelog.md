@@ -75,6 +75,20 @@
 - **不是“一个总 system”。** 共用取证/观点与文章/视频仍分调用、分输出、分程序校验。研究工具接入与发布、事实闸、模板能力、资产权限仍未交给 Prompt。
 - **未提交，不推送。** 本轮没有执行真实站点/模型/DB、重启或发布；这些是必须另获明确授权后的验证。
 
+## 2026-12-11：视频镜头验收单与返工协议
+
+依据第 12 轮五题材真跑日志（全部停在 s1/s2）。设计说明见 [creative-prompt-call-architecture.md](../architecture/creative-prompt-call-architecture.md)。
+
+| 资源 / 调用 | 改动与原因 | 验证、未验证项 |
+|---|---|---|
+| `creative/shot-acceptance.md`（新增） | 单镜合格 A1–A6 只在这一处定义，拼进分镜、声明式场景、镜头导演和创意审片四个 system。 | `PromptGoldenContractTest.shotAcceptanceIsTheSharedShotStandard`、`ShotAcceptanceWiringTest`、`CreativeReviewSystemTest`、`ShotDirectorSystemPromptTest`。 |
+| `shot-director/shot-director.md` | 删去创意链路不执行的阈值（主体面积 18%、ΔE ≤18、相邻帧 1%、接缝 8%），改为按验收单判；补「返工轮」流程：以最近一次意见为准，第一次工具调用就交付。上文「第二轮结构化重构」补的程序阈值据此撤回。 | 工具面、信任边界、有意的悬置等既有静态契约；真实渲染未跑。 |
+| `review/creative-review.md` | 改成范围表 + 判定顺序 + 判据细则；天平、对折、减半、手指入画等逐题补丁收成「幅度以声明为准」「离散表达等价」等规则；补钩子与揭示的分工，合格内容不写成 finding。分数门槛与输出结构不变。 | `CreativeReviewTest`；真模型审片一致性未测。 |
+| `creative/storyboard.md` | composition 首句写主体与尺度；超过 1.2 秒的停留在 actions 声明「停住：」；首镜只立钩子；画法表述改为“六种讲解画法或停住/回场/合体”，与契约报错一致。 | `CreativeDirectorTest`、`CreativeContractsTest`、`CreativeOpeningTest`。 |
+| `creative/scene-plan.md`、`scene-rules.md`、`CreativeSceneSpec` | 大主体只认被动作作用的实体，底板不再替主体达标；只有镜头运动时沿用旧口径。去掉两份文件之间重复的时间与返工规则。 | `CreativeSceneSpecTest.bigBackdropDoesNotStandInForSmallActedSubject`、`CreativeSceneCompilerTest`。 |
+| `creative/visual.md`、`narrative.md` | geometry 写宽高比、相对尺寸、锚点和连接方式，补“只有形容词”的反例；hookText 与首镜字幕改为“沿用主体、数字与单位，不得矛盾”，与 `AttentionContract` 一致。 | `CreativeDirectorTest`；母题跨镜一致性需真跑。 |
+| `CreativeScenes` 返工与检查 | 返工意见按最近一次为准，更早意见去重、最多 3 条；有上一版时先交付后读卡；上一版说明不再称“已过单镜审查”；单镜版式检查只记录；`worldLine` 去掉写死在 Java 里的主体占比与折纸要求。 | `ShotAcceptanceWiringTest`、`CreativeOpeningTest`；是否改为拦截，待真跑误报率。 |
+
 ## 下一步可验证项
 
 1. 使用允许的 `typesafe/jev` 与 `deepseek/deepseek-v4.1-flash`，对固定样本按同一模型/参数跑视频 6 个主题、文章 6 个素材；先不启用 V3 自动消费和真实发布。API 调用需走用户钥匙，成本按调用账本另报；本次没有花真实额度。

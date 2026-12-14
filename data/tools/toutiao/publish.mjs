@@ -63,19 +63,19 @@ function consoleUrl(value) {
 const SELECTORS = ['identity','challenge','title','editor','inlineFile','coverFile','coverReady',
   'originalDeclaration','adPlacement','submit','accepted','resultsReady','row','rowTitle','rowStatus','rowLink'];
 
-async function profileFor(path, account) {
+export async function profileFor(path, account) {
   const pathReal = await realpath(path);
   const repo = await realpath(new URL('../../../', import.meta.url));
   if (pathReal === repo || within(repo, pathReal) || (await stat(pathReal)).size > 32768) throw new Error('profile must be private');
   const profile = JSON.parse(await readFile(pathReal, 'utf8'));
-  if (profile.account !== account || profile.approved !== true || profile.takedownVerified !== true
-      || typeof profile.authorizationRef !== 'string' || !profile.authorizationRef.trim()
+  if (profile.stop === true
+      || profile.account !== account
       || typeof profile.expectedIdentity !== 'string' || !profile.expectedIdentity.trim()
       || !Array.isArray(profile.submittedStatuses) || !profile.submittedStatuses.length
       || typeof profile.publishedStatus !== 'string' || !profile.publishedStatus.trim()
       || profile.submittedStatuses.includes(profile.publishedStatus)
       || SELECTORS.some(key => typeof profile.selectors?.[key] !== 'string' || !profile.selectors[key].trim())) {
-    throw new Error('publisher profile is not approved or complete');
+    throw new Error('publisher profile is stopped or incomplete');
   }
   const profileDir = await realpath(resolve(dirname(pathReal), profile.profileDir));
   if (profileDir === repo || within(repo, profileDir) || !(await stat(profileDir)).isDirectory()) throw new Error('profile directory must be private');
@@ -231,8 +231,12 @@ async function jobFrom(path) {
   const real = await realpath(path);
   if ((await stat(real)).size > 262_144) throw new Error('job too large');
   const job = JSON.parse(await readFile(real, 'utf8'));
-  if (!/^\d{1,19}$/.test(job.attemptId) || !/^[a-z][a-z0-9-]{0,63}$/.test(job.account)
-      || !/^[0-9a-f]{64}$/.test(job.bundleSha256) || !['publish','inspect'].includes(job.mode)
+  if (!/^[a-z][a-z0-9-]{0,63}$/.test(job.account) || !['publish','inspect','verify'].includes(job.mode)) {
+    throw new Error('job invalid');
+  }
+  if (job.mode === 'verify') return job;
+  if (!/^\d{1,19}$/.test(job.attemptId)
+      || !/^[0-9a-f]{64}$/.test(job.bundleSha256)
       || typeof job.title !== 'string' || !job.title.trim() || [...job.title].length > 30) throw new Error('job invalid');
   if (job.mode === 'inspect') return job;
   const dir = dirname(real);
@@ -265,8 +269,20 @@ async function main() {
       const latest = await profileFor(profilePath, job.account);
       if (JSON.stringify(latest) !== JSON.stringify(profile)) throw new Error('publisher configuration changed');
     });
-    result = job.mode === 'inspect' ? await reconcile(ui, job) : await deliver(ui, job);
-  } catch { result = receipt(job, job.mode === 'inspect' ? 'unknown' : 'failed', 'worker_unavailable'); }
+    if (job.mode === 'verify') {
+      try {
+        result = await ui.verifyAccount()
+          ? {account: job.account, status: 'verified', code: null}
+          : {account: job.account, status: 'need_reauth', code: 'account_or_session'};
+      } catch {
+        result = {account: job.account, status: 'need_reauth', code: 'manual_security_check'};
+      }
+    } else {
+      result = job.mode === 'inspect' ? await reconcile(ui, job) : await deliver(ui, job);
+    }
+  } catch { result = job.mode === 'verify'
+      ? {account: job.account, status: 'need_reauth', code: 'worker_unavailable'}
+      : receipt(job, job.mode === 'inspect' ? 'unknown' : 'failed', 'worker_unavailable'); }
   finally { if (context) await context.close().catch(() => {}); }
   process.stdout.write(JSON.stringify(result) + '\n');
 }

@@ -260,8 +260,9 @@ class ArticleWorkServiceTest {
     private static ObjectNode article() {
         ObjectNode article = JSON.createObjectNode().put("title", "热点解析").put("cover_asset_id", "1");
         var paragraphs = article.putArray("paragraphs");
-        for (int i = 1; i <= 3; i++) {
-            paragraphs.addObject().put("text", "文".repeat(470)).putObject("image")
+        // 正文 4 段、4 张配图：发布契约要求 4-8 张，正文 2200-3000 字。
+        for (int i = 1; i <= 4; i++) {
+            paragraphs.addObject().put("text", "文".repeat(600)).putObject("image")
                 .put("asset_id", Integer.toString(i)).put("caption", "资料图");
         }
         return article;

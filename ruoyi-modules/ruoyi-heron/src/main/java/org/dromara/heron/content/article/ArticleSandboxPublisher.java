@@ -20,8 +20,8 @@ import java.util.zip.ZipInputStream;
 /** 本地发布模拟器：验证提交包与预览字段，不打开浏览器、不请求平台。 */
 @Slf4j
 @Component
-class ArticleSandboxPublisher {
-    static final int MAX_BUNDLE_BYTES = 8 * 1024 * 1024;
+public class ArticleSandboxPublisher {
+    public static final int MAX_BUNDLE_BYTES = 8 * 1024 * 1024;
     private static final int MAX_ENTRY_BYTES = 3 * 1024 * 1024;
     private static final Set<String> TEXT_FILES = Set.of("article.md", "article.html", "assets.json", "quality-report.json");
     private static final Set<String> REQUIRED_TEXT_FILES = Set.of("article.md", "article.html", "assets.json");
@@ -84,7 +84,7 @@ class ArticleSandboxPublisher {
     }
 
     /** 只解包校验过的文章包条目形状，为真实 worker 提供相同的文件白名单。 */
-    static Map<String, byte[]> unzip(byte[] archive) {
+    public static Map<String, byte[]> unzip(byte[] archive) {
         var files = new HashMap<String, byte[]>();
         try (var zip = new ZipInputStream(new ByteArrayInputStream(archive), StandardCharsets.UTF_8)) {
             for (var entry = zip.getNextEntry(); entry != null; entry = zip.getNextEntry()) {

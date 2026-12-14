@@ -69,16 +69,20 @@ class ArticleAutoContent {
     private static final Set<String> SKELETONS = Set.of(
         "热点解读", "对比拆解", "清单指南", "痛点解法", "反差悬念", "机制解释", "冲突推进", "判断分析");
     private static final Set<String> HOOK_TYPES = Set.of("fact", "contrast", "question", "scene");
-    private static final int MIN_PARAGRAPHS = 6;
-    private static final int MAX_PARAGRAPHS = 9;
-    private static final int MIN_IMAGE_PARAGRAPHS = 3;
-    private static final int MAX_IMAGE_PARAGRAPHS = 4;
-    private static final int LEAD_MAX = 160;
-    private static final int MIN_BODY = 1300;
-    private static final int MAX_BODY = 2800;
+    private static final int MIN_PARAGRAPHS = 18;
+    private static final int MAX_PARAGRAPHS = 30;
+    private static final int MIN_IMAGE_PARAGRAPHS = 4;
+    private static final int MAX_IMAGE_PARAGRAPHS = 8;
+    private static final int LEAD_MAX = 120;
+    private static final int MIN_PARAGRAPH = 20;
+    private static final int MAX_PARAGRAPH = 200;
+    private static final int MIN_BODY = 2200;
+    private static final int MAX_BODY = 3000;
     private static final int OFFER_LIMIT = 8;
     /** 每段至少累积几张候选才停止兜底检索；单张候选一旦不可用整段就会失败。 */
     private static final int MIN_OFFERS = 3;
+    /** 一次整篇重写至少要留的预算时间；低于它就别发请求，按预算耗尽收口。 */
+    private static final Duration MIN_CALL_TIME = Duration.ofMinutes(2);
     /** 审稿 must_fix 里以“第 N 段”开头的条目可以改写成单段修订目标。 */
     private static final Pattern MUST_FIX_PARAGRAPH = Pattern.compile("^\\s*第\\s*(\\d{1,2})\\s*段");
     /** 中文双引号里的短语按引语核验，与 V2 Claim 抽取保持同一规则。 */
@@ -241,7 +245,8 @@ class ArticleAutoContent {
         String draftSystem = planned.profile() != null
             ? profileAware(DRAFT_SYSTEM, planned.profile()) : voiceAware(DRAFT_SYSTEM, planned.account());
         draftSystem = formatAware(draftSystem, planned.format());
-        var budget = new ModelBudget("draft.compose", 8, Duration.ofMinutes(10));
+        // 2200-3000 字整篇重写单次约 1-3 分钟，5 轮修复加写稿与形状修复，10 分钟会在最后一轮被截断。
+        var budget = new ModelBudget("draft.compose", 8, Duration.ofMinutes(20));
         JsonNode draft = call(draftSystem, JSON.writeValueAsString(Map.of(
             "topic", title, "brief", planned.plan(), "body", planned.modelSource())), budget);
         dump("draft", draft);
@@ -284,7 +289,8 @@ class ArticleAutoContent {
         ArticleV2Compiler.Compiled compiled = null;
         String failureCode = "article_auto_quality";
         ArrayNode localRepairs = frozenSources == null ? null : JSON.createArrayNode();
-        ModelBudget budget = localRepairs == null ? null : new ModelBudget("quality.audit", 12, Duration.ofMinutes(15));
+        // 一轮「审核 → 局部修订 → 复审」约 3-4 分钟；15 分钟只够 4 轮，常在最后一段修订时被截断。
+        ModelBudget budget = localRepairs == null ? null : new ModelBudget("quality.audit", 12, Duration.ofMinutes(30));
         Set<RepairTarget> previousTargets = Set.of();
         Set<String> seenCandidates = new HashSet<>();
         Set<String> seenTitles = new HashSet<>();
@@ -432,13 +438,10 @@ class ArticleAutoContent {
                 compiled = null;
                 continue;
             }
-            log.info("图文第 {} 轮审核未过，进入定向修复 issues={}", round + 1, issues.size());
+            log.info("图文第 {} 轮审核未过，进入定向修复 issues={} detail={}", round + 1, issues.size(), issues);
             List<String> repairIssues = new ArrayList<>(issues);
             if (issues.stream().anyMatch(item -> item.contains("正文") && item.contains("字"))) {
-                repairIssues.add("正文控制在 " + format.minBody() + "-" + format.maxBody() + " 字、"
-                    + format.minParagraphs() + "-" + format.maxParagraphs()
-                    + " 段，目标 " + Math.min(format.maxBody(), format.minBody() + 100)
-                    + " 字以上；每段补一个原文已有的事实、机制、冲突或读者后果，不要用形容词和同义句凑字数。");
+                repairIssues.add(bodyGap(draft, format));
             }
             draft = call(repairSystem, JSON.writeValueAsString(repairPayload(modelSource, plan, draft, repairIssues, review)));
             draft = ensureDraftShape(draft, planned, 1, repairSystem, null);
@@ -535,7 +538,8 @@ class ArticleAutoContent {
                 int start = uniqueOffset(text, before);
                 if (start < 0 || !wholeSentenceAt(text, start, before) || !wholeSentenceAt(after, 0, after)
                     || ArticleQualityGate.normalize(before).equals(ArticleQualityGate.normalize(after))
-                    || !NumericTokens.unsupported(after, cardQuote(planned.plan(), paragraph)).isEmpty()) {
+                    || !NumericTokens.unsupported(after, cardQuote(planned.plan(),
+                        cardIndex(draft.path("paragraphs"), paragraph))).isEmpty()) {
                     direct = false;
                     break;
                 }
@@ -606,7 +610,7 @@ class ArticleAutoContent {
     }
 
     private ObjectNode paragraphRepairInput(JsonNode draft, PlanStage planned, int paragraph, String issue) {
-        JsonNode card = planned.plan().path("evidence_cards").path(paragraph - 1);
+        JsonNode card = planned.plan().path("evidence_cards").path(cardIndex(draft.path("paragraphs"), paragraph) - 1);
         if (!card.isObject() || repairText(card.path("quote")).isBlank()) {
             throw localRepairStopped("第 " + paragraph + " 段没有可用的证据卡");
         }
@@ -825,8 +829,15 @@ class ArticleAutoContent {
         return DigestUtil.sha256Hex(ArticleQualityGate.normalize(draft.toString()));
     }
 
-    private static String cardQuote(JsonNode plan, int paragraph) {
-        return plan.path("evidence_cards").path(paragraph - 1).path("quote").asString("");
+    /** 段落绑定的证据卡序号；短段结构下一张卡可展开多段，卡号来自段落自身，缺失时退到段号。 */
+    private static int cardIndex(JsonNode paragraphs, int paragraph) {
+        if (paragraphs == null || !paragraphs.isArray() || paragraph < 1 || paragraph > paragraphs.size()) return paragraph;
+        int card = paragraphs.get(paragraph - 1).path("card").asInt(0);
+        return card > 0 ? card : paragraph;
+    }
+
+    private static String cardQuote(JsonNode plan, int card) {
+        return plan.path("evidence_cards").path(card - 1).path("quote").asString("");
     }
 
     /** 按真实来源和位置绑定证据，复审缩短引文时仍能识别同一处阻断。 */
@@ -912,9 +923,9 @@ class ArticleAutoContent {
             throw localRepairStopped("缺少合法的正文段号");
         }
         JsonNode part = parts.get(paragraph - 1);
-        // 和现有结构闸保持一致，兼容已冻结旧稿的字符串段卡；审稿给的段号仍必须是整数。
-        if (!part.isObject() || part.path("card").asInt(0) != paragraph || repairText(part.path("text")).isBlank()) {
-            throw localRepairStopped("第 " + paragraph + " 段未绑定对应证据卡或正文");
+        // 卡号只要求落在冻结卡范围内：短段结构下多段共用一张卡，不再要求段号等于卡号。
+        if (!part.isObject() || part.path("card").asInt(0) < 1 || repairText(part.path("text")).isBlank()) {
+            throw localRepairStopped("第 " + paragraph + " 段未绑定证据卡或正文");
         }
         return paragraph;
     }
@@ -996,23 +1007,26 @@ class ArticleAutoContent {
         }
     }
 
-    /** 句长超过最差档边界的段落，转成“只拆句、不改事实”的单段修订目标。 */
+    /**
+     * 最长句超过最差档边界的段落，转成“只拆句、不改事实”的单段修订目标；先修最长的那几段。
+     *
+     * <p>只按最长句判定：平均句长偏高在短段结构里很常见，逐段返工既贵又会把正常段落改乱。</p>
+     */
     private static List<ReviewTarget> rhythmTargets(JsonNode draft) {
-        var targets = new ArrayList<ReviewTarget>();
+        var candidates = new ArrayList<Map.Entry<ReviewTarget, Integer>>();
         var paragraphs = draft.path("paragraphs");
         for (int i = 0; i < paragraphs.size(); i++) {
             List<Integer> lengths = ArticleQualityGate.sentenceLengths(paragraphs.get(i).path("text").asString(""));
             if (lengths.isEmpty()) continue;
             int max = lengths.stream().mapToInt(Integer::intValue).max().orElse(0);
+            if (max <= MAX_SENTENCE_CHARS) continue;
             int average = (int) Math.round(lengths.stream().mapToInt(Integer::intValue).average().orElse(0));
-            if (max <= MAX_SENTENCE_CHARS && average <= MAX_PARAGRAPH_AVERAGE) continue;
-            if (hasTarget(targets, i + 1)) continue;
             String reason = "第 " + (i + 1) + " 段句长过长（平均 " + average + " 字，最长 " + max + " 字）："
                 + "把长句拆成短句，一句只说一件事；不新增、不删除事实、数字和引语，不改变结论强度";
-            targets.add(new ReviewTarget(i + 1, truncatedReason(reason)));
-            if (targets.size() >= POLISH_TARGETS) break;
+            candidates.add(Map.entry(new ReviewTarget(i + 1, truncatedReason(reason)), max));
         }
-        return targets;
+        candidates.sort(Map.Entry.<ReviewTarget, Integer>comparingByValue().reversed());
+        return candidates.stream().limit(POLISH_TARGETS).map(Map.Entry::getKey).toList();
     }
 
     /** 审稿 polish 里以「第 N 段」开头的建议可以单独修一段；其余建议不猜位置。 */
@@ -1093,10 +1107,23 @@ class ArticleAutoContent {
                 validatePlan(plan, source, format);
                 return plan;
             } catch (HeronBusinessException e) {
-                if (!"article_auto_plan".equals(e.getCode()) || round >= 2) throw e;
+                // 一轮修复只处理一句被点名的原因；标题候选有 6-8 条，给足三轮，
+                // 否则第 4 条候选出错时会在正文还没开始前就退稿。
+                if (!"article_auto_plan".equals(e.getCode()) || round >= 3) throw e;
                 log.info("图文策划未过，进入定向修复：{}", e.getMessage());
-                plan = call(repairSystem, JSON.writeValueAsString(Map.of(
+                JsonNode repaired = call(repairSystem, JSON.writeValueAsString(Map.of(
                     "body", source, "brief", plan, "issues", List.of(e.getMessage()))));
+                // 修复只许改被点名的问题：已经通过选题闸的 category / 潜力分被模型顺手改掉，
+                // 会从选题闸直接退稿，而这一轮本该只修标题或证据卡。
+                if (repaired instanceof ObjectNode object) {
+                    if (TOPICS.contains(plan.path("category").asString(""))) {
+                        object.set("category", plan.path("category"));
+                    }
+                    if (plan.path("viral_potential").asInt(0) >= 7) {
+                        object.set("viral_potential", plan.path("viral_potential"));
+                    }
+                }
+                plan = repaired;
                 dump("plan-repair-" + round, plan);
             }
         }
@@ -1123,6 +1150,7 @@ class ArticleAutoContent {
                 issues.add("必须满足：" + shapeRule(effectiveFormat) + "保留策划锁定的段卡、标题及结尾问题。"
                     + "数字只能来自本段证据卡，标题数字逐字照抄原文；引号里只能放原文原句，转述不要加引号。"
                     + "若 issues 提到事实强度闸或只能/只要/唯一/全部等词，删掉该词或改弱为 evidence_card.claim 允许的表述。");
+                issues.add(bodyGap(draft, effectiveFormat));
                 JsonNode proposed = call(repairSystem, JSON.writeValueAsString(
                     repairPayload(planned.modelSource(), planned.plan(), draft, issues)), budget);
                 if (e instanceof DraftParagraphException paragraphErrors && draft instanceof ObjectNode original) {
@@ -1130,8 +1158,9 @@ class ArticleAutoContent {
                     var parts = proposed.path("paragraphs");
                     for (int paragraph : paragraphErrors.issues().keySet()) {
                         JsonNode part = parts.path(paragraph - 1);
-                        if (part.path("card").asInt(0) != paragraph || repairText(part.path("text")).isBlank()) {
-                            throw denied(e.getCode(), e.getMessage() + "；第 " + paragraph + " 段未返回绑定原证据卡的正文");
+                        int expected = original.path("paragraphs").get(paragraph - 1).path("card").asInt(0);
+                        if (part.path("card").asInt(0) != expected || repairText(part.path("text")).isBlank()) {
+                            throw denied(e.getCode(), e.getMessage() + "；第 " + paragraph + " 段未保留原证据卡绑定");
                         }
                         ((ObjectNode) candidate.path("paragraphs").get(paragraph - 1)).put("text", part.path("text").asString());
                     }
@@ -1144,9 +1173,9 @@ class ArticleAutoContent {
         }
     }
 
-    private static String defaultCaption(JsonNode plan, int paragraph) {
+    private static String defaultCaption(JsonNode plan, int card) {
         for (var intent : plan.path("image_intents")) {
-            if (intent.path("section").asInt(0) != paragraph) continue;
+            if (intent.path("section").asInt(0) != card) continue;
             String caption = intent.path("caption_hint").asString("").strip()
                 .replaceFirst("^资料图[：:]\\s*", "");
             if (!caption.isBlank()) return caption.length() > 40 ? caption.substring(0, 40) : caption;
@@ -1230,6 +1259,7 @@ class ArticleAutoContent {
             shape.put("id", format.id());
             shape.put("narrative", format.narrative());
             shape.put("skeletons", format.skeletons());
+            shape.put("cards", format.minCards() + "-" + format.maxCards());
             shape.put("paragraphs", format.minParagraphs() + "-" + format.maxParagraphs());
             shape.put("body_chars", format.minBody() + "-" + format.maxBody());
             input.put("format", shape);
@@ -1278,9 +1308,11 @@ class ArticleAutoContent {
         return system + "\n\n---\n\n## 本次文章格式（冻结档案 " + format.id()
             + "；优先于画像的结构偏好和默认结构，不放宽事实与证据边界）\n- 叙事：" + format.narrative()
             + "\n- 允许的结构骨架：" + String.join("、", format.skeletons())
-            + "\n- 段数：" + format.minParagraphs() + "-" + format.maxParagraphs() + " 段"
+            + "\n- 证据卡：" + format.minCards() + "-" + format.maxCards() + " 张（每卡展开一到三段短段）"
+            + "\n- 段落：" + format.minParagraphs() + "-" + format.maxParagraphs() + " 段"
             + "\n- 正文：" + format.minBody() + "-" + format.maxBody() + " 字"
-            + "\n- 标题 18-30 字、首段 100-160 字、其余每段 140-320 字、3-4 个 image_query 保持不变。";
+            + "\n- 标题 18-30 字、首段不超过 " + LEAD_MAX + " 字、其余每段 " + MIN_PARAGRAPH + "-" + MAX_PARAGRAPH
+            + " 字、" + MIN_IMAGE_PARAGRAPHS + "-" + MAX_IMAGE_PARAGRAPHS + " 个 image_query 保持不变。";
     }
 
     /** 把冻结格式写进计划节点；后续改档案不回改已冻结计划。 */
@@ -1318,10 +1350,27 @@ class ArticleAutoContent {
 
     /** 结构修复的硬规则文本；默认档案与历史提示词一致。 */
     private static String shapeRule(ArticleFormatProfile format) {
-        int target = Math.min(format.maxBody(), format.minBody() + 100);
-        return "标题18-30字；正文" + format.minParagraphs() + "-" + format.maxParagraphs()
-            + "段、合计" + format.minBody() + "-" + format.maxBody() + "字（目标 "
-            + target + " 字以上）；每段140-320字；首段100-160字；3-4个image_query；";
+        return "标题18-30字；证据卡" + format.minCards() + "-" + format.maxCards() + "张、每卡展开一到三段；正文"
+            + format.minParagraphs() + "-" + format.maxParagraphs()
+            + "段、合计" + format.minBody() + "-" + format.maxBody() + "字；每段"
+            + MIN_PARAGRAPH + "-" + MAX_PARAGRAPH + "字；首段不超过" + LEAD_MAX
+            + "字；" + MIN_IMAGE_PARAGRAPHS + "-" + MAX_IMAGE_PARAGRAPHS + "个image_query；";
+    }
+
+    /** 只报实测篇幅和冻结范围的差额，避免向超长段发出不能缩短的指令。 */
+    private static String bodyGap(JsonNode draft, ArticleFormatProfile format) {
+        int body = 0;
+        for (JsonNode part : draft.path("paragraphs")) {
+            body += ArticleQualityGate.codePoints(part.path("text").asString("").strip());
+        }
+        String measured = "正文实测 " + body + " 字，";
+        if (body < format.minBody()) {
+            return measured + "低于下限 " + (format.minBody() - body) + " 字。";
+        }
+        if (body > format.maxBody()) {
+            return measured + "超出上限 " + (body - format.maxBody()) + " 字。";
+        }
+        return measured + "已在 " + format.minBody() + "–" + format.maxBody() + " 字区间。";
     }
 
     private ArticleV2Gate.Options v2Options(ArticleFormatProfile format) {
@@ -1417,10 +1466,10 @@ class ArticleAutoContent {
             throw denied("article_auto_plan", "策划闸：结尾互动问题必须是读者能凭经验回答的具体问句");
         }
         var outline = plan.path("outline");
-        if (!outline.isArray() || outline.size() < effective.minParagraphs()
-            || outline.size() > effective.maxParagraphs()) {
-            throw denied("article_auto_plan", "策划闸：结构推进点应为 " + effective.minParagraphs()
-                + "-" + effective.maxParagraphs() + " 条（格式 " + effective.id() + "）");
+        if (!outline.isArray() || outline.size() < effective.minCards()
+            || outline.size() > effective.maxCards()) {
+            throw denied("article_auto_plan", "策划闸：证据卡/结构推进点应为 " + effective.minCards()
+                + "-" + effective.maxCards() + " 条（格式 " + effective.id() + "；每卡展开一到三段短段）");
         }
         validatePlanQuotes(plan, source);
         validateEvidenceCards(plan, outline.size(), source);
@@ -1437,10 +1486,15 @@ class ArticleAutoContent {
             String formula = item.path("formula").asString("");
             String quote = ArticleQualityGate.normalize(item.path("evidence_quote").asString(""));
             boolean support = ArticleQualityGate.supportsQuote(source, quote);
-            if (length < 18 || length > 30 || !TITLE_FORMULAS.contains(formula) || !seenTitles.add(text)
-                || quote.length() < 12 || quote.length() > 240 || !support) {
-                throw denied("article_auto_plan", "策划闸：标题候选不合格（第 " + (i + 1)
-                    + " 条，长度 " + length + "，公式 " + formula + "，引文可定位 " + support + "）");
+            // 一次只报一条原因：修复模型要靠这句话定位改哪里，笼统的“不合格”只会让它换标题重掷。
+            String reason = null;
+            if (length < 18 || length > 30) reason = "长度 " + length + " 字，应为 18-30 字";
+            else if (!TITLE_FORMULAS.contains(formula)) reason = "公式「" + formula + "」不在允许列表";
+            else if (!seenTitles.add(text)) reason = "标题与前面的候选重复";
+            else if (quote.length() < 12 || quote.length() > 240) reason = "evidence_quote 长度 " + quote.length() + "，应为 12-240";
+            else if (!support) reason = "evidence_quote 无法在原文逐字定位";
+            if (reason != null) {
+                throw denied("article_auto_plan", "策划闸：标题候选第 " + (i + 1) + " 条不合格：" + reason);
             }
             seenFormulas.add(formula);
         }
@@ -1448,13 +1502,14 @@ class ArticleAutoContent {
         var intents = plan.path("image_intents");
         if (intents.isArray()) {
             if (intents.size() < MIN_IMAGE_PARAGRAPHS || intents.size() > MAX_IMAGE_PARAGRAPHS) {
-                throw denied("article_auto_plan", "策划闸：配图意图应为 3-4 条");
+                throw denied("article_auto_plan", "策划闸：配图意图应为 " + MIN_IMAGE_PARAGRAPHS
+                    + "-" + MAX_IMAGE_PARAGRAPHS + " 条");
             }
             for (var intent : intents) {
                 int section = intent.path("section").asInt(0);
                 String query = intent.path("query").asString("").strip().toLowerCase();
-                if (section < 1 || section > MAX_PARAGRAPHS || !IMAGE_QUERY.matcher(query).matches()) {
-                    throw denied("article_auto_plan", "策划闸：配图意图的段落号或英文检索词不合规");
+                if (section < 1 || section > outline.size() || !IMAGE_QUERY.matcher(query).matches()) {
+                    throw denied("article_auto_plan", "策划闸：配图意图的卡号或英文检索词不合规");
                 }
             }
         }
@@ -1582,17 +1637,17 @@ class ArticleAutoContent {
                 + "–" + effective.maxParagraphs() + "（格式 " + effective.id() + "）");
         }
         var evidenceCards = plan.path("evidence_cards");
-        if (evidenceCards.isArray() && !evidenceCards.isEmpty() && evidenceCards.size() != paragraphs.size()) {
-            throw denied("article_auto_contract",
-                "成稿结构闸：段落数应与证据卡数量一致（" + evidenceCards.size() + " 段）");
-        }
-        if (evidenceCards.isArray() && !evidenceCards.isEmpty()) {
+        int cards = evidenceCards.isArray() ? evidenceCards.size() : 0;
+        if (cards > 0) {
+            int previous = 0;
             for (int i = 0; i < paragraphs.size(); i++) {
                 int card = paragraphs.get(i).path("card").asInt(0);
-                if (card != i + 1) {
-                    throw denied("article_auto_contract", "成稿证据闸：第 " + (i + 1) + " 段 card 必须为 "
-                        + (i + 1) + "，实际为 " + (card == 0 ? "空" : String.valueOf(card)));
+                // 一张卡可展开多段，但卡号必须落在冻结卡范围内且不倒退，否则后段会借到前段的事实。
+                if (card < 1 || card > cards || card < previous) {
+                    throw denied("article_auto_contract", "成稿证据闸：第 " + (i + 1) + " 段 card 应为 1-"
+                        + cards + " 且不倒退，实际为 " + (card == 0 ? "空" : String.valueOf(card)));
                 }
+                previous = card;
             }
         }
         int imageQueries = 0;
@@ -1601,7 +1656,7 @@ class ArticleAutoContent {
         for (int i = 0; i < paragraphs.size(); i++) {
             String text = paragraphs.get(i).path("text").asString("").strip();
             bodyLength += ArticleQualityGate.codePoints(text);
-            JsonNode card = evidenceCards.path(i);
+            JsonNode card = cards == 0 ? evidenceCards : evidenceCards.path(cardIndex(paragraphs, i + 1) - 1);
             if (!card.isMissingNode() && !ArticleQualityGate.containsQuote(source, card.path("quote").asString(""))) {
                 throw denied("article_auto_contract", "成稿证据闸：第 " + (i + 1) + " 段证据卡引文无法在原文定位");
             }
@@ -1613,10 +1668,11 @@ class ArticleAutoContent {
                 if (!IMAGE_QUERY.matcher(query).matches()) {
                     throw denied("article_auto_image_query", "配图闸：第 " + (i + 1) + " 段的图库检索词不合规");
                 }
-                String plannedQuery = plannedImageQuery(plan, i + 1);
+                // 配图意图绑在证据卡上：同卡展开的多段用同一检索词，不能另起一套词。
+                String plannedQuery = plannedImageQuery(plan, cardIndex(paragraphs, i + 1));
                 if (plannedQuery != null && !plannedQuery.equals(query)) {
                     throw denied("article_auto_image_query", "配图闸：第 " + (i + 1)
-                        + " 段必须使用策划冻结的视觉检索词「" + plannedQuery + "」，不能改成「" + query + "」");
+                        + " 段必须使用所属证据卡冻结的视觉检索词「" + plannedQuery + "」，不能改成「" + query + "」");
                 }
             }
         }
@@ -1640,10 +1696,10 @@ class ArticleAutoContent {
     private static List<String> paragraphTextIssues(int paragraph, String text, JsonNode card, String source) {
         List<String> issues = new ArrayList<>();
         int length = ArticleQualityGate.codePoints(text);
-        int min = paragraph == 1 ? 100 : 140;
-        int max = paragraph == 1 ? LEAD_MAX : 320;
-        if (length < min || length > max) {
-            issues.add("成稿结构闸：第 " + paragraph + " 段长度 " + length + " 字，应为 " + min + "-" + max + " 字");
+        // 段落硬下限取 20 字：短段结构里一句话成段（尤其结尾问句）是常态，评分区间另由质量闸计。
+        int max = paragraph == 1 ? LEAD_MAX : MAX_PARAGRAPH;
+        if (length < MIN_PARAGRAPH || length > max) {
+            issues.add("成稿结构闸：第 " + paragraph + " 段长度 " + length + " 字，应为 " + MIN_PARAGRAPH + "-" + max + " 字");
         }
         if (!card.isMissingNode()) {
             String quote = card.path("quote").asString("");
@@ -1875,17 +1931,21 @@ class ArticleAutoContent {
         }
         var quotes = review.path("paragraph_quotes");
         var paragraphs = draft.path("paragraphs");
-        if (!quotes.isArray() || quotes.size() != paragraphs.size()) {
+        int cardCount = plan.path("evidence_cards").isArray() ? plan.path("evidence_cards").size() : 0;
+        // 短段结构下多段共用一张卡：审稿可以逐段给引文，也可以逐卡给引文，但数量必须对得上其中一种。
+        boolean perParagraph = quotes.isArray() && quotes.size() == paragraphs.size();
+        boolean perCard = quotes.isArray() && cardCount > 0 && quotes.size() == cardCount;
+        if (!perParagraph && !perCard) {
             throw denied("article_auto_review_rejected", "内容审核闸：段落证据数量不匹配");
         }
         for (int i = 0; i < paragraphs.size(); i++) {
-            String quote = quotes.get(i).asString("").strip();
+            String quote = quotes.get(perParagraph ? i : cardIndex(paragraphs, i + 1) - 1).asString("").strip();
             String text = paragraphs.get(i).path("text").asString("");
             // 下限与审稿提示词一致（12 字）；更短的引文不足以支撑一段事实，更长的引文通常是拼接。
             if (quote.length() < 12 || quote.length() > 240 || !ArticleQualityGate.supportsQuote(source, quote)) {
                 throw denied("article_auto_review_rejected", "内容审核闸：第 " + (i + 1) + " 段证据无法在原文中定位");
             }
-            String evidenceQuote = cardQuote(plan, i + 1);
+            String evidenceQuote = cardQuote(plan, cardIndex(paragraphs, i + 1));
             if (evidenceQuote.isBlank()) evidenceQuote = quote;
             var unsupported = NumericTokens.unsupported(text, evidenceQuote);
             if (!unsupported.isEmpty()) {
@@ -1925,7 +1985,7 @@ class ArticleAutoContent {
                 try {
                     Pick pick = usablePick(entry.getValue(), 1, used, usedHashes, paragraph);
                     picks.put(Integer.toString(paragraph), pick.selection());
-                    captions.put(paragraph, defaultCaption(plan, paragraph));
+                    captions.put(paragraph, defaultCaption(plan, cardIndex(paragraphs, paragraph)));
                     rights.put(paragraph, pick.rightsStatus());
                 } catch (HeronBusinessException ignored) {
                     // 该候选不可用时继续尝试下一段，最终数量不足仍由下面的闸门拦截。
@@ -2197,6 +2257,9 @@ class ArticleAutoContent {
         private Duration nextCall() {
             Duration left = remaining();
             if (calls >= maxCalls) throw exhausted("已达到 " + maxCalls + " 次模型请求上限");
+            // 剩余时间不够一次完整重写时，按预算耗尽收口：照发请求只会被 HTTP 超时打断，
+            // 失败原因就变成 model_failed，把“预算用完”误报成“模型挂了”。
+            if (left.compareTo(MIN_CALL_TIME) < 0) throw exhausted("剩余时间不足一次完整调用");
             calls++;
             return left;
         }

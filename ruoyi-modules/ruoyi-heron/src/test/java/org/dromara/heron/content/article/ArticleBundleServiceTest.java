@@ -26,15 +26,17 @@ class ArticleBundleServiceTest {
     private static final Map<String, ArticleBundleService.Selection> PICKS = Map.of(
         "1", new ArticleBundleService.Selection("pexels", "12"),
         "2", new ArticleBundleService.Selection("pexels", "13"),
-        "3", new ArticleBundleService.Selection("pexels", "14"));
+        "3", new ArticleBundleService.Selection("pexels", "14"),
+        "4", new ArticleBundleService.Selection("pexels", "15"));
     private final ArticleImageSources sources = mock(ArticleImageSources.class);
     private final ArticleBundleService bundles = new ArticleBundleService(sources);
 
     @Test
     void packageContainsMarkdownManifestHtmlAndVerifiedImageFiles() throws Exception {
-        for (int i = 12; i < 15; i++) when(sources.load("pexels", Integer.toString(i))).thenReturn(image(i, i, 48));
+        for (int i = 12; i < 16; i++) when(sources.load("pexels", Integer.toString(i))).thenReturn(image(i, i, 48));
         var files = unzip(bundles.build(article(), PICKS));
-        assertEquals(6, files.size());
+        // 4 张正文配图 + article.md / article.html / assets.json。
+        assertEquals(7, files.size());
         String markdown = text(files, "article.md");
         String html = text(files, "article.html");
         assertTrue(markdown.contains("images/2.png"));
@@ -53,14 +55,15 @@ class ArticleBundleServiceTest {
 
     @Test
     void qualityReportIsOptionalAndSurvivesTheSandboxPublisher() throws Exception {
-        for (int i = 12; i < 15; i++) when(sources.load("pexels", Integer.toString(i))).thenReturn(image(i, i, 48));
+        for (int i = 12; i < 16; i++) when(sources.load("pexels", Integer.toString(i))).thenReturn(image(i, i, 48));
         var report = JSON.createObjectNode().put("schema", "heron-article-quality/1")
             .put("source_url", "https://example.test/story").put("summary", "质量 86");
         report.putObject("scores").put("combined", 86).put("grade", "A");
         var article = article();
         byte[] zip = bundles.build(article, PICKS, report);
         var files = unzip(zip);
-        assertEquals(7, files.size());
+        // 4 张正文配图 + 三个产物 + quality-report.json。
+        assertEquals(8, files.size());
         var exportedReport = JSON.readTree(files.get("quality-report.json"));
         assertEquals("质量 86", exportedReport.path("summary").asString());
         assertEquals("https://example.test/story", exportedReport.path("source_url").asString());
@@ -84,7 +87,7 @@ class ArticleBundleServiceTest {
 
     @Test
     void generatedArchiveIsStableAndAcceptedByTheLocalPublisher() throws Exception {
-        for (int i = 12; i < 15; i++) when(sources.load("pexels", Integer.toString(i))).thenReturn(image(i, i, 48));
+        for (int i = 12; i < 16; i++) when(sources.load("pexels", Integer.toString(i))).thenReturn(image(i, i, 48));
         var article = article();
         byte[] zip = bundles.build(article, PICKS);
         assertArrayEquals(zip, bundles.build(article, PICKS));
@@ -109,7 +112,7 @@ class ArticleBundleServiceTest {
         when(sources.load("pexels", "13")).thenReturn(image(13, 1, 96));
         var error = assertThrows(HeronBusinessException.class, () -> bundles.build(article(), PICKS));
         assertEquals("article_image_duplicate", error.getCode());
-        verify(sources, never()).load("pexels", "14");
+        verify(sources, never()).load("pexels", "15");
     }
 
     @Test
@@ -134,7 +137,8 @@ class ArticleBundleServiceTest {
             .thenReturn(image(12, 12, 48));
         when(sources.load("pexels", "13")).thenReturn(image(13, 13, 48));
         when(sources.load("pexels", "14")).thenReturn(image(14, 14, 48));
-        assertEquals(6, unzip(bundles.build(article(), PICKS)).size());
+        when(sources.load("pexels", "15")).thenReturn(image(15, 15, 48));
+        assertEquals(7, unzip(bundles.build(article(), PICKS)).size());
         verify(sources, times(2)).load("pexels", "12");
 
         when(sources.load("pexels", "12")).thenThrow(new HeronBusinessException(409, "article_image_license", "图片版权闸"));
@@ -146,7 +150,9 @@ class ArticleBundleServiceTest {
     private static ObjectNode article() {
         var draft = JSON.createObjectNode().put("title", "热点图解").put("cover_asset_id", "1");
         var paragraphs = draft.putArray("paragraphs");
-        for (int i = 1; i <= 3; i++) paragraphs.addObject().put("text", "文".repeat(470) + "<script>")
+        // 正文固定 4 段、4 张不同配图：发布契约要求 4-8 张，段长合计 2200-3000 字。
+        for (int i = 1; i <= 4; i++) paragraphs.addObject()
+            .put("text", "文".repeat(600) + (i == 1 ? "<script>alert(1)</script>" : ""))
             .putObject("image").put("asset_id", Integer.toString(i)).put("caption", "图注");
         return draft;
     }

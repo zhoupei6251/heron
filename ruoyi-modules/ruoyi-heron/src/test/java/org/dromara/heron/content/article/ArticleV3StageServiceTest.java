@@ -127,6 +127,37 @@ class ArticleV3StageServiceTest {
     }
 
     @Test
+    void researchFreezesCrawl4aiBody() {
+        var content = mock(ArticleAutoContent.class);
+        var artifacts = mock(ArticleArtifactService.class);
+        var fetch = mock(ResearchFetchService.class);
+        String source = "可核对的正文内容。".repeat(50);
+        String html = "<article id=\"heron-crawl4ai-body\" data-heron-fetch=\"crawl4ai\"><pre>"
+            + source + "</pre></article>";
+        var ref = ResearchRef.news("fixture", "https://example.com/article");
+        var pkg = ArticleResearchPackage.news(ref, "样本", html, ArticleResearchPackage.BODY_FETCHED,
+            null, null, List.of(), null);
+        when(fetch.fetchFromInput(any())).thenReturn(new ResearchOutcome(pkg, null, List.of()));
+        when(content.source(any(), anyString())).thenCallRealMethod();
+        when(content.researchBriefStage(anyString(), eq(1))).thenReturn("{}");
+        when(artifacts.storeText(anyLong(), any(), anyLong(), any(), anyString(), anyString(), anyString(), anyLong()))
+            .thenReturn(artifact(91L), artifact(92L), artifact(93L));
+        var service = service(content, mock(ArticleStageCacheService.class), artifacts, mock(HeronProductionTaskMapper.class),
+            mock(HeronArticleVersionMapper.class), mock(ArticleReviewService.class),
+            mock(PlatformTransactionManager.class), new ArticleQualityProperties(), mock(ArticleQualityReviewService.class), fetch);
+        var input = JSON.createObjectNode().put("title", "样本").put("selector", "#original-site-body");
+
+        var output = JSON.readTree(service.executeStage(run(), ArticleV3StageService.NODE_RESEARCH, input.toString()).resultJson());
+
+        assertThat(output.path("sourceArtifactId").asLong()).isEqualTo(91L);
+        assertThat(output.path("corpusArtifactId").asLong()).isEqualTo(92L);
+        var corpus = ArgumentCaptor.forClass(String.class);
+        verify(artifacts).storeText(anyLong(), any(), anyLong(), any(), eq("RESEARCH_CORPUS"), corpus.capture(),
+            anyString(), anyLong());
+        assertThat(ArticleSourceCorpus.read(corpus.getValue()).text()).isEqualTo(source);
+    }
+
+    @Test
     void visualKeepsFrozenProfileAndOnlyReusesSameRunAndLineage() {
         var content = mock(ArticleAutoContent.class);
         var cache = mock(ArticleStageCacheService.class);

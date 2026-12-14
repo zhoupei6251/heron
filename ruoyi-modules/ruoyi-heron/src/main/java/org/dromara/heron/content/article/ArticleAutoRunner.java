@@ -11,6 +11,11 @@ import org.dromara.heron.config.properties.ArticleV2Properties;
 import org.dromara.heron.content.article.application.ArticlePublishAdmissionService;
 import org.dromara.heron.content.article.application.ArticleV2ProjectionService;
 import org.dromara.heron.content.article.v2.ArticleV2AuditService;
+import org.dromara.heron.content.publish.PublishLeaseService;
+import org.dromara.heron.content.publish.account.PublishSessionService;
+import org.dromara.heron.content.publish.toutiao.ArticlePublishService;
+import org.dromara.heron.content.publish.toutiao.PublishDispatcher;
+import org.dromara.heron.content.publish.toutiao.ToutiaoPublisher;
 import org.dromara.heron.content.topic.TopicArticleConsumer;
 import org.dromara.heron.domain.*;
 import org.dromara.heron.persistence.mapper.*;
@@ -60,7 +65,11 @@ public class ArticleAutoRunner {
     private final ArticleAutoContent content;
     private final ArticleBundleService bundles;
     private final ArticleSandboxPublisher sandbox;
-    private final ToutiaoArticleWorker worker;
+    private final ToutiaoPublisher publisher;
+    private final PublishLeaseService lease;
+    private final ArticlePublishService publishService;
+    private final PublishDispatcher dispatcher;
+    private final PublishSessionService sessions;
     private final TransactionTemplate tx;
     private final HeronScheduleRegistry schedule;
     private final ArticlePublishAdmissionService publishAdmission;
@@ -80,8 +89,11 @@ public class ArticleAutoRunner {
     public ArticleAutoRunner(ArticleAutoProperties policy, HeronArticleAutoRunMapper runs, HeronNewsCandidateMapper candidates,
                              HeronNewsSourceMapper sources, HeronArticleWorkMapper works, HeronArticleVersionMapper versions,
                              NewsSourceFetcher fetcher, ArticleAutoContent content, ArticleBundleService bundles,
-                             ArticleSandboxPublisher sandbox, ToutiaoArticleWorker worker, PlatformTransactionManager manager,
-                             HeronScheduleRegistry schedule, ArticlePublishAdmissionService publishAdmission) {
+                             ArticleSandboxPublisher sandbox, ToutiaoPublisher publisher, PublishLeaseService lease,
+                             PlatformTransactionManager manager,
+                             HeronScheduleRegistry schedule, ArticlePublishAdmissionService publishAdmission,
+                             ArticlePublishService publishService, PublishDispatcher dispatcher,
+                             PublishSessionService sessions) {
         this.policy = policy;
         this.runs = runs;
         this.candidates = candidates;
@@ -92,7 +104,11 @@ public class ArticleAutoRunner {
         this.content = content;
         this.bundles = bundles;
         this.sandbox = sandbox;
-        this.worker = worker;
+        this.publisher = publisher;
+        this.lease = lease;
+        this.publishService = publishService;
+        this.dispatcher = dispatcher;
+        this.sessions = sessions;
         this.schedule = schedule;
         this.publishAdmission = publishAdmission;
         tx = new TransactionTemplate(manager);
@@ -119,8 +135,45 @@ public class ArticleAutoRunner {
             reconcile(unsettled);
             return;
         }
+        try {
+            if (lease.isBusy(account)) {
+                log.info("图文自动槽位跳过：平台发布账号正在执行其他发布/对账 account={} slot={}", account, slot);
+                return;
+            }
+        } catch (HeronBusinessException e) {
+            log.warn("图文自动槽位跳过：发布租约不可用 account={} code={}", account, e.getCode());
+            return;
+        }
+        try {
+            // 登录态过期时不再白产一篇稿，也不反复开浏览器试探；等人工 bootstrap/verify。
+            sessions.requireUsable(account, null);
+        } catch (HeronBusinessException e) {
+            log.warn("图文自动槽位跳过：平台登录态不可用 account={} code={}", account, e.getCode());
+            return;
+        }
         refreshShadowReports(account);
         releaseStalePreparation(account);
+        var ready = runs.selectOne(QueryBuilder.lambda(HeronArticleAutoRun.class)
+            .eq(HeronArticleAutoRun::getAccount, account).eq(HeronArticleAutoRun::getStatus, "ready")
+            .gt(HeronArticleAutoRun::getUpdateTime, now().minusMinutes(20))
+            .orderByDesc(HeronArticleAutoRun::getId).last("LIMIT 1").build());
+        if (ready != null) {
+            var version = versions.selectById(ready.getVersionId());
+            if (version != null && Objects.equals(version.getWorkId(), ready.getWorkId())) {
+                if (ready.getPublishAttemptId() != null) {
+                    try {
+                        dispatcher.dispatch(ready.getPublishAttemptId(), 0L);
+                    } catch (HeronBusinessException e) {
+                        log.info("图文自动槽位等待 outbox 重试 runId={} attemptId={} code={}",
+                            ready.getId(), ready.getPublishAttemptId(), e.getCode());
+                    }
+                    return;
+                }
+                log.info("图文自动槽位重试已冻结未发布内容 runId={} slot={}", ready.getId(), slot);
+                enqueue(ready, version.getContentSnapshot(), ready.getSourceId());
+                return;
+            }
+        }
         var run = new HeronArticleAutoRun();
         run.setId(IdUtil.getSnowflakeNextId());
         run.setAccount(account);
@@ -155,8 +208,12 @@ public class ArticleAutoRunner {
             byte[] archive = bundles.build(draft.article(), draft.picks(), draft.qualityReport());
             if (archive.length > ArticleSandboxPublisher.MAX_BUNDLE_BYTES) throw rejected("article_auto_bundle_large", "成稿包超过 8 MiB");
             freeze(run, hit, evidence, draft, archive);
-            publish(run, draft.article().toString(), hit.sourceId());
+            enqueue(run, draft.article().toString(), hit.sourceId());
         } catch (RuntimeException e) {
+            if (e instanceof HeronBusinessException business && "publish_busy".equals(business.getCode())) {
+                log.info("图文自动槽位等待账号租约 runId={} account={}", run.getId(), run.getAccount());
+                return;
+            }
             String code = e instanceof HeronBusinessException business ? business.getCode() : "article_auto_failure";
             String reason = e instanceof HeronBusinessException ? e.getMessage() : e.getClass().getSimpleName();
             boolean mayHaveSubmitted = "submitting".equals(run.getStatus());
@@ -373,8 +430,11 @@ public class ArticleAutoRunner {
         return grams;
     }
 
-    /** 沙箱、灰度计数和真实发布只认冻结包与版本指针，Topic/旧池两条入口共用。 */
-    private void publish(HeronArticleAutoRun run, String articleJson, long sourceId) {
+    /**
+     * 自动线只产稿入队：沙箱和灰度闸仍在，但真实发送交给 PublishDispatcher。
+     * 入队后槽位保持 ready，账号占用由 publish_attempt_id 维持，不再在 tick 内打开浏览器。
+     */
+    private void enqueue(HeronArticleAutoRun run, String articleJson, long sourceId) {
         byte[] archive = run.getArchive();
         var simulated = sandbox.run(sandboxAttempt(run), archive);
         long approved = reviewedTrials(run.getAccount(), sourceId);
@@ -386,23 +446,16 @@ public class ArticleAutoRunner {
         }
         publishAdmission.requireEligible(run.getVersionId(), run.getContentSha256(),
             ArticlePublishAdmissionService.Channel.AUTOMATIC);
-        worker.requireAuthorizedProfile(run.getAccount());
-        tx.executeWithoutResult(t -> {
-            var work = works.lockById(run.getWorkId());
-            if (work == null || !Objects.equals(work.getLatestVersionId(), run.getVersionId()) || !policy.isEnabled()
-                || !liveAllowed(policy, sourceId, reviewedTrials(run.getAccount(), sourceId))
-                || !enabledSource(sources.selectById(sourceId))) {
-                throw rejected("article_auto_no_longer_eligible", "发布闸：稿件版本或逐源准入已变化");
-            }
-            publishAdmission.requireEligible(run.getVersionId(), run.getContentSha256(),
-                ArticlePublishAdmissionService.Channel.AUTOMATIC);
-            update(run, resultRow("submitting", "toutiao-browser", null, null, null, null));
-        });
-        run.setStatus("submitting");
-        // move 已提交；后续超时、异常、崩溃只允许查回执，不能再次点击发布。
-        var result = worker.invoke(run, articleJson, false);
-        move(run, resultRow(result.status(), "toutiao-browser", result.url(), result.receiptJson(), result.code(), null));
-        log.info("图文真实出口返回 runId={} status={}", run.getId(), result.status());
+        publisher.requireProfile(run.getAccount());
+        var attempt = publishService.prepareAuto(run, policy.getOwnerId());
+        var row = new HeronArticleAutoRun();
+        row.setStatus("ready");
+        row.setPublishAttemptId(attempt.getId());
+        row.setPublishSource("toutiao-outbox");
+        move(run, row);
+        run.setPublishAttemptId(attempt.getId());
+        log.info("图文自动槽位已入队 runId={} attemptId={} nextAttemptAt={}",
+            run.getId(), attempt.getId(), attempt.getNextAttemptAt());
     }
 
     /** 给审核员下载本次冻结的实际包，不重新抓取或组装。 */
@@ -567,24 +620,44 @@ public class ArticleAutoRunner {
         patch.setUpdateTime(now());
         tx.executeWithoutResult(t -> runs.update(patch, QueryBuilder.lambda(HeronArticleAutoRun.class)
             .eq(HeronArticleAutoRun::getAccount, account).in(HeronArticleAutoRun::getStatus, Set.of("producing", "ready"))
+            .isNull(HeronArticleAutoRun::getPublishAttemptId)
             .lt(HeronArticleAutoRun::getUpdateTime, now().minusMinutes(20)).build()));
     }
 
     private void reconcile(HeronArticleAutoRun run) {
+        if (run.getPublishAttemptId() != null) {
+            try {
+                dispatcher.reconcile(run.getPublishAttemptId(), policy.getOwnerId());
+            } catch (HeronBusinessException e) {
+                log.info("图文自动对账跳过 runId={} attemptId={} code={}",
+                    run.getId(), run.getPublishAttemptId(), e.getCode());
+            }
+            return;
+        }
         if (run.getExecutionRunId() != null
             && ("topic_queued".equals(run.getStatus()) || "topic_running".equals(run.getStatus()))) {
             reconcileTopic(run);
             return;
         }
-        if (!policy.isLiveEnabled() || !policy.getLiveSources().contains(run.getSourceId()) || run.getUpdateTime().plusMinutes(5).isAfter(now())) return;
+        // 对账不受 auto live 开关限制：关 live 止损后仍要能把 UNKNOWN 查成 published/not_published。
+        if (run.getUpdateTime().plusMinutes(5).isAfter(now())) return;
+        String token = lease.tryAcquire(run.getAccount());
+        if (token == null) {
+            log.info("图文自动对账等待账号租约 runId={} account={}", run.getId(), run.getAccount());
+            return;
+        }
         try {
             var version = versions.selectById(run.getVersionId());
             if (version == null || !Objects.equals(run.getWorkId(), version.getWorkId())) return;
-            var result = worker.invoke(run, version.getContentSnapshot(), true);
+            var result = publisher.submitBundle(run, version.getContentSnapshot(), true);
             if ("published".equals(result.status()) || "submitted".equals(result.status())) {
                 move(run, resultRow(result.status(), "toutiao-browser", result.url(), result.receiptJson(), null, null));
             } else log.info("头条待核对，账号保持锁定 runId={} code={}", run.getId(), result.code());
-        } catch (RuntimeException e) { log.warn("头条回执核对未完成 runId={} error={}", run.getId(), e.getClass().getSimpleName()); }
+        } catch (RuntimeException e) {
+            log.warn("头条回执核对未完成 runId={} error={}", run.getId(), e.getClass().getSimpleName());
+        } finally {
+            lease.release(run.getAccount(), token);
+        }
     }
 
     /**
@@ -634,7 +707,7 @@ public class ArticleAutoRunner {
                 finish(run, "failed", "topic", null, "article_auto_topic_source_missing", "Topic 决策缺少来源编号");
                 return;
             }
-            publish(run, state.content(), run.getSourceId());
+            enqueue(run, state.content(), run.getSourceId());
         } catch (RuntimeException e) {
             log.warn("Topic 自动槽位回填失败 runId={} executionRunId={} error={}",
                 run.getId(), run.getExecutionRunId(), e.getClass().getSimpleName());

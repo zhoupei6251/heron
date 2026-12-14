@@ -80,6 +80,23 @@ public class ArticleResearchBodyFetcher {
         }
     }
 
+    /**
+     * 云服务的 Markdown 有固定的 HTML 容器，重读冻结原文时也按该容器抽取。
+     * 直连 HTML 使用站点配置的选择器。
+     */
+    public static String bodySelector(String html, String configured) {
+        if (html == null) {
+            return configured;
+        }
+        if (html.startsWith("<article id=\"heron-firecrawl-body\"")) {
+            return FirecrawlScrapeClient.BODY_SELECTOR;
+        }
+        if (html.startsWith("<article id=\"heron-crawl4ai-body\"")) {
+            return Crawl4aiScrapeClient.BODY_SELECTOR;
+        }
+        return configured;
+    }
+
     /** 选择器能否从这段 HTML 抽出可用正文；选择器为空或非法都算不可用。 */
     static boolean readable(NewsArticleBody body, String selector) {
         try {

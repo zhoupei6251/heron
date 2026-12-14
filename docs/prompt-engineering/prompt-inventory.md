@@ -35,7 +35,7 @@
 | `review/editorial-review` | Video 编辑审稿，直接 | `EditorialReviewer` | 脚本、选中事实、可选故事 → editorial plan；`EditorialReviewContract` | 意见与事实核验分开 |
 | `review/evidence-review` | Video 证据核验，直接 | `EditorialReviewer` | 脚本、证据 → evidence review；`EditorialReviewContract` | 可验证引用缺失与编辑不喜好不同 |
 | `review/quality-review` | Video 通用质量审核，直接 | `QualityReviewer` 传统主观层 | 渲染/脚本证据 → 主观判据；客观项/blocker 不接受模型伪造 | 不是核心创意视觉 QA 的 system，后者位于 Java |
-| `shot-director/shot-director` | Video 单镜 HTML，直接 | `ShotDirectorAgent` + `ShotRenderTools` schema | 普通 goal 或创意完整任务卡、Profile、可选 dataset、卡片与返工 → `write_shot_html`（允许用同一校验接收文本 HTML）→ 渲染、布局和抽帧校验 | 历史冲突：重复读卡、先写后读、对折画法，以及软指导冒充闸门 |
+| `shot-director/shot-director` | Video 单镜 HTML，直接 | `ShotDirectorAgent.systemPrompt()`：本文件 + `creative/shot-acceptance` + `ShotRenderTools` schema | 普通 goal 或创意完整任务卡、Profile、可选 dataset、卡片与返工 → `write_shot_html`（允许用同一校验接收文本 HTML）→ 渲染、布局和抽帧校验 | 历史冲突：重复读卡、先写后读、对折画法，以及软指导冒充闸门 |
 | `toutiao-article/account-profile` | Article 栏目，间接 | `ArticleAutoContent`：前置到 plan 和 draft | 无独立输出 | 口吻低于事实、当前格式与当前阶段契约 |
 | `toutiao-article/research-brief` | Article 研究，直接 | `ArticleAutoContent` | 来源包、正文片段 → `ArticleResearchBrief`；证据/链接校验和退路由 Java 实现 | 同源转载不能当独立证据；站外研究不直接做本卡引文 |
 | `toutiao-article/plan` | Article 策划，直接 | account-profile + plan | topic、body、可选 research_brief、格式 → brief/outline/cards/title/image intents；`rejectBriefShape` | 证据卡一段一张；标题承诺须能兑现 |
@@ -63,6 +63,7 @@
 | `review/shot-visual-frame` | `QualityReviewer.reviewShotFrame` 内联 / `video.scene-visual` | 无 | 单镜 system；只判构图、可读性与母题一致性 |
 | `review/shot-visual-frame-request` | 同上 user 模板 | `{{shot_id}}`、`{{shot_purpose}}`、`{{visual_world}}` | 五问、裁决规则、findings 上限；无图或模型缺失时返回 null |
 | `review/creative-review` | `QualityReviewer.reviewCreativeFrames` 内联 / `video.creative-qa` | 无（scope 与 brief 在 user） | 按 reviewScope 限定结论；硬伤、维度门槛与 `repairTargets` 由 `CreativeReview` 复核 |
+| `creative/shot-acceptance` | 2026-12-11 新增，无内联前身 | 无 | 镜头验收单 A1–A6；拼在 `video.storyboard`、`video.scene-plan`、镜头导演与 `video.creative-qa` 的 system 末尾，生成与审片同一口径 |
 | `toutiao-article/semantic-review` | `ArticleQualityReviewService.SYSTEM` / `article.semantic-review` | 无 | 每个 claimId 恰好一次；只允许 SUPPORTED / CONTRADICTED / INSUFFICIENT；批次覆盖不全按 complete=false |
 | `research/data-summary-l1` | `AgentscopeResearchAgent.SYSTEM_PROMPT_L1` / `shared.research-l1` | 无 | 只输出 DECISION/REASON 两行；不做调查、不编数字 |
 | `trend-learn/visual-distill` | `TrendDistillService.prompt` 文本块 | `{{style_id}}` | 只产候选 Profile；不写注册表、不改现有 Profile，人工改名后才进生产 |
@@ -80,11 +81,11 @@
 | `video.treatment` | `P/treatment/treatment.md`（`TreatmentDirector.SYSTEM`） | 兼容路径 `NewsDeliveryOrchestrator`；system 固定，脚本、快照、角度、Profile 与 `shotCount` 在 user JSON。`TreatmentDirector.parse` 判词汇/长度，`DirectorPipeline.storyboard` 另要求镜数等于实测段数。 |
 | `video.narrative` | `P/creative/narrative.md`（`CreativeDirector.NARRATIVE`） | 冻结 `KnowledgeBrief`，可有 `productionBrief.expressionHints`，失败追加契约原因；→ `CreativeBrief`，`validateHookPlan` 与 Profile 时长；最多 2 次。默认竖屏、无口播，允许已有口播例外。 |
 | `video.visual` | `P/creative/visual.md`（`CreativeDirector.VISUAL`） | knowledge + creative + recipeCards 摘要 + 可选 boundAssets；→ `VisualBible`，先筛卡、检查色板与母题；最多 2 次。母题 seed/geometry 跨镜复用，参考卡只借画法。 |
-| `video.storyboard` | `P/creative/storyboard.md` + Java 注入 `{{opening_ms}}` / `{{action_evidence_ms}}` | knowledge、creative、visual、实测 music、选中卡 ID、资产 ID；→ `ShotPlan[]`，Java 做 `CreativeContracts.validate`、拍点、字幕窗、开场动作最后时间；最多 4 次全量尝试，之间可走局部修复。 |
+| `video.storyboard` | `P/creative/storyboard.md` + Java 注入 `{{opening_ms}}` / `{{action_evidence_ms}}` + `P/creative/shot-acceptance.md` | knowledge、creative、visual、实测 music、选中卡 ID、资产 ID；→ `ShotPlan[]`，Java 做 `CreativeContracts.validate`、拍点、字幕窗、开场动作最后时间；最多 4 次全量尝试，之间可走局部修复。 |
 | `video.storyboard-repair` | `P/creative/storyboard-repair.md`（`CreativeDirector.STORYBOARD_REPAIR`） | 错误 + 被点名连续窗口；→ `ShotPlan[]` 合并并复校。只改失败字段与被点名镜头，保留证据、母题、世界与未点名镜头。 |
-| `video.scene-plan` | `P/creative/scene-plan.md` + `CreativeSceneSpec.componentPrompt()` + `P/creative/scene-rules.md` | 按批提供镜头与视觉约束，返工附 feedback；→ `[{shotId, scene}]`，`CreativeSceneSpec` 检查实体、时间、动作及组件；缺有效声明回 HTML。 |
+| `video.scene-plan` | `P/creative/scene-plan.md` + `CreativeSceneSpec.componentPrompt()` + `P/creative/scene-rules.md` + `P/creative/shot-acceptance.md` | 按批提供镜头与视觉约束，返工附 feedback；→ `[{shotId, scene}]`，`CreativeSceneSpec` 检查实体、时间、动作及组件；缺有效声明回 HTML。 |
 | `video.shot-goal` | `CreativeScenes.attemptShot` 形成创意 goal，`NewsDirectorExecutionStage` 形成普通/返工 goal；system 是 shot-director 资源 | 创意调用已有 `story`、引用到的 facts、对应 motifs、shot/actions/world、在地时间、锚点，失败返回 feedback/旧作；旧调用主要靠 `read_shot_brief` 拿完整任务卡。只在当前镜头授权写文件，非交付权限。 |
-| `video.creative-qa` | `P/review/creative-review.md`（`QualityReviewer.reviewCreativeFrames`） | scope + 样本时间/镜号/分镜/事实 + PNG 联络表；→ verdict/dimensions/hard/findings/repairTargets；`CreativeReview` 结构和过闸门槛、`CreativeScenes` 技术闸。局部结论不能泛化到整片。 |
+| `video.creative-qa` | `P/review/creative-review.md` + `P/creative/shot-acceptance.md`（`QualityReviewer.CREATIVE_REVIEW_SYSTEM`） | scope + 样本时间/镜号/分镜/事实 + PNG 联络表；→ verdict/dimensions/hard/findings/repairTargets；`CreativeReview` 结构和过闸门槛、`CreativeScenes` 技术闸。局部结论不能泛化到整片。 |
 | `video.scene-visual` | `P/review/shot-visual-frame.md` + `P/review/shot-visual-frame-request.md` | 单镜材料 + PNG → 视觉项；图片或模型缺失显式降级到无图路径，不等于创意审核通过。 |
 | `video.review-arbitration` | `QualityReviewer.arbitrateWithJev` 的结构化问题 | scope、target、刚才输出的报告 → 文本结论自洽/不自洽；不看图，不是第二次事实审稿。 |
 | `video.director-repair` | `P/creative/director-repair-select.md`（`DirectorRepairAgent`）+ 工具 | 已有候选和返工诉求 → 候选序号；调用方拒绝超出范围，不改素材和时序。 |

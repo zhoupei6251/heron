@@ -436,7 +436,7 @@ public class ArticleImageSources {
     private static HeronBusinessException upstream(String message) { return new HeronBusinessException(502, "article_image_upstream", message); }
 
     /** 发布与导出使用的图源显示名；openverse 的实际来源是 Wikimedia Commons。 */
-    static String sourceLabel(String provider) {
+    public static String sourceLabel(String provider) {
         return switch (Objects.toString(provider, "")) {
             case "pexels" -> "Pexels";
             case "pixabay" -> "Pixabay";

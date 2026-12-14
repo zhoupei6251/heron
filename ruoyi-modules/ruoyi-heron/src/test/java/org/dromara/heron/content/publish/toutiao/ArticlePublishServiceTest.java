@@ -1,11 +1,10 @@
 package org.dromara.heron.content.publish.toutiao;
 
-import cn.hutool.crypto.digest.DigestUtil;
 import org.dromara.heron.config.properties.ArticlePublishProperties;
 import org.dromara.heron.content.article.application.ArticleArtifactService;
 import org.dromara.heron.content.article.application.ArticlePublishAdmissionService;
-import org.dromara.heron.content.article.v2.ArticleDocument;
-import org.dromara.heron.domain.HeronArticleArtifact;
+import org.dromara.heron.content.publish.account.PublishSessionService;
+import org.dromara.heron.domain.HeronArticleAutoRun;
 import org.dromara.heron.domain.HeronArticlePublishAttempt;
 import org.dromara.heron.domain.HeronArticleVersion;
 import org.dromara.heron.domain.HeronBusinessException;
@@ -14,111 +13,99 @@ import org.dromara.heron.persistence.mapper.HeronArticlePublicationMapper;
 import org.dromara.heron.persistence.mapper.HeronArticlePublishAttemptMapper;
 import org.dromara.heron.persistence.mapper.HeronArticleVersionMapper;
 import org.junit.jupiter.api.Test;
-import tools.jackson.databind.json.JsonMapper;
-
-import java.nio.charset.StandardCharsets;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class ArticlePublishServiceTest {
 
-    private static final JsonMapper JSON = JsonMapper.builder().build();
-
     @Test
-    void submitRejectsContentChangedAfterPrepareBeforeCallingTransport() {
-        HeronArticlePublishAttemptMapper attempts = mock(HeronArticlePublishAttemptMapper.class);
-        HeronArticleVersionMapper versions = mock(HeronArticleVersionMapper.class);
-        ArticlePublishTransport transport = mock(ArticlePublishTransport.class);
-        ArticleArtifactService artifacts = mock(ArticleArtifactService.class);
-
-        HeronArticlePublishAttempt attempt = new HeronArticlePublishAttempt();
+    void submitAndReconcileDelegateToTheSingleDispatcher() {
+        var dispatcher = mock(PublishDispatcher.class);
+        var service = service(mock(HeronArticlePublishAttemptMapper.class), mock(HeronArticleVersionMapper.class),
+            mock(PublishSessionService.class), dispatcher);
+        var attempt = new HeronArticlePublishAttempt();
         attempt.setId(1L);
-        attempt.setProjectId(2L);
-        attempt.setVersionId(3L);
-        attempt.setAccountAlias("fixture");
         attempt.setStatus("PREPARED");
-        attempt.setPayloadHash("prepared-payload-hash");
-        attempt.setTitle("准备时的标题");
-        when(attempts.selectById(1L)).thenReturn(attempt);
-        when(attempts.update(any(), any())).thenReturn(1);
+        when(dispatcher.dispatch(1L, 9L)).thenReturn(attempt);
+        when(dispatcher.reconcile(1L, 9L)).thenReturn(attempt);
 
-        var article = JSON.createObjectNode().put("title", "提交前已经改稿").put("cover_asset_id", "cover");
-        article.putArray("paragraphs").addObject().put("text", "新的正文");
-        String snapshot = article.toString();
-        HeronArticleVersion version = new HeronArticleVersion();
-        version.setId(3L);
-        version.setProjectId(2L);
-        version.setContentSnapshot(snapshot);
-        version.setContentSha256(DigestUtil.sha256Hex(snapshot));
-        when(versions.selectById(3L)).thenReturn(version);
-        when(transport.submit(anyLong(), any(), any(), any(), any(), anyBoolean()))
-            .thenReturn(new ArticlePublishTransport.Result("failed", null, "test", "{}"));
-        when(artifacts.storeText(anyLong(), any(), any(), anyLong(), any(), any(), any(), anyLong()))
-            .thenReturn(new HeronArticleArtifact());
-
-        ArticlePublishService service = new ArticlePublishService(attempts,
-            mock(HeronArticlePublicationMapper.class), versions, mock(HeronArticleProjectMapper.class),
-            mock(ArticlePublishAdmissionService.class), artifacts, transport, new ArticlePublishProperties());
-
-        assertThrows(HeronBusinessException.class, () -> service.submit(1L, 9L));
-        verify(transport, never()).submit(anyLong(), any(), any(), any(), any(), anyBoolean());
+        assertEquals("PREPARED", service.submit(1L, 9L).getStatus());
+        assertEquals("PREPARED", service.reconcile(1L, 9L).getStatus());
+        verify(dispatcher).dispatch(1L, 9L);
+        verify(dispatcher).reconcile(1L, 9L);
     }
 
     @Test
-    void transportTimeoutBecomesUnknownAndNeverAutoResubmits() {
-        HeronArticlePublishAttemptMapper attempts = mock(HeronArticlePublishAttemptMapper.class);
-        HeronArticleVersionMapper versions = mock(HeronArticleVersionMapper.class);
-        ArticlePublishTransport transport = mock(ArticlePublishTransport.class);
-        ArticleArtifactService artifacts = mock(ArticleArtifactService.class);
+    void prepareAutoRejectsLegacyVersionWithoutV2Project() {
+        var versions = mock(HeronArticleVersionMapper.class);
+        var version = new HeronArticleVersion();
+        version.setId(3L);
+        version.setProjectId(null);
+        when(versions.selectById(3L)).thenReturn(version);
+        var service = service(mock(HeronArticlePublishAttemptMapper.class), versions,
+            mock(PublishSessionService.class), mock(PublishDispatcher.class));
+        var run = new HeronArticleAutoRun();
+        run.setId(10L);
+        run.setVersionId(3L);
+        run.setAccount("fixture");
 
-        String snapshot = articleSnapshot();
-        ArticleDocument document = ArticleDocument.fromLegacy(JSON.readTree(snapshot));
-        String payloadHash = DigestUtil.sha256Hex((document.canonicalJson() + "\nmanual-account\n"
-            + document.title()).getBytes(StandardCharsets.UTF_8));
-        HeronArticlePublishAttempt prepared = new HeronArticlePublishAttempt();
-        prepared.setId(1L);
-        prepared.setProjectId(2L);
-        prepared.setVersionId(3L);
-        prepared.setAccountAlias("manual-account");
-        prepared.setStatus("PREPARED");
-        prepared.setPayloadHash(payloadHash);
-        prepared.setTitle(document.title());
-        HeronArticlePublishAttempt unknown = new HeronArticlePublishAttempt();
-        unknown.setId(1L);
-        unknown.setStatus("UNKNOWN");
-        when(attempts.selectById(1L)).thenReturn(prepared, unknown);
-        when(attempts.update(any(), any())).thenReturn(1);
+        HeronBusinessException error = assertThrows(HeronBusinessException.class,
+            () -> service.prepareAuto(run, 1L));
+        assertEquals("article_publish_project", error.getCode());
+    }
 
-        HeronArticleVersion version = new HeronArticleVersion();
+    @Test
+    void prepareAutoUsesCurrentSessionGeneration() {
+        var attempts = mock(HeronArticlePublishAttemptMapper.class);
+        var versions = mock(HeronArticleVersionMapper.class);
+        var admission = mock(ArticlePublishAdmissionService.class);
+        var artifacts = mock(ArticleArtifactService.class);
+        var sessions = mock(PublishSessionService.class);
+        var service = new ArticlePublishService(attempts, mock(HeronArticlePublicationMapper.class), versions,
+            mock(HeronArticleProjectMapper.class), admission, artifacts, sessions, mock(PublishDispatcher.class),
+            new ArticlePublishProperties());
+        var version = new HeronArticleVersion();
         version.setId(3L);
         version.setProjectId(2L);
-        version.setContentSnapshot(snapshot);
-        version.setContentSha256(DigestUtil.sha256Hex(snapshot));
+        version.setContentSnapshot(articleSnapshot());
+        version.setContentSha256("a".repeat(64));
         when(versions.selectById(3L)).thenReturn(version);
-        when(transport.submit(anyLong(), any(), any(), any(), any(), anyBoolean()))
-            .thenThrow(new HeronBusinessException(503, "toutiao_worker_timeout", "回执超时"));
+        when(attempts.selectOne(any())).thenReturn(null);
+        when(sessions.generation("fixture")).thenReturn(7);
+        when(artifacts.storeText(anyLong(), any(), any(), anyLong(), any(), any(), any(), anyLong()))
+            .thenReturn(new org.dromara.heron.domain.HeronArticleArtifact());
+        when(attempts.insert(any(HeronArticlePublishAttempt.class))).thenReturn(1);
+        var run = new HeronArticleAutoRun();
+        run.setId(10L);
+        run.setVersionId(3L);
+        run.setAccount("fixture");
+        run.setBundleSha256("b".repeat(64));
 
-        ArticlePublishService service = new ArticlePublishService(attempts,
-            mock(HeronArticlePublicationMapper.class), versions, mock(HeronArticleProjectMapper.class),
-            mock(ArticlePublishAdmissionService.class), artifacts, transport, new ArticlePublishProperties());
+        var attempt = service.prepareAuto(run, 1L);
 
-        var result = service.submit(1L, 9L);
+        assertEquals("AUTO", attempt.getChannel());
+        assertEquals(7, attempt.getSessionGeneration());
+        assertEquals(run.getBundleSha256(), attempt.getBundleSha256());
+        assertEquals("PREPARED", attempt.getStatus());
+    }
 
-        assertEquals("UNKNOWN", result.getStatus());
-        verify(transport, org.mockito.Mockito.times(1))
-            .submit(anyLong(), any(), any(), any(), any(), anyBoolean());
+    private static ArticlePublishService service(HeronArticlePublishAttemptMapper attempts,
+                                                 HeronArticleVersionMapper versions,
+                                                 PublishSessionService sessions, PublishDispatcher dispatcher) {
+        return new ArticlePublishService(attempts, mock(HeronArticlePublicationMapper.class), versions,
+            mock(HeronArticleProjectMapper.class), mock(ArticlePublishAdmissionService.class),
+            mock(ArticleArtifactService.class), sessions, dispatcher, new ArticlePublishProperties());
     }
 
     private static String articleSnapshot() {
-        var article = JSON.createObjectNode().put("title", "已准备好的标题").put("cover_asset_id", "1");
+        var article = tools.jackson.databind.json.JsonMapper.shared().createObjectNode()
+            .put("title", "已准备好的标题").put("cover_asset_id", "1");
         article.putArray("paragraphs").addObject().put("text", "正文").putObject("image")
             .put("asset_id", "1").put("caption", "资料图").put("rights_status", "LICENSED");
         return article.toString();

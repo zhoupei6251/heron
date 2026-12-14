@@ -5,6 +5,11 @@ import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.dromara.heron.config.properties.ArticleAutoProperties;
 import org.dromara.heron.content.article.application.ArticlePublishAdmissionService;
+import org.dromara.heron.content.publish.PublishLeaseService;
+import org.dromara.heron.content.publish.account.PublishSessionService;
+import org.dromara.heron.content.publish.toutiao.ArticlePublishService;
+import org.dromara.heron.content.publish.toutiao.PublishDispatcher;
+import org.dromara.heron.content.publish.toutiao.ToutiaoPublisher;
 import org.dromara.heron.content.topic.TopicArticleConsumer;
 import org.dromara.heron.domain.HeronArticleAutoRun;
 import org.dromara.heron.domain.HeronArticleVersion;
@@ -55,7 +60,9 @@ class ArticleAutoRunnerTest {
         var runner = new ArticleAutoRunner(policy, runs, mock(HeronNewsCandidateMapper.class),
             mock(HeronNewsSourceMapper.class), mock(HeronArticleWorkMapper.class), mock(HeronArticleVersionMapper.class),
             mock(NewsSourceFetcher.class), mock(ArticleAutoContent.class), mock(ArticleBundleService.class),
-            mock(ArticleSandboxPublisher.class), mock(ToutiaoArticleWorker.class), tx, null, mock(ArticlePublishAdmissionService.class));
+            mock(ArticleSandboxPublisher.class), mock(ToutiaoPublisher.class), mock(PublishLeaseService.class), tx, null,
+            mock(ArticlePublishAdmissionService.class), mock(ArticlePublishService.class), mock(PublishDispatcher.class),
+            mock(PublishSessionService.class));
         var field = ArticleAutoRunner.class.getDeclaredField("topicConsumer");
         field.setAccessible(true);
         field.set(runner, consumer);
@@ -78,13 +85,15 @@ class ArticleAutoRunnerTest {
         policy.setSources(Map.of(3L, "article"));
         var runs = mock(HeronArticleAutoRunMapper.class);
         var candidates = mock(HeronNewsCandidateMapper.class);
-        var worker = mock(ToutiaoArticleWorker.class);
+        var worker = mock(ToutiaoPublisher.class);
         var tx = mock(PlatformTransactionManager.class);
         when(tx.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
         when(runs.insert(any(HeronArticleAutoRun.class))).thenThrow(new DuplicateKeyException("slot"));
         var runner = new ArticleAutoRunner(policy, runs, candidates, mock(HeronNewsSourceMapper.class),
             mock(HeronArticleWorkMapper.class), mock(HeronArticleVersionMapper.class), mock(NewsSourceFetcher.class),
-            mock(ArticleAutoContent.class), mock(ArticleBundleService.class), mock(ArticleSandboxPublisher.class), worker, tx, null, mock(ArticlePublishAdmissionService.class));
+            mock(ArticleAutoContent.class), mock(ArticleBundleService.class), mock(ArticleSandboxPublisher.class), worker, mock(PublishLeaseService.class), tx, null,
+            mock(ArticlePublishAdmissionService.class), mock(ArticlePublishService.class), mock(PublishDispatcher.class),
+            mock(PublishSessionService.class));
         runner.tick(LocalDateTime.of(2026,12,3,4,0));
         verifyNoInteractions(candidates, worker);
     }
@@ -108,7 +117,17 @@ class ArticleAutoRunnerTest {
         var author = mock(ArticleAutoContent.class);
         var assembler = mock(ArticleBundleService.class);
         var sandbox = mock(ArticleSandboxPublisher.class);
-        var worker = mock(ToutiaoArticleWorker.class);
+        var publisher = mock(ToutiaoPublisher.class);
+        var lease = mock(PublishLeaseService.class);
+        var publishService = mock(ArticlePublishService.class);
+        var attempt = new org.dromara.heron.domain.HeronArticlePublishAttempt();
+        attempt.setId(55L);
+        attempt.setNextAttemptAt(LocalDateTime.now().plusMinutes(3));
+        when(publishService.prepareAuto(any(), anyLong())).thenReturn(attempt);
+        var dispatcher = mock(PublishDispatcher.class);
+        var sessions = mock(PublishSessionService.class);
+        when(lease.isBusy("fixture")).thenReturn(false);
+        when(lease.tryAcquire("fixture")).thenReturn("lease-token");
         var tx = mock(PlatformTransactionManager.class);
         when(tx.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
         var candidate = new HeronNewsCandidate();
@@ -143,16 +162,18 @@ class ArticleAutoRunnerTest {
         when(author.generate("公开技术解读", evidence, "article", "openverse", "fixture"))
             .thenReturn(new ArticleAutoContent.Result(article, Map.of(), "核验原文", JsonMapper.shared().createObjectNode()));
         when(assembler.build(eq(article), eq(Map.of()), any())).thenReturn(new byte[] {1, 2});
-        when(worker.invoke(any(), eq(article.toString()), eq(false))).thenAnswer(call -> {
+        when(publisher.submitBundle(any(), eq(article.toString()), eq(false))).thenAnswer(call -> {
             HeronArticleAutoRun run = call.getArgument(0);
             assertEquals("submitting", run.getStatus());
             assertEquals("submitting", stages.getLast());
-            return new ToutiaoArticleWorker.Result("submitted", null, null, "{}");
+            return new ToutiaoPublisher.Result("submitted", null, null, "{}");
         });
-        var runner = new ArticleAutoRunner(policy, runs, candidates, sources, works, versions, fetcher, author, assembler, sandbox, worker, tx, null, mock(ArticlePublishAdmissionService.class));
+        var runner = new ArticleAutoRunner(policy, runs, candidates, sources, works, versions, fetcher, author, assembler, sandbox, publisher, lease, tx, null,
+            mock(ArticlePublishAdmissionService.class), publishService, dispatcher, sessions);
         runner.tick(LocalDateTime.of(2026,12,3,4,0));
-        assertEquals(List.of("failed:生产中断，未进入外部提交；不补发该槽位", "ready", "submitting", "submitted"), stages);
-        verify(worker, times(1)).invoke(any(), eq(article.toString()), eq(false));
+        assertEquals(List.of("failed:生产中断，未进入外部提交；不补发该槽位", "ready", "ready"), stages);
+        verify(publishService).prepareAuto(any(), eq(1L));
+        verify(publisher, never()).submitBundle(any(), any(), anyBoolean());
     }
 
     @Test
@@ -175,10 +196,10 @@ class ArticleAutoRunnerTest {
         run.setBundleSha256("a".repeat(64));
         var node = JsonMapper.shared().createObjectNode().put("attemptId", "123").put("account", "test")
             .put("bundleSha256", run.getBundleSha256()).put("status", "published").put("url", "https://www.toutiao.com/article/12345678/");
-        assertEquals("published", ToutiaoArticleWorker.checked(run, node).status());
+        assertEquals("published", ToutiaoPublisher.checked(run, node).status());
         node.put("url", "https://www.toutiao.com.evil.test/article/12345678/");
-        assertThrows(org.dromara.heron.domain.HeronBusinessException.class, () -> ToutiaoArticleWorker.checked(run, node));
+        assertThrows(org.dromara.heron.domain.HeronBusinessException.class, () -> ToutiaoPublisher.checked(run, node));
         node.put("status", "submitted").putNull("url").put("account", "other");
-        assertThrows(org.dromara.heron.domain.HeronBusinessException.class, () -> ToutiaoArticleWorker.checked(run, node));
+        assertThrows(org.dromara.heron.domain.HeronBusinessException.class, () -> ToutiaoPublisher.checked(run, node));
     }
 }

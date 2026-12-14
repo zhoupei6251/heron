@@ -109,7 +109,8 @@ class PromptGoldenContractTest {
             "trend-learn/visual-distill.md", "creative/director-repair-select.md",
             "editorial/story-rewrite-request.md", "toutiao-article/local-review-addendum.md",
             "toutiao-article/editorial-review-core.md",
-            "toutiao-article/local-editorial-repair.md", "toutiao-article/local-number-repair.md")) {
+            "toutiao-article/local-editorial-repair.md", "toutiao-article/local-number-repair.md",
+            "creative/shot-acceptance.md")) {
             assertFalse(resource(path).isBlank(), path);
         }
         for (String id : org.dromara.heron.content.article.ArticleFormatProfile.ids()) {
@@ -124,6 +125,29 @@ class PromptGoldenContractTest {
         for (String placeholder : List.of("{{shot_id}}", "{{shot_purpose}}", "{{visual_world}}")) {
             assertTrue(shotRequest.contains(placeholder), placeholder);
         }
+    }
+
+    /**
+     * 单镜合格只在镜头验收单定义一次：分镜、声明式场景、镜头导演和审片都引用它，
+     * 不再各写一套主体占比、停留时长；镜头导演也不能声称创意链路并不执行的程序闸。
+     */
+    @org.junit.jupiter.api.Test
+    void shotAcceptanceIsTheSharedShotStandard() throws IOException {
+        String acceptance = resource("creative/shot-acceptance.md");
+        for (String item : List.of("A1", "A2", "A3", "A4", "A5", "A6", "一半", "三分之二", "40%", "10%",
+            "1.2 秒", "2.5 秒", "3 秒")) {
+            assertTrue(acceptance.contains(item), item);
+        }
+        for (String path : List.of("creative/storyboard.md", "creative/scene-plan.md",
+            "shot-director/shot-director.md", "review/creative-review.md")) {
+            assertTrue(resource(path).contains("《镜头验收单》"), path + " 应引用共用验收单");
+        }
+        String director = resource("shot-director/shot-director.md");
+        for (String stale : List.of("≥18%", "ΔE ≤18", "≥8%", "≥1%")) {
+            assertFalse(director.contains(stale), "镜头导演不应声称创意链路不执行的程序闸：" + stale);
+        }
+        assertFalse(resource("creative/scene-rules.md").contains("至少一个实体的一边"), "主体尺度只认被动作作用的实体");
+        assertTrue(resource("review/creative-review.md").contains("只示范判断"));
     }
 
     /** Markdown 也是生产资源：标题、空行、行尾和文件末尾统一，避免提示词退化成随手文本。 */
