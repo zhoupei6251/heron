@@ -111,13 +111,19 @@ final class ArticleDrafter {
                 JsonNode proposed = model.call(repairSystem, JSON.writeValueAsString(
                     repairPayload(planned.modelSource(), planned.plan(), draft, issues)), budget);
                 if (e instanceof DraftParagraphException paragraphErrors && draft instanceof ObjectNode original) {
+                    JsonNode parts = proposed.path("paragraphs");
+                    JsonNode originalParts = original.path("paragraphs");
+                    // 修复稿必须整份返回：段数不一致时按序号取文本会错位，宁可本轮失败也不把文本拼到别的段上。
+                    if (parts.size() != originalParts.size()) {
+                        throw denied(e.getCode(), e.getMessage() + "；修复稿段落数 " + parts.size()
+                            + " 与原文 " + originalParts.size() + " 不一致");
+                    }
                     ObjectNode candidate = original.deepCopy();
-                    var parts = proposed.path("paragraphs");
                     for (int paragraph : paragraphErrors.issues().keySet()) {
                         JsonNode part = parts.path(paragraph - 1);
-                        int expected = original.path("paragraphs").get(paragraph - 1).path("card").asInt(0);
-                        if (part.path("card").asInt(0) != expected || repairText(part.path("text")).isBlank()) {
-                            throw denied(e.getCode(), e.getMessage() + "；第 " + paragraph + " 段未保留原证据卡绑定");
+                        // 段卡以原文为准：修复只取 text，模型回填的 card 不作依据，文本仍按原卡重新过闸。
+                        if (repairText(part.path("text")).isBlank()) {
+                            throw denied(e.getCode(), e.getMessage() + "；第 " + paragraph + " 段修复后正文为空");
                         }
                         ((ObjectNode) candidate.path("paragraphs").get(paragraph - 1)).put("text", part.path("text").asString());
                     }

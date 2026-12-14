@@ -103,6 +103,27 @@ class ArticleAutoContentTest {
             && payload.contains("Storage sync settings")), eq(ArticleAutoContent.MODEL), nullable(Duration.class));
     }
 
+    /** 修复稿回填的 card 不作依据：只取 text，段卡仍按原文绑定，否则一处回填偏差就整篇退稿。 */
+    @Test
+    void draftRepairKeepsTheFrozenCardWhenTheRepairEchoesAnotherCard() {
+        var draft = draft();
+        var paragraph = (ObjectNode) draft.path("paragraphs").get(2);
+        paragraph.put("text", paragraph.path("text").asString().replace("这个顺序很重要", "这个顺序必然重要"));
+        var repaired = draft();
+        ((ObjectNode) repaired.path("paragraphs").get(2)).put("card", 99);
+        when(llm.modelName()).thenReturn(ArticleAutoContent.MODEL);
+        when(llm.chatWithoutUsage(anyString(), anyString(), eq(ArticleAutoContent.MODEL), nullable(Duration.class)))
+            .thenReturn(plan().toString(), draft.toString(), repaired.toString());
+        stubImages();
+
+        var planned = content.planStage("同步功能开始开放", SOURCE, null, null, null, null);
+        var fixedDraft = content.draftStage("同步功能开始开放", body(true), planned);
+
+        var fixed = fixedDraft.path("paragraphs").get(2);
+        assertEquals(3, fixed.path("card").asInt());
+        assertEquals(PARAGRAPHS.get(2), fixed.path("text").asString());
+    }
+
     @Test
     void visualAcquireDropsCandidatesThatDoNotMentionTheSubject() throws Exception {
         var oneImage = JSON.createObjectNode().put("title", TITLE);
