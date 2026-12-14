@@ -1,0 +1,163 @@
+package org.dromara.heron.article.pipeline;
+
+import cn.hutool.crypto.digest.DigestUtil;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import org.dromara.common.core.utils.StringUtils;
+import org.dromara.heron.article.quality.ArticleFormatProfile;
+import org.dromara.heron.article.workbench.ArticleVoiceService;
+import org.dromara.heron.domain.AccountProfileSnapshot;
+import static org.dromara.heron.article.pipeline.ArticleAutoContent.LEAD_MAX;
+import static org.dromara.heron.article.pipeline.ArticleAutoContent.MAX_IMAGE_PARAGRAPHS;
+import static org.dromara.heron.article.pipeline.ArticleAutoContent.MAX_PARAGRAPH;
+import static org.dromara.heron.article.pipeline.ArticleAutoContent.MIN_IMAGE_PARAGRAPHS;
+import static org.dromara.heron.article.pipeline.ArticleAutoContent.MIN_PARAGRAPH;
+import static org.dromara.heron.article.pipeline.ArticleModelCall.JSON;
+import lombok.extern.slf4j.Slf4j;
+
+/**
+ * 自动文稿线的提示词资源、审稿 rubric、提示词拼装与版本指纹。
+ *
+ * <p>资源在类初始化时读入，缺文件启动即失败；指纹进阶段缓存键，提示词改动自动失效。
+ * 账号画像与文章格式只约束表达和结构，不新增事实，也不放宽事实与证据边界。</p>
+ */
+@Slf4j(topic = "org.dromara.heron.article.pipeline.ArticleAutoContent")
+final class ArticlePrompts {
+
+    static final String PROFILE_SYSTEM = resource("/prompt/toutiao-article/account-profile.md");
+    static final String PLAN_SYSTEM = PROFILE_SYSTEM + "\n\n---\n\n" + resource("/prompt/toutiao-article/plan.md");
+    static final String PLAN_REPAIR_SYSTEM = resource("/prompt/toutiao-article/plan-repair.md");
+    static final String DRAFT_SYSTEM = PROFILE_SYSTEM + "\n\n---\n\n"
+        + resource("/prompt/toutiao-article/writing-style.md")
+        + "\n\n---\n\n" + resource("/prompt/toutiao-article/draft-contract.md");
+    static final String REVIEW_CORE = resource("/prompt/toutiao-article/editorial-review-core.md");
+    static final String LOCAL_REVIEW_ADDENDUM =
+        resource("/prompt/toutiao-article/local-review-addendum.md");
+    /** 每格式自己的编辑 rubric；与格式档案一一对应，缺文件时启动即失败而不是静默套通用标准。 */
+    static final Map<String, String> REVIEW_RUBRICS = rubrics();
+    static final String LOCAL_EDITORIAL_REPAIR_SYSTEM =
+        resource("/prompt/toutiao-article/local-editorial-repair.md");
+    static final String LOCAL_NUMBER_REPAIR_SYSTEM =
+        resource("/prompt/toutiao-article/local-number-repair.md");
+    static final String REPAIR_SYSTEM = resource("/prompt/toutiao-article/article-repair.md");
+    static final String RESEARCH_BRIEF_SYSTEM = resource("/prompt/toutiao-article/research-brief.md");
+
+    static String voiceAware(String system, String account, ArticleVoiceService voiceProfiles) {
+        if (voiceProfiles == null || account == null || account.isBlank()) return system;
+        try {
+            String voice = voiceProfiles.promptFor(account);
+            if (voice == null || voice.isBlank()) return system;
+            return system + "\n\n---\n\n## 账号文风（只改表达，不新增事实）\n\n" + voice;
+        } catch (RuntimeException e) {
+            log.warn("图文文风读取失败，沿用默认提示词 account={} reason={}", account, e.getClass().getSimpleName());
+            return system;
+        }
+    }
+
+    static String planInput(String title, String modelSource, String researchBrief,
+                             AccountProfileSnapshot profile, ArticleFormatProfile format) {
+        Map<String, Object> input = new LinkedHashMap<>();
+        input.put("topic", title);
+        input.put("body", modelSource);
+        if (researchBrief != null && !researchBrief.isBlank()) {
+            input.put("research_brief", researchBrief);
+        }
+        if (profile != null) {
+            if (StringUtils.isNotBlank(profile.audience())) input.put("audience", profile.audience());
+            if (!profile.platforms().isEmpty()) input.put("platforms", List.copyOf(profile.platforms()));
+            if (!profile.topics().isEmpty()) input.put("topics", List.copyOf(profile.topics()));
+        }
+        if (format != null && !format.isDefault()) {
+            Map<String, Object> shape = new LinkedHashMap<>();
+            shape.put("id", format.id());
+            shape.put("narrative", format.narrative());
+            shape.put("skeletons", format.skeletons());
+            shape.put("cards", format.minCards() + "-" + format.maxCards());
+            shape.put("paragraphs", format.minParagraphs() + "-" + format.maxParagraphs());
+            shape.put("body_chars", format.minBody() + "-" + format.maxBody());
+            input.put("format", shape);
+        }
+        return JSON.writeValueAsString(input);
+    }
+
+    static String profileAware(String system, AccountProfileSnapshot profile) {
+        StringBuilder block = new StringBuilder("\n\n---\n\n## 账号画像（冻结版本 ")
+            .append(profile.version()).append("；只约束表达与边界，不新增事实、经历或身份）");
+        if (StringUtils.isNotBlank(profile.audience())) block.append("\n- 读者：").append(profile.audience());
+        if (!profile.platforms().isEmpty()) block.append("\n- 目标平台：").append(String.join("、", profile.platforms()));
+        if (!profile.topics().isEmpty()) block.append("\n- 栏目方向：").append(String.join("、", profile.topics()));
+        if (StringUtils.isNotBlank(profile.voice())) block.append("\n- 表达文风：").append(profile.voice());
+        if (!profile.redLines().isEmpty()) {
+            block.append("\n- 红线（禁止项，不得违反；不得引入原文没有的事实、经历或身份）：");
+            profile.redLines().forEach(red -> block.append("\n  - ").append(red));
+        }
+        return system + block;
+    }
+
+    static String formatAware(String system, ArticleFormatProfile format) {
+        if (format == null || format.isDefault()) return system;
+        return system + "\n\n---\n\n## 本次文章格式（冻结档案 " + format.id()
+            + "；优先于画像的结构偏好和默认结构，不放宽事实与证据边界）\n- 叙事：" + format.narrative()
+            + "\n- 允许的结构骨架：" + String.join("、", format.skeletons())
+            + "\n- 证据卡：" + format.minCards() + "-" + format.maxCards() + " 张（每卡展开一到三段短段）"
+            + "\n- 段落：" + format.minParagraphs() + "-" + format.maxParagraphs() + " 段"
+            + "\n- 正文：" + format.minBody() + "-" + format.maxBody() + " 字"
+            + "\n- 标题 18-30 字、首段不超过 " + LEAD_MAX + " 字、其余每段 " + MIN_PARAGRAPH + "-" + MAX_PARAGRAPH
+            + " 字、" + MIN_IMAGE_PARAGRAPHS + "-" + MAX_IMAGE_PARAGRAPHS + " 个 image_query 保持不变。";
+    }
+
+    static String reviewSystem(ArticleFormatProfile format) {
+        ArticleFormatProfile effective = format == null ? ArticleFormatProfile.standard() : format;
+        String rubric = REVIEW_RUBRICS.get(effective.id());
+        if (rubric == null) throw new IllegalStateException("缺少审稿 rubric：" + effective.id());
+        return REVIEW_CORE.replace("<!-- EDITORIAL-RUBRIC -->", rubric.strip());
+    }
+
+    static String localReviewSystem(ArticleFormatProfile format) {
+        return reviewSystem(format) + "\n\n---\n\n" + LOCAL_REVIEW_ADDENDUM;
+    }
+
+    static Map<String, String> rubrics() {
+        Map<String, String> map = new LinkedHashMap<>();
+        for (String id : ArticleFormatProfile.ids()) {
+            map.put(id, resource("/prompt/toutiao-article/rubrics/" + id + ".md"));
+        }
+        return Map.copyOf(map);
+    }
+
+    static String resource(String path) {
+        try (InputStream stream = ArticlePrompts.class.getResourceAsStream(path)) {
+            if (stream == null) throw new IllegalStateException("缺少提示词资源 " + path);
+            return new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new IllegalStateException("提示词资源不可读 " + path, e);
+        }
+    }
+
+    static String planPromptVersion() {
+        return fingerprint(PROFILE_SYSTEM + "\n" + PLAN_SYSTEM + "\n" + PLAN_REPAIR_SYSTEM);
+    }
+
+    static String draftPromptVersion() {
+        return fingerprint("draft-gates/3\n" + PROFILE_SYSTEM + "\n" + DRAFT_SYSTEM + "\n" + REPAIR_SYSTEM);
+    }
+
+    static String auditPromptVersion() {
+        return fingerprint("local-repair/9\n" + REVIEW_CORE + "\n"
+            + String.join("\u0000", REVIEW_RUBRICS.values()) + "\n"
+            + LOCAL_REVIEW_ADDENDUM + "\n"
+            + LOCAL_EDITORIAL_REPAIR_SYSTEM + "\n" + LOCAL_NUMBER_REPAIR_SYSTEM + "\n" + REPAIR_SYSTEM);
+    }
+
+    static String fingerprint(String value) {
+        return DigestUtil.sha256Hex(value.getBytes(StandardCharsets.UTF_8)).substring(0, 16);
+    }
+
+    private ArticlePrompts() {
+    }
+}
+

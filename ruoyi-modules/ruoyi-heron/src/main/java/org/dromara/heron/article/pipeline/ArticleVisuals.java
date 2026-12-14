@@ -1,0 +1,419 @@
+package org.dromara.heron.article.pipeline;
+
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Pattern;
+import org.dromara.heron.api.contract.ToutiaoArticleContract;
+import org.dromara.heron.article.claim.NumericTokens;
+import org.dromara.heron.article.image.ArticleImageSources;
+import org.dromara.heron.article.quality.ArticleQualityGate;
+import org.dromara.heron.domain.HeronBusinessException;
+import org.dromara.heron.kernel.artifact.ImageInspector;
+import tools.jackson.databind.JsonNode;
+import org.dromara.heron.article.pipeline.ArticleAutoContent.DraftResult;
+import org.dromara.heron.article.pipeline.ArticleAutoContent.NumberGateException;
+import static org.dromara.heron.article.pipeline.ArticleAuditor.label;
+import static org.dromara.heron.article.pipeline.ArticleAutoContent.MAX_IMAGE_PARAGRAPHS;
+import static org.dromara.heron.article.pipeline.ArticleAutoContent.MIN_IMAGE_PARAGRAPHS;
+import static org.dromara.heron.article.pipeline.ArticleAutoContent.MIN_OFFERS;
+import static org.dromara.heron.article.pipeline.ArticleAutoContent.OFFER_LIMIT;
+import static org.dromara.heron.article.pipeline.ArticleModelCall.JSON;
+import static org.dromara.heron.article.pipeline.ArticleModelCall.denied;
+import static org.dromara.heron.article.pipeline.ArticleRepairer.cardIndex;
+import static org.dromara.heron.article.pipeline.ArticleRepairer.cardQuote;
+import lombok.extern.slf4j.Slf4j;
+
+/**
+ * 配图阶段：按 image_query 检索候选、选图核验与正文/封面装配。
+ *
+ * <p>检索只累积去重候选，下载与授权核验留到选图时按需进行；图源瞬断保留可重试语义，
+ * 不把上游故障伪装成“这一段没有可用的图”。</p>
+ */
+@Slf4j(topic = "org.dromara.heron.article.pipeline.ArticleAutoContent")
+final class ArticleVisuals {
+
+    private final ArticleImageSources images;
+
+    ArticleVisuals(ArticleImageSources images) {
+        this.images = images;
+    }
+
+    static String defaultCaption(JsonNode plan, int card) {
+        for (var intent : plan.path("image_intents")) {
+            if (intent.path("section").asInt(0) != card) continue;
+            String caption = intent.path("caption_hint").asString("").strip()
+                .replaceFirst("^资料图[：:]\\s*", "");
+            if (!caption.isBlank()) return caption.length() > 40 ? caption.substring(0, 40) : caption;
+        }
+        return "现场示意图";
+    }
+
+    static String cleanText(String value) {
+        return ArticleQualityGate.normalize(value).replaceAll("\\s+([。！？；，、：])", "$1");
+    }
+
+    Map<Integer, List<ArticleImageSources.Candidate>> buildOffers(JsonNode draft, String provider) {
+        var providers = imageProviders(provider);
+        var offers = new LinkedHashMap<Integer, List<ArticleImageSources.Candidate>>();
+        var paragraphs = draft.path("paragraphs");
+        for (int i = 0; i < paragraphs.size(); i++) {
+            JsonNode part = paragraphs.get(i);
+            String query = imageQuery(part);
+            if (query == null) continue;
+            int paragraph = i + 1;
+            var queries = new ArrayList<String>();
+            queries.add(query);
+            queries.addAll(fallbackQueries(query));
+            var found = new ArrayList<ArticleImageSources.Candidate>();
+            HeronBusinessException upstreamFailure = null;
+            for (String candidateQuery : queries) {
+                if (found.size() >= MIN_OFFERS) break;
+                for (int p = 0; p < providers.size(); p++) {
+                    String candidateProvider = providers.get(p);
+                    try {
+                        // 不在 visual 阶段逐张下载：图源会按请求数限流（429）。
+                        // 只把候选累积去重，下载与授权核验留到 audit 选图时按需进行。
+                        var results = images.search(candidateProvider, candidateQuery);
+                        boolean next = p + 1 < providers.size();
+                        if (results.isEmpty()) {
+                            if (next) log.info("图文图源回退 paragraph={} query={} from={} to={} reason=empty",
+                                paragraph, candidateQuery, candidateProvider, providers.get(p + 1));
+                            continue;
+                        }
+                        for (ArticleImageSources.Candidate candidate : results) {
+                            boolean duplicate = found.stream().anyMatch(item ->
+                                item.provider().equals(candidate.provider()) && item.id().equals(candidate.id()));
+                            if (!duplicate) found.add(candidate);
+                            if (found.size() >= OFFER_LIMIT) break;
+                        }
+                        break;
+                    } catch (HeronBusinessException e) {
+                        // 图源搜索偶发 504/连接失败时继续尝试下一图源；授权、参数等确定性错误直接上抛。
+                        if (!"article_image_upstream".equals(e.getCode())) throw e;
+                        upstreamFailure = e;
+                        boolean next = p + 1 < providers.size();
+                        log.warn("图文图源回退 paragraph={} query={} from={} to={} reason=upstream error={}",
+                            paragraph, candidateQuery, candidateProvider, next ? providers.get(p + 1) : "<none>",
+                            e.getMessage());
+                    }
+                }
+                if (found.size() < MIN_OFFERS) {
+                    log.info("图文配图候选不足，继续兜底 paragraph={} query={} candidates={}",
+                        paragraph, candidateQuery, found.size());
+                }
+            }
+            if (found.isEmpty()) {
+                if (upstreamFailure != null) throw upstreamFailure;
+                throw denied("article_auto_image_missing", "配图闸：第 " + paragraph + " 段的图库检索词「" + query
+                    + "」没有候选图，换成更通用、可拍摄的英文具体名词（如 charging station、smartphone、office），不要品牌名和抽象词");
+            }
+            var relevant = relevantCandidates(part.path("text").asString(""), found);
+            if (relevant.isEmpty()) {
+                log.info("图文配图无实体相关候选，保留通用示意图 paragraph={} query={} candidates={}",
+                    paragraph, query, found.size());
+            } else if (relevant.size() < found.size()) {
+                log.info("图文配图剔除无关候选 paragraph={} kept={} dropped={}",
+                    paragraph, relevant.size(), found.size() - relevant.size());
+                found = new ArrayList<>(relevant);
+            }
+            offers.put(paragraph, found.stream().limit(OFFER_LIMIT).toList());
+        }
+        return offers;
+    }
+
+    /** 解析 provider 链；单值仍按只有一项的链处理，未知项直接拒绝。 */
+    static List<String> imageProviders(String provider) {
+        var chain = new LinkedHashSet<String>();
+        for (String item : (provider == null ? "" : provider).split(",")) {
+            String value = item.strip().toLowerCase(Locale.ROOT);
+            if (value.isEmpty()) continue;
+            if (!Set.of("openverse", "pexels", "pixabay").contains(value)) {
+                throw new HeronBusinessException(400, "article_image_input", "图源链只支持 openverse、pexels 或 pixabay");
+            }
+            chain.add(value);
+        }
+        if (chain.isEmpty()) throw new HeronBusinessException(400, "article_image_input", "图源链不能为空");
+        return List.copyOf(chain);
+    }
+
+    /** 实体词：含字母的英文专名、型号与带单位的数字（如 RTX、Spark、M016EB、100W）。纯数字不算实体。 */
+    static final Pattern ENTITY = Pattern.compile("[A-Za-z0-9][A-Za-z0-9.\\-]{2,}");
+    /** 图库标题里高频的通用词，命中它们不代表候选图讲的是这一段的主体。 */
+    static final Set<String> ENTITY_STOPWORDS = Set.of(
+        "file", "jpg", "jpeg", "png", "the", "and", "for", "with", "from", "top", "open", "photo", "image",
+        "picture", "view", "zoom", "zoomed", "installed", "new", "old");
+
+    /**
+     * 候选图标题必须提到本段的实体词才算相关；一个都不沾的候选容易变成“同类但不是这个产品”的图。
+     * 段落没有实体词、或没有任何候选命中时返回空列表，由调用方保留全部候选。
+     */
+    static List<ArticleImageSources.Candidate> relevantCandidates(String paragraphText,
+                                                                   List<ArticleImageSources.Candidate> candidates) {
+        var tokens = new LinkedHashSet<String>();
+        var matcher = ENTITY.matcher(paragraphText == null ? "" : paragraphText);
+        while (matcher.find()) {
+            String token = matcher.group().toLowerCase(java.util.Locale.ROOT);
+            if (token.chars().anyMatch(Character::isLetter) && !ENTITY_STOPWORDS.contains(token)) tokens.add(token);
+        }
+        if (tokens.isEmpty()) return List.of();
+        var relevant = new ArrayList<ArticleImageSources.Candidate>();
+        for (ArticleImageSources.Candidate candidate : candidates) {
+            String title = candidate.title() == null ? "" : candidate.title().toLowerCase(java.util.Locale.ROOT);
+            if (tokens.stream().anyMatch(title::contains)) relevant.add(candidate);
+        }
+        return relevant;
+    }
+
+    static String imageQuery(JsonNode paragraph) {
+        JsonNode node = paragraph.path("image_query");
+        if (!node.isTextual()) return null;
+        String query = node.asString("").strip().toLowerCase();
+        return query.isEmpty() ? null : query;
+    }
+
+    /** 策划阶段冻结的视觉意图：同一段落一旦有 query，写稿只能用这一词，避免计划与成稿各搜一套图。 */
+    static String plannedImageQuery(JsonNode plan, int section) {
+        JsonNode intents = plan.path("image_intents");
+        if (!intents.isArray()) return null;
+        for (JsonNode intent : intents) {
+            if (intent.path("section").asInt(0) == section) {
+                String query = intent.path("query").asString("").strip().toLowerCase();
+                return query.isEmpty() ? null : query;
+            }
+        }
+        return null;
+    }
+
+    /** 先按题材兜底，再逐级缩短检索词，最后才退到泛词；每级只在前一级为空时才调用图库。 */
+    static List<String> fallbackQueries(String query) {
+        var out = new java.util.LinkedHashSet<String>();
+        String value = query.toLowerCase();
+        if (value.contains("tesla") || value.contains("charging") || value.contains("charger") || value.contains("electric car")) out.add("electric car charging");
+        if (value.matches(".*\\bai\\b.*") || value.contains("artificial") || value.contains("robot")) out.add("artificial intelligence");
+        if (value.contains("phone") || value.contains("iphone") || value.contains("app") || value.contains("smartphone")) out.add("smartphone");
+        if (value.contains("certification") || value.contains("document") || value.contains("certificate")) {
+            out.add("office document");
+            out.add("smartphone");
+        }
+        if (value.contains("game") || value.contains("gaming")) out.add("video game");
+        if (value.contains("home") || value.contains("appliance")) out.add("home appliance");
+        if (value.contains("health") || value.contains("medical")) out.add("health");
+        if (value.contains("office") || value.contains("work")) out.add("office");
+        String[] words = value.trim().split("\\s+");
+        if (words.length >= 3) out.add(words[words.length - 2] + " " + words[words.length - 1]);
+        if (words.length >= 2) out.add(words[0]);
+        if (value.contains("car") || value.contains("vehicle")) out.add("car");
+        out.add("technology");
+        return List.copyOf(out);
+    }
+
+    static List<Map<String, String>> offersPayload(Map<Integer, List<ArticleImageSources.Candidate>> offers) {
+        var payload = new ArrayList<Map<String, String>>();
+        offers.forEach((paragraph, list) -> {
+            for (int i = 0; i < list.size(); i++) {
+                var item = list.get(i);
+                payload.add(Map.of(
+                    "paragraph", Integer.toString(paragraph),
+                    "option", Integer.toString(i + 1),
+                    "title", item.title(),
+                    "provider", item.provider(),
+                    "id", item.id()));
+            }
+        });
+        return payload;
+    }
+
+    DraftResult materialize(JsonNode draft, JsonNode plan, JsonNode review, String source,
+                                    Map<Integer, List<ArticleImageSources.Candidate>> offers, String provider) {
+        if (!review.path("pass").isBoolean()) {
+            log.warn("图文审核返回缺少 pass 字段 review={}", review);
+            throw denied("article_auto_review_rejected", "内容审核闸：模型返回无法解析");
+        }
+        if (!review.path("pass").asBoolean()) {
+            log.warn("图文事实审核未通过 review={}", review);
+            String part = label(review.path("part").asString("content"));
+            String reason = review.path("reason").asString("rejected");
+            throw denied("article_auto_review_rejected", "内容审核闸：" + part + "未通过（" + reason + "）");
+        }
+        String titleQuote = review.path("title_quote").asString("").strip();
+        if (titleQuote.length() < 20 || titleQuote.length() > 240 || !ArticleQualityGate.supportsQuote(source, titleQuote)) {
+            throw denied("article_auto_review_rejected", "内容审核闸：标题证据无法在原文中定位");
+        }
+        var quotes = review.path("paragraph_quotes");
+        var paragraphs = draft.path("paragraphs");
+        int cardCount = plan.path("evidence_cards").isArray() ? plan.path("evidence_cards").size() : 0;
+        // 短段结构下多段共用一张卡：审稿可以逐段给引文，也可以逐卡给引文，但数量必须对得上其中一种。
+        boolean perParagraph = quotes.isArray() && quotes.size() == paragraphs.size();
+        boolean perCard = quotes.isArray() && cardCount > 0 && quotes.size() == cardCount;
+        if (!perParagraph && !perCard) {
+            throw denied("article_auto_review_rejected", "内容审核闸：段落证据数量不匹配");
+        }
+        for (int i = 0; i < paragraphs.size(); i++) {
+            String quote = quotes.get(perParagraph ? i : cardIndex(paragraphs, i + 1) - 1).asString("").strip();
+            String text = paragraphs.get(i).path("text").asString("");
+            // 下限与审稿提示词一致（12 字）；更短的引文不足以支撑一段事实，更长的引文通常是拼接。
+            if (quote.length() < 12 || quote.length() > 240 || !ArticleQualityGate.supportsQuote(source, quote)) {
+                throw denied("article_auto_review_rejected", "内容审核闸：第 " + (i + 1) + " 段证据无法在原文中定位");
+            }
+            String evidenceQuote = cardQuote(plan, cardIndex(paragraphs, i + 1));
+            if (evidenceQuote.isBlank()) evidenceQuote = quote;
+            var unsupported = NumericTokens.unsupported(text, evidenceQuote);
+            if (!unsupported.isEmpty()) {
+                throw new NumberGateException("内容审核闸：第 " + (i + 1) + " 段数字或日期缺少原文支持「"
+                    + String.join("、", unsupported) + "」", i + 1, evidenceQuote);
+            }
+        }
+        int coverParagraph = review.path("cover_paragraph").asInt(0);
+        var picks = new LinkedHashMap<String, ArticleBundleService.Selection>();
+        var captions = new LinkedHashMap<Integer, String>();
+        var rights = new LinkedHashMap<Integer, String>();
+        var used = new HashSet<String>();
+        var usedHashes = new ArrayList<Long>();
+        for (var chosen : review.path("images")) {
+            int paragraph = chosen.path("paragraph").asInt(0);
+            int option = chosen.path("option").asInt(0);
+            String caption = chosen.path("caption").asString("").strip().replaceFirst("^资料图[：:]\\s*", "");
+            var slot = offers.get(paragraph);
+            if (slot == null || option < 1 || option > slot.size() || caption.isEmpty() || caption.length() > 100) {
+                throw denied("article_auto_image_review", "配图闸：第 " + paragraph + " 段选图或图注不合规");
+            }
+            Pick pick = usablePick(slot, option, used, usedHashes, paragraph);
+            picks.put(Integer.toString(paragraph), pick.selection());
+            captions.put(paragraph, caption);
+            rights.put(paragraph, pick.rightsStatus());
+        }
+        if (picks.size() < MIN_IMAGE_PARAGRAPHS || picks.size() > MAX_IMAGE_PARAGRAPHS
+            || !picks.containsKey(Integer.toString(coverParagraph))) {
+            // 图片数量/封面是编排契约，不是事实判断；审核模型漏选时用候选图做确定性补齐，避免整篇因配图元数据退稿。
+            if (!picks.containsKey(Integer.toString(coverParagraph)) && !picks.isEmpty()) {
+                coverParagraph = Integer.parseInt(picks.keySet().iterator().next());
+            }
+            for (var entry : offers.entrySet()) {
+                if (picks.size() >= MIN_IMAGE_PARAGRAPHS) break;
+                int paragraph = entry.getKey();
+                if (captions.containsKey(paragraph) || entry.getValue().isEmpty()) continue;
+                try {
+                    Pick pick = usablePick(entry.getValue(), 1, used, usedHashes, paragraph);
+                    picks.put(Integer.toString(paragraph), pick.selection());
+                    captions.put(paragraph, defaultCaption(plan, cardIndex(paragraphs, paragraph)));
+                    rights.put(paragraph, pick.rightsStatus());
+                } catch (HeronBusinessException ignored) {
+                    // 该候选不可用时继续尝试下一段，最终数量不足仍由下面的闸门拦截。
+                }
+            }
+            if (picks.size() < MIN_IMAGE_PARAGRAPHS || picks.size() > MAX_IMAGE_PARAGRAPHS) {
+                throw denied("article_auto_image_review", "配图闸：封面段或图片数量不符合契约");
+            }
+            if (!picks.containsKey(Integer.toString(coverParagraph))) {
+                coverParagraph = Integer.parseInt(picks.keySet().iterator().next());
+            }
+        }
+        var coverOffers = offers.get(coverParagraph);
+        if (coverOffers == null || coverOffers.isEmpty()) {
+            throw denied("article_auto_image_review", "配图闸：封面段没有可用候选图");
+        }
+        String coverAssetId = reserveCoverAssetId(picks.keySet());
+        Pick coverPick = usablePick(coverOffers, 1, used, usedHashes, coverParagraph);
+        picks.put(coverAssetId, coverPick.selection());
+        var article = JSON.createObjectNode().put("title", cleanText(draft.path("title").asString("")))
+            .put("cover_asset_id", coverAssetId)
+            .put("cover_rights_status", coverPick.rightsStatus());
+        var output = article.putArray("paragraphs");
+        for (int i = 0; i < paragraphs.size(); i++) {
+            int paragraph = i + 1;
+            var node = output.addObject().put("text", cleanText(paragraphs.get(i).path("text").asString("")));
+            if (captions.containsKey(paragraph)) {
+                node.putObject("image").put("asset_id", Integer.toString(paragraph))
+                    .put("caption", captions.get(paragraph))
+                    .put("rights_status", rights.getOrDefault(paragraph, "UNKNOWN"));
+            }
+        }
+        List<String> violations = ToutiaoArticleContract.violations(article);
+        if (!violations.isEmpty()) {
+            throw denied("article_auto_contract", "成稿结构闸：" + String.join("；", violations.stream().limit(5).toList()));
+        }
+        return new DraftResult(article, Map.copyOf(picks), titleQuote);
+    }
+
+    /** 正文 asset_id 固定为段号；封面单独占一个未使用的 ID，避免与正文槽位共用同一张图源。 */
+    static String reserveCoverAssetId(Set<String> bodyImageAssetIds) {
+        for (int n = 1; n <= 20; n++) {
+            String candidate = Integer.toString(n);
+            if (!bodyImageAssetIds.contains(candidate)) {
+                return candidate;
+            }
+        }
+        throw new HeronBusinessException(409, "article_auto_image_review", "配图闸：没有可用的封面图片 ID");
+    }
+
+    /**
+     * 模型按视觉选的图可能下载回来是坏文件，或与已选图只差一个裁切；同段顺延到下一张可读且不近似的候选，
+     * 避免到组包阶段才被去重闸拒绝、整条自动线白跑。
+     */
+    Pick usablePick(List<ArticleImageSources.Candidate> slot, int option,
+                            Set<String> used, List<Long> usedHashes, int paragraph) {
+        HeronBusinessException upstreamFailure = null;
+        for (int i = option - 1; i < slot.size(); i++) {
+            var candidate = slot.get(i);
+            String key = candidate.provider() + ":" + candidate.id();
+            if (used.contains(key)) continue;
+            try {
+                var image = loadWithRetry(candidate);
+                String rights = image == null ? "UNKNOWN" : rightsStatus(image.license());
+                if (image != null) {
+                    long hash = ImageInspector.inspect(image.bytes()).differenceHash();
+                    if (usedHashes.stream().anyMatch(seen -> Long.bitCount(seen ^ hash) <= 6)) {
+                        log.info("图文候选图与已选图近似，顺延下一张 paragraph={} provider={} id={}", paragraph,
+                            candidate.provider(), candidate.id());
+                        continue;
+                    }
+                    usedHashes.add(hash);
+                }
+                used.add(key);
+                return new Pick(new ArticleBundleService.Selection(candidate.provider(), candidate.id()), rights);
+            } catch (HeronBusinessException e) {
+                if ("article_image_upstream".equals(e.getCode())) upstreamFailure = e;
+                log.warn("图文候选图不可用 paragraph={} provider={} id={} reason={}", paragraph,
+                    candidate.provider(), candidate.id(), e.getMessage());
+            }
+        }
+        if (upstreamFailure != null) {
+            // 全部候选只因图源瞬断不可用时，保留可重试语义，不能伪装成“这一段没有可用的图”。
+            throw upstreamFailure;
+        }
+        throw denied("article_auto_image_missing", "配图闸：第 " + paragraph + " 段候选图均无法读取或与已选图重复");
+    }
+
+    /** 图源瞬时失败再试一次；许可、身份等确定性拒绝不重试。 */
+    ArticleImageSources.VerifiedImage loadWithRetry(ArticleImageSources.Candidate candidate) {
+        try {
+            return images.load(candidate.provider(), candidate.id());
+        } catch (HeronBusinessException e) {
+            if (!"article_image_upstream".equals(e.getCode())) throw e;
+            log.info("图源瞬时失败，重试一次 provider={} id={}", candidate.provider(), candidate.id());
+            return images.load(candidate.provider(), candidate.id());
+        }
+    }
+
+    /** 把图源许可收敛为发布链认识的授权状态；未知一律 UNKNOWN，由发布准入拒绝。 */
+    static String rightsStatus(String license) {
+        String value = license == null ? "" : license.strip().toUpperCase(java.util.Locale.ROOT);
+        return switch (value) {
+            case "CC0", "PUBLIC_DOMAIN", "PUBLIC DOMAIN" -> "PUBLIC_DOMAIN";
+            case "CC_BY", "CC_BY_SA", "CC-BY", "CC-BY-SA", "PEXELS", "PIXABAY", "LICENSED" -> "LICENSED";
+            case "OWNED" -> "OWNED";
+            case "AUTHORIZED" -> "AUTHORIZED";
+            default -> "UNKNOWN";
+        };
+    }
+
+    /** 一张已核验候选图：Selection 给组包重下载，rightsStatus 给版本冻结和发布准入。 */
+    record Pick(ArticleBundleService.Selection selection, String rightsStatus) { }
+}
+
