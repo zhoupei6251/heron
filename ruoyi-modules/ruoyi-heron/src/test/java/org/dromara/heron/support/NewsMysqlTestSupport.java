@@ -34,7 +34,7 @@ import java.util.concurrent.TimeUnit;
 public abstract class NewsMysqlTestSupport extends HeronMysqlTestSupport {
     protected static final long OWNER = 101L;
     protected static final long OTHER = 102L;
-    @Autowired protected INewsWorkService news;
+    @Autowired protected IVideoWorkService news;
     @Autowired protected VideoWorkServiceImpl maintenance;
     @Autowired protected IProductionExecutionService execution;
     @Autowired protected HeronProductionProperties properties;

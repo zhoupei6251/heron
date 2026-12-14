@@ -8,7 +8,7 @@ import org.dromara.heron.domain.vo.*;
 import java.util.List;
 
 /** 新闻候选、作品和人工审片业务入口。 */
-public interface INewsWorkService {
+public interface IVideoWorkService {
 
     /** 分页查询候选，支持来源、状态与时间范围过滤。 */
     PageResult<NewsCandidateVo> candidates(NewsCandidateQuery query);

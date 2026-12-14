@@ -11,7 +11,7 @@ import org.dromara.heron.video.director.ShotDirectorAgent;
 import org.dromara.heron.api.IProductionExecutionService;
 import org.dromara.heron.api.IMediaAssetService;
 import org.dromara.heron.api.IProductionPipeline;
-import org.dromara.heron.api.NewsScriptAuthor;
+import org.dromara.heron.api.IVideoScriptAuthor;
 import org.dromara.heron.video.evidence.dataset.DatasetFetchService;
 import org.dromara.heron.video.evidence.dataset.DatasetRouter;
 import org.dromara.heron.video.evidence.dataset.DatasetScriptAuthor;
@@ -79,7 +79,7 @@ public class HeronProductionConfiguration {
 
     @Bean
     @ConditionalOnProperty(prefix = "heron.vibe", name = "pipeline-enabled", havingValue = "true")
-    public VideoProductionPipeline videoDelivery(@Qualifier("videoScriptModelAuthor") NewsScriptAuthor author,
+    public VideoProductionPipeline videoDelivery(@Qualifier("videoScriptModelAuthor") IVideoScriptAuthor author,
                                                          KnowledgeScriptAuthor knowledgeAuthor,
                                                          ProductionProcessService processes,
                                                          ProductionArtifactService artifacts,

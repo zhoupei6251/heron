@@ -11,7 +11,7 @@ import org.dromara.heron.domain.vo.*;
 import org.dromara.heron.video.pipeline.VideoProductionDomain;
 import org.dromara.heron.kernel.artifact.ProductionArtifactService;
 import org.dromara.heron.persistence.mapper.*;
-import org.dromara.heron.api.INewsWorkService;
+import org.dromara.heron.api.IVideoWorkService;
 import org.dromara.heron.api.IPublishAdapter;
 import org.dromara.heron.api.IProductionService;
 import org.dromara.heron.video.evidence.dataset.DatasetFetchService;
@@ -34,7 +34,7 @@ import java.util.List;
 /** 新闻短事务：lane → candidate → work → task → version。清理标记分事务持久化。 */
 @Slf4j
 @Service
-public class VideoWorkServiceImpl implements INewsWorkService {
+public class VideoWorkServiceImpl implements IVideoWorkService {
     private final HeronNewsCandidateMapper candidateMapper;
     private final HeronNewsWorkMapper workMapper;
     private final HeronVideoVersionMapper versionMapper;

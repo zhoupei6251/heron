@@ -12,7 +12,7 @@ import org.dromara.heron.domain.bo.NewsCandidateBo;
 import org.dromara.heron.domain.bo.NewsCandidateQuery;
 import org.dromara.heron.domain.vo.NewsCandidateVo;
 import org.dromara.heron.domain.vo.NewsWorkVo;
-import org.dromara.heron.api.INewsWorkService;
+import org.dromara.heron.api.IVideoWorkService;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
@@ -27,7 +27,7 @@ import org.springframework.web.bind.annotation.*;
 @RequiredArgsConstructor
 @RequestMapping("/heron/newsCandidate")
 public class NewsCandidateController extends BaseController {
-    private final INewsWorkService news;
+    private final IVideoWorkService news;
 
     /**
      * 分页查询候选，支持标题、是否已认领与时间范围过滤。

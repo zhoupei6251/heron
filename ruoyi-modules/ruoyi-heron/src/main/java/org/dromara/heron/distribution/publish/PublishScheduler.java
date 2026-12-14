@@ -6,7 +6,7 @@ import org.dromara.heron.config.properties.HeronPublishProperties;
 import org.dromara.heron.config.properties.HeronVibeProperties;
 import org.dromara.heron.domain.HeronPublishInventory;
 import org.dromara.heron.domain.vo.PublishReservationVo;
-import org.dromara.heron.api.INewsWorkService;
+import org.dromara.heron.api.IVideoWorkService;
 import org.springframework.stereotype.Service;
 
 import org.dromara.common.satoken.utils.LoginHelper;
@@ -27,7 +27,7 @@ public class PublishScheduler {
 
     private final PublishInventoryService inventory;
     private final PublishCuratorService curator;
-    private final INewsWorkService newsWork;
+    private final IVideoWorkService newsWork;
     private final PublishInventorySync inventorySync;
     private final HeronVibeProperties vibe;
     private final HeronPublishProperties publish;

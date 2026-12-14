@@ -11,7 +11,7 @@ import org.dromara.heron.domain.vo.ProductionResultVo;
 import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.persistence.mapper.HeronDataSourceMapper;
 import org.dromara.heron.persistence.mapper.HeronDatasetUsageMapper;
-import org.dromara.heron.api.NewsScriptAuthor;
+import org.dromara.heron.api.IVideoScriptAuthor;
 import org.dromara.heron.intake.topic.Column;
 import org.dromara.heron.video.evidence.dataset.DatasetContract;
 import org.dromara.heron.video.evidence.dataset.DatasetFetchService;
@@ -155,7 +155,7 @@ class DataBoardRealChainTest {
             }
         };
         VideoProductionPipeline pipeline = new VideoProductionPipeline(
-            new NewsScriptAuthor() {
+            new IVideoScriptAuthor() {
                 @Override
                 public String author(ProductionRunVo run) {
                     return "{}";

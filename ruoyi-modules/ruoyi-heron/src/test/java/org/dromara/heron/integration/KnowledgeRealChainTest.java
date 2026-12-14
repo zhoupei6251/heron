@@ -8,7 +8,7 @@ import org.dromara.heron.domain.enums.ProductionBizType;
 import org.dromara.heron.domain.vo.ProductionArtifactVo;
 import org.dromara.heron.domain.vo.ProductionResultVo;
 import org.dromara.heron.domain.vo.ProductionRunVo;
-import org.dromara.heron.api.NewsScriptAuthor;
+import org.dromara.heron.api.IVideoScriptAuthor;
 import org.dromara.heron.video.evidence.knowledge.KnowledgePack;
 import org.dromara.heron.video.evidence.knowledge.KnowledgeScriptAuthor;
 import org.dromara.heron.video.pipeline.FrozenContextService;
@@ -182,8 +182,8 @@ class KnowledgeRealChainTest {
         System.out.println("SCRIPT=" + script.toString());
     }
 
-    private static NewsScriptAuthor unusedAuthor() {
-        return new NewsScriptAuthor() {
+    private static IVideoScriptAuthor unusedAuthor() {
+        return new IVideoScriptAuthor() {
             @Override public String author(ProductionRunVo run) { return "{}"; }
             @Override public String repair(ProductionRunVo run, String scriptJson, List<String> notes) {
                 return scriptJson;

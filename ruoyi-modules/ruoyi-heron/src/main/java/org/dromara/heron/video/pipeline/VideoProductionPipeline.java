@@ -18,7 +18,7 @@ import org.dromara.heron.domain.vo.ProductionResultVo;
 import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.api.IProductionPipeline;
 import org.dromara.heron.api.IMediaAssetService;
-import org.dromara.heron.api.NewsScriptAuthor;
+import org.dromara.heron.api.IVideoScriptAuthor;
 import org.dromara.heron.api.ProductionStageReporter;
 import org.dromara.heron.video.evidence.dataset.DatasetFetchService;
 import org.dromara.heron.video.evidence.dataset.DatasetRouter;
@@ -68,7 +68,7 @@ public class VideoProductionPipeline {
     /** 阶段执行时读取 Run 绑定资产；测试或未接 Spring 时为空，等价于没有绑定。 */
     private RunAssetResolver runAssets;
 
-    public VideoProductionPipeline(NewsScriptAuthor author, KnowledgeScriptAuthor knowledgeAuthor,
+    public VideoProductionPipeline(IVideoScriptAuthor author, KnowledgeScriptAuthor knowledgeAuthor,
                                   ProductionProcessService processes,
                                   ProductionArtifactService artifacts, HeronProductionProperties properties,
                                   ProductionStageReporter stages, DatasetRouter router,
@@ -79,7 +79,7 @@ public class VideoProductionPipeline {
             reviewer, qualityReviewer, fetcher, contexts, null);
     }
 
-    public VideoProductionPipeline(NewsScriptAuthor author, KnowledgeScriptAuthor knowledgeAuthor,
+    public VideoProductionPipeline(IVideoScriptAuthor author, KnowledgeScriptAuthor knowledgeAuthor,
                                   ProductionProcessService processes,
                                   ProductionArtifactService artifacts, HeronProductionProperties properties,
                                   ProductionStageReporter stages, DatasetRouter router,
@@ -91,7 +91,7 @@ public class VideoProductionPipeline {
             reviewer, qualityReviewer, fetcher, contexts, mediaAssets, new HeronNewsProperties());
     }
 
-    public VideoProductionPipeline(NewsScriptAuthor author, KnowledgeScriptAuthor knowledgeAuthor,
+    public VideoProductionPipeline(IVideoScriptAuthor author, KnowledgeScriptAuthor knowledgeAuthor,
                                   ProductionProcessService processes,
                                   ProductionArtifactService artifacts, HeronProductionProperties properties,
                                   ProductionStageReporter stages, DatasetRouter router,
@@ -103,7 +103,7 @@ public class VideoProductionPipeline {
             reviewer, qualityReviewer, fetcher, contexts, mediaAssets, newsProperties, null, null, null, null, null);
     }
 
-    public VideoProductionPipeline(NewsScriptAuthor author, KnowledgeScriptAuthor knowledgeAuthor,
+    public VideoProductionPipeline(IVideoScriptAuthor author, KnowledgeScriptAuthor knowledgeAuthor,
                                   ProductionProcessService processes,
                                   ProductionArtifactService artifacts, HeronProductionProperties properties,
                                   ProductionStageReporter stages, DatasetRouter router,
@@ -258,7 +258,7 @@ public class VideoProductionPipeline {
     ReviewOutcome reviewScript(ProductionRunVo run, String scriptJson, String basisJson,
                                DatasetFetchService.Result datasetFetched,
                                String hookType, JsonNode trend, EditorialStory story,
-                               NewsScriptAuthor repairer,
+                               IVideoScriptAuthor repairer,
                                String reviewKind) {
         return scriptReview.reviewScript(run, scriptJson, basisJson, datasetFetched, hookType, trend, story,
             repairer, reviewKind);
