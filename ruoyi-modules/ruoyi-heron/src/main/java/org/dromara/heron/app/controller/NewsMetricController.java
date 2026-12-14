@@ -14,8 +14,8 @@ import org.dromara.heron.domain.vo.NewsSuggestionVo;
 import org.dromara.heron.domain.vo.StrategyHypothesisVo;
 import org.dromara.heron.domain.vo.StrategyReferenceVo;
 import org.dromara.heron.api.INewsMetricService;
-import org.dromara.heron.content.research.StrategyHypothesisService;
-import org.dromara.heron.content.research.StrategyReferenceService;
+import org.dromara.heron.intake.research.StrategyHypothesisService;
+import org.dromara.heron.intake.research.StrategyReferenceService;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 

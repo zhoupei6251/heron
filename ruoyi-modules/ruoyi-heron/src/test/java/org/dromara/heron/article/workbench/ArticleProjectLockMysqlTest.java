@@ -1,6 +1,6 @@
 package org.dromara.heron.article.workbench;
 
-import org.dromara.heron.content.topic.TopicReservationService;
+import org.dromara.heron.intake.topic.TopicReservationService;
 import org.dromara.heron.domain.HeronArticleProject;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.persistence.mapper.HeronArticleProjectMapper;

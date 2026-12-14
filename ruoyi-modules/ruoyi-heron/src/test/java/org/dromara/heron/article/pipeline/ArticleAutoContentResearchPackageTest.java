@@ -1,9 +1,9 @@
 package org.dromara.heron.article.pipeline;
 
 import org.dromara.heron.api.contract.NewsArticleBody;
-import org.dromara.heron.content.research.ArticleResearchPackage;
-import org.dromara.heron.content.research.ResearchRef;
-import org.dromara.heron.content.research.SourceType;
+import org.dromara.heron.intake.research.ArticleResearchPackage;
+import org.dromara.heron.intake.research.ResearchRef;
+import org.dromara.heron.intake.research.SourceType;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.kernel.support.OpenAiModelClient;
 import org.junit.jupiter.api.Test;

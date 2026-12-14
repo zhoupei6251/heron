@@ -18,7 +18,7 @@ import java.util.Map;
  * 只接管 Heron 控制器的明确异常，其余异常保持基座兜底语义。
  *
  * <p>作用域是整个 {@code org.dromara.heron}，不再只盯 {@code app.controller}：
- * 后续控制器若按域下沉到 {@code content} / {@code studio}，错误契约不能跟着丢。
+ * 后续控制器若按域下沉到 {@code intake} / {@code studio}，错误契约不能跟着丢。
  * 优先级最高，避免业务异常先被基座的通用处理器接走；响应体保留
  * {@code code/msg/data} 形状，{@code data} 里放稳定错误码与上下文，前端不再需要解析中文消息。
  */

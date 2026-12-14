@@ -3,9 +3,9 @@ package org.dromara.heron.video.media;
 import org.dromara.heron.config.properties.HeronNewsProperties;
 import lombok.extern.slf4j.Slf4j;
 import org.dromara.heron.domain.HeronBusinessException;
-import org.dromara.heron.content.source.NewsAddressPolicy;
-import org.dromara.heron.content.source.NewsTransport;
-import org.dromara.heron.content.source.NewsUrlPolicy;
+import org.dromara.heron.intake.source.NewsAddressPolicy;
+import org.dromara.heron.intake.source.NewsTransport;
+import org.dromara.heron.intake.source.NewsUrlPolicy;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 

@@ -8,7 +8,7 @@ import java.util.function.BooleanSupplier;
 /**
  * 研究执行端口。业务只依赖这个接口，不认识具体用的是哪个 Agent 框架。
  *
- * <p>实现放在 {@code org.dromara.heron.content.research.agentscope}：只有那个包会 import 框架的类型，
+ * <p>实现放在 {@code org.dromara.heron.intake.research.agentscope}：只有那个包会 import 框架的类型，
  * 换框架时改动面收敛在一处，业务代码不动。
  */
 public interface IResearchAgent {

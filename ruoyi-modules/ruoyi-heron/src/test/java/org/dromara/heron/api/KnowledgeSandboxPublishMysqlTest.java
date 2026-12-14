@@ -13,7 +13,7 @@ import org.dromara.heron.domain.vo.ProductionReceiptVo;
 import org.dromara.heron.domain.vo.ProductionResultVo;
 import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.persistence.mapper.HeronNewsCandidateMapper;
-import org.dromara.heron.content.research.EditorialDecisionService;
+import org.dromara.heron.intake.research.EditorialDecisionService;
 import org.dromara.heron.support.NewsMysqlTestConfiguration;
 import org.dromara.heron.support.NewsMysqlTestSupport;
 import org.junit.jupiter.api.DisplayName;

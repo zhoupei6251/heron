@@ -6,7 +6,7 @@ import org.dromara.common.core.domain.R;
 import org.dromara.common.web.core.BaseController;
 import org.dromara.heron.domain.bo.EditorialRunQuery;
 import org.dromara.heron.domain.vo.EditorialRunVo;
-import org.dromara.heron.content.research.EditorialRunService;
+import org.dromara.heron.intake.research.EditorialRunService;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;

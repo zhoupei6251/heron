@@ -1,14 +1,14 @@
 package org.dromara.heron.video.pipeline;
 
-import org.dromara.heron.content.topic.TopicSourceRef;
-import org.dromara.heron.content.topic.TopicReservationService;
-import org.dromara.heron.content.topic.TopicFrozenSourceResolver;
-import org.dromara.heron.content.topic.TopicDecisionService;
+import org.dromara.heron.intake.topic.TopicSourceRef;
+import org.dromara.heron.intake.topic.TopicReservationService;
+import org.dromara.heron.intake.topic.TopicFrozenSourceResolver;
+import org.dromara.heron.intake.topic.TopicDecisionService;
 import org.dromara.heron.api.IRunTaskService;
 import org.dromara.heron.api.contract.NewsArticleBody;
 import org.dromara.heron.config.properties.HeronProductionProperties;
 import org.dromara.heron.video.script.NewsModelScriptAuthor;
-import org.dromara.heron.content.source.NewsSourceFetcher;
+import org.dromara.heron.intake.source.NewsSourceFetcher;
 import org.dromara.heron.domain.EditorialSelection;
 import org.dromara.heron.domain.HeronNewsCandidate;
 import org.dromara.heron.domain.HeronProductionTask;

@@ -85,7 +85,7 @@ public final class NewsDirectorExecutionStage {
             Path shotDir = composition.resolve("shots");
             try {
                 Files.createDirectories(shotDir);
-                var shotBudget = new org.dromara.heron.content.research.agentscope.research.ResearchBudget(6, 40_000,
+                var shotBudget = new org.dromara.heron.intake.research.agentscope.research.ResearchBudget(6, 40_000,
                     Duration.ofSeconds(60), java.time.Clock.systemDefaultZone(), null);
                 var tools = new ShotRenderTools(shotDir, dataset, Map.of(
                     "profileId", profile.id(), "canvas", profile.width() + "x" + profile.height(),
@@ -156,7 +156,7 @@ public final class NewsDirectorExecutionStage {
             write(shotDir.resolve(shot.id() + ".rework.json"), JSON.writeValueAsString(Map.of("notes", findings)));
             log.info("镜头 {} 视觉返工：{} 条问题，同镜 Agent 重写", shot.id(), findings.size());
             // 同镜 Agent 修自己的 HTML：预算再加一轮
-            var reworkBudget = new org.dromara.heron.content.research.agentscope.research.ResearchBudget(6, 40_000,
+            var reworkBudget = new org.dromara.heron.intake.research.agentscope.research.ResearchBudget(6, 40_000,
                 Duration.ofSeconds(60), java.time.Clock.systemDefaultZone(), null);
             shotDirector.direct(run, tools, goal + "；这是返工轮：先 read_rework_notes，按报告逐条修画面。",
                 shotHtml, reworkBudget);

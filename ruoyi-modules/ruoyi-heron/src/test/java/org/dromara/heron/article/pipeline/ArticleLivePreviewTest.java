@@ -1,8 +1,8 @@
 package org.dromara.heron.article.pipeline;
 
 import org.dromara.heron.api.contract.NewsArticleBody;
-import org.dromara.heron.content.source.ApacheNewsTransport;
-import org.dromara.heron.content.source.NewsSourceFetcher;
+import org.dromara.heron.intake.source.ApacheNewsTransport;
+import org.dromara.heron.intake.source.NewsSourceFetcher;
 import org.dromara.heron.config.properties.HeronNewsProperties;
 import org.dromara.heron.kernel.support.OpenAiModelClient;
 import org.dromara.heron.kernel.support.ProductionUsageService;

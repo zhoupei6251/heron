@@ -2,8 +2,8 @@ package org.dromara.heron.video.evidence.trend;
 
 import io.agentscope.core.message.DataBlock;
 import io.agentscope.core.message.ToolResultBlock;
-import org.dromara.heron.content.research.agentscope.research.ResearchBudget;
-import org.dromara.heron.content.research.agentscope.research.ResearchVerification;
+import org.dromara.heron.intake.research.agentscope.research.ResearchBudget;
+import org.dromara.heron.intake.research.agentscope.research.ResearchVerification;
 import org.dromara.heron.config.properties.HeronProductionProperties;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.junit.jupiter.api.BeforeEach;

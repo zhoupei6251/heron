@@ -18,7 +18,7 @@ import org.dromara.heron.domain.HeronNewsCandidate;
 import org.dromara.heron.domain.HeronNewsSource;
 import org.dromara.heron.api.contract.NewsArticleBody;
 import org.dromara.heron.persistence.mapper.*;
-import org.dromara.heron.content.source.NewsSourceFetcher;
+import org.dromara.heron.intake.source.NewsSourceFetcher;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.transaction.PlatformTransactionManager;

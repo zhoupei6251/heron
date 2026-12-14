@@ -20,13 +20,13 @@ import org.dromara.heron.article.claim.ArticleDocument;
 import org.dromara.heron.article.claim.ArticlePlan;
 import org.dromara.heron.article.claim.ArticleV2AuditService;
 import org.dromara.heron.article.claim.ArticleV2Compiler;
-import org.dromara.heron.content.profile.AccountProfileService;
-import org.dromara.heron.content.research.ArticleResearchPackage;
-import org.dromara.heron.content.research.ResearchFetchService;
-import org.dromara.heron.content.research.ResearchOutcome;
-import org.dromara.heron.content.research.SourceType;
-import org.dromara.heron.content.source.ArticleResearchBodyFetcher;
-import org.dromara.heron.content.topic.TopicFrozenSourceResolver;
+import org.dromara.heron.intake.profile.AccountProfileService;
+import org.dromara.heron.intake.research.ArticleResearchPackage;
+import org.dromara.heron.intake.research.ResearchFetchService;
+import org.dromara.heron.intake.research.ResearchOutcome;
+import org.dromara.heron.intake.research.SourceType;
+import org.dromara.heron.intake.source.ArticleResearchBodyFetcher;
+import org.dromara.heron.intake.topic.TopicFrozenSourceResolver;
 import org.dromara.heron.domain.AccountProfileSnapshot;
 import org.dromara.heron.domain.HeronArticleArtifact;
 import org.dromara.heron.domain.HeronArticleProject;
@@ -133,7 +133,7 @@ public class ArticleV3StageService {
     }
 
     /**
-     * 取证：按冻结 {@link org.dromara.heron.content.research.ResearchRef} 选来源适配器。
+     * 取证：按冻结 {@link org.dromara.heron.intake.research.ResearchRef} 选来源适配器。
      * 只有新闻适配器会抓一次正文并冻结为 RAW_SOURCE；数据集/趋势/知识包读既有快照或本地包，
      * 不发起 HTML 网页抓取。后续节点不得再读实时网页。
      */
@@ -920,7 +920,7 @@ public class ArticleV3StageService {
         long artifactId = input.path("researchBriefArtifactId").asLong(0);
         if (artifactId <= 0) return "";
         String json = new String(artifacts.read(artifactId), StandardCharsets.UTF_8);
-        return org.dromara.heron.content.research.ArticleResearchBrief
+        return org.dromara.heron.intake.research.ArticleResearchBrief
             .read(json, Math.max(1, input.path("sourceCount").asInt(1))).promptText();
     }
 

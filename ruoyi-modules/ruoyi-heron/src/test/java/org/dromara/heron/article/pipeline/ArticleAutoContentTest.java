@@ -2,7 +2,7 @@ package org.dromara.heron.article.pipeline;
 
 import org.dromara.heron.api.contract.NewsArticleBody;
 import org.dromara.heron.article.claim.ArticleV2Compiler;
-import org.dromara.heron.content.profile.AccountProfileService;
+import org.dromara.heron.intake.profile.AccountProfileService;
 import org.dromara.heron.domain.AccountProfileSnapshot;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.kernel.support.OpenAiModelClient;

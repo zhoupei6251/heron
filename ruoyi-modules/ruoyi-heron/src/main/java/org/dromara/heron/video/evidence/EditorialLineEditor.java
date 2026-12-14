@@ -1,7 +1,7 @@
 package org.dromara.heron.video.evidence;
 
-import org.dromara.heron.content.research.EditorialDecisionService;
-import org.dromara.heron.content.research.NewsCandidateScreener;
+import org.dromara.heron.intake.research.EditorialDecisionService;
+import org.dromara.heron.intake.research.NewsCandidateScreener;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.dromara.heron.domain.EditorialCandidatePool;

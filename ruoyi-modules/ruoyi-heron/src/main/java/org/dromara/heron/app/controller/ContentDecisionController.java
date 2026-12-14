@@ -12,7 +12,7 @@ import org.dromara.heron.domain.bo.ContentDecisionQueryBo;
 import org.dromara.heron.domain.vo.ContentDecisionVo;
 import org.dromara.heron.domain.vo.ResearchCostVo;
 import org.dromara.heron.api.IContentDecisionService;
-import org.dromara.heron.content.research.ResearchCostService;
+import org.dromara.heron.intake.research.ResearchCostService;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;

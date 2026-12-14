@@ -15,7 +15,7 @@ import org.dromara.common.satoken.utils.LoginHelper;
 import org.dromara.heron.article.pipeline.ArticleV3RunService;
 import org.dromara.heron.article.workbench.ArticleProjectService;
 import org.dromara.heron.article.workbench.ArticleRunService;
-import org.dromara.heron.content.topic.TopicReservationService;
+import org.dromara.heron.intake.topic.TopicReservationService;
 import org.dromara.heron.domain.HeronArticleProject;
 import org.dromara.heron.domain.HeronArticleRun;
 import org.dromara.heron.domain.HeronArticleTask;

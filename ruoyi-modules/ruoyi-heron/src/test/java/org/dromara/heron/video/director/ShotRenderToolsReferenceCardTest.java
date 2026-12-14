@@ -101,7 +101,7 @@ class ShotRenderToolsReferenceCardTest {
         write(cards.resolve("heron-kit/stage.md"), "---\n一句话: s\n---\n舞台");
         write(cards.resolve("heron-kit/motion.md"), "---\n一句话: m\n---\n动作");
         write(cards.resolve("heron-kit/backdrop.md"), "---\n一句话: b\n---\n底层");
-        var budget = new org.dromara.heron.content.research.agentscope.research.ResearchBudget(3, 0);
+        var budget = new org.dromara.heron.intake.research.agentscope.research.ResearchBudget(3, 0);
         ShotRenderTools tools = new ShotRenderTools(work.resolve("shots"), null, Map.of("profileId", "test"),
             ":root{}", "narrative", "scene-1", budget, work.resolve("creative-knowledge"));
         assertTrue(tools.readReferenceCard("heron-kit/stage").contains("舞台"));

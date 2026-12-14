@@ -11,7 +11,7 @@ import org.dromara.heron.api.NewsScriptAuthor;
 import org.dromara.heron.video.pipeline.FrozenArticleService;
 import org.dromara.heron.video.pipeline.NewsProductionPipeline;
 import org.dromara.heron.api.contract.StoryboardContract;
-import org.dromara.heron.content.source.SourceImages;
+import org.dromara.heron.intake.source.SourceImages;
 import org.dromara.heron.kernel.support.ModelJson;
 import org.dromara.heron.kernel.support.OpenAiModelClient;
 import org.springframework.stereotype.Service;

@@ -1,10 +1,10 @@
 package org.dromara.heron.video.evidence.knowledge;
 
-import org.dromara.heron.content.research.SourceType;
-import org.dromara.heron.content.research.SignalDraft;
-import org.dromara.heron.content.research.ResearchRef;
-import org.dromara.heron.content.research.ResearchOutcome;
-import org.dromara.heron.content.research.ArticleResearchPackage;
+import org.dromara.heron.intake.research.SourceType;
+import org.dromara.heron.intake.research.SignalDraft;
+import org.dromara.heron.intake.research.ResearchRef;
+import org.dromara.heron.intake.research.ResearchOutcome;
+import org.dromara.heron.intake.research.ArticleResearchPackage;
 import org.dromara.heron.config.properties.HeronProductionProperties;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.junit.jupiter.api.Test;

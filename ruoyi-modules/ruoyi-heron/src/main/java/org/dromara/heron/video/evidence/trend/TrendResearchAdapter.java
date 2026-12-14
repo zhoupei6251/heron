@@ -1,14 +1,14 @@
 package org.dromara.heron.video.evidence.trend;
 
-import org.dromara.heron.content.research.SourceType;
-import org.dromara.heron.content.research.ResearchSupport;
-import org.dromara.heron.content.research.TopicSourceDraft;
-import org.dromara.heron.content.research.SignalDraft;
-import org.dromara.heron.content.research.EvidenceItem;
-import org.dromara.heron.content.research.ArticleResearchPackage;
-import org.dromara.heron.content.research.TopicSourceAdapter;
-import org.dromara.heron.content.research.ResearchRef;
-import org.dromara.heron.content.research.ResearchOutcome;
+import org.dromara.heron.intake.research.SourceType;
+import org.dromara.heron.intake.research.ResearchSupport;
+import org.dromara.heron.intake.research.TopicSourceDraft;
+import org.dromara.heron.intake.research.SignalDraft;
+import org.dromara.heron.intake.research.EvidenceItem;
+import org.dromara.heron.intake.research.ArticleResearchPackage;
+import org.dromara.heron.intake.research.TopicSourceAdapter;
+import org.dromara.heron.intake.research.ResearchRef;
+import org.dromara.heron.intake.research.ResearchOutcome;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.dromara.heron.video.evidence.dataset.DatasetAdapter;

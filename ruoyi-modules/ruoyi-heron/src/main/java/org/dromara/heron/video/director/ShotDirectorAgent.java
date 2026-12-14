@@ -7,7 +7,7 @@ import io.agentscope.core.hook.Hook;
 import io.agentscope.core.hook.HookEvent;
 import io.agentscope.core.hook.PostReasoningEvent;
 import io.agentscope.core.model.Model;
-import org.dromara.heron.content.research.agentscope.research.ResearchBudget;
+import org.dromara.heron.intake.research.agentscope.research.ResearchBudget;
 import org.dromara.heron.video.director.ShotRenderTools;
 import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.kernel.support.ProductionUsageService;
@@ -67,7 +67,7 @@ public class ShotDirectorAgent {
      *         调用方保留确定性画面
      */
     public boolean direct(ProductionRunVo run, ShotRenderTools tools, String goal, Path shotHtml,
-                          org.dromara.heron.content.research.agentscope.research.ResearchBudget budget) {
+                          org.dromara.heron.intake.research.agentscope.research.ResearchBudget budget) {
         Model model = models.getIfUnique();
         if (model == null) {
             return false;

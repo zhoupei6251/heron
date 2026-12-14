@@ -6,7 +6,7 @@ import io.agentscope.core.message.TextBlock;
 import io.agentscope.core.message.ToolResultBlock;
 import io.agentscope.core.tool.Tool;
 import io.agentscope.core.tool.ToolParam;
-import org.dromara.heron.content.research.agentscope.research.ResearchBudget;
+import org.dromara.heron.intake.research.agentscope.research.ResearchBudget;
 import org.dromara.heron.config.properties.HeronProductionProperties;
 import org.dromara.heron.domain.HeronBusinessException;
 import reactor.core.publisher.Mono;

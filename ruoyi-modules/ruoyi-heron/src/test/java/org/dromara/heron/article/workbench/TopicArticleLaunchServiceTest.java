@@ -1,9 +1,9 @@
 package org.dromara.heron.article.workbench;
 
-import org.dromara.heron.content.topic.TopicSourceRef;
-import org.dromara.heron.content.topic.TopicReservationService;
-import org.dromara.heron.content.topic.TopicFrozenSourceResolver;
-import org.dromara.heron.content.topic.TopicDecisionService;
+import org.dromara.heron.intake.topic.TopicSourceRef;
+import org.dromara.heron.intake.topic.TopicReservationService;
+import org.dromara.heron.intake.topic.TopicFrozenSourceResolver;
+import org.dromara.heron.intake.topic.TopicDecisionService;
 import org.dromara.heron.config.properties.ArticleAutoProperties;
 import org.dromara.heron.article.pipeline.ArticleV3RunService;
 import org.dromara.heron.article.workbench.ArticleProjectService;

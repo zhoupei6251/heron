@@ -11,7 +11,7 @@ import org.dromara.common.web.core.BaseController;
 import org.dromara.heron.config.properties.HeronVibeProperties;
 import org.dromara.heron.domain.bo.StrategyOverrideBo;
 import org.dromara.heron.video.pipeline.NewsAutoService;
-import org.dromara.heron.content.research.StrategyReferenceService;
+import org.dromara.heron.intake.research.StrategyReferenceService;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDateTime;

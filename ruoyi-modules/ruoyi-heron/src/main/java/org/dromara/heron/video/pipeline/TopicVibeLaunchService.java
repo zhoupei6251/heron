@@ -1,10 +1,10 @@
 package org.dromara.heron.video.pipeline;
 
-import org.dromara.heron.content.topic.TopicLaunchGuards;
-import org.dromara.heron.content.topic.TopicSourceRef;
-import org.dromara.heron.content.topic.TopicReservationService;
-import org.dromara.heron.content.topic.TopicFrozenSourceResolver;
-import org.dromara.heron.content.topic.TopicDecisionService;
+import org.dromara.heron.intake.topic.TopicLaunchGuards;
+import org.dromara.heron.intake.topic.TopicSourceRef;
+import org.dromara.heron.intake.topic.TopicReservationService;
+import org.dromara.heron.intake.topic.TopicFrozenSourceResolver;
+import org.dromara.heron.intake.topic.TopicDecisionService;
 import cn.hutool.core.util.IdUtil;
 import cn.hutool.crypto.digest.DigestUtil;
 import lombok.RequiredArgsConstructor;

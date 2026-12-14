@@ -2,7 +2,7 @@ package org.dromara.heron.video.evidence.dataset;
 
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.HeronDataSource;
-import org.dromara.heron.content.topic.Column;
+import org.dromara.heron.intake.topic.Column;
 import org.dromara.heron.video.evidence.dataset.DatasetRouter;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

@@ -3,7 +3,7 @@ package org.dromara.heron.video.director;
 import io.agentscope.core.tool.Tool;
 import lombok.extern.slf4j.Slf4j;
 import io.agentscope.core.tool.ToolParam;
-import org.dromara.heron.content.research.agentscope.research.ResearchBudget;
+import org.dromara.heron.intake.research.agentscope.research.ResearchBudget;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.video.pipeline.ReferenceCardService.Card;
 import tools.jackson.databind.JsonNode;

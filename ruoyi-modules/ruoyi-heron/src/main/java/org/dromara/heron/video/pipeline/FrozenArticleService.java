@@ -9,7 +9,7 @@ import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.HeronProductionArtifact;
 import org.dromara.heron.persistence.mapper.HeronProductionArtifactMapper;
 import org.dromara.heron.api.contract.NewsArticleBody;
-import org.dromara.heron.content.source.NewsSourceFetcher;
+import org.dromara.heron.intake.source.NewsSourceFetcher;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;

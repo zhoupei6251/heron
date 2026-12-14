@@ -1,7 +1,7 @@
 package org.dromara.heron.article.workbench;
 
-import org.dromara.heron.content.topic.TopicSourceRef;
-import org.dromara.heron.content.topic.TopicFrozenSourceResolver;
+import org.dromara.heron.intake.topic.TopicSourceRef;
+import org.dromara.heron.intake.topic.TopicFrozenSourceResolver;
 import org.dromara.heron.config.properties.TopicConsumerProperties;
 import org.dromara.heron.article.workbench.ArticleArtifactService;
 import org.dromara.heron.domain.HeronTopic;

@@ -6,7 +6,7 @@ import org.dromara.common.core.domain.R;
 import org.dromara.common.satoken.utils.LoginHelper;
 import org.dromara.heron.article.workbench.ArticleMetricService;
 import org.dromara.heron.article.workbench.ArticleProjectService;
-import org.dromara.heron.content.strategy.MetricCapturePlanner;
+import org.dromara.heron.intake.strategy.MetricCapturePlanner;
 import org.dromara.heron.domain.HeronArticleMetric;
 import org.dromara.heron.domain.HeronArticlePublication;
 import org.dromara.heron.domain.HeronArticleStrategyStat;

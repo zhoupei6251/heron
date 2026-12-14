@@ -4,7 +4,7 @@ import org.dromara.heron.domain.HeronContentDecision;
 import org.dromara.heron.domain.HeronResearchTask;
 import org.dromara.heron.persistence.mapper.HeronContentDecisionMapper;
 import org.dromara.heron.persistence.mapper.HeronResearchTaskMapper;
-import org.dromara.heron.content.research.ResearchCostService;
+import org.dromara.heron.intake.research.ResearchCostService;
 import org.dromara.heron.kernel.support.ModelPriceConfig;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

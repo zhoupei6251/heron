@@ -16,7 +16,7 @@ import org.dromara.heron.video.evidence.dataset.DatasetFetchService;
 import org.dromara.heron.video.pipeline.NewsAutoService;
 import org.dromara.heron.video.pipeline.NewsProductionDomain;
 import org.dromara.heron.video.pipeline.NewsWorkServiceImpl;
-import org.dromara.heron.content.research.EditorialDecisionService;
+import org.dromara.heron.intake.research.EditorialDecisionService;
 import org.dromara.heron.kernel.support.HeronAccessService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

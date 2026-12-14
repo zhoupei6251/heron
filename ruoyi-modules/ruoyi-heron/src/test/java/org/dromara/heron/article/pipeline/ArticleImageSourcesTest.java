@@ -1,8 +1,8 @@
 package org.dromara.heron.article.pipeline;
 
 import org.dromara.heron.domain.HeronBusinessException;
-import org.dromara.heron.content.source.ApacheNewsTransport;
-import org.dromara.heron.content.source.NewsTransport;
+import org.dromara.heron.intake.source.ApacheNewsTransport;
+import org.dromara.heron.intake.source.NewsTransport;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 

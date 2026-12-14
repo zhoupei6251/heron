@@ -20,7 +20,7 @@ import java.net.InetAddress;
 import java.net.UnknownHostException;
 import java.util.HashMap;
 import java.util.Map;
-import org.dromara.heron.content.source.NewsUrlPolicy;
+import org.dromara.heron.intake.source.NewsUrlPolicy;
 
 /** 视频下载传输：关闭自动重定向与重试，DNS 钉定由调用方给定的公网地址。 */
 public final class ApacheReferenceVideoTransport implements ReferenceVideoTransport {

@@ -20,7 +20,7 @@ import org.dromara.heron.article.workbench.TopicArticleConsumer;
 import org.dromara.heron.domain.*;
 import org.dromara.heron.persistence.mapper.*;
 import org.dromara.heron.api.contract.NewsArticleBody;
-import org.dromara.heron.content.source.NewsSourceFetcher;
+import org.dromara.heron.intake.source.NewsSourceFetcher;
 import org.dromara.heron.kernel.schedule.HeronScheduleRegistry;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;

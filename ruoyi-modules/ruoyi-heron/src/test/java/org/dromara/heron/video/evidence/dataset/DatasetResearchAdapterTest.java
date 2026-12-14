@@ -1,11 +1,11 @@
 package org.dromara.heron.video.evidence.dataset;
 
-import org.dromara.heron.content.research.SourceType;
-import org.dromara.heron.content.research.SignalDraft;
-import org.dromara.heron.content.research.ResearchTestFixtures;
-import org.dromara.heron.content.research.ResearchRef;
-import org.dromara.heron.content.research.ResearchOutcome;
-import org.dromara.heron.content.research.ArticleResearchPackage;
+import org.dromara.heron.intake.research.SourceType;
+import org.dromara.heron.intake.research.SignalDraft;
+import org.dromara.heron.intake.research.ResearchTestFixtures;
+import org.dromara.heron.intake.research.ResearchRef;
+import org.dromara.heron.intake.research.ResearchOutcome;
+import org.dromara.heron.intake.research.ArticleResearchPackage;
 import org.dromara.heron.video.evidence.dataset.DatasetAdapter;
 import org.dromara.heron.video.evidence.dataset.DatasetFetchService;
 import org.dromara.heron.domain.HeronBusinessException;

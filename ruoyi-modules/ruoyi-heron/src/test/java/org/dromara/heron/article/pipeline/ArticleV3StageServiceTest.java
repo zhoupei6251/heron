@@ -12,11 +12,11 @@ import org.dromara.heron.article.workbench.ArticleReviewService;
 import org.dromara.heron.article.workbench.ArticleStageCacheService;
 import org.dromara.heron.article.workbench.ArticleVisualService;
 import org.dromara.heron.article.claim.ArticleV2AuditService;
-import org.dromara.heron.content.profile.AccountProfileService;
-import org.dromara.heron.content.research.ArticleResearchPackage;
-import org.dromara.heron.content.research.ResearchFetchService;
-import org.dromara.heron.content.research.ResearchOutcome;
-import org.dromara.heron.content.research.ResearchRef;
+import org.dromara.heron.intake.profile.AccountProfileService;
+import org.dromara.heron.intake.research.ArticleResearchPackage;
+import org.dromara.heron.intake.research.ResearchFetchService;
+import org.dromara.heron.intake.research.ResearchOutcome;
+import org.dromara.heron.intake.research.ResearchRef;
 import org.dromara.heron.domain.HeronArticleArtifact;
 import org.dromara.heron.domain.HeronArticleVersion;
 import org.dromara.heron.domain.HeronBusinessException;
@@ -28,7 +28,7 @@ import org.dromara.heron.persistence.mapper.HeronArticleVersionMapper;
 import org.dromara.heron.persistence.mapper.HeronArticleWorkMapper;
 import org.dromara.heron.persistence.mapper.HeronProductionTaskMapper;
 import org.dromara.heron.persistence.mapper.HeronTopicReservationMapper;
-import org.dromara.heron.content.topic.TopicFrozenSourceResolver;
+import org.dromara.heron.intake.topic.TopicFrozenSourceResolver;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -372,7 +372,7 @@ class ArticleV3StageServiceTest {
                                                  ResearchFetchService fetch) {
         return new ArticleV3StageService(
             fetch,
-            mock(org.dromara.heron.content.source.ArticleResearchBodyFetcher.class),
+            mock(org.dromara.heron.intake.source.ArticleResearchBodyFetcher.class),
             content,
             mock(ArticleBundleService.class),
             artifacts,

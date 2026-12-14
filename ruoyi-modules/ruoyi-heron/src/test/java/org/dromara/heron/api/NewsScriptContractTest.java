@@ -8,7 +8,7 @@ import org.dromara.heron.api.contract.NewsArticleBody;
 import org.dromara.heron.video.script.NewsModelScriptAuthor;
 import org.dromara.heron.kernel.support.OpenAiModelClient;
 import org.dromara.heron.api.contract.NewsScriptContract;
-import org.dromara.heron.content.source.NewsSourceFetcher;
+import org.dromara.heron.intake.source.NewsSourceFetcher;
 import org.dromara.heron.api.ModelClientTest.ConfigStub;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

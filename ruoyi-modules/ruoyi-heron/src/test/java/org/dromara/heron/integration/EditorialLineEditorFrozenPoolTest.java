@@ -8,9 +8,9 @@ import org.dromara.heron.domain.HeronDataSource;
 import org.dromara.heron.domain.HeronNewsCandidate;
 import org.dromara.heron.video.evidence.dataset.DatasetRouter;
 import org.dromara.heron.video.evidence.dataset.DatasetStoryPlanner;
-import org.dromara.heron.content.research.EditorialDecisionService;
+import org.dromara.heron.intake.research.EditorialDecisionService;
 import org.dromara.heron.video.evidence.EditorialLineEditor;
-import org.dromara.heron.content.research.NewsCandidateScreener;
+import org.dromara.heron.intake.research.NewsCandidateScreener;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 

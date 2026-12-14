@@ -1,7 +1,7 @@
 package org.dromara.heron.integration;
 
 import org.dromara.heron.article.claim.EvidenceSnapshotFactory;
-import org.dromara.heron.content.research.ArticleResearchBrief;
+import org.dromara.heron.intake.research.ArticleResearchBrief;
 import org.dromara.heron.domain.CreativeContracts;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.junit.jupiter.api.DynamicTest;

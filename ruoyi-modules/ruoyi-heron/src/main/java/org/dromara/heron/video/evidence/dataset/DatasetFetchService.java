@@ -1,6 +1,6 @@
 package org.dromara.heron.video.evidence.dataset;
 
-import org.dromara.heron.content.research.DatasetSnapshotSource;
+import org.dromara.heron.intake.research.DatasetSnapshotSource;
 import lombok.extern.slf4j.Slf4j;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.HeronDataSource;

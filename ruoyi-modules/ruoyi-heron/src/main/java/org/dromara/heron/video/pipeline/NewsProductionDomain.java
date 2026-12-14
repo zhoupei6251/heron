@@ -17,7 +17,7 @@ import org.dromara.heron.api.IProductionDomain;
 import org.dromara.heron.api.IProductionObjectScope;
 import org.dromara.heron.api.IProductionDomainView;
 import org.dromara.heron.video.evidence.dataset.DatasetScriptContract;
-import org.dromara.heron.content.profile.AccountProfileService;
+import org.dromara.heron.intake.profile.AccountProfileService;
 import org.dromara.heron.api.contract.NewsScriptContract;
 import org.dromara.heron.distribution.publish.PublishInventoryService;
 import org.springframework.beans.factory.ObjectProvider;

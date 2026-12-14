@@ -8,7 +8,7 @@ import org.dromara.heron.domain.vo.MediaAssetGateVo;
 import org.dromara.heron.domain.vo.MediaAssetSelectionVo;
 import org.dromara.heron.video.media.MediaAssetStorage;
 import org.dromara.heron.api.IMediaAssetService;
-import org.dromara.heron.content.source.NewsSourceFetcher;
+import org.dromara.heron.intake.source.NewsSourceFetcher;
 import tools.jackson.databind.JsonNode;
 
 import javax.imageio.ImageIO;
