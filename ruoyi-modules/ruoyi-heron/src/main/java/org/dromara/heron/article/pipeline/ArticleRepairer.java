@@ -168,7 +168,19 @@ final class ArticleRepairer {
             String after = rewriteParagraphForFacts(draft, planned, paragraph, entry.getValue(), budget);
             ((ObjectNode) candidate.path("paragraphs").get(paragraph - 1)).put("text", after);
         }
-        return new LocalRepair(applySentencePatches(candidate, patches), "FACT", revisedTargets);
+        ObjectNode result = applySentencePatches(candidate, patches);
+        // 单段修订合法不等于整篇合法：一段能被砍到 20 字下限，几段下来正文就跌破结构闸，
+        // 随后整篇因「篇幅不足」退稿。宁可放弃这次修订保持原稿，也不把稿子改到先天不合格。
+        ArticleFormatProfile format = planned.format() == null ? ArticleFormatProfile.standard() : planned.format();
+        ArticleQualityGate.Limits limits = format.limitsFor(planned.plan().path("body_target").asInt(0),
+            cardsOf(planned.plan()));
+        int before = bodyChars(original);
+        int after = bodyChars(result);
+        if (after < limits.minBody() && after < before) {
+            throw localRepairStopped("事实修订把正文从 " + before + " 字压到 " + after + " 字，低于 " + limits.minBody()
+                + " 字下限；缩到本段证据卡支持的最短表述即可，不要删掉其余已核实的句子");
+        }
+        return new LocalRepair(result, "FACT", revisedTargets);
     }
 
     /** 整段重写用这次审稿的改法做进度指纹；下一轮同样的改法还在，就说明没有进展。 */
@@ -399,6 +411,15 @@ final class ArticleRepairer {
             if (!trimmed.isEmpty()) result.add(trimmed);
         }
         return result;
+    }
+
+    /** 正文总字数（去掉段首尾空白），用于判断修订是否把整篇压到结构闸以下。 */
+    static int bodyChars(JsonNode draft) {
+        int total = 0;
+        for (JsonNode part : draft.path("paragraphs")) {
+            total += ArticleQualityGate.codePoints(part.path("text").asString("").strip());
+        }
+        return total;
     }
 
     static boolean hasTarget(List<ReviewTarget> targets, int paragraph) {
