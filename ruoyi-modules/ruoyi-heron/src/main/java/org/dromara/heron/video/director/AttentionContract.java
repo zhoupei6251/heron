@@ -1,7 +1,7 @@
 package org.dromara.heron.video.director;
 
-import org.dromara.heron.domain.CreativeContracts.HookPlan;
-import org.dromara.heron.domain.CreativeContracts.ShotPlan;
+import org.dromara.heron.domain.creative.HookPlan;
+import org.dromara.heron.domain.creative.ShotPlan;
 import org.dromara.heron.video.media.CoverBrief;
 import org.dromara.heron.video.quality.RepairClassification;
 

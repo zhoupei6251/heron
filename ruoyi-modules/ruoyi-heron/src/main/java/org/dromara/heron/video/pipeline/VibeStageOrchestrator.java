@@ -4,7 +4,7 @@ import org.dromara.heron.video.director.AttentionContract;
 import org.dromara.heron.video.director.ProfileRegistry;
 import cn.hutool.crypto.digest.DigestUtil;
 import lombok.extern.slf4j.Slf4j;
-import org.dromara.heron.domain.CreativeContracts;
+import org.dromara.heron.domain.creative.*;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.vo.ProductionArtifactVo;
 import org.dromara.heron.domain.vo.ProductionResultVo;
@@ -38,7 +38,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Supplier;
 
-import static org.dromara.heron.domain.CreativeContracts.*;
+import static org.dromara.heron.domain.creative.CreativeContracts.*;
 import static org.dromara.heron.video.pipeline.DeliveryFiles.*;
 import static org.dromara.heron.video.pipeline.VideoDeliveryOrchestrator.*;
 import static org.dromara.heron.video.pipeline.ProductionGates.*;
@@ -508,7 +508,7 @@ public final class VibeStageOrchestrator {
         Path voice = composition.resolve(VOICE_FILE);
         if (voiceRequired) {
             video.audioStage().speakLines(run, work,
-                storyboard.shots().stream().map(CreativeContracts.ShotPlan::caption).toList(),
+                storyboard.shots().stream().map(ShotPlan::caption).toList(),
                 voiceKey(run, state));
             state.audioSeconds = video.renderStage().probeDuration(run, voice);
         } else {
@@ -868,9 +868,9 @@ public final class VibeStageOrchestrator {
     }
 
     private CreativeScenes.OpeningState openingState(Path work, Path composition, State state, CreativeDirector.Plan plan) {
-        List<CreativeContracts.ShotPlan> shots = plan.storyboard().body().shots();
-        List<CreativeContracts.ShotPlan> preview = shots.stream().filter(shot -> shot.startMs() < OPENING_MS).toList();
-        List<CreativeContracts.ShotPlan> tail = shots.subList(preview.size(), shots.size());
+        List<ShotPlan> shots = plan.storyboard().body().shots();
+        List<ShotPlan> preview = shots.stream().filter(shot -> shot.startMs() < OPENING_MS).toList();
+        List<ShotPlan> tail = shots.subList(preview.size(), shots.size());
         return new CreativeScenes.OpeningState(shots, preview, tail,
             sceneArtifacts(state.openingScenes, SceneManifest.class),
             sceneArtifacts(state.openingReviews, QualityReport.class),

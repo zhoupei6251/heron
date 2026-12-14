@@ -7,6 +7,7 @@ import org.dromara.heron.video.director.DirectorRepairAgent;
 import org.dromara.heron.video.director.ShotDirectorAgent;
 import org.dromara.heron.config.properties.HeronNewsProperties;
 import org.dromara.heron.config.properties.HeronProductionProperties;
+import org.dromara.heron.domain.creative.*;
 import org.dromara.heron.domain.*;
 import org.dromara.heron.domain.vo.MediaAssetSelectionVo;
 import org.dromara.heron.domain.vo.ProductionArtifactVo;
@@ -119,7 +120,7 @@ public final class VideoDeliveryOrchestrator {
         if (plan == null) {
             return CoverBrief.empty();
         }
-        CreativeContracts.CreativeBrief creative = plan.direction().creative().body();
+        CreativeBrief creative = plan.direction().creative().body();
         if (creative.hookPlan() == null) {
             return CoverBrief.from(creative.hook(), null, 1, "无 hookPlan，使用整段 hook");
         }
@@ -324,7 +325,7 @@ public final class VideoDeliveryOrchestrator {
             if (voiceRequired) {
                 // 旁白是导演申请且写明理由的例外：走同一 TTS，按分镜字幕合成，不用稿件重新切段。
                 stages.beginStage(run, "voice", 25);
-                audioStage.speakLines(run, work, storyboard.shots().stream().map(CreativeContracts.ShotPlan::caption).toList(),
+                audioStage.speakLines(run, work, storyboard.shots().stream().map(ShotPlan::caption).toList(),
                     input.path("assets").path("voiceKey").asString(""));
                 audioSeconds = renderStage.probeDuration(run, voice);
                 gates.add(voiceGate(voice, audioSeconds));
@@ -440,13 +441,13 @@ public final class VideoDeliveryOrchestrator {
         gates.add(vibe ? renderStage.videoSignalGate(run, work, finalFile, shotWindows(creativePlan))
             : renderStage.videoSignalGate(run, work, finalFile));
         gates.add(aigcVisibleGate(check, composition));
-        CreativeContracts.Artifact<CreativeContracts.QualityReport> creativeReview = null;
-        List<CreativeContracts.Artifact<CreativeContracts.QualityReport>> creativeRepairs = List.of();
+        Artifact<QualityReport> creativeReview = null;
+        List<Artifact<QualityReport>> creativeRepairs = List.of();
         if (vibe) {
             var report = creativeScenes.finalReview(run, creativePlan, sheet, samples);
-            var repairs = new java.util.ArrayList<CreativeContracts.Artifact<CreativeContracts.QualityReport>>();
+            var repairs = new java.util.ArrayList<Artifact<QualityReport>>();
             int repairRounds = 0;
-            for (int round = 1; round <= CreativeScenes.GROUP_ROUNDS && report.verdict() == CreativeContracts.Verdict.REPAIR; round++) {
+            for (int round = 1; round <= CreativeScenes.GROUP_ROUNDS && report.verdict() == Verdict.REPAIR; round++) {
                 stages.beginStage(run, "creative-repair", 82);
                 CreativeScenes.RepairBatch batch;
                 try {
@@ -471,12 +472,12 @@ public final class VideoDeliveryOrchestrator {
                 gates.add(renderStage.videoSignalGate(run, work, finalFile, shotWindows(creativePlan)));
                 report = creativeScenes.finalReview(run, creativePlan, sheet, samples);
             }
-            if (report.verdict() != CreativeContracts.Verdict.PASS) {
+            if (report.verdict() != Verdict.PASS) {
                 throw new HeronBusinessException(409, "failed_quality", "整片与镜头组返工后仍未通过："
-                    + report.findings().stream().map(CreativeContracts.QualityFinding::description).toList());
+                    + report.findings().stream().map(QualityFinding::description).toList());
             }
             creativeReview = CreativeContracts.freeze("QualityReport", report, sha256(finalFile),
-                produced.scenes().stream().map(CreativeContracts.Artifact::id).toList());
+                produced.scenes().stream().map(Artifact::id).toList());
             creativeRepairs = repairs;
             gates.add(CreativeBeatCheck.gate(processes, run, work, FINAL_FILE,
                 CreativeTimeline.hardCuts(creativePlan.storyboard().body().shots()),

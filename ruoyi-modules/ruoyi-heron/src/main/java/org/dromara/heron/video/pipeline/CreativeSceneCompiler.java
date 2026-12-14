@@ -1,9 +1,9 @@
 package org.dromara.heron.video.pipeline;
 
-import org.dromara.heron.domain.CreativeContracts.ShotPlan;
-import org.dromara.heron.domain.CreativeSceneSpec.Entity;
-import org.dromara.heron.domain.CreativeSceneSpec.Light;
-import org.dromara.heron.domain.CreativeSceneSpec.Motion;
+import org.dromara.heron.domain.creative.ShotPlan;
+import org.dromara.heron.domain.creative.CreativeSceneSpec.Entity;
+import org.dromara.heron.domain.creative.CreativeSceneSpec.Light;
+import org.dromara.heron.domain.creative.CreativeSceneSpec.Motion;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.springframework.core.io.ClassPathResource;
 import tools.jackson.databind.json.JsonMapper;

@@ -1,13 +1,13 @@
 package org.dromara.heron.video.pipeline;
 
-import org.dromara.heron.domain.CreativeSceneSpec;
+import org.dromara.heron.domain.creative.CreativeSceneSpec;
+import org.dromara.heron.domain.creative.ShotPlan;
+import org.dromara.heron.domain.creative.VisualAction;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
 
-import static org.dromara.heron.domain.CreativeContracts.ShotPlan;
-import static org.dromara.heron.domain.CreativeContracts.VisualAction;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;

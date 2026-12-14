@@ -1,12 +1,11 @@
 package org.dromara.heron.video.pipeline;
 
-import org.dromara.heron.domain.CreativeSceneSpec;
+import org.dromara.heron.domain.creative.*;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.Map;
 
-import static org.dromara.heron.domain.CreativeContracts.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class CreativeAnchorTest {
@@ -120,8 +119,8 @@ class CreativeAnchorTest {
         assertEquals(List.of("s5", "s8"), scenes.stream().map(m -> m.body().shotId()).toList());
     }
 
-    private static org.dromara.heron.domain.CreativeContracts.Artifact<SceneManifest> manifest(String shotId) {
-        return new org.dromara.heron.domain.CreativeContracts.Artifact<>(shotId, 1, "SceneManifest", "in", "out",
+    private static Artifact<SceneManifest> manifest(String shotId) {
+        return new Artifact<>(shotId, 1, "SceneManifest", "in", "out",
             List.of(), new SceneManifest(shotId, "HTML", "shots/" + shotId + ".html", "shot", List.of(),
             List.of(), "hash", 4000, 1, "rendered"));
     }

@@ -8,6 +8,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.dromara.heron.video.director.ShotDirectorAgent;
 import org.dromara.heron.intake.research.agentscope.research.ResearchBudget;
 import org.dromara.heron.video.director.ShotRenderTools;
+import org.dromara.heron.domain.creative.*;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.kernel.observability.RunMetrics;
@@ -28,7 +29,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import static org.dromara.heron.domain.CreativeContracts.*;
+import static org.dromara.heron.domain.creative.CreativeContracts.*;
 import static org.dromara.heron.video.pipeline.DeliveryFiles.*;
 import static org.dromara.heron.video.pipeline.VideoRenderStage.relative;
 

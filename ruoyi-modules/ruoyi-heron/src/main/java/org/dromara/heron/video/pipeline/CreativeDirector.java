@@ -1,5 +1,6 @@
 package org.dromara.heron.video.pipeline;
 
+import org.dromara.heron.domain.creative.*;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.kernel.support.ModelJson;
@@ -16,7 +17,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-import static org.dromara.heron.domain.CreativeContracts.*;
+import static org.dromara.heron.domain.creative.CreativeContracts.*;
 
 /** 叙事、视觉与分镜的计费规划；对外只交付已冻结、可复核的契约。 */
 @Slf4j
@@ -35,7 +36,7 @@ final class CreativeDirector {
     private static final String SHOT_ACCEPTANCE = resource("/prompt/creative/shot-acceptance.md");
     /** 完整场景提示词：固定规则 + 由注册表生成的组件段落 + 镜头验收单，登记即对模型可见。 */
     static String scenePlan() {
-        return SCENE_PLAN + org.dromara.heron.domain.CreativeSceneSpec.componentPrompt() + "\n" + SCENE_RULES
+        return SCENE_PLAN + CreativeSceneSpec.componentPrompt() + "\n" + SCENE_RULES
             + "\n\n---\n\n" + SHOT_ACCEPTANCE;
     }
 
@@ -237,7 +238,7 @@ final class CreativeDirector {
     }
 
     private record ScenePlan(Storyboard storyboard, String input) { }
-    record SceneDraft(String shotId, org.dromara.heron.domain.CreativeSceneSpec scene) { }
+    record SceneDraft(String shotId, CreativeSceneSpec scene) { }
 
     /**
      * 最小修复面：契约错误按 {@code Storyboard.<shotId>: ...} 定位镜头，取该镜及其前后邻居组成窗口，
@@ -390,7 +391,7 @@ final class CreativeDirector {
                 var originalScene = original.scene();
                 // 返工不该换投影维度：三维镜退回二维后画面仍能过闸，没人会发现球面变成了平面。
                 var base = keepProjection && originalScene != null && !originalScene.depth().equals(typed.depth())
-                    ? new org.dromara.heron.domain.CreativeSceneSpec(typed.light(), typed.entities(),
+                    ? new CreativeSceneSpec(typed.light(), typed.entities(),
                         typed.actions(), originalScene.depth())
                     : typed;
                 var scene = base.normalized().fitted(original);
@@ -458,7 +459,7 @@ final class CreativeDirector {
     }
 
     private static double contrast(String first, String second) {
-        return org.dromara.heron.domain.CreativeContracts.contrastHex(first, second);
+        return CreativeContracts.contrastHex(first, second);
     }
 
     /** 候选清单之外的卡 id 一律丢弃：留着它，镜头 Agent 会去读一个不存在的文件。 */

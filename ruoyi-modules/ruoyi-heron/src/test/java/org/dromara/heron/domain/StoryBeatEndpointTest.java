@@ -1,6 +1,7 @@
 package org.dromara.heron.domain;
 
-import org.dromara.heron.domain.CreativeContracts.StoryBeat;
+import org.dromara.heron.domain.creative.CreativeContracts;
+import org.dromara.heron.domain.creative.StoryBeat;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;

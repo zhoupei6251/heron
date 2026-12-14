@@ -1,10 +1,10 @@
 package org.dromara.heron.video.pipeline;
 
+import org.dromara.heron.domain.creative.*;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
 
-import static org.dromara.heron.domain.CreativeContracts.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class CreativeMotifTest {

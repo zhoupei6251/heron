@@ -2,7 +2,10 @@ package org.dromara.heron.integration;
 
 import org.dromara.heron.article.claim.EvidenceSnapshotFactory;
 import org.dromara.heron.intake.research.ArticleResearchBrief;
-import org.dromara.heron.domain.CreativeContracts;
+import org.dromara.heron.domain.creative.Evidence;
+import org.dromara.heron.domain.creative.Fact;
+import org.dromara.heron.domain.creative.KnowledgeBrief;
+import org.dromara.heron.domain.creative.CreativeContracts;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.TestFactory;
@@ -29,9 +32,9 @@ class PromptGoldenContractTest {
     Stream<DynamicTest> videoEvidenceUsesFrozenIds() throws IOException {
         return cases("video").map(c -> DynamicTest.dynamicTest(c.path("id").asString(), () -> {
             String fact = c.path("fact").asString();
-            var knowledge = new CreativeContracts.KnowledgeBrief(c.path("topic").asString(), c.path("coreQuestion").asString(), fact,
-                List.of(new CreativeContracts.Fact("f1", fact, List.of(c.path("evidenceId").asString()))),
-                List.of(new CreativeContracts.Evidence("e1", "https://example.org/frozen", fact)), List.of());
+            var knowledge = new KnowledgeBrief(c.path("topic").asString(), c.path("coreQuestion").asString(), fact,
+                List.of(new Fact("f1", fact, List.of(c.path("evidenceId").asString()))),
+                List.of(new Evidence("e1", "https://example.org/frozen", fact)), List.of());
             if (c.has("reject")) {
                 var error = assertThrows(HeronBusinessException.class, () -> CreativeContracts.validateKnowledge(knowledge));
                 assertTrue(error.getMessage().contains(c.path("reject").asString()), error::getMessage);
