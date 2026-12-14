@@ -91,6 +91,30 @@ class ArticleLaunchServiceTest {
     }
 
     @Test
+    void intentIsFrozenOnlyWhenProvided() {
+        when(projectService.lockForRun(2L, 1L, false)).thenReturn(project(2L, "DRAFT", 1L));
+        when(tasks.insert(any(HeronProductionTask.class))).thenReturn(1);
+
+        service.create(2L, command().withIntent("讲清涨价到底落在谁身上"), 1L);
+
+        ArgumentCaptor<HeronProductionTask> task = ArgumentCaptor.forClass(HeronProductionTask.class);
+        verify(tasks).insert(task.capture());
+        assertThat(task.getValue().getInputSnapshot()).contains("\"intent\":\"讲清涨价到底落在谁身上\"");
+    }
+
+    @Test
+    void intentIsAbsentWhenBlank() {
+        when(projectService.lockForRun(2L, 1L, false)).thenReturn(project(2L, "DRAFT", 1L));
+        when(tasks.insert(any(HeronProductionTask.class))).thenReturn(1);
+
+        service.create(2L, command().withIntent("  "), 1L);
+
+        ArgumentCaptor<HeronProductionTask> task = ArgumentCaptor.forClass(HeronProductionTask.class);
+        verify(tasks).insert(task.capture());
+        assertThat(task.getValue().getInputSnapshot()).doesNotContain("\"intent\"");
+    }
+
+    @Test
     void nonNewsCommandWithoutEvidenceKeyIsRejectedBeforeRun() {
         when(projectService.lockForRun(2L, 1L, false)).thenReturn(project(2L, "DRAFT", 1L));
 

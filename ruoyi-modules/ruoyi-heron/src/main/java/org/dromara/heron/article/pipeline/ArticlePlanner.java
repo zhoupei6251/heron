@@ -61,12 +61,19 @@ final class ArticlePlanner {
     /** 策划同时消费多来源研究简报：确认事实、冲突与推断只作为编辑依据，不替代原语料。 */
     PlanStage planStage(String title, String source, String researchBrief, String account,
                         AccountProfileSnapshot frozenProfile, ArticleFormatProfile format) {
+        return planStage(title, source, researchBrief, null, account, frozenProfile, format);
+    }
+
+    /** 带人工「一句话意图」的策划：意图参与角度与承诺，语料仍是唯一事实来源。 */
+    PlanStage planStage(String title, String source, String researchBrief, String intent, String account,
+                        AccountProfileSnapshot frozenProfile, ArticleFormatProfile format) {
         if (!model.approvedModel()) throw denied("article_auto_model", "自动图文须使用批准的写作模型");
         ArticleFormatProfile effectiveFormat = format == null ? ArticleFormatProfile.standard() : format;
         String modelSource = sourceForModel(source, v2Policy);
         String planSystem = frozenProfile != null ? profileAware(PLAN_SYSTEM, frozenProfile) : PLAN_SYSTEM;
         planSystem = formatAware(planSystem, effectiveFormat);
-        JsonNode plan = model.call(planSystem, planInput(title, modelSource, researchBrief, frozenProfile, effectiveFormat));
+        JsonNode plan = model.call(planSystem,
+            planInput(title, modelSource, researchBrief, intent, frozenProfile, effectiveFormat));
         dump("plan", plan);
         plan = ensurePlan(plan, source, effectiveFormat, frozenProfile);
         rankTitleCandidates(plan, source);

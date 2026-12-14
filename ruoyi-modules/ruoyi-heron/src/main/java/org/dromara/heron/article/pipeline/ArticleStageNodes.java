@@ -222,7 +222,10 @@ final class ArticleStageNodes extends ArticleStageSupport {
 
         NewsArticleBody body = body(input, sourceArtifactId);
         String source = corpusText(input, body);
-        ArticleAutoContent.PlanStage stage = content.planStage(title, source, researchBrief, account, profile, format);
+        // 人工一句话意图只在建 Run 时冻结一次，跟着策划走；语料与闸不因它放宽。
+        String intent = text(input, "intent");
+        ArticleAutoContent.PlanStage stage = content.planStage(title, source, researchBrief, intent, account,
+            profile, format);
         String payload = stage.plan().toString();
         ObjectNode metadata = JSON.createObjectNode()
             .put("schema", ArticlePlan.SCHEMA)

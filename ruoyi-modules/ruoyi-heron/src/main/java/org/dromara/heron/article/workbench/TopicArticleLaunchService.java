@@ -146,7 +146,8 @@ public class TopicArticleLaunchService {
             command == null ? null : command.expectedSourceSha256(),
             format, formatSource,
             command == null ? List.of() : command.supplementarySources())
-            .withEvidence(sourceType, source.sourceItemId()), actor);
+            .withEvidence(sourceType, source.sourceItemId())
+            .withIntent(decision.getAngle()), actor);
 
         log.info("Topic 图文已启动 decisionId={} reservationId={} projectId={} runId={} shadow={} format={} formatSource={}",
             decisionId, reservation.getId(), project.getId(), receipt.runId(), shadow, format, formatSource);

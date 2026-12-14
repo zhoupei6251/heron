@@ -60,11 +60,20 @@ final class ArticlePrompts {
 
     static String planInput(String title, String modelSource, String researchBrief,
                              AccountProfileSnapshot profile, ArticleFormatProfile format) {
+        return planInput(title, modelSource, researchBrief, null, profile, format);
+    }
+
+    /** 人工「一句话意图」随策划输入下发：只影响角度与承诺，不替代语料。 */
+    static String planInput(String title, String modelSource, String researchBrief, String intent,
+                             AccountProfileSnapshot profile, ArticleFormatProfile format) {
         Map<String, Object> input = new LinkedHashMap<>();
         input.put("topic", title);
         input.put("body", modelSource);
         if (researchBrief != null && !researchBrief.isBlank()) {
             input.put("research_brief", researchBrief);
+        }
+        if (StringUtils.isNotBlank(intent)) {
+            input.put("intent", intent.strip());
         }
         if (profile != null) {
             if (StringUtils.isNotBlank(profile.audience())) input.put("audience", profile.audience());

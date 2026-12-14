@@ -191,6 +191,12 @@ class ArticleAutoContent {
         return planner().planStage(title, source, researchBrief, account, frozenProfile, format);
     }
 
+    /** 带人工「一句话意图」的策划：意图参与角度与承诺，事实仍只来自语料。 */
+    PlanStage planStage(String title, String source, String researchBrief, String intent, String account,
+                        AccountProfileSnapshot frozenProfile, ArticleFormatProfile format) {
+        return planner().planStage(title, source, researchBrief, intent, account, frozenProfile, format);
+    }
+
     /**
      * 多来源研究简报：模型只整理冻结语料里的事实与冲突，不补外部知识。
      *
