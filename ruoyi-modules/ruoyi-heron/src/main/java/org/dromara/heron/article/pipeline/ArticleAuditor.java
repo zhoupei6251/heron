@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.dromara.heron.api.contract.NewsArticleBody;
+import org.dromara.heron.article.pipeline.ArticleRepairer.MergeTarget;
 import org.dromara.heron.article.claim.ArticleClaimCompiler;
 import org.dromara.heron.article.claim.ArticleClaimGate;
 import org.dromara.heron.article.image.ArticleImageSources;
@@ -50,6 +51,8 @@ import static org.dromara.heron.article.pipeline.ArticleRepairer.editorialWholeD
 import static org.dromara.heron.article.pipeline.ArticleRepairer.hasHardBlock;
 import static org.dromara.heron.article.pipeline.ArticleRepairer.localRepairStopped;
 import static org.dromara.heron.article.pipeline.ArticleRepairer.localReviewTargets;
+import static org.dromara.heron.article.pipeline.ArticleRepairer.mergeParagraphs;
+import static org.dromara.heron.article.pipeline.ArticleRepairer.mergeTarget;
 import static org.dromara.heron.article.pipeline.ArticleRepairer.recordLocalRepair;
 import static org.dromara.heron.article.pipeline.ArticleRepairer.repairPayload;
 import static org.dromara.heron.article.pipeline.ArticleRepairer.v2RepairTargets;
@@ -225,6 +228,27 @@ final class ArticleAuditor {
                 String beforeSha = DigestUtil.sha256Hex(draft.toString());
                 // 事实通过、只是编辑分或句长没过，且没有可单段定位的阻断：允许一次整稿定向修复。
                 // hook 过低说明开头结构问题，不能靠一次整稿润色推断， weakest_paragraph 也不转成单段修订。
+                // 审稿明确要求删并（「第 4-6 段：保留第 4 段」）而单段修订做不了：先按区间合并，再继续判定。
+                MergeTarget merge = review == null ? null : mergeTarget(review);
+                if (merge != null && numberGate == null && !hasHardBlock(report)) {
+                    JsonNode merged = mergeParagraphs((ObjectNode) draft, merge);
+                    JsonNode mergedDraft = drafter.ensureDraftShape(merged, planned, 2, repairSystem, budget);
+                    rejectDraftShape(mergedDraft, plan, source, format);
+                    if (seenCandidates.contains(draftFingerprint(mergedDraft))) {
+                        throw localRepairStopped("删并后回到了已经审核过的候选稿");
+                    }
+                    log.info("图文按审稿删并段落 round={} range={}-{} keep={} draftSha={}",
+                        round + 1, merge.from(), merge.to(), merge.keep(), beforeSha);
+                    draft = mergedDraft;
+                    recordLocalRepair(localRepairs, round + 1, beforeSha,
+                        new LocalRepair((ObjectNode) mergedDraft, "EDITORIAL", Set.of(new RepairTarget(merge.keep() == 0 ? merge.from() : merge.keep(),
+                            ArticleQualityGate.normalize(merge.reason()), null))));
+                    dump("draft-review-" + round, draft);
+                    result = null;
+                    report = null;
+                    compiled = null;
+                    continue;
+                }
                 if (!editorialFallbackUsed && numberGate == null && (reviewTargets == null || reviewTargets.isEmpty())
                     && !titleRejected && !hasHardBlock(report) && report != null && !report.pass()
                     && review != null && review.path("pass").asBoolean() && review.path("fact_findings").isEmpty()

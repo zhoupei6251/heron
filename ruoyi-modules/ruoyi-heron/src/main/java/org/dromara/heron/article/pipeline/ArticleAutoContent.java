@@ -70,6 +70,10 @@ class ArticleAutoContent {
     static final int MIN_OFFERS = 3;
     /** 审稿 must_fix 里以“第 N 段”开头的条目可以改写成单段修订目标。 */
     static final Pattern MUST_FIX_PARAGRAPH = Pattern.compile("^\\s*第\\s*(\\d{1,2})\\s*段");
+    /** 审稿的删并区间：「第 4-6 段」「第4～6段」「第 4—6 段」都认。 */
+    static final Pattern MUST_FIX_RANGE = Pattern.compile("第\\s*(\\d{1,2})\\s*[-–—~～]\\s*(\\d{1,2})\\s*段");
+    /** 删并时点名保留的那一段：「保留第 4 段」。 */
+    static final Pattern KEEP_PARAGRAPH = Pattern.compile("保留第\\s*(\\d{1,2})\\s*段");
     /** 中文双引号里的短语按引语核验，与 V2 Claim 抽取保持同一规则。 */
     static final Pattern QUOTED = Pattern.compile("“([^”\\n]{4,120})”");
     /** V2 正文块编号是 p1..pN，直接映射到第 N 段。 */

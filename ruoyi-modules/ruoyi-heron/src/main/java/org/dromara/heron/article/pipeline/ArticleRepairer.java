@@ -35,6 +35,8 @@ import org.dromara.heron.article.pipeline.ArticleAutoContent.SentencePatch;
 import org.dromara.heron.article.pipeline.ArticleModelCall.ModelBudget;
 import static org.dromara.heron.article.pipeline.ArticleAutoContent.BLOCK_PARAGRAPH;
 import static org.dromara.heron.article.pipeline.ArticleAutoContent.MUST_FIX_PARAGRAPH;
+import static org.dromara.heron.article.pipeline.ArticleAutoContent.KEEP_PARAGRAPH;
+import static org.dromara.heron.article.pipeline.ArticleAutoContent.MUST_FIX_RANGE;
 import static org.dromara.heron.article.pipeline.ArticleAutoContent.TITLE_FORMULAS;
 import static org.dromara.heron.article.pipeline.ArticleDrafter.paragraphTextIssues;
 import static org.dromara.heron.article.pipeline.ArticleDrafter.cardsOf;
@@ -322,6 +324,81 @@ final class ArticleRepairer {
         String reason = repairText(item.path("reason")).strip();
         if (paragraph < 1 || reason.isBlank() || hasTarget(targets, paragraph)) return;
         targets.add(new ReviewTarget(paragraph, truncatedReason(reason)));
+    }
+
+    /**
+     * 审稿要求「删并段」：must_fix 里的「第 A-B 段：保留第 A 段，删并复述」这类意见。
+     * 只覆盖明确的区间 + 保留段，其余含糊意见仍交给单段修订，不猜。
+     *
+     * @param from  区间起点（含）
+     * @param to    区间终点（含）
+     * @param keep  保留段；为 0 表示取区间首段
+     */
+    record MergeTarget(int from, int to, int keep, String reason) { }
+
+    /** 从审稿结果里取第一条明确的删并要求；没有返回 null。事实阻断优先按单段改，不在这里删段。 */
+    static MergeTarget mergeTarget(JsonNode review) {
+        if (review == null || !review.path("fact_findings").isEmpty()) return null;
+        var fixes = review.path("quality").path("must_fix");
+        if (!fixes.isArray()) return null;
+        for (JsonNode fix : fixes) {
+            MergeTarget target = mergeTarget(fix.isString() ? fix.asString() : "");
+            if (target != null) return target;
+        }
+        return null;
+    }
+
+    /** 从 must_fix 散文里解析删并区间；认不出返回 null。 */
+    static MergeTarget mergeTarget(String text) {
+        var range = MUST_FIX_RANGE.matcher(text);
+        if (!range.find()) return null;
+        int from = Integer.parseInt(range.group(1));
+        int to = Integer.parseInt(range.group(2));
+        if (to <= from) return null;
+        var keep = KEEP_PARAGRAPH.matcher(text);
+        int kept = keep.find() ? Integer.parseInt(keep.group(1)) : 0;
+        // 保留段必须落在区间内，否则按区间首段处理，不把区间外的事实并进来。
+        if (kept < from || kept > to) kept = 0;
+        return new MergeTarget(from, to, kept, truncatedReason(text));
+    }
+
+    /**
+     * 按审稿意见删并段落：保留段吞掉区间内其余段，只追加保留段尚未出现的新句子，
+     * {@code card} 沿用保留段的卡。纯确定性操作，不调模型，不新增事实。
+     */
+    static ObjectNode mergeParagraphs(ObjectNode draft, MergeTarget target) {
+        if (!(draft.path("paragraphs") instanceof ArrayNode paragraphs)) {
+            throw localRepairStopped("删并段失败：初稿没有段落数组");
+        }
+        int from = Math.max(1, target.from());
+        int to = Math.min(paragraphs.size(), target.to());
+        if (to - from < 1) throw localRepairStopped("删并段失败：区间 " + target.from() + "-" + target.to() + " 不足两段");
+        int keep = target.keep() == 0 ? from : target.keep();
+        var kept = (ObjectNode) paragraphs.get(keep - 1);
+        StringBuilder text = new StringBuilder(kept.path("text").asString(""));
+        for (int i = from; i <= to; i++) {
+            if (i == keep) continue;
+            for (String sentence : sentences(paragraphs.get(i - 1).path("text").asString(""))) {
+                // 只加保留段里还没有的句子；复述句正是审稿要求删掉的部分。
+                if (text.indexOf(sentence) < 0) text.append(sentence);
+            }
+        }
+        kept.put("text", text.toString().strip());
+        // 倒序删除，段号不会漂移。
+        for (int i = to; i >= from; i--) {
+            if (i != keep) paragraphs.remove(i - 1);
+        }
+        return draft;
+    }
+
+    /** 按中文句末标点切句，保留标点；空串返回空列表。 */
+    static List<String> sentences(String text) {
+        var result = new ArrayList<String>();
+        for (String sentence : text.split("(?<=[。！？])")) {
+            String trimmed = sentence.strip();
+            if (!trimmed.isEmpty()) result.add(trimmed);
+        }
+        return result;
     }
 
     static boolean hasTarget(List<ReviewTarget> targets, int paragraph) {
