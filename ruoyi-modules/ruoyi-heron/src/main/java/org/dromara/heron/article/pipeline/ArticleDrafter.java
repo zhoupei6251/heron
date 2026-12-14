@@ -110,27 +110,25 @@ final class ArticleDrafter {
                 issues.add(bodyGap(draft, effectiveFormat));
                 JsonNode proposed = model.call(repairSystem, JSON.writeValueAsString(
                     repairPayload(planned.modelSource(), planned.plan(), draft, issues)), budget);
-                if (e instanceof DraftParagraphException paragraphErrors && draft instanceof ObjectNode original) {
-                    JsonNode parts = proposed.path("paragraphs");
-                    JsonNode originalParts = original.path("paragraphs");
-                    // 修复稿必须整份返回：段数不一致时按序号取文本会错位，宁可本轮失败也不把文本拼到别的段上。
-                    if (parts.size() != originalParts.size()) {
-                        throw denied(e.getCode(), e.getMessage() + "；修复稿段落数 " + parts.size()
-                            + " 与原文 " + originalParts.size() + " 不一致");
-                    }
+                JsonNode originalParts = draft.path("paragraphs");
+                JsonNode parts = proposed.path("paragraphs");
+                if (e instanceof DraftParagraphException paragraphErrors && draft instanceof ObjectNode original
+                    && parts.size() == originalParts.size()) {
+                    // 段数一致时按段号拼回原文：段卡以原文为准，修复只取 text，文本仍按原卡重新过闸。
                     ObjectNode candidate = original.deepCopy();
                     for (int paragraph : paragraphErrors.issues().keySet()) {
-                        JsonNode part = parts.path(paragraph - 1);
-                        // 段卡以原文为准：修复只取 text，模型回填的 card 不作依据，文本仍按原卡重新过闸。
-                        if (repairText(part.path("text")).isBlank()) {
+                        String text = repairText(parts.path(paragraph - 1).path("text"));
+                        if (text.isBlank()) {
                             throw denied(e.getCode(), e.getMessage() + "；第 " + paragraph + " 段修复后正文为空");
                         }
-                        ((ObjectNode) candidate.path("paragraphs").get(paragraph - 1)).put("text", part.path("text").asString());
+                        ((ObjectNode) candidate.path("paragraphs").get(paragraph - 1)).put("text", text);
                     }
                     draft = candidate;
-                } else {
+                } else if (parts.isArray() && !parts.isEmpty()) {
+                    // 模型整篇重写（段数变了）或不是段落问题时，按整稿修复处理：下一轮由同一组结构闸重新判定。
                     draft = proposed;
                 }
+                // 修复没给出可用稿件时保持原稿：下一轮按原问题重判，不把一段无关 JSON 当成稿件。
                 dump("draft-shape-" + round, draft);
             }
         }

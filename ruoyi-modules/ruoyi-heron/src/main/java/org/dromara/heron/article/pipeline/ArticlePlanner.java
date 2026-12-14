@@ -94,12 +94,13 @@ final class ArticlePlanner {
                 validatePlan(plan, source, format);
                 return plan;
             } catch (HeronBusinessException e) {
-                // 一轮修复只处理一句被点名的原因；标题候选有 6-8 条，给足三轮，
-                // 否则第 4 条候选出错时会在正文还没开始前就退稿。
+                // 可修项一次报全，一轮修复逐条改完；仍不过再给两轮，共三轮后按实际原因退稿。
                 if (!"article_auto_plan".equals(e.getCode()) || round >= 3) throw e;
+                List<String> issues = e instanceof PlanIssuesException planIssues
+                    ? planIssues.issues() : List.of(e.getMessage());
                 log.info("图文策划未过，进入定向修复：{}", e.getMessage());
                 JsonNode repaired = model.call(repairSystem, JSON.writeValueAsString(Map.of(
-                    "body", source, "brief", plan, "issues", List.of(e.getMessage()))));
+                    "body", source, "brief", plan, "issues", issues)));
                 // 修复只许改被点名的问题：已经通过选题闸的 category / 潜力分被模型顺手改掉，
                 // 会从选题闸直接退稿，而这一轮本该只修标题或证据卡。
                 if (repaired instanceof ObjectNode object) {
@@ -217,36 +218,47 @@ final class ArticlePlanner {
         if (potential < 7) {
             throw denied("article_auto_topic", "选题闸：爆款潜力不足（" + potential + "/10），不值得占用发布位");
         }
+        // 可修项一次报全：修复模型按编号逐条改，一轮改完；一次只报一条会让多条问题互相顶掉轮次。
+        List<String> issues = new ArrayList<>();
         String skeleton = plan.path("skeleton").asString("");
         if (!SKELETONS.contains(skeleton) || !effective.skeletons().contains(skeleton)) {
-            throw denied("article_auto_plan", "策划闸：结构骨架不在格式「" + effective.id() + "」白名单："
-                + skeleton + "；允许 " + String.join("/", effective.skeletons()));
+            issues.add("结构骨架不在格式「" + effective.id() + "」白名单：" + skeleton
+                + "；允许 " + String.join("/", effective.skeletons()));
         }
         String hook = ArticleQualityGate.normalize(plan.path("hook_fact").asString(""));
         if (hook.length() < 8 || hook.length() > 80 || !ArticleQualityGate.containsQuote(source, hook)) {
-            throw denied("article_auto_plan", "策划闸：开场事实无法在原文中逐字定位（长度 " + hook.length() + "）");
+            issues.add("开场事实无法在原文中逐字定位（长度 " + hook.length() + "）");
         }
         for (String field : List.of("reader", "promise", "angle", "stakes", "counter")) {
             String value = plan.path(field).asString("").strip();
             if (value.isEmpty() || value.length() > 100) {
-                throw denied("article_auto_plan", "策划闸：" + field + " 缺失或过长（当前 " + value.length() + " 字，要求 1-100）");
+                issues.add(field + " 缺失或过长（当前 " + value.length() + " 字，要求 1-100）");
             }
         }
         String ending = ArticleQualityGate.normalize(plan.path("ending_question").asString("")).replace('?', '？');
         if (ending.length() < 6 || ending.length() > 60 || !ending.contains("？") || ending.contains("怎么看")) {
-            throw denied("article_auto_plan", "策划闸：结尾互动问题必须是读者能凭经验回答的具体问句");
+            issues.add("结尾互动问题必须是读者能凭经验回答的具体问句");
         }
         var outline = plan.path("outline");
         if (!outline.isArray() || outline.size() < effective.minCards()
             || outline.size() > effective.maxCards()) {
-            throw denied("article_auto_plan", "策划闸：证据卡/结构推进点应为 " + effective.minCards()
-                + "-" + effective.maxCards() + " 条（格式 " + effective.id() + "；每卡展开一到三段短段）");
+            issues.add("证据卡/结构推进点应为 " + effective.minCards() + "-" + effective.maxCards()
+                + " 条（格式 " + effective.id() + "；每卡展开一到三段短段）");
         }
-        validatePlanQuotes(plan, source);
-        validateEvidenceCards(plan, outline.size(), source);
+        collectPlanQuotes(plan, source, issues);
+        if (outline.isArray()) collectEvidenceCards(plan, outline.size(), source, issues);
+        collectTitleIssues(plan, source, issues);
+        collectImageIntentIssues(plan, outline.size(), issues);
+        if (plan.has("cover_brief")) collectCoverBrief(plan.path("cover_brief"), issues);
+        if (!issues.isEmpty()) throw new PlanIssuesException(issues);
+    }
+
+    /** 标题候选逐条报错：6-8 条里可能同时有几条超长或引文定位不上，一条一轮会耗尽修复轮次。 */
+    private static void collectTitleIssues(JsonNode plan, String source, List<String> issues) {
         var titles = plan.path("title_candidates");
         if (!titles.isArray() || titles.size() < 6 || titles.size() > 8) {
-            throw denied("article_auto_plan", "策划闸：标题候选应为 6-8 条");
+            issues.add("标题候选应为 6-8 条");
+            return;
         }
         Set<String> seenTitles = new HashSet<>();
         Set<String> seenFormulas = new HashSet<>();
@@ -257,7 +269,6 @@ final class ArticlePlanner {
             String formula = item.path("formula").asString("");
             String quote = ArticleQualityGate.normalize(item.path("evidence_quote").asString(""));
             boolean support = ArticleQualityGate.supportsQuote(source, quote);
-            // 一次只报一条原因：修复模型要靠这句话定位改哪里，笼统的“不合格”只会让它换标题重掷。
             String reason = null;
             if (length < 18 || length > 30) reason = "长度 " + length + " 字，应为 18-30 字";
             else if (!TITLE_FORMULAS.contains(formula)) reason = "公式「" + formula + "」不在允许列表";
@@ -265,26 +276,28 @@ final class ArticlePlanner {
             else if (quote.length() < 12 || quote.length() > 240) reason = "evidence_quote 长度 " + quote.length() + "，应为 12-240";
             else if (!support) reason = "evidence_quote 无法在原文逐字定位";
             if (reason != null) {
-                throw denied("article_auto_plan", "策划闸：标题候选第 " + (i + 1) + " 条不合格：" + reason);
+                issues.add("标题候选第 " + (i + 1) + " 条不合格：" + reason);
+                continue;
             }
             seenFormulas.add(formula);
         }
-        if (seenFormulas.size() < 3) throw denied("article_auto_plan", "策划闸：标题公式过于单一");
+        if (seenFormulas.size() < 3) issues.add("标题公式过于单一");
+    }
+
+    private static void collectImageIntentIssues(JsonNode plan, int outlineSize, List<String> issues) {
         var intents = plan.path("image_intents");
-        if (intents.isArray()) {
-            if (intents.size() < MIN_IMAGE_PARAGRAPHS || intents.size() > MAX_IMAGE_PARAGRAPHS) {
-                throw denied("article_auto_plan", "策划闸：配图意图应为 " + MIN_IMAGE_PARAGRAPHS
-                    + "-" + MAX_IMAGE_PARAGRAPHS + " 条");
-            }
-            for (var intent : intents) {
-                int section = intent.path("section").asInt(0);
-                String query = intent.path("query").asString("").strip().toLowerCase();
-                if (section < 1 || section > outline.size() || !IMAGE_QUERY.matcher(query).matches()) {
-                    throw denied("article_auto_plan", "策划闸：配图意图的卡号或英文检索词不合规");
-                }
+        if (!intents.isArray()) return;
+        if (intents.size() < MIN_IMAGE_PARAGRAPHS || intents.size() > MAX_IMAGE_PARAGRAPHS) {
+            issues.add("配图意图应为 " + MIN_IMAGE_PARAGRAPHS + "-" + MAX_IMAGE_PARAGRAPHS + " 条");
+        }
+        for (int i = 0; i < intents.size(); i++) {
+            var intent = intents.get(i);
+            int section = intent.path("section").asInt(0);
+            String query = intent.path("query").asString("").strip().toLowerCase();
+            if (section < 1 || section > outlineSize || !IMAGE_QUERY.matcher(query).matches()) {
+                issues.add("配图意图第 " + (i + 1) + " 条的卡号或英文检索词不合规");
             }
         }
-        if (plan.has("cover_brief")) validateCoverBrief(plan.path("cover_brief"));
     }
 
     /** 封面意图是新契约；模型漏写时用 promise 与首条配图意图补一个可执行版本，不阻断整篇。 */
@@ -300,14 +313,14 @@ final class ArticlePlanner {
             .put("avoid", "不暗示现场和当事人");
     }
 
-    static void validateCoverBrief(JsonNode brief) {
+    static void collectCoverBrief(JsonNode brief, List<String> issues) {
         String promise = brief.path("promise").asString("").strip();
         String visual = brief.path("visual").asString("").strip().toLowerCase();
         String avoid = brief.path("avoid").asString("").strip();
         if (!brief.isObject() || promise.length() < 8 || promise.length() > 60
             || avoid.length() < 8 || avoid.length() > 60 || !IMAGE_QUERY.matcher(visual).matches()
             || visual.split("\\s+").length < 2 || visual.split("\\s+").length > 5) {
-            throw denied("article_auto_plan", "策划闸：cover_brief 的 promise/visual/avoid 不合规");
+            issues.add("cover_brief 的 promise/visual/avoid 不合规");
         }
     }
 
@@ -315,23 +328,22 @@ final class ArticlePlanner {
      * 策划案的引号会被写稿沿用：自由文本里出现非原文引语时先在策划闸退掉，
      * 交给定向修复去掉引号，避免写稿照抄后到成稿引语闸才失败。
      */
-    static void validatePlanQuotes(JsonNode plan, String source) {
+    static void collectPlanQuotes(JsonNode plan, String source, List<String> issues) {
         for (String field : List.of("reader", "promise", "angle", "stakes", "counter", "ending_question")) {
-            checkPlanQuote(plan.path(field).asString(""), field, source);
+            collectPlanQuote(plan.path(field).asString(""), field, source, issues);
         }
         var outline = plan.path("outline");
         for (int i = 0; i < outline.size(); i++) {
-            checkPlanQuote(outline.get(i).asString(""), "outline 第 " + (i + 1) + " 条", source);
+            collectPlanQuote(outline.get(i).asString(""), "outline 第 " + (i + 1) + " 条", source, issues);
         }
     }
 
-    static void checkPlanQuote(String text, String what, String source) {
+    static void collectPlanQuote(String text, String what, String source, List<String> issues) {
         var matcher = QUOTED.matcher(ArticleQualityGate.normalize(text));
         while (matcher.find()) {
             String phrase = matcher.group(1).strip();
             if (!ArticleQualityGate.containsQuote(source, phrase)) {
-                throw denied("article_auto_plan", "策划闸：" + what + " 的「" + phrase
-                    + "」不是原文逐字原句；转述不要加引号");
+                issues.add(what + " 的「" + phrase + "」不是原文逐字原句；转述不要加引号");
             }
         }
     }
@@ -340,27 +352,25 @@ final class ArticlePlanner {
      * 证据卡是策划与写稿之间的事实契约：一段一卡、引文逐字可定位、claim 不得比引文更强。
      * 对齐 STORM 的“先证据后写作”和 SAFE/FActScore 的原子事实核验，避免初稿先写完再反复退稿。
      */
-    static void validateEvidenceCards(JsonNode plan, int outlineSize, String source) {
+    static void collectEvidenceCards(JsonNode plan, int outlineSize, String source, List<String> issues) {
         var cards = plan.path("evidence_cards");
         if (!cards.isArray() || cards.size() != outlineSize) {
-            throw denied("article_auto_plan",
-                "策划闸：evidence_cards 必须与 outline 一一对应（" + outlineSize + " 张）");
+            issues.add("evidence_cards 必须与 outline 一一对应（" + outlineSize + " 张）");
+            return;
         }
         for (int i = 0; i < cards.size(); i++) {
             var card = cards.get(i);
             String claim = ArticleQualityGate.normalize(card.path("claim").asString(""));
             String quote = ArticleQualityGate.normalize(card.path("quote").asString(""));
             if (claim.length() < 8 || claim.length() > 80) {
-                throw denied("article_auto_plan", "策划闸：第 " + (i + 1) + " 张证据卡 claim 应为 8-80 字");
+                issues.add("第 " + (i + 1) + " 张证据卡 claim 应为 8-80 字");
             }
             if (quote.length() < 12 || quote.length() > 120 || !ArticleQualityGate.containsQuote(source, quote)) {
-                throw denied("article_auto_plan",
-                    "策划闸：第 " + (i + 1) + " 张证据卡 quote 必须从原文逐字连续摘录 12-120 字");
+                issues.add("第 " + (i + 1) + " 张证据卡 quote 必须从原文逐字连续摘录 12-120 字");
             }
             String stronger = strengthViolation(claim, quote);
             if (stronger != null) {
-                throw denied("article_auto_plan",
-                    "策划闸：第 " + (i + 1) + " 张证据卡 claim 用了原文没有的强度词「" + stronger + "」");
+                issues.add("第 " + (i + 1) + " 张证据卡 claim 用了原文没有的强度词「" + stronger + "」");
             }
         }
     }
@@ -374,6 +384,22 @@ final class ArticlePlanner {
             if (!normalizedEvidence.contains(token)) return token;
         }
         return null;
+    }
+
+    /** 策划闸一次报全部可修项：修复提示词按条给，模型一轮改完，不靠多轮试错。 */
+    static final class PlanIssuesException extends HeronBusinessException {
+        @java.io.Serial
+        private static final long serialVersionUID = 1L;
+        private final List<String> issues;
+
+        PlanIssuesException(List<String> issues) {
+            super(409, "article_auto_plan", String.join("；", issues));
+            this.issues = List.copyOf(issues);
+        }
+
+        List<String> issues() {
+            return issues;
+        }
     }
 }
 
