@@ -30,10 +30,13 @@
 ## 3. 决策：旁白是表达方式，不是新产品线
 
 - 不新增 `biz_type` / `kind` / Pipeline / Profile。旁白属于「表达方式」的音轨维度，与看板/动画同级，由制作单 `expressionHints.narrationMode` 指定。
-- 两种模式：
-  - `voiceover`（**新任务默认**）：讲解稿 → 逐句 TTS 实测 → 分镜按句窗排 → 人声为主、BGM 垫底；
+- 两种方式：
+  - `voiceover`：讲解稿 → 逐句 TTS 实测 → 分镜按句窗排 → 人声为主、BGM 垫底；
   - `music`：现有纯 BGM + 字幕路径，行为不变。
-- 默认值由配置 `heron.production.creative-narration-mode` 控制（`voiceover` / `music`）；只影响新任务，已冻结的 Run 按各自快照执行。
+- **谁来定（2026-12-14 修订）：默认 `auto`，由叙事模型按题材选**——理解依赖多步推理、带口径的数字、抽象类比、先猜再揭时选讲解（给出 `narrationReason`），画面自解释、量级冲击、节奏美感为看点时选纯配乐。判据写在 `narrative.md`「讲出来，还是看出来」。
+- 优先级：制作单 `expressionHints.narrationMode` 人工指定 > 配置 `heron.production.creative-narration-mode` 锁定（`voiceover` / `music`）> 模型自选（`auto`，默认）。最终方式与理由写进 `narration_mode` 闸记录，可追溯是人定、配置锁还是模型选。
+- 自动线与人工选题两个入口共用这条决策；编辑意图（`editorial.editorialIntent` / `storyAngle`）同时进叙事输入，变化句与钩子落在意图上（与图文线 `b9bde6a1c` 同一口径）。
+- 只影响新任务，已冻结的 Run 按各自快照执行。
 
 ## 4. 旁白模式详细设计
 

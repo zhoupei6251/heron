@@ -69,16 +69,23 @@ final class CreativeDirector {
     }
 
     /**
-     * @param narrationMode 音轨表达方式；非空时随输入告诉叙事模型这条片是讲解还是纯配乐，
-     *                      讲解模式的钩子与节拍要按「说出来」设计，而不是按「看字幕」设计
+     * @param narrationMode 音轨表达方式；非空时随输入告诉叙事模型这条片是讲解、纯配乐，还是由它按题材选（auto），
+     *                      讲解的钩子与节拍要按「说出来」设计，而不是按「看字幕」设计
      */
     Direction brief(ProductionRunVo run, KnowledgeBrief knowledge, String narrationMode) {
         validateKnowledge(knowledge);
         var frozen = freeze("KnowledgeBrief", knowledge, run.inputJson(), List.of());
-        var hints = JSON.readTree(run.inputJson()).path("productionBrief").path("expressionHints");
+        var root = JSON.readTree(run.inputJson());
+        var hints = root.path("productionBrief").path("expressionHints");
         boolean hasHints = hints.isObject() && !hints.isEmpty();
         Map<String, Object> wrapped = new java.util.LinkedHashMap<>();
         wrapped.put("knowledge", knowledge);
+        // 编辑意图：人工给的主题角度或自动线编辑的一句话判断。叙事的变化句与钩子要落在它上面，
+        // 而不是从素材里另挑一个有趣的点。只有冻结输入里真有意图时才写键，旧输入逐字节不变。
+        Map<String, String> editorial = editorialIntent(root.path("editorial"));
+        if (!editorial.isEmpty()) {
+            wrapped.put("editorial", editorial);
+        }
         if (hasHints) {
             wrapped.put("expressionHints", hints);
         }
@@ -124,6 +131,20 @@ final class CreativeDirector {
             throw new HeronBusinessException(409, "creative_contract_invalid", "creative-narrative：两次尝试都没有产出叙事方案");
         }
         return new Direction(frozen, freeze("CreativeBrief", brief, modelInput(NARRATIVE, input), List.of(frozen.id())));
+    }
+
+    /** 取冻结输入里的编辑意图与策划角度；都为空时返回空表。 */
+    static Map<String, String> editorialIntent(tools.jackson.databind.JsonNode editorial) {
+        Map<String, String> values = new java.util.LinkedHashMap<>();
+        String intent = editorial.path("editorialIntent").asString("").strip();
+        String angle = editorial.path("storyAngle").asString("").strip();
+        if (!intent.isEmpty()) {
+            values.put("intent", intent);
+        }
+        if (!angle.isEmpty() && !angle.equals(intent)) {
+            values.put("storyAngle", angle);
+        }
+        return values;
     }
 
     /**

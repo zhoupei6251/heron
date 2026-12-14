@@ -32,7 +32,7 @@ public record ProductionBrief(
      * 只影响导演从哪种开场里挑，不改变事实与输出规格。
      *
      * <p>{@code narrationMode} 是可选的音轨表达方式（{@code voiceover} 讲解口播 / {@code music} 纯配乐），
-     * 与看板、动画同属表达方式；空表示跟随配置默认值。
+     * 与看板、动画同属表达方式；空或 {@code auto} 表示交给叙事模型按题材选。
      */
     public record ExpressionHints(String preference, List<String> constraints, String hookType, String narrationMode) {
         /** 兼容旧制作单：没有钩子类型偏好。 */
@@ -81,6 +81,7 @@ public record ProductionBrief(
         if (expressionHints != null
             && (StringUtils.isNotBlank(expressionHints.preference())
             || StringUtils.isNotBlank(expressionHints.hookType())
+            || StringUtils.isNotBlank(expressionHints.narrationMode())
             || expressionHints.constraints() != null && !expressionHints.constraints().isEmpty())) {
             Map<String, Object> hints = new LinkedHashMap<>();
             if (StringUtils.isNotBlank(expressionHints.preference())) {
@@ -88,6 +89,10 @@ public record ProductionBrief(
             }
             if (StringUtils.isNotBlank(expressionHints.hookType())) {
                 hints.put("hookType", expressionHints.hookType());
+            }
+            if (StringUtils.isNotBlank(expressionHints.narrationMode())) {
+                // 人工指定的音轨方式必须进冻结输入，否则导演阶段读不到，只能落回模型自选。
+                hints.put("narrationMode", expressionHints.narrationMode().strip());
             }
             if (expressionHints.constraints() != null && !expressionHints.constraints().isEmpty()) {
                 hints.put("constraints", List.copyOf(expressionHints.constraints()));

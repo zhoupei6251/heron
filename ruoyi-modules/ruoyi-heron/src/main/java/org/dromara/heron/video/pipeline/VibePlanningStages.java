@@ -112,13 +112,16 @@ final class VibePlanningStages {
         var director = video.treatmentDirector().creativeDirector();
         KnowledgePack pack = "knowledge_explainer".equals(lane.snapshot().path("kind").asString(""))
             ? video.knowledgePack(lane.snapshot()) : null;
-        // 音轨方式先定：叙事方案要知道这条片是「讲出来」还是「看出来」，钩子与节拍的写法不同。
-        String narrationMode = NarrationMode.resolve(
+        // 音轨方式：人工指定或配置锁定就照办；否则（auto）交给叙事模型按题材判断「讲出来」还是「看出来」。
+        String requestedMode = NarrationMode.resolve(
             stateInput(run).path("productionBrief").path("expressionHints").path("narrationMode").asString(""),
             video.audioStage().defaultNarrationMode());
-        state.narrationMode = narrationMode;
         var direction = director.brief(run,
-            CreativeTimeline.knowledge(renderScript, lane.snapshot(), state.dataset, pack), narrationMode);
+            CreativeTimeline.knowledge(renderScript, lane.snapshot(), state.dataset, pack), requestedMode);
+        String narrationMode = NarrationMode.decide(requestedMode, direction.creative().body());
+        state.narrationMode = narrationMode;
+        log.info("音轨方式 runId={} requested={} resolved={} reason={}", run.taskId(), requestedMode, narrationMode,
+            direction.creative().body().narrationReason());
         // 讲解模式先把台词与声音定下来：分镜要贴句切，配乐也按实测成片时长分析。
         if (NarrationMode.VOICEOVER.equals(narrationMode)) {
             var voiceover = new CreativeVoiceover(director, video.audioStage(),
@@ -143,6 +146,12 @@ final class VibePlanningStages {
         gates.add(new ProductionGate("asset_binding", "heron_run_asset",
             "配乐与音色优先使用 Run 绑定版本；PINNED 不可用时直接拒绝",
             Map.of("boundAssets", assets(state).size(), "bgmBound", choice.bound())));
+        // 音轨方式可追溯：是人定的、配置锁的，还是模型按题材选的，以及模型给的理由。
+        String narrationReason = direction.creative().body().narrationReason();
+        gates.add(new ProductionGate("narration_mode", "CreativeBrief#narrationReason",
+            NarrationMode.AUTO.equals(requestedMode) ? "音轨方式由叙事模型按题材选择" : "音轨方式由制作单或配置锁定",
+            Map.of("requested", requestedMode, "resolved", narrationMode,
+                "reason", narrationReason == null ? "" : narrationReason)));
         state.gates = JSON.valueToTree(gates);
         save(work, state);
         log.info("阶段 director.main 完成 runId={} bgm={}", run.taskId(), track.key());
