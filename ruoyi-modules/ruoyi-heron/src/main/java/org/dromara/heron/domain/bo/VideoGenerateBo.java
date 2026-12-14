@@ -11,6 +11,6 @@ import java.io.Serializable;
  * @param requestKey       幂等键，1-64 位字母、数字或 {@code . _ : -}
  * @param expectedRevision 生成所基于的草稿版本号，参与请求哈希
  */
-public record NewsGenerateBo(@NotBlank @Pattern(regexp = "[a-zA-Z0-9._:-]{1,64}") String requestKey,
+public record VideoGenerateBo(@NotBlank @Pattern(regexp = "[a-zA-Z0-9._:-]{1,64}") String requestKey,
                              @NotNull @Positive Long expectedRevision) implements Serializable {
 }

@@ -6,7 +6,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.dromara.common.core.utils.MapstructUtils;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.HeronNewsPublishAttempt;
-import org.dromara.heron.domain.vo.NewsPublishAttemptVo;
+import org.dromara.heron.domain.vo.VideoPublishAttemptVo;
 import org.dromara.heron.persistence.mapper.HeronNewsPublishAttemptMapper;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -167,10 +167,10 @@ public class NewsPublishAttempts {
      * @param versionIds 版本 ID 列表；空列表直接返回空 Map，不查库
      * @return versionId → 最新尝试视图
      */
-    public Map<Long, NewsPublishAttemptVo> latest(List<Long> versionIds) {
+    public Map<Long, VideoPublishAttemptVo> latest(List<Long> versionIds) {
         if (versionIds.isEmpty()) return Map.of();
-        return mapper.latestForVersions(versionIds).stream().map(row -> MapstructUtils.convert(row, NewsPublishAttemptVo.class))
-            .collect(Collectors.toMap(NewsPublishAttemptVo::getVersionId, Function.identity()));
+        return mapper.latestForVersions(versionIds).stream().map(row -> MapstructUtils.convert(row, VideoPublishAttemptVo.class))
+            .collect(Collectors.toMap(VideoPublishAttemptVo::getVersionId, Function.identity()));
     }
 
     private static HeronBusinessException conflict(String reason) {

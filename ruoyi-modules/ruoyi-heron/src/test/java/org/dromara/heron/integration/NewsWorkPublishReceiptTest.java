@@ -16,13 +16,13 @@ import org.dromara.heron.domain.HeronNewsWork;
 import org.dromara.heron.domain.HeronProductionLane;
 import org.dromara.heron.domain.HeronProductionTask;
 import org.dromara.heron.domain.HeronVideoVersion;
-import org.dromara.heron.domain.HeronVideoVersionToNewsVideoVersionVoMapperImpl;
+import org.dromara.heron.domain.HeronVideoVersionToVideoVersionVoMapperImpl;
 import org.dromara.heron.domain.PublishReceipt;
 import org.dromara.heron.domain.PublishRequest;
-import org.dromara.heron.domain.bo.NewsPublishBo;
-import org.dromara.heron.domain.bo.NewsPublishResolveBo;
-import org.dromara.heron.domain.bo.NewsReviewBo;
-import org.dromara.heron.domain.vo.NewsVideoVersionVo;
+import org.dromara.heron.domain.bo.VideoPublishBo;
+import org.dromara.heron.domain.bo.VideoPublishResolveBo;
+import org.dromara.heron.domain.bo.VideoReviewBo;
+import org.dromara.heron.domain.vo.VideoVersionVo;
 import org.dromara.heron.domain.vo.ProductionArtifactVo;
 import org.dromara.heron.persistence.mapper.HeronNewsCandidateMapper;
 import org.dromara.heron.persistence.mapper.HeronNewsPublishAttemptMapper;
@@ -82,7 +82,7 @@ class NewsWorkPublishReceiptTest {
         TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), "publish-candidate"), HeronNewsCandidate.class);
         var context = new AnnotationConfigApplicationContext();
         context.registerBean(JsonMapper.class, () -> JsonMapper.builder().build());
-        context.register(SpringUtils.class, HeronVideoVersionToNewsVideoVersionVoMapperImpl.class,
+        context.register(SpringUtils.class, HeronVideoVersionToVideoVersionVoMapperImpl.class,
             MapstructAutoConfiguration.class);
         context.refresh();
     }
@@ -117,7 +117,7 @@ class NewsWorkPublishReceiptTest {
         assertNotNull(prepared.request());
         assertEquals("started", fixture.storedAttempt.get().getStatus());
         var receipt = fixture.adapter.publish(prepared.request());
-        NewsVideoVersionVo result = fixture.service.finishConfirm(WORK_ID, VERSION_ID, prepared.attemptId(), receipt, ACTOR, false);
+        VideoVersionVo result = fixture.service.finishConfirm(WORK_ID, VERSION_ID, prepared.attemptId(), receipt, ACTOR, false);
         HeronNewsPublishAttempt attempt = fixture.storedAttempt.get();
 
         assertEquals("approved", result.getReviewStatus());
@@ -182,11 +182,11 @@ class NewsWorkPublishReceiptTest {
             "https://www.youtube.com/watch?v=aBcDeFgHiJk", "published", true));
         var prepared = fixture.service.prepareConfirm(WORK_ID, VERSION_ID, fixture.approval(), ACTOR, false);
         fixture.storedAttempt.get().setStatus("unknown");
-        NewsPublishBo receipt = new NewsPublishBo("https://www.youtube.com/watch?v=aBcDeFgHiJk", "frozen-channel",
+        VideoPublishBo receipt = new VideoPublishBo("https://www.youtube.com/watch?v=aBcDeFgHiJk", "frozen-channel",
             NOW, VIDEO_SHA);
-        var decision = new NewsPublishResolveBo("published", VIDEO_SHA, "运营核对平台已发布", true, receipt);
+        var decision = new VideoPublishResolveBo("published", VIDEO_SHA, "运营核对平台已发布", true, receipt);
 
-        NewsVideoVersionVo result = fixture.service.resolvePublishAttempt(WORK_ID, VERSION_ID, prepared.attemptId(), decision);
+        VideoVersionVo result = fixture.service.resolvePublishAttempt(WORK_ID, VERSION_ID, prepared.attemptId(), decision);
 
         assertEquals("youtube", result.getPublishSource());
         assertEquals(receipt.workUrl(), result.getPublishUrl());
@@ -200,17 +200,17 @@ class NewsWorkPublishReceiptTest {
             "https://www.youtube.com/watch?v=aBcDeFgHiJk", "published", true));
         var prepared = fixture.service.prepareConfirm(WORK_ID, VERSION_ID, fixture.approval(), ACTOR, false);
         fixture.storedAttempt.get().setStatus("unknown");
-        NewsPublishBo wrongUrl = new NewsPublishBo("https://www.douyin.com/video/7400000000000000000", "frozen-channel", NOW, VIDEO_SHA);
+        VideoPublishBo wrongUrl = new VideoPublishBo("https://www.douyin.com/video/7400000000000000000", "frozen-channel", NOW, VIDEO_SHA);
         assertEquals("news_invalid_input", assertThrows(HeronBusinessException.class,
             () -> fixture.service.resolvePublishAttempt(WORK_ID, VERSION_ID, prepared.attemptId(),
-                new NewsPublishResolveBo("published", VIDEO_SHA, "核对", true, wrongUrl))).getCode());
-        NewsPublishBo wrongAccount = new NewsPublishBo("https://www.youtube.com/watch?v=aBcDeFgHiJk", "other", NOW, VIDEO_SHA);
+                new VideoPublishResolveBo("published", VIDEO_SHA, "核对", true, wrongUrl))).getCode());
+        VideoPublishBo wrongAccount = new VideoPublishBo("https://www.youtube.com/watch?v=aBcDeFgHiJk", "other", NOW, VIDEO_SHA);
         assertEquals("news_publish_account", assertThrows(HeronBusinessException.class,
             () -> fixture.service.resolvePublishAttempt(WORK_ID, VERSION_ID, prepared.attemptId(),
-                new NewsPublishResolveBo("published", VIDEO_SHA, "核对", true, wrongAccount))).getCode());
+                new VideoPublishResolveBo("published", VIDEO_SHA, "核对", true, wrongAccount))).getCode());
         assertEquals("news_invalid_input", assertThrows(HeronBusinessException.class,
             () -> fixture.service.resolvePublishAttempt(WORK_ID, VERSION_ID, prepared.attemptId(),
-                new NewsPublishResolveBo("published", "f".repeat(64), "核对", true, wrongAccount))).getCode());
+                new VideoPublishResolveBo("published", "f".repeat(64), "核对", true, wrongAccount))).getCode());
         assertNull(fixture.version.getPublishAt());
     }
 
@@ -223,7 +223,7 @@ class NewsWorkPublishReceiptTest {
         fixture.storedAttempt.get().setStatus("unknown");
 
         fixture.service.resolvePublishAttempt(WORK_ID, VERSION_ID, prepared.attemptId(),
-            new NewsPublishResolveBo("not_published", VIDEO_SHA, "上传已停止且平台无发布", true, null));
+            new VideoPublishResolveBo("not_published", VIDEO_SHA, "上传已停止且平台无发布", true, null));
 
         assertEquals("not_published", fixture.storedAttempt.get().getStatus());
         assertNull(fixture.version.getPublishAt());
@@ -352,8 +352,8 @@ class NewsWorkPublishReceiptTest {
             return adapter;
         }
 
-        NewsReviewBo approval() {
-            return new NewsReviewBo("approved", CONTACT_SHA, VIDEO_SHA, null);
+        VideoReviewBo approval() {
+            return new VideoReviewBo("approved", CONTACT_SHA, VIDEO_SHA, null);
         }
     }
 

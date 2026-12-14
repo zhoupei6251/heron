@@ -7,7 +7,7 @@ import org.dromara.heron.domain.EditorialStory;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.HeronNewsWork;
 import org.dromara.heron.domain.HeronVideoVersion;
-import org.dromara.heron.domain.bo.NewsStoryBo;
+import org.dromara.heron.domain.bo.VideoStoryBo;
 import org.dromara.heron.domain.bo.ProductionSubmitBo;
 import org.dromara.heron.persistence.mapper.HeronNewsWorkMapper;
 import org.dromara.heron.persistence.mapper.HeronVideoVersionMapper;
@@ -173,7 +173,7 @@ class NewsStoryEditTest {
         // 提交里没有 basis，服务必须把上一版的补回去
         edited.remove("basis");
 
-        fixture.service.reproduceWithStory(1L, new NewsStoryBo("edit-1", 1L, edited));
+        fixture.service.reproduceWithStory(1L, new VideoStoryBo("edit-1", 1L, edited));
 
         assertEquals(story().toMap().get("basis"), capturedStory(capture(fixture)).get("basis"));
     }
@@ -183,7 +183,7 @@ class NewsStoryEditTest {
     void onlyStoryIsReplaced() {
         Fixture fixture = new Fixture(true);
 
-        fixture.service.reproduceWithStory(1L, new NewsStoryBo("edit-2", 1L, story().toMap()));
+        fixture.service.reproduceWithStory(1L, new VideoStoryBo("edit-2", 1L, story().toMap()));
 
         Map<String, Object> frozen = capture(fixture).override().selectionNode();
         assertEquals(Set.of("line", "dataSourceKey", "story"), frozen.keySet());
@@ -199,7 +199,7 @@ class NewsStoryEditTest {
         edited.put("claims", List.of());
 
         HeronBusinessException failure = assertThrows(HeronBusinessException.class,
-            () -> fixture.service.reproduceWithStory(1L, new NewsStoryBo("edit-3", 1L, edited)));
+            () -> fixture.service.reproduceWithStory(1L, new VideoStoryBo("edit-3", 1L, edited)));
 
         assertEquals("news_story_invalid", failure.getCode());
         assertEquals(409, failure.getStatus());
@@ -212,7 +212,7 @@ class NewsStoryEditTest {
         Fixture fixture = new Fixture(false);
 
         HeronBusinessException failure = assertThrows(HeronBusinessException.class,
-            () -> fixture.service.reproduceWithStory(1L, new NewsStoryBo("edit-4", 1L, story().toMap())));
+            () -> fixture.service.reproduceWithStory(1L, new VideoStoryBo("edit-4", 1L, story().toMap())));
 
         assertEquals("news_story_not_found", failure.getCode());
         assertEquals(400, failure.getStatus());

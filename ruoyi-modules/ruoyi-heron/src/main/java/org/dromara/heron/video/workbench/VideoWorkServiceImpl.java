@@ -117,13 +117,13 @@ public class VideoWorkServiceImpl implements IVideoWorkService {
 
     @Override
     @Transactional(isolation = Isolation.READ_COMMITTED, rollbackFor = Exception.class)
-    public NewsWorkVo claim(long candidateId) {
+    public VideoWorkVo claim(long candidateId) {
         return candidates.claim(candidateId);
     }
 
     /** 自动模式认领：后台线程没有会话，用系统账号；标记 auto_publish=0 交给自动发布扫描。 */
     @Transactional(isolation = Isolation.READ_COMMITTED, rollbackFor = Exception.class)
-    public NewsWorkVo claimForAuto(long candidateId, long actor) {
+    public VideoWorkVo claimForAuto(long candidateId, long actor) {
         return candidates.claimForAuto(candidateId, actor);
     }
 
@@ -132,7 +132,7 @@ public class VideoWorkServiceImpl implements IVideoWorkService {
      * 认领只是把它们落成一个作品，不再自己挑任何东西。
      */
     @Transactional(isolation = Isolation.READ_COMMITTED, rollbackFor = Exception.class)
-    public NewsWorkVo claimForAuto(EditorialSelection selection, long actor) {
+    public VideoWorkVo claimForAuto(EditorialSelection selection, long actor) {
         return candidates.claimForAuto(selection, actor);
     }
 
@@ -151,28 +151,28 @@ public class VideoWorkServiceImpl implements IVideoWorkService {
 
     /** 总编辑已定线时由调用方给死模板，覆盖配置里的默认模板。 */
     @Transactional(isolation = Isolation.READ_COMMITTED, rollbackFor = Exception.class)
-    public NewsWorkVo claimForAuto(long candidateId, long actor, String templateKey) {
+    public VideoWorkVo claimForAuto(long candidateId, long actor, String templateKey) {
         return candidates.claimForAuto(candidateId, actor, templateKey);
     }
 
     @Override
-    public PageResult<NewsWorkVo> queryPageList(NewsWorkQuery query) {
+    public PageResult<VideoWorkVo> queryPageList(VideoWorkQuery query) {
         return candidates.queryPageList(query);
     }
 
     @Override
-    public NewsWorkVo queryById(long workId) {
+    public VideoWorkVo queryById(long workId) {
         return candidates.queryById(workId);
     }
 
     @Override
     @Transactional(isolation = Isolation.READ_COMMITTED, rollbackFor = Exception.class)
-    public NewsWorkVo saveDraft(long workId, NewsDraftBo bo) {
+    public VideoWorkVo saveDraft(long workId, VideoDraftBo bo) {
         return drafting.saveDraft(workId, bo);
     }
 
     @Override
-    public ProductionReceiptVo generate(long workId, NewsGenerateBo bo) {
+    public ProductionReceiptVo generate(long workId, VideoGenerateBo bo) {
         return drafting.generate(workId, bo);
     }
 
@@ -202,7 +202,7 @@ public class VideoWorkServiceImpl implements IVideoWorkService {
      * 页面看到的必须与写稿时读的是同一份，否则人改的与片子讲的不是一回事。
      */
     @Override
-    public NewsStoryVo story(long workId) {
+    public VideoStoryVo story(long workId) {
         return drafting.story(workId);
     }
 
@@ -213,7 +213,7 @@ public class VideoWorkServiceImpl implements IVideoWorkService {
      * 不是改「拿哪份数据」。编辑不产片等于没编辑，所以这个接口直接出片。
      */
     @Override
-    public ProductionReceiptVo reproduceWithStory(long workId, NewsStoryBo bo) {
+    public ProductionReceiptVo reproduceWithStory(long workId, VideoStoryBo bo) {
         return drafting.reproduceWithStory(workId, bo);
     }
 
@@ -222,17 +222,17 @@ public class VideoWorkServiceImpl implements IVideoWorkService {
      *
      * <p>与人工路径走同一套校验——自动改故事不是绕过契约闸的口子。
      */
-    public ProductionReceiptVo reproduceWithStoryForAuto(long workId, NewsStoryBo bo, long actor) {
+    public ProductionReceiptVo reproduceWithStoryForAuto(long workId, VideoStoryBo bo, long actor) {
         return drafting.reproduceWithStoryForAuto(workId, bo, actor);
     }
 
     @Override
-    public PageResult<NewsVideoVersionVo> versions(long workId, PageQuery pageQuery) {
+    public PageResult<VideoVersionVo> versions(long workId, PageQuery pageQuery) {
         return versions.versions(workId, pageQuery);
     }
 
     @Override
-    public NewsVideoVersionVo version(long workId, long versionId) {
+    public VideoVersionVo version(long workId, long versionId) {
         return versions.version(workId, versionId);
     }
 
@@ -241,37 +241,37 @@ public class VideoWorkServiceImpl implements IVideoWorkService {
      * 「生成了却没得审」变成看不见的问题。页面按 taskStatus 区分能不能审。
      */
     @Override
-    public PageResult<NewsVideoVersionVo> reviewQueue(PageQuery pageQuery) {
+    public PageResult<VideoVersionVo> reviewQueue(PageQuery pageQuery) {
         return versions.reviewQueue(pageQuery);
     }
 
     /** 发布记录包含未决尝试；上传中、结果未知与平台已发布不能混作同一事实。 */
     @Override
-    public PageResult<NewsVideoVersionVo> published(PageQuery pageQuery) {
+    public PageResult<VideoVersionVo> published(PageQuery pageQuery) {
         return versions.published(pageQuery);
     }
 
     @Override
     @Transactional(isolation = Isolation.READ_COMMITTED, rollbackFor = Exception.class)
-    public NewsVideoVersionVo review(long workId, long versionId, NewsReviewBo bo) {
+    public VideoVersionVo review(long workId, long versionId, VideoReviewBo bo) {
         return versions.reviewAs(workId, versionId, bo, access.requireActor(), false);
     }
 
     @Override
     @Transactional(isolation = Isolation.READ_COMMITTED, rollbackFor = Exception.class)
-    public NewsVideoVersionVo publish(long workId, long versionId, NewsPublishBo bo) {
+    public VideoVersionVo publish(long workId, long versionId, VideoPublishBo bo) {
         return publishing.publish(workId, versionId, bo);
     }
 
     @Override
     @Transactional(isolation = Isolation.READ_COMMITTED, rollbackFor = Exception.class)
-    public NewsVideoVersionVo backfillPublishUrl(long workId, long versionId, NewsPublishUrlBo bo) {
+    public VideoVersionVo backfillPublishUrl(long workId, long versionId, VideoPublishUrlBo bo) {
         return publishing.backfillPublishUrl(workId, versionId, bo);
     }
 
     @Override
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
-    public NewsVideoVersionVo confirm(long workId, long versionId, NewsReviewBo bo) {
+    public VideoVersionVo confirm(long workId, long versionId, VideoReviewBo bo) {
         return confirmAs(workId, versionId, bo, access.requireActor(), false);
     }
 
@@ -280,7 +280,7 @@ public class VideoWorkServiceImpl implements IVideoWorkService {
      * 走的仍是同一套校验与幂等规则，变的只有操作人来源。
      */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
-    public NewsVideoVersionVo confirmForAuto(long workId, long versionId, long actor) {
+    public VideoVersionVo confirmForAuto(long workId, long versionId, long actor) {
         return confirmAs(workId, versionId, null, actor, true);
     }
 
@@ -302,15 +302,15 @@ public class VideoWorkServiceImpl implements IVideoWorkService {
         org.dromara.heron.kernel.support.PublishGateChecks.checkVisualPass(qualityReport);
     }
 
-    public record PreparedPublish(NewsVideoVersionVo reviewed, PublishRequest request, Long attemptId) { }
+    public record PreparedPublish(VideoVersionVo reviewed, PublishRequest request, Long attemptId) { }
 
-    private NewsVideoVersionVo confirmAs(long workId, long versionId, NewsReviewBo bo, long actor, boolean system) {
+    private VideoVersionVo confirmAs(long workId, long versionId, VideoReviewBo bo, long actor, boolean system) {
         PreparedPublish prepared = shortTransaction().execute(status -> prepareConfirm(workId, versionId, bo, actor, system));
         if (prepared == null) throw VideoWorkSupport.conflict("publish_attempt_conflict", "发布准备事务没有返回结果");
         if (prepared.request() == null) return support.withPublishAttempt(prepared.reviewed());
         try {
             PublishReceipt receipt = publishAdapter.publish(prepared.request());
-            NewsVideoVersionVo result = shortTransaction().execute(status ->
+            VideoVersionVo result = shortTransaction().execute(status ->
                 finishConfirm(workId, versionId, prepared.attemptId(), receipt, actor, system));
             if (result == null) throw VideoWorkSupport.conflict("publish_attempt_conflict", "发布回执事务没有返回结果");
             return support.withPublishAttempt(result);
@@ -327,11 +327,11 @@ public class VideoWorkServiceImpl implements IVideoWorkService {
         }
     }
 
-    public PreparedPublish prepareConfirm(long workId, long versionId, NewsReviewBo bo, long actor, boolean system) {
+    public PreparedPublish prepareConfirm(long workId, long versionId, VideoReviewBo bo, long actor, boolean system) {
         return publishing.prepareConfirm(workId, versionId, bo, actor, system);
     }
 
-    public NewsVideoVersionVo finishConfirm(long workId, long versionId, long attemptId, PublishReceipt receipt,
+    public VideoVersionVo finishConfirm(long workId, long versionId, long attemptId, PublishReceipt receipt,
                                      long actor, boolean system) {
         return publishing.finishConfirm(workId, versionId, attemptId, receipt, actor, system);
     }
@@ -345,13 +345,13 @@ public class VideoWorkServiceImpl implements IVideoWorkService {
 
     @Override
     @Transactional(isolation = Isolation.READ_COMMITTED, rollbackFor = Exception.class)
-    public NewsVideoVersionVo resolvePublishAttempt(long workId, long versionId, long attemptId, NewsPublishResolveBo bo) {
+    public VideoVersionVo resolvePublishAttempt(long workId, long versionId, long attemptId, VideoPublishResolveBo bo) {
         return publishing.resolvePublishAttempt(workId, versionId, attemptId, bo);
     }
 
     @Override
     @Transactional(isolation = Isolation.READ_COMMITTED, rollbackFor = Exception.class)
-    public NewsFileVo preview(long workId, long versionId, String artifactId) {
+    public VideoFileVo preview(long workId, long versionId, String artifactId) {
         return files.preview(workId, versionId, artifactId);
     }
 
@@ -367,12 +367,12 @@ public class VideoWorkServiceImpl implements IVideoWorkService {
 
     @Override
     @Transactional(isolation = Isolation.READ_COMMITTED, rollbackFor = Exception.class)
-    public NewsFileVo download(long workId, long versionId, String artifactId, String videoSha256) {
+    public VideoFileVo download(long workId, long versionId, String artifactId, String videoSha256) {
         return files.download(workId, versionId, artifactId, videoSha256);
     }
 
     /** 仅内部显式调用；无默认调度、无 HTTP 删除接口。每项失败返回安全原因，审核事实不变。 */
-    public List<NewsCleanupVo> cleanupExpired(boolean dryRun) {
+    public List<VideoCleanupVo> cleanupExpired(boolean dryRun) {
         return files.cleanupExpired(dryRun);
     }
 }

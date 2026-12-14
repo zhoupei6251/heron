@@ -50,7 +50,7 @@ public class NewsWorkController extends BaseController {
      */
     @SaCheckPermission("heron:newsWork:list")
     @GetMapping("/list")
-    public R<PageResult<NewsWorkVo>> list(NewsWorkQuery query) { return R.ok(news.queryPageList(query)); }
+    public R<PageResult<VideoWorkVo>> list(VideoWorkQuery query) { return R.ok(news.queryPageList(query)); }
 
     /**
      * 作品详情。
@@ -62,7 +62,7 @@ public class NewsWorkController extends BaseController {
      * @throws org.dromara.heron.domain.HeronAccessException 不存在或无权查看（统一 404）
      */
     @GetMapping("/{id}")
-    public R<NewsWorkVo> get(@PathVariable long id) { return R.ok(news.queryById(id)); }
+    public R<VideoWorkVo> get(@PathVariable long id) { return R.ok(news.queryById(id)); }
 
     /**
      * 保存人工编辑后的稿件草稿，用 {@code expectedRevision} 做乐观锁。
@@ -79,7 +79,7 @@ public class NewsWorkController extends BaseController {
     @RepeatSubmit
     @Log(title = "新闻草稿", businessType = BusinessType.UPDATE, isSaveRequestData = false, isSaveResponseData = false)
     @PutMapping("/{id}/draft")
-    public R<NewsWorkVo> draft(@PathVariable long id, @RequestBody NewsDraftBo bo) { return R.ok(news.saveDraft(id, bo)); }
+    public R<VideoWorkVo> draft(@PathVariable long id, @RequestBody VideoDraftBo bo) { return R.ok(news.saveDraft(id, bo)); }
 
     /**
      * 提交生产，返回任务回执。
@@ -96,7 +96,7 @@ public class NewsWorkController extends BaseController {
      */
     @Log(title = "新闻生成", businessType = BusinessType.INSERT, isSaveRequestData = false, isSaveResponseData = false)
     @PostMapping("/{id}/generate")
-    public R<ProductionReceiptVo> generate(@PathVariable long id, @RequestBody NewsGenerateBo bo) { return R.ok(news.generate(id, bo)); }
+    public R<ProductionReceiptVo> generate(@PathVariable long id, @RequestBody VideoGenerateBo bo) { return R.ok(news.generate(id, bo)); }
 
     /**
      * 当前版本的策划结论与可编辑范围：只有数据证据与趋势证据来源带策划结论。
@@ -111,7 +111,7 @@ public class NewsWorkController extends BaseController {
      */
     @SaCheckPermission("heron:newsWork:query")
     @GetMapping("/{id}/story")
-    public R<NewsStoryVo> story(@PathVariable long id) { return R.ok(news.story(id)); }
+    public R<VideoStoryVo> story(@PathVariable long id) { return R.ok(news.story(id)); }
 
     /**
      * 按人工编辑后的策划结论重出片：改故事不改选材，故事不落到片子上等于没改。
@@ -128,7 +128,7 @@ public class NewsWorkController extends BaseController {
     @SaCheckPermission("heron:newsWork:generate")
     @Log(title = "编辑策划结论出片", businessType = BusinessType.INSERT, isSaveRequestData = false, isSaveResponseData = false)
     @PostMapping("/{id}/story/reproduce")
-    public R<ProductionReceiptVo> reproduceWithStory(@PathVariable long id, @RequestBody NewsStoryBo bo) {
+    public R<ProductionReceiptVo> reproduceWithStory(@PathVariable long id, @RequestBody VideoStoryBo bo) {
         return R.ok(news.reproduceWithStory(id, bo));
     }
 
@@ -143,7 +143,7 @@ public class NewsWorkController extends BaseController {
      * @throws org.dromara.heron.domain.HeronAccessException 作品不存在或无权查看（统一 404）
      */
     @GetMapping("/{id}/versions")
-    public R<PageResult<NewsVideoVersionVo>> versions(@PathVariable long id, PageQuery page) { return R.ok(news.versions(id, page)); }
+    public R<PageResult<VideoVersionVo>> versions(@PathVariable long id, PageQuery page) { return R.ok(news.versions(id, page)); }
 
     /**
      * 审片队列：跨作品的待审版本，供审片中心一屏处理。
@@ -156,7 +156,7 @@ public class NewsWorkController extends BaseController {
      */
     @SaCheckPermission("heron:newsWork:review")
     @GetMapping("/review/queue")
-    public R<PageResult<NewsVideoVersionVo>> reviewQueue(PageQuery page) { return R.ok(news.reviewQueue(page)); }
+    public R<PageResult<VideoVersionVo>> reviewQueue(PageQuery page) { return R.ok(news.reviewQueue(page)); }
 
     /**
      * 发布记录：已有发布事实的版本，含沙箱与命令行提交，回执与链接一并返回。
@@ -168,7 +168,7 @@ public class NewsWorkController extends BaseController {
      */
     @SaCheckPermission("heron:newsWork:list")
     @GetMapping("/published")
-    public R<PageResult<NewsVideoVersionVo>> published(PageQuery page) { return R.ok(news.published(page)); }
+    public R<PageResult<VideoVersionVo>> published(PageQuery page) { return R.ok(news.published(page)); }
 
     /**
      * 版本详情：版本必须属于指定作品，且作品具备 {@code heron:newsWork:query} 或为本人所有。
@@ -179,7 +179,7 @@ public class NewsWorkController extends BaseController {
      * @throws org.dromara.heron.domain.HeronAccessException 作品/版本不存在或无权查看（统一 404）
      */
     @GetMapping("/{id}/versions/{versionId}")
-    public R<NewsVideoVersionVo> version(@PathVariable long id, @PathVariable long versionId) { return R.ok(news.version(id, versionId)); }
+    public R<VideoVersionVo> version(@PathVariable long id, @PathVariable long versionId) { return R.ok(news.version(id, versionId)); }
 
     /**
      * 记录审片结论（通过/驳回）；只落审核意见，不触发发布。
@@ -198,7 +198,7 @@ public class NewsWorkController extends BaseController {
     @SaCheckPermission("heron:newsWork:review")
     @Log(title = "新闻审片", businessType = BusinessType.UPDATE, isSaveRequestData = false, isSaveResponseData = false)
     @PostMapping("/{id}/versions/{versionId}/review")
-    public R<NewsVideoVersionVo> review(@PathVariable long id, @PathVariable long versionId, @RequestBody NewsReviewBo bo) {
+    public R<VideoVersionVo> review(@PathVariable long id, @PathVariable long versionId, @RequestBody VideoReviewBo bo) {
         return R.ok(news.review(id, versionId, bo));
     }
 
@@ -220,7 +220,7 @@ public class NewsWorkController extends BaseController {
     @SaCheckPermission({"heron:newsWork:review", "heron:newsWork:publish"})
     @Log(title = "新闻确认发布", businessType = BusinessType.UPDATE, isSaveRequestData = false, isSaveResponseData = false)
     @PostMapping("/{id}/versions/{versionId}/confirm")
-    public R<NewsVideoVersionVo> confirm(@PathVariable long id, @PathVariable long versionId, @RequestBody NewsReviewBo bo) {
+    public R<VideoVersionVo> confirm(@PathVariable long id, @PathVariable long versionId, @RequestBody VideoReviewBo bo) {
         return R.ok(news.confirm(id, versionId, bo));
     }
 
@@ -240,7 +240,7 @@ public class NewsWorkController extends BaseController {
     @SaCheckPermission("heron:newsWork:publish")
     @Log(title = "人工发布回执", businessType = BusinessType.UPDATE, isSaveRequestData = false, isSaveResponseData = false)
     @PostMapping("/{id}/versions/{versionId}/publish")
-    public R<NewsVideoVersionVo> publish(@PathVariable long id, @PathVariable long versionId, @RequestBody NewsPublishBo bo) {
+    public R<VideoVersionVo> publish(@PathVariable long id, @PathVariable long versionId, @RequestBody VideoPublishBo bo) {
         return R.ok(news.publish(id, versionId, bo));
     }
 
@@ -260,7 +260,7 @@ public class NewsWorkController extends BaseController {
     @SaCheckPermission("heron:newsWork:publish")
     @Log(title = "补作品链接", businessType = BusinessType.UPDATE, isSaveRequestData = false, isSaveResponseData = false)
     @PostMapping("/{id}/versions/{versionId}/publish-url")
-    public R<NewsVideoVersionVo> publishUrl(@PathVariable long id, @PathVariable long versionId, @RequestBody NewsPublishUrlBo bo) {
+    public R<VideoVersionVo> publishUrl(@PathVariable long id, @PathVariable long versionId, @RequestBody VideoPublishUrlBo bo) {
         return R.ok(news.backfillPublishUrl(id, versionId, bo));
     }
 
@@ -279,7 +279,7 @@ public class NewsWorkController extends BaseController {
     @GetMapping("/{id}/versions/{versionId}/preview/{artifactId}")
     public void preview(@PathVariable long id, @PathVariable long versionId, @PathVariable String artifactId,
                         HttpServletRequest request, HttpServletResponse response) throws IOException {
-        try (NewsFileVo file = news.preview(id, versionId, artifactId)) { stream(file, response, false, request); }
+        try (VideoFileVo file = news.preview(id, versionId, artifactId)) { stream(file, response, false, request); }
     }
 
     /**
@@ -317,8 +317,8 @@ public class NewsWorkController extends BaseController {
     @SaCheckPermission("heron:newsWork:publish")
     @Log(title = "核对发布尝试", businessType = BusinessType.UPDATE, isSaveRequestData = false, isSaveResponseData = false)
     @PostMapping("/{id}/versions/{versionId}/publish-attempts/{attemptId}/resolve")
-    public R<NewsVideoVersionVo> resolvePublishAttempt(@PathVariable long id, @PathVariable long versionId,
-                                                     @PathVariable long attemptId, @RequestBody NewsPublishResolveBo bo) {
+    public R<VideoVersionVo> resolvePublishAttempt(@PathVariable long id, @PathVariable long versionId,
+                                                     @PathVariable long attemptId, @RequestBody VideoPublishResolveBo bo) {
         return R.ok(news.resolvePublishAttempt(id, versionId, attemptId, bo));
     }
 
@@ -340,14 +340,14 @@ public class NewsWorkController extends BaseController {
     public void download(@PathVariable long id, @PathVariable long versionId, @RequestParam String artifactId,
                          @RequestParam String videoSha256, HttpServletRequest request,
                          HttpServletResponse response) throws IOException {
-        try (NewsFileVo file = news.download(id, versionId, artifactId, videoSha256)) { stream(file, response, true, request); }
+        try (VideoFileVo file = news.download(id, versionId, artifactId, videoSha256)) { stream(file, response, true, request); }
     }
 
     /**
      * 带 Range 时必须回 206 + Content-Range，否则审片的 mp4 拖不动进度条；没有 Range 头时与原来一样回完整体。
      * 归属与哈希已由业务层校验过，这里只搬运区间。
      */
-    private void stream(NewsFileVo file, HttpServletResponse response, boolean attachment,
+    private void stream(VideoFileVo file, HttpServletResponse response, boolean attachment,
                         HttpServletRequest request) throws IOException {
         long total = file.bytes();
         long[] range = rangeOf(request.getHeader("Range"), total);

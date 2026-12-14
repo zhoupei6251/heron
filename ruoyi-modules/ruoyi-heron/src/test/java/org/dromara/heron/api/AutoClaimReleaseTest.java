@@ -1,6 +1,6 @@
 package org.dromara.heron.api;
 
-import org.dromara.heron.domain.vo.NewsWorkVo;
+import org.dromara.heron.domain.vo.VideoWorkVo;
 import org.dromara.heron.support.NewsMysqlTestSupport;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -25,7 +25,7 @@ class AutoClaimReleaseTest extends NewsMysqlTestSupport {
     @DisplayName("没产出过版本：释放候选与作品占用")
     void releasesClaimWithoutVersion() {
         long candidate = candidateId();
-        NewsWorkVo work = news.claim(candidate);
+        VideoWorkVo work = news.claim(candidate);
         assertEquals(OWNER, jdbc.queryForObject(
             "SELECT claimed_by FROM heron_news_candidate WHERE candidate_id=?", Long.class, candidate));
 
@@ -43,7 +43,7 @@ class AutoClaimReleaseTest extends NewsMysqlTestSupport {
     @DisplayName("已经产出过版本：不回收，避免重试失败把在用的认领清掉")
     void keepsClaimOnceVersionExists() {
         long candidate = candidateId();
-        NewsWorkVo work = news.claim(candidate);
+        VideoWorkVo work = news.claim(candidate);
         jdbc.update("UPDATE heron_news_work SET current_version_id=999 WHERE work_id=?", work.getId());
 
         maintenance.abandonAuto(work.getId());

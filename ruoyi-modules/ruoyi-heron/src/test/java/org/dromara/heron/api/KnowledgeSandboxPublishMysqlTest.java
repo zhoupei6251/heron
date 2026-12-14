@@ -7,7 +7,7 @@ import org.dromara.heron.domain.EditorialDecision;
 import org.dromara.heron.domain.EditorialSelection;
 import org.dromara.heron.domain.HeronNewsCandidate;
 import org.dromara.heron.domain.enums.ProductionBizType;
-import org.dromara.heron.domain.vo.NewsVideoVersionVo;
+import org.dromara.heron.domain.vo.VideoVersionVo;
 import org.dromara.heron.domain.vo.ProductionArtifactVo;
 import org.dromara.heron.domain.vo.ProductionReceiptVo;
 import org.dromara.heron.domain.vo.ProductionResultVo;
@@ -65,7 +65,7 @@ class KnowledgeSandboxPublishMysqlTest extends NewsMysqlTestSupport {
         ProductionRunVo run = execution.claim(ProductionBizType.knowledge_explainer).orElseThrow();
         execution.succeed(run, new ProductionResultVo(knowledgeFiles(run), knowledgeResult(run)));
 
-        NewsVideoVersionVo published = maintenance.confirmForAuto(work.getId(), receipt.versionId(), OWNER);
+        VideoVersionVo published = maintenance.confirmForAuto(work.getId(), receipt.versionId(), OWNER);
 
         assertEquals("sandbox", published.getPublishSource());
         assertNotNull(published.getPublishAt());

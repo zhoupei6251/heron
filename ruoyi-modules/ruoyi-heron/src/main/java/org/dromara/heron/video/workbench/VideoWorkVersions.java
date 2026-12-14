@@ -39,16 +39,16 @@ final class VideoWorkVersions {
         this.support = support;
     }
 
-    PageResult<NewsVideoVersionVo> versions(long workId, PageQuery pageQuery) {
+    PageResult<VideoVersionVo> versions(long workId, PageQuery pageQuery) {
         HeronNewsWork work = support.requireWork(workId, "query");
-        Page<NewsVideoVersionVo> page = versionMapper.selectVoPage(pageQuery.build(), QueryBuilder.lambda(HeronVideoVersion.class)
+        Page<VideoVersionVo> page = versionMapper.selectVoPage(pageQuery.build(), QueryBuilder.lambda(HeronVideoVersion.class)
             .eq(HeronVideoVersion::getWorkId, workId).eq(HeronVideoVersion::getOwnerId, work.getOwnerId())
             .orderByDesc(HeronVideoVersion::getVersionNo).build());
         return PageResult.build(support.withPublishAttempts(page.getRecords().stream()
             .map(vo -> support.versionView(versionMapper.selectById(vo.getId()))).toList()), page.getTotal());
     }
 
-    NewsVideoVersionVo version(long workId, long versionId) {
+    VideoVersionVo version(long workId, long versionId) {
         var version = support.requireVersion(support.requireWork(workId, "query"), versionId);
         var view = support.withPublishAttempt(support.versionView(version));
         if (VideoProductionDomain.creativeVersion(version) && view.getArtifacts().stream()
@@ -71,18 +71,18 @@ final class VideoWorkVersions {
      * 审片队列只按 review_status 过滤，不预先剔除渲染失败的版本：把它藏起来会让
      * 「生成了却没得审」变成看不见的问题。页面按 taskStatus 区分能不能审。
      */
-    PageResult<NewsVideoVersionVo> reviewQueue(PageQuery pageQuery) {
+    PageResult<VideoVersionVo> reviewQueue(PageQuery pageQuery) {
         access.requirePermission("heron:newsWork:review");
         Page<HeronVideoVersion> page = versionMapper.selectPage(pageQuery.build(), QueryBuilder.lambda(HeronVideoVersion.class)
             .eq(HeronVideoVersion::getReviewStatus, "pending")
             .eq(!access.hasAllScope(LANE), HeronVideoVersion::getOwnerId, access.requireActor())
             .orderByAsc(HeronVideoVersion::getCreateTime).build());
-        List<NewsVideoVersionVo> rows = titledViews(page.getRecords());
+        List<VideoVersionVo> rows = titledViews(page.getRecords());
         return PageResult.build(support.withPublishAttempts(rows), page.getTotal());
     }
 
     /** 发布记录包含未决尝试；上传中、结果未知与平台已发布不能混作同一事实。 */
-    PageResult<NewsVideoVersionVo> published(PageQuery pageQuery) {
+    PageResult<VideoVersionVo> published(PageQuery pageQuery) {
         access.requirePermission("heron:newsWork:list");
         var query = QueryBuilder.lambda(HeronVideoVersion.class)
             .eq(!access.hasAllScope(LANE), HeronVideoVersion::getOwnerId, access.requireActor())
@@ -93,12 +93,12 @@ final class VideoWorkVersions {
         return PageResult.build(support.withPublishAttempts(titledViews(page.getRecords())), page.getTotal());
     }
 
-    private List<NewsVideoVersionVo> titledViews(List<HeronVideoVersion> versions) {
+    private List<VideoVersionVo> titledViews(List<HeronVideoVersion> versions) {
         List<Long> workIds = versions.stream().map(HeronVideoVersion::getWorkId).distinct().toList();
         Map<Long, String> titles = workIds.isEmpty() ? Map.of() : workMapper.selectByIds(workIds).stream()
             .collect(java.util.stream.Collectors.toMap(HeronNewsWork::getId, HeronNewsWork::getTitle));
         return versions.stream().map(version -> {
-            NewsVideoVersionVo vo = listVersionView(version);
+            VideoVersionVo vo = listVersionView(version);
             vo.setWorkTitle(titles.get(version.getWorkId()));
             return vo;
         }).toList();
@@ -108,13 +108,13 @@ final class VideoWorkVersions {
      * 列表不能因为某一行读不到任务就整页 500：任务被清理或跨版本不一致时退回只有版本事实的视图。
      * 单条详情仍然走版本视图，让不一致在需要严格的地方暴露出来。
      */
-    private NewsVideoVersionVo listVersionView(HeronVideoVersion version) {
-        NewsVideoVersionVo vo;
+    private VideoVersionVo listVersionView(HeronVideoVersion version) {
+        VideoVersionVo vo;
         try {
             vo = support.versionView(version);
         } catch (RuntimeException e) {
             log.debug("版本 {} 的任务不可读，退回基础视图: {}", version.getId(), e.getMessage());
-            vo = MapstructUtils.convert(version, NewsVideoVersionVo.class);
+            vo = MapstructUtils.convert(version, VideoVersionVo.class);
         }
         // 列表不展示正文：一条 inputSnapshot 含整篇正文与证据，一页十行就是几百 KB，打开队列要等好几秒
         vo.setInputSnapshot(null);
@@ -123,7 +123,7 @@ final class VideoWorkVersions {
     }
 
     /** 审稿结论落库（不含发布）：自审核入口拆出，供发布前的准备阶段复用。 */
-    NewsVideoVersionVo reviewAs(long workId, long versionId, org.dromara.heron.domain.bo.NewsReviewBo bo, long actor, boolean system) {
+    VideoVersionVo reviewAs(long workId, long versionId, org.dromara.heron.domain.bo.VideoReviewBo bo, long actor, boolean system) {
         HeronVideoVersion version = system ? support.lockVersionAny(workId, versionId) : support.lockVersion(workId, versionId, "review");
         if (bo == null || !java.util.Set.of("approved", "rejected").contains(java.util.Objects.toString(bo.decision(), ""))
             || !VideoWorkSupport.sha(bo.contactSha256()) || !VideoWorkSupport.sha(bo.videoSha256()) || bo.reason() != null && bo.reason().length() > 1000

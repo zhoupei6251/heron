@@ -2,13 +2,13 @@ package org.dromara.heron.video.workbench;
 
 import org.dromara.common.core.utils.MapstructUtils;
 import org.dromara.heron.domain.*;
-import org.dromara.heron.domain.bo.NewsDraftBo;
-import org.dromara.heron.domain.bo.NewsGenerateBo;
-import org.dromara.heron.domain.bo.NewsStoryBo;
+import org.dromara.heron.domain.bo.VideoDraftBo;
+import org.dromara.heron.domain.bo.VideoGenerateBo;
+import org.dromara.heron.domain.bo.VideoStoryBo;
 import org.dromara.heron.domain.bo.ProductionSubmitBo;
 import org.dromara.heron.domain.enums.ProductionBizType;
-import org.dromara.heron.domain.vo.NewsStoryVo;
-import org.dromara.heron.domain.vo.NewsWorkVo;
+import org.dromara.heron.domain.vo.VideoStoryVo;
+import org.dromara.heron.domain.vo.VideoWorkVo;
 import org.dromara.heron.domain.vo.ProductionReceiptVo;
 import org.dromara.heron.api.IProductionService;
 import org.dromara.heron.video.evidence.dataset.DatasetFetchService;
@@ -54,7 +54,7 @@ final class VideoWorkProduction {
         this.support = support;
     }
 
-    NewsWorkVo saveDraft(long workId, NewsDraftBo bo) {
+    VideoWorkVo saveDraft(long workId, VideoDraftBo bo) {
         support.requireWork(workId, "edit");
         if (bo == null || bo.expectedRevision() == null || bo.expectedRevision() < 1 || bo.expectedRevision() == Long.MAX_VALUE) throw invalid("草稿 revision 不合法");
         text(bo.title(), 200, "标题");
@@ -74,7 +74,7 @@ final class VideoWorkProduction {
         return support.workView(workMapper.selectById(workId));
     }
 
-    ProductionReceiptVo generate(long workId, NewsGenerateBo bo) {
+    ProductionReceiptVo generate(long workId, VideoGenerateBo bo) {
         support.requireWork(workId, "generate");
         if (bo == null || bo.expectedRevision() == null || bo.requestKey() == null || !bo.requestKey().matches("[a-zA-Z0-9._:-]{1,64}")) throw invalid("生成请求不合法");
         HeronVideoVersion version = currentVersionOf(workMapper.selectById(workId));
@@ -120,7 +120,7 @@ final class VideoWorkProduction {
      * <p>取的是当前版本冻结快照里的 selection.story，不是另存的一份：策划结论随冻结输入落盘，
      * 页面看到的必须与写稿时读的是同一份，否则人改的与片子讲的不是一回事。
      */
-    NewsStoryVo story(long workId) {
+    VideoStoryVo story(long workId) {
         HeronNewsWork work = support.requireWork(workId, "query");
         HeronVideoVersion version = currentVersionOf(work);
         if (version == null) {
@@ -133,7 +133,7 @@ final class VideoWorkProduction {
             throw new HeronBusinessException(400, "news_story_not_found",
                 "这条片子没有策划结论：只有数据看板线与趋势洞察线带策划结论");
         }
-        NewsStoryVo vo = new NewsStoryVo();
+        VideoStoryVo vo = new VideoStoryVo();
         vo.setWorkId(work.getId());
         vo.setVersionId(version.getId());
         vo.setVersionNo(version.getVersionNo());
@@ -163,7 +163,7 @@ final class VideoWorkProduction {
      * <p>沿用上一版的选材与取数口径，只换 story 一个键：改故事是改「这条片子讲什么事」，
      * 不是改「拿哪份数据」。编辑不产片等于没编辑，所以这个接口直接出片。
      */
-    ProductionReceiptVo reproduceWithStory(long workId, NewsStoryBo bo) {
+    ProductionReceiptVo reproduceWithStory(long workId, VideoStoryBo bo) {
         return reproduce(support.requireWork(workId, "generate"), bo, access.requireActor());
     }
 
@@ -172,13 +172,13 @@ final class VideoWorkProduction {
      *
      * <p>与人工路径走同一套校验——自动改故事不是绕过契约闸的口子。
      */
-    ProductionReceiptVo reproduceWithStoryForAuto(long workId, NewsStoryBo bo, long actor) {
+    ProductionReceiptVo reproduceWithStoryForAuto(long workId, VideoStoryBo bo, long actor) {
         HeronNewsWork work = workMapper.selectById(workId);
         if (work == null) throw new HeronAccessException();
         return reproduce(work, bo, actor);
     }
 
-    private ProductionReceiptVo reproduce(HeronNewsWork work, NewsStoryBo bo, long actor) {
+    private ProductionReceiptVo reproduce(HeronNewsWork work, VideoStoryBo bo, long actor) {
         if (bo == null || bo.expectedRevision() == null || bo.expectedRevision() < 1) throw invalid("策划结论的 revision 不合法");
         if (bo.requestKey() == null || !bo.requestKey().matches("[a-zA-Z0-9._:-]{1,64}")) throw invalid("生成请求不合法");
         if (bo.story() == null || bo.story().isEmpty()) throw invalid("策划结论为空");

@@ -11,7 +11,7 @@ import org.dromara.common.web.core.BaseController;
 import org.dromara.heron.domain.bo.NewsCandidateBo;
 import org.dromara.heron.domain.bo.NewsCandidateQuery;
 import org.dromara.heron.domain.vo.NewsCandidateVo;
-import org.dromara.heron.domain.vo.NewsWorkVo;
+import org.dromara.heron.domain.vo.VideoWorkVo;
 import org.dromara.heron.api.IVideoWorkService;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
@@ -79,5 +79,5 @@ public class NewsCandidateController extends BaseController {
      */
     @Log(title = "认领新闻候选", businessType = BusinessType.UPDATE, isSaveRequestData = false, isSaveResponseData = false)
     @PostMapping("/{id}/claim")
-    public R<NewsWorkVo> claim(@PathVariable long id) { return R.ok(news.claim(id)); }
+    public R<VideoWorkVo> claim(@PathVariable long id) { return R.ok(news.claim(id)); }
 }

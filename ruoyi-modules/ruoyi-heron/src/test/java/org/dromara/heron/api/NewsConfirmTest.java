@@ -1,7 +1,7 @@
 package org.dromara.heron.api;
 
-import org.dromara.heron.domain.bo.NewsReviewBo;
-import org.dromara.heron.domain.vo.NewsVideoVersionVo;
+import org.dromara.heron.domain.bo.VideoReviewBo;
+import org.dromara.heron.domain.vo.VideoVersionVo;
 import org.dromara.heron.support.NewsMysqlTestSupport;
 import org.junit.jupiter.api.Test;
 
@@ -14,7 +14,7 @@ class NewsConfirmTest extends NewsMysqlTestSupport {
     void approvalWritesSandboxReceiptAndReplays() throws Exception {
         var version = completed();
 
-        NewsVideoVersionVo vo = news.confirm(version.workId(), version.versionId(), version.approve());
+        VideoVersionVo vo = news.confirm(version.workId(), version.versionId(), version.approve());
         assertEquals("approved", vo.getReviewStatus());
         assertEquals("sandbox", vo.getPublishSource());
         assertTrue(vo.getPublishUrl().startsWith("sandbox://news/"), vo.getPublishUrl());
@@ -22,7 +22,7 @@ class NewsConfirmTest extends NewsMysqlTestSupport {
         assertNotNull(vo.getPublishAt());
         assertEquals(1, publishRowCount(version.workId()));
 
-        NewsVideoVersionVo again = news.confirm(version.workId(), version.versionId(), version.approve());
+        VideoVersionVo again = news.confirm(version.workId(), version.versionId(), version.approve());
         assertEquals(vo.getPublishUrl(), again.getPublishUrl());
         assertEquals(vo.getPublishAt(), again.getPublishAt());
         assertEquals(1, publishRowCount(version.workId()));
@@ -32,8 +32,8 @@ class NewsConfirmTest extends NewsMysqlTestSupport {
     void rejectionRecordsDecisionWithoutPublishing() throws Exception {
         var version = completed();
 
-        NewsVideoVersionVo vo = news.confirm(version.workId(), version.versionId(),
-            new NewsReviewBo("rejected", version.file("contact_sheet").sha256(), version.file("mp4").sha256(), "画面不合规"));
+        VideoVersionVo vo = news.confirm(version.workId(), version.versionId(),
+            new VideoReviewBo("rejected", version.file("contact_sheet").sha256(), version.file("mp4").sha256(), "画面不合规"));
         assertEquals("rejected", vo.getReviewStatus());
         assertNull(vo.getPublishSource());
         assertNull(vo.getPublishAt());

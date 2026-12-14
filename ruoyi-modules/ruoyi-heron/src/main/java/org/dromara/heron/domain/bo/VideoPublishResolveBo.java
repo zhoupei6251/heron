@@ -13,6 +13,6 @@ import java.io.Serializable;
  * @param uploadStopped 是否已确认上传停止；not_published 时必须为 true
  * @param receipt       published 时的平台回执，not_published 时忽略
  */
-public record NewsPublishResolveBo(String decision, String videoSha256, String reason,
-                                   boolean uploadStopped, NewsPublishBo receipt) implements Serializable {
+public record VideoPublishResolveBo(String decision, String videoSha256, String reason,
+                                   boolean uploadStopped, VideoPublishBo receipt) implements Serializable {
 }

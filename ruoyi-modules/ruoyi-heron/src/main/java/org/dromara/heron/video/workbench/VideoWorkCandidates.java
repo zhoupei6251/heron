@@ -10,9 +10,9 @@ import org.dromara.common.mybatis.core.query.QueryBuilder;
 import org.dromara.heron.domain.*;
 import org.dromara.heron.domain.bo.NewsCandidateBo;
 import org.dromara.heron.domain.bo.NewsCandidateQuery;
-import org.dromara.heron.domain.bo.NewsWorkQuery;
+import org.dromara.heron.domain.bo.VideoWorkQuery;
 import org.dromara.heron.domain.vo.NewsCandidateVo;
-import org.dromara.heron.domain.vo.NewsWorkVo;
+import org.dromara.heron.domain.vo.VideoWorkVo;
 import org.dromara.heron.video.director.ProfileRegistry;
 import org.dromara.heron.persistence.mapper.HeronNewsCandidateMapper;
 import org.dromara.heron.persistence.mapper.HeronNewsWorkMapper;
@@ -125,13 +125,13 @@ final class VideoWorkCandidates {
         return candidateMapper.selectVoById(candidate.getId());
     }
 
-    NewsWorkVo claim(long candidateId) {
+    VideoWorkVo claim(long candidateId) {
         access.requirePermission("heron:newsCandidate:claim");
         return claimAs(candidateId, access.requireActor(), false);
     }
 
     /** 自动模式认领：后台线程没有会话，用系统账号；标记 auto_publish=0 交给自动发布扫描。 */
-    NewsWorkVo claimForAuto(long candidateId, long actor) {
+    VideoWorkVo claimForAuto(long candidateId, long actor) {
         return claimAs(candidateId, actor, true, null);
     }
 
@@ -139,7 +139,7 @@ final class VideoWorkCandidates {
      * 自动线认领：候选、模板、数据源、叙事角度来自同一次线内编辑，
      * 认领只是把它们落成一个作品，不再自己挑任何东西。
      */
-    NewsWorkVo claimForAuto(EditorialSelection selection, long actor) {
+    VideoWorkVo claimForAuto(EditorialSelection selection, long actor) {
         long candidateId = selection.candidateId() != null
             ? selection.candidateId()
             : placeholderCandidate(selection, actor);
@@ -208,15 +208,15 @@ final class VideoWorkCandidates {
     }
 
     /** 总编辑已定线时由调用方给死模板，覆盖配置里的默认模板。 */
-    NewsWorkVo claimForAuto(long candidateId, long actor, String templateKey) {
+    VideoWorkVo claimForAuto(long candidateId, long actor, String templateKey) {
         return claimAs(candidateId, actor, true, templateKey);
     }
 
-    private NewsWorkVo claimAs(long candidateId, long actor, boolean auto) {
+    private VideoWorkVo claimAs(long candidateId, long actor, boolean auto) {
         return claimAs(candidateId, actor, auto, null);
     }
 
-    private NewsWorkVo claimAs(long candidateId, long actor, boolean auto, String forcedTemplate) {
+    private VideoWorkVo claimAs(long candidateId, long actor, boolean auto, String forcedTemplate) {
         support.lockLane();
         HeronNewsCandidate candidate = candidateMapper.lockById(candidateId);
         if (candidate == null) throw new HeronAccessException();
@@ -252,17 +252,17 @@ final class VideoWorkCandidates {
         return support.workView(work);
     }
 
-    PageResult<NewsWorkVo> queryPageList(NewsWorkQuery query) {
+    PageResult<VideoWorkVo> queryPageList(VideoWorkQuery query) {
         access.requirePermission("heron:newsWork:list");
         var wrapper = QueryBuilder.lambda(HeronNewsWork.class).likeIfText(HeronNewsWork::getTitle, query.getTitle())
             .eqIfPresent(HeronNewsWork::getCandidateId, query.getCandidateId())
             .eq(!access.hasAllScope(LANE), HeronNewsWork::getOwnerId, access.requireActor())
             .betweenParams(HeronNewsWork::getUpdateTime, query.getParams(), "beginUpdateTime", "endUpdateTime")
             .orderByDesc(HeronNewsWork::getUpdateTime, HeronNewsWork::getId).build();
-        Page<NewsWorkVo> page = workMapper.selectVoPage(query.build(), wrapper);
+        Page<VideoWorkVo> page = workMapper.selectVoPage(query.build(), wrapper);
         page.getRecords().forEach(support::enrichWork);
         return PageResult.build(page.getRecords(), page.getTotal());
     }
 
-    NewsWorkVo queryById(long workId) { return support.workView(support.requireWork(workId, "query")); }
+    VideoWorkVo queryById(long workId) { return support.workView(support.requireWork(workId, "query")); }
 }

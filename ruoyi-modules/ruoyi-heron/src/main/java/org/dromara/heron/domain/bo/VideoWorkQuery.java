@@ -9,7 +9,7 @@ import java.util.Map;
 /** 作品分页筛选；对象范围始终取会话。 */
 @Data
 @EqualsAndHashCode(callSuper = true)
-public class NewsWorkQuery extends PageQuery {
+public class VideoWorkQuery extends PageQuery {
     /** 作品标题，模糊匹配。 */
     private String title;
     /** 按来源候选过滤，可空。 */

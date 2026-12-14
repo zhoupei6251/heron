@@ -383,7 +383,7 @@ public class VideoProductionDomain implements IProductionDomain, IProductionObje
     }
 
     /** 在版本锁内校验并打开：这里只钉死新闻产物的键形状，字节来源交给产物服务（本地盘或对象存储）。 */
-    public NewsFileVo openFile(HeronVideoVersion version, ProductionArtifactVo file) {
+    public VideoFileVo openFile(HeronVideoVersion version, ProductionArtifactVo file) {
         return deliveryChecks().openFile(version, file);
     }
 

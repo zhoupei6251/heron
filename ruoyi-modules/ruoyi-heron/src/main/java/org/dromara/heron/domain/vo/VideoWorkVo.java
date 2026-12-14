@@ -9,7 +9,7 @@ import java.time.LocalDateTime;
 /** 作品草稿与当前版本、在途任务的安全组合视图。 */
 @Data
 @AutoMapper(target = HeronNewsWork.class)
-public class NewsWorkVo implements Serializable {
+public class VideoWorkVo implements Serializable {
     private Long id;
     private Long candidateId;
     private Long ownerId;
@@ -25,7 +25,7 @@ public class NewsWorkVo implements Serializable {
     /** 在途生产任务 id；没有在途任务时为空。 */
     private Long activeTaskId;
     /** 当前版本详情，查询时补入。 */
-    private NewsVideoVersionVo currentVersion;
+    private VideoVersionVo currentVersion;
     /** 在途任务详情，查询时从任务表补入。 */
     private ProductionTaskVo activeTask;
     private LocalDateTime updateTime;

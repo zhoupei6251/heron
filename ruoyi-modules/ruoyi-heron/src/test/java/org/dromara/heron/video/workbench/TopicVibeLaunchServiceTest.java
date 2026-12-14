@@ -17,7 +17,7 @@ import org.dromara.heron.domain.HeronTopicDecision;
 import org.dromara.heron.domain.HeronTopicReservation;
 import org.dromara.heron.domain.HeronVideoProject;
 import org.dromara.heron.domain.enums.ProductionBizType;
-import org.dromara.heron.domain.vo.NewsWorkVo;
+import org.dromara.heron.domain.vo.VideoWorkVo;
 import org.dromara.heron.domain.vo.ProductionReceiptVo;
 import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.kernel.support.OpenAiModelClient;
@@ -119,7 +119,7 @@ class TopicVibeLaunchServiceTest {
         when(videoProjects.selectOne(any())).thenReturn(existing);
         when(candidates.insert(any(HeronNewsCandidate.class))).thenReturn(1);
 
-        NewsWorkVo work = new NewsWorkVo();
+        VideoWorkVo work = new VideoWorkVo();
         work.setId(8001L);
         when(newsWork.claimForAuto(any(), eq(1L))).thenReturn(work);
         when(newsWork.generateForAuto(eq(8001L), any(), any(), any(), any()))

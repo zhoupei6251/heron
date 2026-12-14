@@ -13,7 +13,7 @@ import java.util.Map;
  * 枚举散到前端就会各写一份，策划结论的合法取值就再没有唯一出处。
  */
 @Data
-public class NewsStoryVo implements Serializable {
+public class VideoStoryVo implements Serializable {
     private Long workId;
     private Long versionId;
     /** 版本序号。 */

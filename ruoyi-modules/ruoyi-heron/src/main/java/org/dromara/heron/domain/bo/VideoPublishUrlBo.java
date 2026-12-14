@@ -10,5 +10,5 @@ import java.io.Serializable;
  *
  * @param workUrl 抖音作品链接；只允许补在 douyin-cli 来源且尚无链接的版本
  */
-public record NewsPublishUrlBo(@NotBlank @Size(max = 2048) String workUrl) implements Serializable {
+public record VideoPublishUrlBo(@NotBlank @Size(max = 2048) String workUrl) implements Serializable {
 }

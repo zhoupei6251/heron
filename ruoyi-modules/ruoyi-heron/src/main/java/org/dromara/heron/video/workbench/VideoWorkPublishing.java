@@ -5,11 +5,11 @@ import lombok.extern.slf4j.Slf4j;
 import org.dromara.common.json.utils.JsonUtils;
 import org.dromara.heron.config.properties.HeronPublishProperties;
 import org.dromara.heron.domain.*;
-import org.dromara.heron.domain.bo.NewsPublishBo;
-import org.dromara.heron.domain.bo.NewsPublishResolveBo;
-import org.dromara.heron.domain.bo.NewsPublishUrlBo;
-import org.dromara.heron.domain.bo.NewsReviewBo;
-import org.dromara.heron.domain.vo.NewsVideoVersionVo;
+import org.dromara.heron.domain.bo.VideoPublishBo;
+import org.dromara.heron.domain.bo.VideoPublishResolveBo;
+import org.dromara.heron.domain.bo.VideoPublishUrlBo;
+import org.dromara.heron.domain.bo.VideoReviewBo;
+import org.dromara.heron.domain.vo.VideoVersionVo;
 import org.dromara.heron.domain.vo.ProductionArtifactVo;
 import org.dromara.heron.api.IPublishAdapter;
 import org.dromara.heron.video.pipeline.VideoProductionDomain;
@@ -81,7 +81,7 @@ final class VideoWorkPublishing {
         this.versions = versions;
     }
 
-    NewsVideoVersionVo publish(long workId, long versionId, NewsPublishBo bo) {
+    VideoVersionVo publish(long workId, long versionId, VideoPublishBo bo) {
         validateManualReceipt(bo, publishAdapter.source());
         HeronVideoVersion version = support.lockVersion(workId, versionId, "publish");
         HeronNewsWork work = workMapper.selectById(workId);
@@ -93,7 +93,7 @@ final class VideoWorkPublishing {
             bo.videoSha256(), publishAdapter.source(), access.requireActor(), false));
     }
 
-    NewsVideoVersionVo backfillPublishUrl(long workId, long versionId, NewsPublishUrlBo bo) {
+    VideoVersionVo backfillPublishUrl(long workId, long versionId, VideoPublishUrlBo bo) {
         if (bo == null || !douyinUrl(bo.workUrl())) throw invalid("作品链接不合法");
         String url = bo.workUrl().strip();
         HeronVideoVersion version = support.lockVersion(workId, versionId, "publish");
@@ -111,15 +111,15 @@ final class VideoWorkPublishing {
     }
 
     /** 发布前的准备事务：先把审稿与尝试落盘，上传在事务之外。 */
-    VideoWorkServiceImpl.PreparedPublish prepareConfirm(long workId, long versionId, NewsReviewBo bo, long actor, boolean system) {
+    VideoWorkServiceImpl.PreparedPublish prepareConfirm(long workId, long versionId, VideoReviewBo bo, long actor, boolean system) {
         if (system) {
             HeronVideoVersion version = support.lockVersionAny(workId, versionId);
             VideoWorkVersions.requireEditorialPass(version);
             VideoWorkServiceImpl.checkVisualPass(version.getQualityReport());
             List<ProductionArtifactVo> files = support.readyFiles(version);
-            bo = new NewsReviewBo("approved", support.byKind(files, "contact_sheet").sha256(), support.byKind(files, "mp4").sha256(), null);
+            bo = new VideoReviewBo("approved", support.byKind(files, "contact_sheet").sha256(), support.byKind(files, "mp4").sha256(), null);
         }
-        NewsVideoVersionVo reviewed = versions.reviewAs(workId, versionId, bo, actor, system);
+        VideoVersionVo reviewed = versions.reviewAs(workId, versionId, bo, actor, system);
         if (bo == null || !"approved".equals(bo.decision())) {
             return new VideoWorkServiceImpl.PreparedPublish(reviewed, null, null);
         }
@@ -196,7 +196,7 @@ final class VideoWorkPublishing {
         }
     }
 
-    NewsVideoVersionVo finishConfirm(long workId, long versionId, long attemptId, PublishReceipt receipt,
+    VideoVersionVo finishConfirm(long workId, long versionId, long attemptId, PublishReceipt receipt,
                                      long actor, boolean system) {
         HeronVideoVersion version = system ? support.lockVersionAny(workId, versionId) : support.lockVersion(workId, versionId, "publish");
         HeronNewsPublishAttempt attempt = publishAttempts.lock(attemptId);
@@ -213,13 +213,13 @@ final class VideoWorkPublishing {
             publishAttempts.finish(attempt, "submitted", receipt.account(), support.now());
             return support.versionView(version);
         }
-        NewsVideoVersionVo result = applyReceipt(workId, versionId, receipt.workUrl(), receipt.account(), receipt.publishedAt(),
+        VideoVersionVo result = applyReceipt(workId, versionId, receipt.workUrl(), receipt.account(), receipt.publishedAt(),
             version.getReviewVideoSha(), receipt.source(), actor, system);
         publishAttempts.finish(attempt, "published", receipt.account(), support.now());
         return result;
     }
 
-    NewsVideoVersionVo resolvePublishAttempt(long workId, long versionId, long attemptId, NewsPublishResolveBo bo) {
+    VideoVersionVo resolvePublishAttempt(long workId, long versionId, long attemptId, VideoPublishResolveBo bo) {
         HeronVideoVersion version = support.lockVersion(workId, versionId, "publish");
         HeronNewsPublishAttempt attempt = publishAttempts.lock(attemptId);
         requireAttempt(version, attempt);
@@ -238,8 +238,8 @@ final class VideoWorkPublishing {
                 NewsPublishAttempts.requireResolvable(attempt, "published", bo.reason(), bo.uploadStopped(),
                     publish.getTimeoutSeconds(), support.now());
             }
-            NewsPublishBo receipt = bo.receipt();
-            NewsVideoVersionVo result = applyReceipt(workId, versionId, receipt.workUrl(), receipt.account(), receipt.publishedAt(),
+            VideoPublishBo receipt = bo.receipt();
+            VideoVersionVo result = applyReceipt(workId, versionId, receipt.workUrl(), receipt.account(), receipt.publishedAt(),
                 receipt.videoSha256(), attempt.getSource(), actor, false);
             if (!"published".equals(attempt.getStatus())) publishAttempts.resolve(attempt, "published", receipt.account(),
                 actor, bo.reason(), bo.uploadStopped(), publish.getTimeoutSeconds(), support.now());
@@ -262,7 +262,7 @@ final class VideoWorkPublishing {
             || !Objects.equals(attempt.getVideoSha(), version.getReviewVideoSha())) throw new HeronAccessException();
     }
 
-    private void validateManualReceipt(NewsPublishBo bo, String source) {
+    private void validateManualReceipt(VideoPublishBo bo, String source) {
         boolean validUrl = YouTubePublishAdapter.SOURCE.equals(source)
             ? YouTubePublishAdapter.youtubeUrl(bo == null ? null : bo.workUrl()) : douyinUrl(bo == null ? null : bo.workUrl());
         if (bo == null || bo.publishedAt() == null || !sha(bo.videoSha256()) || !validUrl) {
@@ -272,7 +272,7 @@ final class VideoWorkPublishing {
     }
 
     /** 写发布事实。人工与沙箱只认各自的前缀，命令行出口如实留空链接——两边都不许冒充对方。 */
-    private NewsVideoVersionVo applyReceipt(long workId, long versionId, String workUrl, String account,
+    private VideoVersionVo applyReceipt(long workId, long versionId, String workUrl, String account,
                                             LocalDateTime publishedAt, String videoSha256, String source,
                                             long actor, boolean system) {
         String url = workUrl == null || workUrl.isBlank() ? null : workUrl.strip();

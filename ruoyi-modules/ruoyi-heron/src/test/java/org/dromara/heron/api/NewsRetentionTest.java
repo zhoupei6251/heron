@@ -1,7 +1,7 @@
 package org.dromara.heron.api;
 
 import org.dromara.heron.domain.HeronBusinessException;
-import org.dromara.heron.domain.bo.NewsGenerateBo;
+import org.dromara.heron.domain.bo.VideoGenerateBo;
 import org.dromara.heron.support.NewsMysqlTestSupport;
 import org.junit.jupiter.api.Test;
 
@@ -21,7 +21,7 @@ class NewsRetentionTest extends NewsMysqlTestSupport {
         Files.createFile(file.getParent().resolve(".keep"));
         assertTrue(maintenance.cleanupExpired(false).isEmpty());
         Files.delete(file.getParent().resolve(".keep"));
-        news.generate(f.workId(), new NewsGenerateBo("inflight", 1L));
+        news.generate(f.workId(), new VideoGenerateBo("inflight", 1L));
         assertTrue(maintenance.cleanupExpired(false).isEmpty());
         assertTrue(Files.exists(file));
     }

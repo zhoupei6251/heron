@@ -12,7 +12,7 @@ import java.time.LocalDateTime;
  * @param publishedAt 实际发布时间，不能晚于当前时间
  * @param videoSha256 被发布 MP4 的 64 位小写 SHA-256，必须与该版本成片一致
  */
-public record NewsPublishBo(@NotBlank @Size(max = 2048) String workUrl,
+public record VideoPublishBo(@NotBlank @Size(max = 2048) String workUrl,
                             @NotBlank @Size(max = 120) String account,
                             @NotNull LocalDateTime publishedAt,
                             @NotBlank @Pattern(regexp = "[0-9a-f]{64}") String videoSha256) implements Serializable {

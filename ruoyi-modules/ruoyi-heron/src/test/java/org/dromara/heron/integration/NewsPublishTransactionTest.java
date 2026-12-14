@@ -5,8 +5,8 @@ import org.dromara.heron.config.properties.HeronPublishProperties;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.PublishReceipt;
 import org.dromara.heron.domain.PublishRequest;
-import org.dromara.heron.domain.bo.NewsReviewBo;
-import org.dromara.heron.domain.vo.NewsVideoVersionVo;
+import org.dromara.heron.domain.bo.VideoReviewBo;
+import org.dromara.heron.domain.vo.VideoVersionVo;
 import org.dromara.heron.api.IPublishAdapter;
 import org.dromara.heron.video.workbench.VideoWorkServiceImpl;
 import org.dromara.heron.distribution.publish.NewsPublishAttempts;
@@ -51,7 +51,7 @@ class NewsPublishTransactionTest {
         final IPublishAdapter adapter = mock(IPublishAdapter.class);
         final NewsPublishAttempts attempts = mock(NewsPublishAttempts.class);
         final HeronAccessService access = mock(HeronAccessService.class);
-        final NewsVideoVersionVo view = new NewsVideoVersionVo();
+        final VideoVersionVo view = new VideoVersionVo();
         boolean replay;
         boolean failReceipt;
         final VideoWorkServiceImpl service;
@@ -64,13 +64,13 @@ class NewsPublishTransactionTest {
             var clocks = new StaticListableBeanFactory(Map.of("clock", clock)).getBeanProvider(Clock.class);
             service = new VideoWorkServiceImpl(null, null, null, null, null, access, null, null, null, null,
                 tx, clocks, adapter, new HeronNewsProperties(), new HeronPublishProperties(), attempts, null, null) {
-                @Override public PreparedPublish prepareConfirm(long work, long version, NewsReviewBo review, long actor, boolean system) {
+                @Override public PreparedPublish prepareConfirm(long work, long version, VideoReviewBo review, long actor, boolean system) {
                     assertTrue(TransactionSynchronizationManager.isActualTransactionActive());
                     PublishRequest request = replay ? null : new PublishRequest(8, version, "标题", "a".repeat(64),
                         LocalDateTime.now(clock), Path.of("fixture.mp4"));
                     return new PreparedPublish(view, request, 9L);
                 }
-                @Override public NewsVideoVersionVo finishConfirm(long work, long version, long attemptId,
+                @Override public VideoVersionVo finishConfirm(long work, long version, long attemptId,
                                                             PublishReceipt receipt, long actor, boolean system) {
                     assertTrue(TransactionSynchronizationManager.isActualTransactionActive());
                     if (failReceipt) throw new IllegalStateException("receipt write failed");

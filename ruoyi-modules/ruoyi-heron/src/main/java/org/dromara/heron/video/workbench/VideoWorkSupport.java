@@ -126,13 +126,13 @@ final class VideoWorkSupport {
         return files;
     }
 
-    NewsWorkVo workView(HeronNewsWork work) {
-        NewsWorkVo vo = MapstructUtils.convert(work, NewsWorkVo.class);
+    VideoWorkVo workView(HeronNewsWork work) {
+        VideoWorkVo vo = MapstructUtils.convert(work, VideoWorkVo.class);
         enrichWork(vo);
         return vo;
     }
 
-    void enrichWork(NewsWorkVo vo) {
+    void enrichWork(VideoWorkVo vo) {
         if (vo.getCurrentVersionId() != null) {
             HeronVideoVersion version = versionMapper.selectById(vo.getCurrentVersionId());
             if (version == null || !Objects.equals(version.getWorkId(), vo.getId()) || !Objects.equals(version.getOwnerId(), vo.getOwnerId())) throw new HeronAccessException();
@@ -147,10 +147,10 @@ final class VideoWorkSupport {
         }
     }
 
-    NewsVideoVersionVo versionView(HeronVideoVersion version) {
+    VideoVersionVo versionView(HeronVideoVersion version) {
         HeronProductionTask task = taskMapper.selectById(version.getTaskId());
         domain.requireTask(version, task);
-        NewsVideoVersionVo vo = MapstructUtils.convert(version, NewsVideoVersionVo.class);
+        VideoVersionVo vo = MapstructUtils.convert(version, VideoVersionVo.class);
         vo.setTaskStatus(task.getStatus());
         vo.setTaskErrorCode(task.getErrorCode());
         vo.setTaskErrorReason(task.getErrorReason());
@@ -173,13 +173,13 @@ final class VideoWorkSupport {
         catch (RuntimeException e) { throw conflict("manifest_invalid", "产物清单不合法"); }
     }
 
-    NewsVideoVersionVo withPublishAttempt(NewsVideoVersionVo view) {
+    VideoVersionVo withPublishAttempt(VideoVersionVo view) {
         withPublishAttempts(List.of(view));
         return view;
     }
 
-    List<NewsVideoVersionVo> withPublishAttempts(List<NewsVideoVersionVo> views) {
-        Map<Long, NewsPublishAttemptVo> attempts = publishAttempts.latest(views.stream().map(NewsVideoVersionVo::getId).toList());
+    List<VideoVersionVo> withPublishAttempts(List<VideoVersionVo> views) {
+        Map<Long, VideoPublishAttemptVo> attempts = publishAttempts.latest(views.stream().map(VideoVersionVo::getId).toList());
         views.forEach(view -> view.setPublishAttempt(attempts.get(view.getId())));
         return views;
     }

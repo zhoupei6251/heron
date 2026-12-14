@@ -10,7 +10,7 @@ import java.util.List;
 /** 版本安全视图：artifactManifest 不映射，使用无 storageKey 的 artifacts。 */
 @Data
 @AutoMapper(target = HeronVideoVersion.class)
-public class NewsVideoVersionVo implements Serializable {
+public class VideoVersionVo implements Serializable {
     private Long id;
     private Long workId;
     private Long ownerId;
@@ -69,7 +69,7 @@ public class NewsVideoVersionVo implements Serializable {
     /** 产物清单，查询时由版本 manifest 解析并逐个校验可读性。 */
     private List<ProductionFileVo> artifacts;
     /** 该版本最新一条发布尝试，查询时补入。 */
-    private NewsPublishAttemptVo publishAttempt;
+    private VideoPublishAttemptVo publishAttempt;
     /** 只在跨作品列表（审片队列、已发布列表）里填；单作品视图不重复给。 */
     private String workTitle;
 }

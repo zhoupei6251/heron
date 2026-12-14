@@ -23,7 +23,7 @@ import org.dromara.heron.domain.HeronVideoProject;
 import org.dromara.heron.domain.bo.ProductionSubmitBo;
 import org.dromara.heron.domain.enums.VideoProjectOrigin;
 import org.dromara.heron.domain.enums.VideoProjectStatus;
-import org.dromara.heron.domain.vo.NewsWorkVo;
+import org.dromara.heron.domain.vo.VideoWorkVo;
 import org.dromara.heron.domain.vo.ProductionReceiptVo;
 import org.dromara.heron.kernel.support.NewsDedup;
 import org.dromara.heron.persistence.mapper.HeronNewsCandidateMapper;
@@ -117,7 +117,7 @@ public class TopicVibeLaunchService {
         EditorialSelection selection = new EditorialSelection(
             EditorialSelection.NEWS_EXPLAINER, candidate.getId(), null, true,
             EditorialSelection.LineStyle.EXPLAINER, decision.getAngle(), evidenceIds);
-        NewsWorkVo work = newsWork.claimForAuto(selection, actor);
+        VideoWorkVo work = newsWork.claimForAuto(selection, actor);
 
         // 认领绑定视频项目；同项目重试幂等，换项目冲突由 reservation.consume 保证。
         reservations.consume(reservation.getId(), project.getId(), topic.getId(), actor);

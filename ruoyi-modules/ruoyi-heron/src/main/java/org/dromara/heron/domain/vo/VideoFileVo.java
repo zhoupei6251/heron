@@ -12,7 +12,7 @@ import java.io.InputStream;
  * @param sha256    内容指纹
  * @param content   打开的输入流，随记录 close 关闭
  */
-public record NewsFileVo(String fileName, String mediaType, long bytes, String sha256,
+public record VideoFileVo(String fileName, String mediaType, long bytes, String sha256,
                          InputStream content) implements AutoCloseable {
     @Override public void close() throws IOException { content.close(); }
 }

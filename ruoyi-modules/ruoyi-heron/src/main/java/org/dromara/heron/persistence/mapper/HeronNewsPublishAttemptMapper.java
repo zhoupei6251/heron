@@ -5,12 +5,12 @@ import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
 import org.dromara.common.mybatis.core.mapper.BaseMapperPlus;
 import org.dromara.heron.domain.HeronNewsPublishAttempt;
-import org.dromara.heron.domain.vo.NewsPublishAttemptVo;
+import org.dromara.heron.domain.vo.VideoPublishAttemptVo;
 
 import java.time.LocalDateTime;
 import java.util.List;
 
-public interface HeronNewsPublishAttemptMapper extends BaseMapperPlus<HeronNewsPublishAttempt, NewsPublishAttemptVo> {
+public interface HeronNewsPublishAttemptMapper extends BaseMapperPlus<HeronNewsPublishAttempt, VideoPublishAttemptVo> {
     @Select("SELECT * FROM heron_news_publish_attempt WHERE active_candidate_id = #{candidateId} FOR UPDATE")
     HeronNewsPublishAttempt lockActive(@Param("candidateId") long candidateId);
 

@@ -59,7 +59,7 @@ final class VideoWorkFiles {
         this.support = support;
     }
 
-    NewsFileVo preview(long workId, long versionId, String artifactId) {
+    VideoFileVo preview(long workId, long versionId, String artifactId) {
         HeronVideoVersion version = support.lockVersion(workId, versionId, "reviewPreview");
         ProductionArtifactVo selected = support.byId(support.parseManifest(version), artifactId);
         VideoProductionDomain.requirePreviewKind(selected.kind());
@@ -79,7 +79,7 @@ final class VideoWorkFiles {
         return frameExtractor.extract(version);
     }
 
-    NewsFileVo download(long workId, long versionId, String artifactId, String videoSha256) {
+    VideoFileVo download(long workId, long versionId, String artifactId, String videoSha256) {
         HeronVideoVersion version = support.lockVersion(workId, versionId, "download");
         ProductionArtifactVo selected = support.byId(support.parseManifest(version), artifactId);
         if (!"mp4".equals(selected.kind())) throw new HeronAccessException();
@@ -91,14 +91,14 @@ final class VideoWorkFiles {
     }
 
     /** 仅内部显式调用；无默认调度、无 HTTP 删除接口。每项失败返回安全原因，审核事实不变。 */
-    List<NewsCleanupVo> cleanupExpired(boolean dryRun) {
+    List<VideoCleanupVo> cleanupExpired(boolean dryRun) {
         List<HeronVideoVersion> candidates = versionMapper.selectList(QueryBuilder.lambda(HeronVideoVersion.class)
             .le(HeronVideoVersion::getCreateTime, support.now().minusDays(RETENTION_DAYS)).isNull(HeronVideoVersion::getCleanedAt)
             .isNotNull(HeronVideoVersion::getArtifactManifest).orderByAsc(HeronVideoVersion::getId).build());
         TransactionTemplate tx = new TransactionTemplate(transactionManager);
         tx.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
         tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
-        List<NewsCleanupVo> result = new ArrayList<>();
+        List<VideoCleanupVo> result = new ArrayList<>();
         for (HeronVideoVersion candidate : candidates) {
             try {
                 Boolean eligible = tx.execute(status -> {
@@ -114,7 +114,7 @@ final class VideoWorkFiles {
                     return true;
                 });
                 if (!Boolean.TRUE.equals(eligible)) continue;
-                if (dryRun) { result.add(new NewsCleanupVo(candidate.getId(), false, null)); continue; }
+                if (dryRun) { result.add(new VideoCleanupVo(candidate.getId(), false, null)); continue; }
                 Boolean cleaned = tx.execute(status -> {
                     HeronVideoVersion version = support.lockMaintenanceVersion(candidate.getWorkId(), candidate.getId());
                     if (!cleanupEligible(version) || version.getCleanupStartedAt() == null) return false;
@@ -128,11 +128,11 @@ final class VideoWorkFiles {
                         .isNull(HeronVideoVersion::getCleanedAt).updateCount() != 1) throw conflict("cleanup_conflict", "清理状态已变化");
                     return true;
                 });
-                result.add(new NewsCleanupVo(candidate.getId(), Boolean.TRUE.equals(cleaned), null));
+                result.add(new VideoCleanupVo(candidate.getId(), Boolean.TRUE.equals(cleaned), null));
             } catch (RuntimeException e) {
                 String code = e instanceof HeronBusinessException business ? business.getCode() : "news_cleanup_failed";
                 log.warn("News cleanup did not finish: versionId={}, code={}", candidate.getId(), code);
-                result.add(new NewsCleanupVo(candidate.getId(), false, code));
+                result.add(new VideoCleanupVo(candidate.getId(), false, code));
             }
         }
         return List.copyOf(result);

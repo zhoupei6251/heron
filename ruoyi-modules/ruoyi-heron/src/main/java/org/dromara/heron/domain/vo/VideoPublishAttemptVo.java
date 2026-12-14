@@ -10,7 +10,7 @@ import java.time.LocalDateTime;
 /** 仅在所属作品可读后返回，不暴露上传日志或文件路径。 */
 @Data
 @AutoMapper(target = HeronNewsPublishAttempt.class)
-public class NewsPublishAttemptVo implements Serializable {
+public class VideoPublishAttemptVo implements Serializable {
     private Long id;
     /** 本次尝试发布的视频版本 id。 */
     private Long versionId;

@@ -1,10 +1,10 @@
 package org.dromara.heron.api;
 
 import org.dromara.heron.domain.HeronBusinessException;
-import org.dromara.heron.domain.bo.NewsPublishUrlBo;
-import org.dromara.heron.domain.bo.NewsPublishBo;
-import org.dromara.heron.domain.bo.NewsPublishResolveBo;
-import org.dromara.heron.domain.vo.NewsVideoVersionVo;
+import org.dromara.heron.domain.bo.VideoPublishUrlBo;
+import org.dromara.heron.domain.bo.VideoPublishBo;
+import org.dromara.heron.domain.bo.VideoPublishResolveBo;
+import org.dromara.heron.domain.vo.VideoVersionVo;
 import org.dromara.heron.support.DouyinCliPublishTestConfiguration;
 import org.dromara.heron.support.NewsMysqlTestSupport;
 import org.dromara.heron.support.NewsMysqlTestConfiguration;
@@ -24,7 +24,7 @@ class NewsDouyinCliPublishTest extends NewsMysqlTestSupport {
     void confirmLeavesSubmittedWithoutLink() throws Exception {
         var version = completed();
 
-        NewsVideoVersionVo vo = news.confirm(version.workId(), version.versionId(), version.approve());
+        VideoVersionVo vo = news.confirm(version.workId(), version.versionId(), version.approve());
 
         assertNull(vo.getPublishSource());
         assertNull(vo.getPublishUrl());
@@ -39,15 +39,15 @@ class NewsDouyinCliPublishTest extends NewsMysqlTestSupport {
     @DisplayName("已提交尝试核对真实平台回执后才写发布事实，并支持幂等重放")
     void resolutionBindsActualTimeAndFingerprint() throws Exception {
         var version = completed();
-        NewsVideoVersionVo submitted = news.confirm(version.workId(), version.versionId(), version.approve());
+        VideoVersionVo submitted = news.confirm(version.workId(), version.versionId(), version.approve());
 
-        var receipt = new NewsPublishBo("https://www.douyin.com/video/7400000000000000000", "heron",
+        var receipt = new VideoPublishBo("https://www.douyin.com/video/7400000000000000000", "heron",
             java.time.LocalDateTime.now(clock).minusMinutes(1), version.file("mp4").sha256());
-        var resolution = new NewsPublishResolveBo("published", receipt.videoSha256(), "已在平台核对视频和实际发布时间", false, receipt);
-        var wrongAccount = new NewsPublishBo(receipt.workUrl(), "other-account", receipt.publishedAt(), receipt.videoSha256());
+        var resolution = new VideoPublishResolveBo("published", receipt.videoSha256(), "已在平台核对视频和实际发布时间", false, receipt);
+        var wrongAccount = new VideoPublishBo(receipt.workUrl(), "other-account", receipt.publishedAt(), receipt.videoSha256());
         assertThrows(HeronBusinessException.class, () -> news.resolvePublishAttempt(version.workId(), version.versionId(),
-            submitted.getPublishAttempt().getId(), new NewsPublishResolveBo("published", receipt.videoSha256(), "核对", false, wrongAccount)));
-        NewsVideoVersionVo filled = news.resolvePublishAttempt(version.workId(), version.versionId(),
+            submitted.getPublishAttempt().getId(), new VideoPublishResolveBo("published", receipt.videoSha256(), "核对", false, wrongAccount)));
+        VideoVersionVo filled = news.resolvePublishAttempt(version.workId(), version.versionId(),
             submitted.getPublishAttempt().getId(), resolution);
 
         assertEquals("https://www.douyin.com/video/7400000000000000000", filled.getPublishUrl());
@@ -65,9 +65,9 @@ class NewsDouyinCliPublishTest extends NewsMysqlTestSupport {
         long attempt = submitted.getPublishAttempt().getId();
         String sha = version.file("mp4").sha256();
         assertThrows(HeronBusinessException.class, () -> news.resolvePublishAttempt(version.workId(), version.versionId(),
-            attempt, new NewsPublishResolveBo("not_published", sha, "已检查平台", false, null)));
+            attempt, new VideoPublishResolveBo("not_published", sha, "已检查平台", false, null)));
         var resolved = news.resolvePublishAttempt(version.workId(), version.versionId(), attempt,
-            new NewsPublishResolveBo("not_published", sha, "上传已停止，平台确认没有这条作品", true, null));
+            new VideoPublishResolveBo("not_published", sha, "上传已停止，平台确认没有这条作品", true, null));
         assertEquals("not_published", resolved.getPublishAttempt().getStatus());
         assertNull(resolved.getPublishAt());
         var retried = news.confirm(version.workId(), version.versionId(), version.approve());
@@ -82,7 +82,7 @@ class NewsDouyinCliPublishTest extends NewsMysqlTestSupport {
 
         HeronBusinessException error = assertThrows(HeronBusinessException.class,
             () -> news.backfillPublishUrl(version.workId(), version.versionId(),
-                new NewsPublishUrlBo("https://example.test/video/1")));
+                new VideoPublishUrlBo("https://example.test/video/1")));
 
         assertEquals("news_invalid_input", error.getCode());
     }

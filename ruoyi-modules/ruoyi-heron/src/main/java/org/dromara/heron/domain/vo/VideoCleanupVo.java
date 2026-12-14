@@ -9,5 +9,5 @@ package org.dromara.heron.domain.vo;
  * @param cleaned   是否已清理完成；false 可能是 dry-run 或失败，后者看 errorCode
  * @param errorCode 失败码；成功或 dry-run 为 null
  */
-public record NewsCleanupVo(Long versionId, boolean cleaned, String errorCode) {
+public record VideoCleanupVo(Long versionId, boolean cleaned, String errorCode) {
 }

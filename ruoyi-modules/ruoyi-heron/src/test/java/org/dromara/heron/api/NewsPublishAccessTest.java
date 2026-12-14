@@ -3,8 +3,8 @@ package org.dromara.heron.api;
 import org.dromara.heron.app.controller.ops.HeronExceptionHandler;
 import org.dromara.heron.app.controller.video.NewsWorkController;
 import org.dromara.heron.domain.HeronBusinessException;
-import org.dromara.heron.domain.bo.NewsPublishBo;
-import org.dromara.heron.domain.vo.NewsVideoVersionVo;
+import org.dromara.heron.domain.bo.VideoPublishBo;
+import org.dromara.heron.domain.vo.VideoVersionVo;
 import org.dromara.heron.support.NewsMysqlTestSupport;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -32,9 +32,9 @@ class NewsPublishAccessTest extends NewsMysqlTestSupport {
     void receiptWritesVersionAndCandidateFactsAndReplaysWithoutSecondRecord() throws Exception {
         var first = completed();
         news.review(first.workId(), first.versionId(), first.approve());
-        NewsPublishBo receipt = publish(first);
+        VideoPublishBo receipt = publish(first);
 
-        NewsVideoVersionVo vo = news.publish(first.workId(), first.versionId(), receipt);
+        VideoVersionVo vo = news.publish(first.workId(), first.versionId(), receipt);
         assertEquals("manual", vo.getPublishSource());
         assertEquals(receipt.videoSha256(), vo.getPublishVideoSha());
         assertEquals(receipt.publishedAt().withNano(0), vo.getPublishAt().withNano(0));
@@ -63,7 +63,7 @@ class NewsPublishAccessTest extends NewsMysqlTestSupport {
 
         HeronBusinessException changed = assertThrows(HeronBusinessException.class,
             () -> news.publish(first.workId(), first.versionId(),
-                new NewsPublishBo("https://www.douyin.com/video/7412345678901234999", publish(first).account(),
+                new VideoPublishBo("https://www.douyin.com/video/7412345678901234999", publish(first).account(),
                     publish(first).publishedAt(), publish(first).videoSha256())));
         assertEquals("news_publish_conflict", changed.getCode());
 
@@ -80,12 +80,12 @@ class NewsPublishAccessTest extends NewsMysqlTestSupport {
             () -> news.publish(pending.workId(), pending.versionId(), publish(pending))).getCode());
 
         news.review(pending.workId(), pending.versionId(), pending.approve());
-        var wrongHash = new NewsPublishBo("https://www.douyin.com/video/7412345678901234567", "heron",
+        var wrongHash = new VideoPublishBo("https://www.douyin.com/video/7412345678901234567", "heron",
             LocalDateTime.now(clock), UUID.randomUUID().toString().replace("-", "") + "0".repeat(32));
         assertEquals("news_publish_hash", assertThrows(HeronBusinessException.class,
             () -> news.publish(pending.workId(), pending.versionId(), wrongHash)).getCode());
 
-        var future = new NewsPublishBo("https://www.douyin.com/video/7412345678901234567", "heron",
+        var future = new VideoPublishBo("https://www.douyin.com/video/7412345678901234567", "heron",
             LocalDateTime.now(clock).plusMinutes(5), pending.file("mp4").sha256());
         assertEquals("news_publish_time", assertThrows(HeronBusinessException.class,
             () -> news.publish(pending.workId(), pending.versionId(), future)).getCode());
@@ -108,13 +108,13 @@ class NewsPublishAccessTest extends NewsMysqlTestSupport {
         assertEquals(0, publishRowCount(pending.workId()));
     }
 
-    private NewsPublishBo publish(NewsMysqlTestSupport.Completed version) {
-        return new NewsPublishBo("https://www.douyin.com/video/7412345678901234567", "heron-官方号",
+    private VideoPublishBo publish(NewsMysqlTestSupport.Completed version) {
+        return new VideoPublishBo("https://www.douyin.com/video/7412345678901234567", "heron-官方号",
             LocalDateTime.now(clock).minusMinutes(1), version.file("mp4").sha256());
     }
 
     private String json(NewsMysqlTestSupport.Completed version) {
-        NewsPublishBo receipt = publish(version);
+        VideoPublishBo receipt = publish(version);
         return "{\"workUrl\":\"" + receipt.workUrl() + "\",\"account\":\"" + receipt.account()
             + "\",\"publishedAt\":\"" + receipt.publishedAt() + "\",\"videoSha256\":\"" + receipt.videoSha256() + "\"}";
     }

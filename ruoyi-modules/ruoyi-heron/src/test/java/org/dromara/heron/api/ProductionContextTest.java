@@ -1,10 +1,10 @@
 package org.dromara.heron.api;
 
 import org.dromara.heron.domain.FrozenContext;
-import org.dromara.heron.domain.vo.NewsWorkVo;
+import org.dromara.heron.domain.vo.VideoWorkVo;
 import org.dromara.heron.domain.vo.ProductionReceiptVo;
 import org.dromara.heron.video.pipeline.FrozenContextService;
-import org.dromara.heron.domain.bo.NewsGenerateBo;
+import org.dromara.heron.domain.bo.VideoGenerateBo;
 import org.dromara.heron.support.NewsMysqlTestSupport;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -29,10 +29,10 @@ class ProductionContextTest extends NewsMysqlTestSupport {
     @Test
     @DisplayName("提交即冻结：hash 与任务输入一致，序号与版本同源，首版无父")
     void reserveFreezesContext() {
-        NewsWorkVo work = work();
+        VideoWorkVo work = work();
         allowProduction();
         ProductionReceiptVo receipt = news.generate(work.getId(),
-            new NewsGenerateBo("ctx-first", work.getRevision()));
+            new VideoGenerateBo("ctx-first", work.getRevision()));
 
         Map<String, Object> row = jdbc.queryForMap(
             "SELECT content_hash, content_json, context_no, parent_context_id, schema_version, revision_reason"
@@ -53,7 +53,7 @@ class ProductionContextTest extends NewsMysqlTestSupport {
     @Test
     @DisplayName("同一作品的第二份上下文指向上一份，且互不覆盖")
     void secondContextLinksToParent() {
-        NewsWorkVo work = work();
+        VideoWorkVo work = work();
         TransactionTemplate tx = new TransactionTemplate(txManager);
 
         FrozenContext first = tx.execute(status ->
@@ -75,10 +75,10 @@ class ProductionContextTest extends NewsMysqlTestSupport {
     @Test
     @DisplayName("执行前校验：库里内容被改过就拒绝，未改过则放行")
     void verificationCatchesTamperedSnapshot() {
-        NewsWorkVo work = work();
+        VideoWorkVo work = work();
         allowProduction();
         ProductionReceiptVo receipt = news.generate(work.getId(),
-            new NewsGenerateBo("ctx-verify", work.getRevision()));
+            new VideoGenerateBo("ctx-verify", work.getRevision()));
         String snapshot = jdbc.queryForObject(
             "SELECT input_snapshot FROM heron_production_task WHERE task_id=?", String.class, receipt.taskId());
 

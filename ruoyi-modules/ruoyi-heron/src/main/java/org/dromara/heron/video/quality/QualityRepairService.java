@@ -11,7 +11,7 @@ import org.dromara.heron.domain.HeronNewsWork;
 import org.dromara.heron.domain.HeronVideoVersion;
 import org.dromara.heron.domain.enums.ProductionBizType;
 import org.dromara.heron.domain.bo.ProductionSubmitBo;
-import org.dromara.heron.domain.vo.NewsFileVo;
+import org.dromara.heron.domain.vo.VideoFileVo;
 import org.dromara.heron.domain.vo.ProductionArtifactVo;
 import org.dromara.heron.domain.vo.ProductionReceiptVo;
 import org.dromara.heron.domain.vo.ProductionRunVo;
@@ -399,7 +399,7 @@ public class QualityRepairService {
             if (!kind.equals(file.kind())) {
                 continue;
             }
-            try (NewsFileVo opened = domain.openFile(version, file)) {
+            try (VideoFileVo opened = domain.openFile(version, file)) {
                 return new String(opened.content().readAllBytes(), StandardCharsets.UTF_8);
             } catch (IOException e) {
                 throw new IllegalStateException("产物不可读：" + kind, e);

@@ -187,15 +187,15 @@ public abstract class NewsMysqlTestSupport extends HeronMysqlTestSupport {
         return bo;
     }
 
-    protected NewsWorkVo work() {
+    protected VideoWorkVo work() {
         return news.claim(news.addManual(manual("测试新闻" + UUID.randomUUID(), "来源事实与授权待人工核对")).getId());
     }
 
     protected Completed completed() throws Exception { return completed(work()); }
 
-    protected Completed completed(NewsWorkVo work) throws Exception {
+    protected Completed completed(VideoWorkVo work) throws Exception {
         allowProduction();
-        ProductionReceiptVo receipt = news.generate(work.getId(), new NewsGenerateBo(UUID.randomUUID().toString(), work.getRevision()));
+        ProductionReceiptVo receipt = news.generate(work.getId(), new VideoGenerateBo(UUID.randomUUID().toString(), work.getRevision()));
         ProductionRunVo run = execution.claim(ProductionBizType.news_explainer).orElseThrow();
         List<ProductionArtifactVo> files = fixtureFiles(run);
         String checks = checksJson();
@@ -291,6 +291,6 @@ public abstract class NewsMysqlTestSupport extends HeronMysqlTestSupport {
 
     protected record Completed(long workId, long versionId, List<ProductionArtifactVo> files) {
         public ProductionArtifactVo file(String kind) { return files.stream().filter(f -> f.kind().equals(kind)).findFirst().orElseThrow(); }
-        public NewsReviewBo approve() { return new NewsReviewBo("approved", file("contact_sheet").sha256(), file("mp4").sha256(), null); }
+        public VideoReviewBo approve() { return new VideoReviewBo("approved", file("contact_sheet").sha256(), file("mp4").sha256(), null); }
     }
 }

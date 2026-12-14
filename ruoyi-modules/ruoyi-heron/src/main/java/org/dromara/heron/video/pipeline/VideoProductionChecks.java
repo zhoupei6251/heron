@@ -10,7 +10,7 @@ import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.HeronProductionTask;
 import org.dromara.heron.domain.HeronVideoVersion;
 import org.dromara.heron.domain.enums.ProductionBizType;
-import org.dromara.heron.domain.vo.NewsFileVo;
+import org.dromara.heron.domain.vo.VideoFileVo;
 import org.dromara.heron.domain.vo.ProductionArtifactVo;
 import org.dromara.heron.kernel.artifact.ProductionArtifactService;
 import tools.jackson.databind.JsonNode;
@@ -314,11 +314,11 @@ final class VideoProductionChecks {
     }
 
     /** 在版本锁内校验并打开：这里只钉死新闻产物的键形状，字节来源交给产物服务（本地盘或对象存储）。 */
-    NewsFileVo openFile(HeronVideoVersion version, ProductionArtifactVo file) {
+    VideoFileVo openFile(HeronVideoVersion version, ProductionArtifactVo file) {
         safePath(file);
         String name = "news-" + version.getWorkId() + "-v" + version.getVersionNo()
             + requirePreviewKind(file.kind());
-        return new NewsFileVo(name, file.mediaType(), file.bytes(), file.sha256(), artifacts.openVerified(file));
+        return new VideoFileVo(name, file.mediaType(), file.bytes(), file.sha256(), artifacts.openVerified(file));
     }
 
     /** 预览只开放画面与实际字幕；内部脚本、检查和快照不扩大读取范围。 */

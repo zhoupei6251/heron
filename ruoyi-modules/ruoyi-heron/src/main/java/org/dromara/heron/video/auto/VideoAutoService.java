@@ -15,8 +15,8 @@ import org.dromara.heron.domain.HeronDataSource;
 import org.dromara.heron.domain.HeronNewsCandidate;
 import org.dromara.heron.domain.HeronNewsWork;
 import org.dromara.heron.domain.HeronVideoVersion;
-import org.dromara.heron.domain.bo.NewsStoryBo;
-import org.dromara.heron.domain.vo.NewsWorkVo;
+import org.dromara.heron.domain.bo.VideoStoryBo;
+import org.dromara.heron.domain.vo.VideoWorkVo;
 import org.dromara.heron.persistence.mapper.HeronAutoSlotMapper;
 import org.dromara.heron.persistence.mapper.HeronDataOpportunityMapper;
 import org.dromara.heron.persistence.mapper.HeronDataSourceMapper;
@@ -211,7 +211,7 @@ public class VideoAutoService {
             EditorialChoice picked = choice.get();
             slotLedger.markDecision(slot, decision, pools, picked, scores);
             slotLedger.markCandidate(slot, picked.selection().candidateId());
-            NewsWorkVo work = null;
+            VideoWorkVo work = null;
             try {
                 work = newsWork.claimForAuto(picked.selection(), vibe.getAuto().getActorId());
                 org.dromara.heron.domain.vo.ProductionReceiptVo receipt = newsWork.generateForAuto(
@@ -229,7 +229,7 @@ public class VideoAutoService {
                         Map<String, Object> rewritten = storyRewriter.rewrite(work.getId(), e.getMessage());
                         org.dromara.heron.domain.vo.ProductionReceiptVo receipt =
                             newsWork.reproduceWithStoryForAuto(work.getId(),
-                                new NewsStoryBo("auto-rewrite:" + today + ":" + slotTime + ":" + storyRewrites,
+                                new VideoStoryBo("auto-rewrite:" + today + ":" + slotTime + ":" + storyRewrites,
                                     work.getRevision(), rewritten),
                                 vibe.getAuto().getActorId());
                         poolBuilder.markOpportunityUsed(picked.selection(), receipt);

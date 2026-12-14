@@ -14,4 +14,4 @@ import java.util.Map;
  * @param expectedRevision 草稿当前版本号，防止覆盖别人的改动；必须大于 0
  * @param story            编辑后的策划结论 story/1；basis 由服务端沿用上一版，传入值会被覆盖
  */
-public record NewsStoryBo(String requestKey, Long expectedRevision, Map<String, Object> story) { }
+public record VideoStoryBo(String requestKey, Long expectedRevision, Map<String, Object> story) { }
