@@ -1,7 +1,7 @@
 package org.dromara.heron.api;
 
-import org.dromara.heron.app.controller.HeronExceptionHandler;
-import org.dromara.heron.app.controller.NewsWorkController;
+import org.dromara.heron.app.controller.ops.HeronExceptionHandler;
+import org.dromara.heron.app.controller.video.NewsWorkController;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.bo.NewsPublishBo;
 import org.dromara.heron.domain.vo.NewsVideoVersionVo;

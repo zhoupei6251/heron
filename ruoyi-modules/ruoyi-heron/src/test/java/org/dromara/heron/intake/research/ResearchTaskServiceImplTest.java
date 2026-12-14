@@ -382,7 +382,7 @@ class ResearchTaskServiceImplTest {
         var body = new org.dromara.heron.domain.bo.ResearchTaskCreateBo();
         body.setOpportunityId(7L);
 
-        new org.dromara.heron.app.controller.ResearchTaskController(tasks).create(body);
+        new org.dromara.heron.app.controller.intake.ResearchTaskController(tasks).create(body);
 
         verify(tasks).trigger(9L);
         verify(tasks, never()).requeue(anyLong());
