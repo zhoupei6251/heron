@@ -267,7 +267,7 @@ flowchart LR
 | --- | --- |
 | 来源维护、定时采集、抓取安全 | `intake.research` / `intake.source`；开关 `heron.news.collection.enabled` 与白名单 `allowed-hosts` |
 | 候选入库与筛选 | `intake.research`；去重在 `kernel.support` |
-| 稿件与版本 | `video.workbench`（`INewsWorkService` 实现）；领域对象在 `domain` |
+| 稿件与版本 | `video.workbench`（`IVideoWorkService` 实现）；领域对象在 `domain` |
 | 稿件生成与契约校验 | `video.script` + `api.contract.NewsScriptContract` |
 | 渲染流水线 | `video.pipeline`；阶段进度写 `heron_task_step` |
 | 模型调用 | `kernel.support.OpenAiModelClient`（配置见 8.3） |

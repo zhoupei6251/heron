@@ -105,7 +105,7 @@ org.dromara.heron
 | 后缀 | 用途 | 例子 |
 |---|---|---|
 | `Controller` | HTTP 入站 | `ProductionRunController` |
-| `Service` / `ServiceImpl` | 用例接口与实现 | `INewsWorkService` / `NewsWorkServiceImpl` |
+| `Service` / `ServiceImpl` | 用例接口与实现 | `IVideoWorkService` / `VideoWorkServiceImpl` |
 | `Mapper` | MyBatis 映射 | `HeronRunTaskMapper` |
 | `Repository` | 领域仓储（新增时优先） | `RunRepository` |
 | `Scheduler` / `Worker` / `Runner` | 后台调度与执行 | `RunRecoveryScheduler`、`DagRunWorker` |
