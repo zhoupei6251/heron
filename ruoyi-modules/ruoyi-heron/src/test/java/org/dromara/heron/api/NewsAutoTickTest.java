@@ -3,7 +3,7 @@ package org.dromara.heron.api;
 import org.dromara.heron.config.properties.HeronNewsProperties;
 import org.dromara.heron.config.properties.HeronVibeProperties;
 import org.dromara.heron.persistence.mapper.*;
-import org.dromara.heron.studio.production.NewsAutoService;
+import org.dromara.heron.video.pipeline.NewsAutoService;
 import org.dromara.heron.content.research.NewsCandidateScreener;import org.dromara.heron.support.NewsMysqlTestSupport;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -73,12 +73,12 @@ class NewsAutoTickTest extends NewsMysqlTestSupport {
             org.mockito.Mockito.mock(org.dromara.heron.persistence.mapper.HeronDataSourceMapper.class),
             maintenance, memoryPause(), noModelScreener(),
             org.mockito.Mockito.mock(org.dromara.heron.content.research.EditorialDecisionService.class),
-            org.mockito.Mockito.mock(org.dromara.heron.studio.production.NewsProductionDomain.class),
+            org.mockito.Mockito.mock(org.dromara.heron.video.pipeline.NewsProductionDomain.class),
             org.mockito.Mockito.mock(org.dromara.heron.content.research.EditorialLineEditor.class),
             org.mockito.Mockito.mock(org.dromara.heron.video.evidence.dataset.DatasetRouter.class),
             org.mockito.Mockito.mock(org.dromara.heron.content.research.StrategyReferenceService.class),
             org.mockito.Mockito.mock(org.dromara.heron.video.evidence.knowledge.KnowledgeCandidateCollector.class),
-            org.mockito.Mockito.mock(org.dromara.heron.studio.production.StoryRewriter.class),
+            org.mockito.Mockito.mock(org.dromara.heron.video.script.StoryRewriter.class),
             clock);
     }
 

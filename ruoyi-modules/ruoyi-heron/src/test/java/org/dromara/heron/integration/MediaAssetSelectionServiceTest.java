@@ -13,7 +13,7 @@ import org.dromara.heron.domain.vo.MediaAssetSelectionVo;
 import org.dromara.heron.persistence.mapper.MediaAssetMapper;
 import org.dromara.heron.video.media.MediaAssetServiceImpl;
 import org.dromara.heron.video.media.MediaAssetStorage;
-import org.dromara.heron.studio.production.NewsProductionDomain;
+import org.dromara.heron.video.pipeline.NewsProductionDomain;
 import org.dromara.heron.support.MediaAssetTestSupport;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;

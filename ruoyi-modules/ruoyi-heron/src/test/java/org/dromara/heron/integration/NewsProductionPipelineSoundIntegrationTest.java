@@ -1,6 +1,6 @@
 package org.dromara.heron.integration;
 
-import org.dromara.heron.studio.production.ProductionGates;
+import org.dromara.heron.video.pipeline.ProductionGates;
 import org.dromara.heron.config.properties.HeronProductionProperties;
 import org.dromara.heron.domain.enums.ProductionBizType;
 import org.dromara.heron.domain.bo.ProductionProcessBo;
@@ -10,10 +10,10 @@ import org.dromara.heron.video.media.AudioLoudness;
 import org.dromara.heron.video.media.SoundCue;
 import org.dromara.heron.video.media.SoundCueMixer;
 import org.dromara.heron.video.media.SubtitleBurn;
-import org.dromara.heron.studio.production.FrozenContextService;
+import org.dromara.heron.video.pipeline.FrozenContextService;
 import org.dromara.heron.api.contract.NewsNarrationTiming;
-import org.dromara.heron.studio.production.NewsProductionDomain;
-import org.dromara.heron.studio.production.NewsProductionPipeline;
+import org.dromara.heron.video.pipeline.NewsProductionDomain;
+import org.dromara.heron.video.pipeline.NewsProductionPipeline;
 import org.dromara.heron.kernel.artifact.ProductionArtifactService;
 import org.dromara.heron.kernel.support.ProductionProcessService;
 import org.junit.jupiter.api.DisplayName;

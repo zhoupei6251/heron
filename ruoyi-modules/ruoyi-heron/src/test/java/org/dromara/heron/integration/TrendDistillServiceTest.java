@@ -4,7 +4,7 @@ import org.dromara.heron.config.properties.HeronNewsProperties;
 import org.dromara.heron.config.properties.HeronProductionProperties;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.enums.ProductionBizType;
-import org.dromara.heron.studio.production.ProfileRegistry;
+import org.dromara.heron.video.pipeline.ProfileRegistry;
 import org.dromara.heron.video.evidence.trend.TrendDistillService;
 import org.dromara.heron.video.evidence.trend.TrendLearnDocuments;
 import org.dromara.heron.kernel.support.OpenAiModelClient;

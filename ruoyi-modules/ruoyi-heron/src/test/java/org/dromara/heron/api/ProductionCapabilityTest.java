@@ -2,7 +2,7 @@ package org.dromara.heron.api;
 
 import org.dromara.heron.config.properties.HeronProductionProperties;
 import org.dromara.heron.domain.vo.ProductionCapabilitiesVo;
-import org.dromara.heron.studio.production.ProductionCapabilityService;
+import org.dromara.heron.video.pipeline.ProductionCapabilityService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

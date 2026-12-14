@@ -148,7 +148,7 @@ class ShotRenderToolsReferenceCardTest {
     @Test
     void databaseShelfIsSharedByPlanningListingAndReadingWithoutFileFallback() {
         write(work.resolve("reference-cards/camera/file-only.md"), "# 文件卡\n正文");
-        var shelf = Map.of("camera/legacy", new org.dromara.heron.studio.production.ReferenceCardService.Card(
+        var shelf = Map.of("camera/legacy", new org.dromara.heron.video.pipeline.ReferenceCardService.Card(
             "旧卡", "---\n一句话: 数据库摘要\n---\n数据库正文"));
         var tools = new ShotRenderTools(work, null, Map.of(), "", "", "scene-1", null, work, shelf);
 

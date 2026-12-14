@@ -18,7 +18,7 @@ import org.dromara.heron.api.IProductionExecutionService;
 import org.dromara.heron.api.IProductionService;
 import org.dromara.heron.kernel.support.HeronAccessService;
 import org.dromara.heron.kernel.artifact.ProductionArtifactService;
-import org.dromara.heron.studio.production.ProductionCapabilityService;
+import org.dromara.heron.video.pipeline.ProductionCapabilityService;
 import org.dromara.heron.kernel.artifact.ProductionCleanupService;
 import org.dromara.heron.kernel.execution.ProductionExecutionServiceImpl;
 import org.dromara.heron.kernel.execution.ProductionNotificationService;

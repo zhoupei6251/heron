@@ -10,7 +10,7 @@ import org.dromara.common.satoken.utils.LoginHelper;
 import org.dromara.common.web.core.BaseController;
 import org.dromara.heron.config.properties.HeronVibeProperties;
 import org.dromara.heron.domain.bo.StrategyOverrideBo;
-import org.dromara.heron.studio.production.NewsAutoService;
+import org.dromara.heron.video.pipeline.NewsAutoService;
 import org.dromara.heron.content.research.StrategyReferenceService;
 import org.springframework.web.bind.annotation.*;
 

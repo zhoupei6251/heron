@@ -2,7 +2,7 @@ package org.dromara.heron.integration;
 
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.video.evidence.knowledge.KnowledgePack;
-import org.dromara.heron.studio.production.NewsProductionPipeline;
+import org.dromara.heron.video.pipeline.NewsProductionPipeline;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

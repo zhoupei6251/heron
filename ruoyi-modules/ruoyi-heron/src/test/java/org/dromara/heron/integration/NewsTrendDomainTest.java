@@ -8,7 +8,7 @@ import org.dromara.heron.domain.HeronProductionTask;
 import org.dromara.heron.domain.HeronVideoVersion;
 import org.dromara.heron.domain.enums.ProductionBizType;
 import org.dromara.heron.domain.vo.ProductionArtifactVo;
-import org.dromara.heron.studio.production.NewsProductionDomain;
+import org.dromara.heron.video.pipeline.NewsProductionDomain;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

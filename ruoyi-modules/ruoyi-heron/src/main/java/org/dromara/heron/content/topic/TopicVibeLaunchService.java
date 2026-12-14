@@ -25,7 +25,7 @@ import org.dromara.heron.persistence.mapper.HeronNewsCandidateMapper;
 import org.dromara.heron.persistence.mapper.HeronProductionTaskMapper;
 import org.dromara.heron.persistence.mapper.HeronTopicMapper;
 import org.dromara.heron.persistence.mapper.HeronVideoProjectMapper;
-import org.dromara.heron.studio.production.NewsWorkServiceImpl;
+import org.dromara.heron.video.pipeline.NewsWorkServiceImpl;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.json.JsonMapper;

@@ -7,9 +7,9 @@ import org.dromara.heron.domain.enums.ProductionBizType;
 import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.api.IProductionExecutionService;
 import org.dromara.heron.api.IProductionPipeline;
-import org.dromara.heron.studio.production.FrozenContextService;
-import org.dromara.heron.studio.production.NewsProductionPipeline;
-import org.dromara.heron.studio.production.ReferenceCardService;
+import org.dromara.heron.video.pipeline.FrozenContextService;
+import org.dromara.heron.video.pipeline.NewsProductionPipeline;
+import org.dromara.heron.video.pipeline.ReferenceCardService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 

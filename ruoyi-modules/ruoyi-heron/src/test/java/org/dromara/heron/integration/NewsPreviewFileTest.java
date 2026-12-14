@@ -4,7 +4,7 @@ import org.dromara.heron.config.properties.HeronProductionProperties;
 import org.dromara.heron.domain.HeronAccessException;
 import org.dromara.heron.domain.HeronVideoVersion;
 import org.dromara.heron.domain.vo.ProductionArtifactVo;
-import org.dromara.heron.studio.production.NewsProductionDomain;
+import org.dromara.heron.video.pipeline.NewsProductionDomain;
 import org.dromara.heron.kernel.artifact.ProductionArtifactService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;

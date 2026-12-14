@@ -5,7 +5,7 @@ import lombok.extern.slf4j.Slf4j;
 import io.agentscope.core.tool.ToolParam;
 import org.dromara.heron.content.research.agentscope.research.ResearchBudget;
 import org.dromara.heron.domain.HeronBusinessException;
-import org.dromara.heron.studio.production.ReferenceCardService.Card;
+import org.dromara.heron.video.pipeline.ReferenceCardService.Card;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 

@@ -7,7 +7,7 @@ import org.dromara.heron.domain.enums.ProductionBizType;
 import org.dromara.heron.video.evidence.dataset.DatasetScriptAuthor;
 import org.dromara.heron.video.evidence.dataset.DatasetScriptContract;
 import org.dromara.heron.video.evidence.dataset.DatasetTitleAuthor;
-import org.dromara.heron.studio.production.NewsProductionPipeline;
+import org.dromara.heron.video.pipeline.NewsProductionPipeline;
 import org.dromara.heron.video.evidence.dataset.SinaFuturesDatasetAdapter;
 import org.dromara.heron.kernel.support.OpenAiModelClient;
 import org.junit.jupiter.api.DisplayName;

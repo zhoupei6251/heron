@@ -7,7 +7,7 @@ import org.dromara.heron.domain.EditorialSelection;
 import org.dromara.heron.domain.HeronDataSource;
 import org.dromara.heron.domain.HeronNewsCandidate;
 import org.dromara.heron.domain.HeronNewsWork;
-import org.dromara.heron.studio.production.NewsAutoService;
+import org.dromara.heron.video.pipeline.NewsAutoService;
 import org.dromara.heron.content.research.EditorialDecisionService;
 import org.dromara.heron.content.research.OpportunityFacts;
 import org.dromara.heron.content.research.OpportunityScore;

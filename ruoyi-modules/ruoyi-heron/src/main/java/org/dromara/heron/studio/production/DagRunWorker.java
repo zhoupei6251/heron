@@ -19,6 +19,8 @@ import org.dromara.heron.kernel.schedule.HeronScheduleRegistry;
 import org.dromara.heron.kernel.artifact.ProductionArtifactService;
 import org.dromara.heron.kernel.support.ProductionProcessService;
 import org.dromara.heron.kernel.support.ProductionUsageService;
+import org.dromara.heron.video.pipeline.NewsProductionPipeline;
+import org.dromara.heron.video.pipeline.VibeStageOrchestrator;
 import org.springframework.context.ApplicationContext;
 
 import jakarta.annotation.PostConstruct;

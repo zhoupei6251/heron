@@ -134,7 +134,7 @@ class NewsScriptContractTest {
 
     /** 正文由冻结层提供：单测里用假 mapper（读不到已冻结正文）让它走「抓取后冻结」这条真实路径。 */
     private static NewsModelScriptAuthor author(ScriptClient client) {
-        return new NewsModelScriptAuthor(client, new org.dromara.heron.studio.production.FrozenArticleService(
+        return new NewsModelScriptAuthor(client, new org.dromara.heron.video.pipeline.FrozenArticleService(
             org.mockito.Mockito.mock(org.dromara.heron.persistence.mapper.HeronProductionArtifactMapper.class),
             new StubFetcher()), new org.dromara.heron.config.properties.HeronProductionProperties());
     }

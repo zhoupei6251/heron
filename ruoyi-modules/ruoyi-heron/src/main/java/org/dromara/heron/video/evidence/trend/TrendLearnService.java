@@ -10,7 +10,7 @@ import org.dromara.heron.domain.enums.TrendLearnState;
 import org.dromara.heron.domain.TrendTechniqueCard;
 import org.dromara.heron.persistence.mapper.HeronTrendVideoMapper;
 import org.dromara.heron.video.media.ReferenceVideoDownloader;
-import org.dromara.heron.studio.production.ReferenceCardService;
+import org.dromara.heron.video.pipeline.ReferenceCardService;
 import org.dromara.heron.kernel.support.OpenAiModelClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;

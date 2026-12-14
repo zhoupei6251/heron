@@ -5,10 +5,10 @@ import org.dromara.heron.config.properties.HeronNewsProperties;
 import org.dromara.heron.config.properties.HeronPublishProperties;
 import org.dromara.heron.config.properties.HeronVibeProperties;
 import org.dromara.heron.content.research.NewsCandidateCollector;
-import org.dromara.heron.studio.production.NewsProductionDomain;
+import org.dromara.heron.video.pipeline.NewsProductionDomain;
 import org.dromara.heron.content.source.NewsSourceFetcher;
 import org.dromara.heron.content.research.NewsSourceServiceImpl;
-import org.dromara.heron.studio.production.NewsWorkServiceImpl;
+import org.dromara.heron.video.pipeline.NewsWorkServiceImpl;
 import org.dromara.heron.distribution.publish.SandboxPublishAdapter;
 import org.dromara.heron.content.research.NewsMetricServiceImpl;
 import org.dromara.heron.distribution.publish.NewsPublishAttempts;
@@ -35,8 +35,8 @@ import java.util.List;
     NewsSourceFetcher.class, NewsCandidateCollector.class, SandboxPublishAdapter.class,
     NewsMetricServiceImpl.class, NewsPublishAttempts.class, PublishInventoryService.class,
     PublishInventorySync.class, QualityFrameService.class, DatasetFetchService.class, SpringUtils.class,
-    org.dromara.heron.studio.production.FrozenContextService.class,
-    org.dromara.heron.studio.production.FrozenArticleService.class,
+    org.dromara.heron.video.pipeline.FrozenContextService.class,
+    org.dromara.heron.video.pipeline.FrozenArticleService.class,
     io.github.linpeilie.mapstruct.MapstructAutoConfiguration.class})
 public class NewsMysqlTestConfiguration {
     @Bean

@@ -2,10 +2,10 @@ package org.dromara.heron.integration;
 
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.enums.ProductionBizType;
-import org.dromara.heron.studio.production.DirectorPipeline;
+import org.dromara.heron.video.pipeline.DirectorPipeline;
 import org.dromara.heron.api.contract.NewsNarrationTiming;
-import org.dromara.heron.studio.production.ProfileRegistry;
-import org.dromara.heron.studio.production.TreatmentDirector;
+import org.dromara.heron.video.pipeline.ProfileRegistry;
+import org.dromara.heron.video.pipeline.TreatmentDirector;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;

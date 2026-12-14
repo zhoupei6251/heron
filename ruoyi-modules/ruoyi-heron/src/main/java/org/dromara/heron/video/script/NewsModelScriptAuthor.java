@@ -1,6 +1,6 @@
 package org.dromara.heron.video.script;
 
-import org.dromara.heron.studio.production.ProductionGates;
+import org.dromara.heron.video.pipeline.ProductionGates;
 import org.dromara.heron.api.contract.NewsScriptContract;
 import org.dromara.heron.api.contract.NewsArticleBody;
 import lombok.RequiredArgsConstructor;
@@ -8,8 +8,8 @@ import org.dromara.heron.config.properties.HeronProductionProperties;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.api.NewsScriptAuthor;
-import org.dromara.heron.studio.production.FrozenArticleService;
-import org.dromara.heron.studio.production.NewsProductionPipeline;
+import org.dromara.heron.video.pipeline.FrozenArticleService;
+import org.dromara.heron.video.pipeline.NewsProductionPipeline;
 import org.dromara.heron.api.contract.StoryboardContract;
 import org.dromara.heron.article.pipeline.ArticleImages;
 import org.dromara.heron.kernel.support.ModelJson;
