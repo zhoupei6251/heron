@@ -156,6 +156,8 @@ class ArticleEvalBatchTest {
         String formatSource = explicit ? "explicit" : "selector";
         Path dir = casesDir.resolve(c.id());
         Files.createDirectories(dir);
+        // 被拒的题也要能复盘：策划、初稿和每轮修订落到 cases/<id>/trace/，否则只剩一句拒稿原因。
+        System.setProperty("heron.article.debug-dir", dir.resolve("trace").toString());
         long started = System.nanoTime();
         try {
             ArticleFormatProfile format = ArticleFormatProfile.resolve(formatId);
