@@ -8,7 +8,7 @@ import org.dromara.heron.domain.vo.RunEventVo;
 import org.dromara.heron.domain.vo.RunGraphVo;
 import org.dromara.heron.domain.vo.RunTaskDetailVo;
 import org.dromara.heron.domain.vo.RunTaskVo;
-import org.dromara.heron.kernel.run.RunPlan;
+import org.dromara.heron.api.contract.RunPlan;
 
 import java.util.List;
 

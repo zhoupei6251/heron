@@ -1,5 +1,6 @@
 package org.dromara.heron.video.evidence.dataset;
 
+import org.dromara.heron.content.research.DatasetSnapshotSource;
 import lombok.extern.slf4j.Slf4j;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.HeronDataSource;
@@ -47,7 +48,7 @@ import java.util.Set;
  */
 @Slf4j
 @Service
-public class DatasetFetchService {
+public class DatasetFetchService implements DatasetSnapshotSource {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
     /** 连续失败这么多次才把源判成 blocked；单次抖动只记计数。 */
@@ -178,6 +179,7 @@ public class DatasetFetchService {
      *
      * <p>不要求 probe ok：分析是唯一的探测入口，卡住 blocked 的源就永远恢复不了。
      */
+    @Override
     public JsonNode snapshot(String sourceKey, int points) {
         return fetched(sourceKey, points, false).node();
     }

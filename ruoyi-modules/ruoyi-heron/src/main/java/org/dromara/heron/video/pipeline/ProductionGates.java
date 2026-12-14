@@ -5,7 +5,7 @@ import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.vo.MediaAssetSelectionVo;
 import org.dromara.heron.domain.MediaAssetLicensePolicy;
 import org.dromara.heron.api.contract.NewsScriptContract;
-import org.dromara.heron.api.contract.NewsNarrationTiming;
+import org.dromara.heron.video.media.NewsNarrationTiming;
 import org.dromara.heron.api.contract.ProductionGate;
 import org.dromara.heron.video.evidence.dataset.DatasetScriptContract;
 import org.dromara.heron.video.evidence.dataset.DatasetStoryContract;

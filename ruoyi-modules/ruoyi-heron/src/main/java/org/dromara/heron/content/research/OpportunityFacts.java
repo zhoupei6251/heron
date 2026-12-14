@@ -1,7 +1,7 @@
 package org.dromara.heron.content.research;
 
 import org.dromara.heron.kernel.support.NewsDedup;
-import org.dromara.heron.content.research.agentscope.research.ResearchGrade;
+import org.dromara.heron.api.contract.ResearchGrade;
 import org.dromara.heron.domain.HeronDataOpportunity;
 import org.dromara.heron.domain.HeronNewsCandidate;
 import tools.jackson.databind.JsonNode;

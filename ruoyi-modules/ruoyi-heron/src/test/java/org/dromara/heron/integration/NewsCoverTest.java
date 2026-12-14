@@ -7,7 +7,7 @@ import org.dromara.heron.domain.bo.ProductionProcessBo;
 import org.dromara.heron.domain.vo.ProductionProcessVo;
 import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.video.media.NewsCover;
-import org.dromara.heron.api.contract.NewsNarrationTiming;
+import org.dromara.heron.video.media.NewsNarrationTiming;
 import org.dromara.heron.kernel.artifact.ProductionArtifactService;
 import org.dromara.heron.kernel.support.ProductionProcessService;
 import org.junit.jupiter.api.DisplayName;

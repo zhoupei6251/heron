@@ -1,6 +1,6 @@
 package org.dromara.heron.api;
 
-import org.dromara.heron.content.research.agentscope.research.ResearchGrade;
+import org.dromara.heron.api.contract.ResearchGrade;
 
 import java.math.BigDecimal;
 import java.util.function.BooleanSupplier;

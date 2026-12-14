@@ -13,7 +13,7 @@ import org.dromara.heron.video.pipeline.ReferenceCardService;
 import org.dromara.heron.video.evidence.trend.TrendLearnDocuments;
 import org.dromara.heron.video.evidence.trend.TrendLearnService;
 import org.dromara.heron.video.evidence.trend.TrendLearnStorage;
-import org.dromara.heron.content.research.agentscope.agent.TrendLearningAgent;
+import org.dromara.heron.video.evidence.trend.TrendLearningAgent;
 import org.dromara.heron.video.evidence.trend.TrendVideoDecomposer;
 import org.dromara.heron.kernel.support.OpenAiModelClient;
 import org.junit.jupiter.api.BeforeEach;

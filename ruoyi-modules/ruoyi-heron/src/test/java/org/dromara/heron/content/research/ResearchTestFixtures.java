@@ -6,19 +6,19 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /** 研究适配器测试共用的离线夹具；不连库、不联网。 */
-final class ResearchTestFixtures {
+public final class ResearchTestFixtures {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
-    static final String SOURCE_KEY = "sina-gold-xau";
-    static final String DIGEST = "digest-abc123";
-    static final String METRIC_KEY = "xau_usd";
-    static final String UNIT = "USD/oz";
+    public static final String SOURCE_KEY = "sina-gold-xau";
+    public static final String DIGEST = "digest-abc123";
+    public static final String METRIC_KEY = "xau_usd";
+    public static final String UNIT = "USD/oz";
 
     private ResearchTestFixtures() {
     }
 
     /** 一份 10 期上行的 wide 数据集/1 快照，供数据集与趋势适配器复用。 */
-    static JsonNode risingDataset() {
+    public static JsonNode risingDataset() {
         ObjectNode node = JSON.createObjectNode();
         node.put("contract", "dataset/1");
         node.put("source_key", SOURCE_KEY);

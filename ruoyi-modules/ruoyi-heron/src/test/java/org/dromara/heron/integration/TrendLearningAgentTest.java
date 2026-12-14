@@ -2,7 +2,7 @@ package org.dromara.heron.integration;
 
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.TrendTechniqueCard;
-import org.dromara.heron.content.research.agentscope.agent.TrendLearningAgent;
+import org.dromara.heron.video.evidence.trend.TrendLearningAgent;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;

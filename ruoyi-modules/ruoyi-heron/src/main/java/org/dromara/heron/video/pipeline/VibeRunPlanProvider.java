@@ -1,8 +1,8 @@
 package org.dromara.heron.video.pipeline;
 
 import org.dromara.heron.domain.enums.ProductionBizType;
-import org.dromara.heron.kernel.run.RunNodeSpec;
-import org.dromara.heron.kernel.run.RunPlan;
+import org.dromara.heron.api.contract.RunNodeSpec;
+import org.dromara.heron.api.contract.RunPlan;
 import org.dromara.heron.kernel.run.RunPlanProvider;
 import org.dromara.heron.kernel.run.RunPlanningContext;
 import org.springframework.stereotype.Component;

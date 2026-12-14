@@ -1,6 +1,6 @@
 package org.dromara.heron.content.research;
 
-import org.dromara.heron.content.research.agentscope.research.ResearchGrade;
+import org.dromara.heron.api.contract.ResearchGrade;
 
 import java.time.Duration;
 import java.time.LocalDateTime;

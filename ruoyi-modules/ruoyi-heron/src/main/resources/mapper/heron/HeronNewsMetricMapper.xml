@@ -3,7 +3,7 @@
 <mapper namespace="org.dromara.heron.persistence.mapper.HeronNewsMetricMapper">
 
     <!-- 四表联查 + 相关子查询取每版最新采样，wrapper 表达不了，因此走 XML 而不是注解。 -->
-    <select id="recentPerformance" resultType="org.dromara.heron.persistence.mapper.HeronNewsMetricMapper$Performance">
+    <select id="recentPerformance" resultType="org.dromara.heron.domain.vo.VideoPerformanceVo">
         select c.title as title, m.plays as plays, m.completion_rate as completionRate
         from heron_news_metric m
         join heron_video_version v on v.id = m.version_id

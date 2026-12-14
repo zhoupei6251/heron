@@ -10,7 +10,7 @@ import java.util.Map;
 /**
  * 制片 → 导演交接的制作单，冻结进 {@code input_snapshot.productionBrief}。
  *
- * <p>完整制片 Agent 未落地前，由 {@link org.dromara.heron.video.pipeline.NewsProductionDomain}
+ * <p>完整制片 Agent 未落地前，由 {@code NewsProductionDomain}
  * 在创意引擎冻结路径按作品标题与选题自动生成最小契约。
  *
  * <p>{@code accountProfile} 是创建 Run 前冻结的账号画像引用（账号、版本、内容哈希）；

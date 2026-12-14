@@ -137,7 +137,13 @@ public class TopicFrozenSourceResolver {
         }
     }
 
-    static boolean isHttps(String url) {
+    /**
+     * 冻结来源 URL 是否为可抓取的 https 地址。
+     *
+     * @param url 来源地址
+     * @return 非空、可解析、scheme 为 https、有 host 且不带 userinfo 时为 true
+     */
+    public static boolean isHttps(String url) {
         if (url == null || url.isBlank()) {
             return false;
         }

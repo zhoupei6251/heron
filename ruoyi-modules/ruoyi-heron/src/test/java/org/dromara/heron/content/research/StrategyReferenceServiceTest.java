@@ -49,7 +49,7 @@ class StrategyReferenceServiceTest {
         }
 
         @Override
-        public List<org.dromara.heron.persistence.mapper.HeronNewsMetricMapper.Performance> recentPerformance(int limit) {
+        public List<org.dromara.heron.domain.vo.VideoPerformanceVo> recentPerformance(int limit) {
             return List.of();
         }
 

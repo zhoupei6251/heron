@@ -1,5 +1,6 @@
 package org.dromara.heron.api;
 
+import org.dromara.heron.domain.vo.VideoPerformanceVo;
 import org.dromara.heron.domain.bo.NewsMetricBo;
 import org.dromara.heron.domain.vo.NewsMetricVo;
 import org.dromara.heron.domain.vo.NewsPerformanceInsightVo;
@@ -21,7 +22,7 @@ public interface INewsMetricService {
     List<NewsMetricVo> byVersion(long versionId);
 
     /** 最近若干条发布的表现，供选题器参考；没有数据时返回空表。 */
-    List<HeronNewsMetricMapper.Performance> recentPerformance(int limit);
+    List<VideoPerformanceVo> recentPerformance(int limit);
 
     /**
      * 归因结论：按维度分桶，给出中位数、样本等级与稳定性。

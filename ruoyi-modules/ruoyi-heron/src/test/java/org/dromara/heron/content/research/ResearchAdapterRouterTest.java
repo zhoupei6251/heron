@@ -1,5 +1,8 @@
 package org.dromara.heron.content.research;
 
+import org.dromara.heron.video.evidence.trend.TrendResearchAdapter;
+import org.dromara.heron.video.evidence.knowledge.KnowledgePackResearchAdapter;
+import org.dromara.heron.video.evidence.dataset.DatasetResearchAdapter;
 import org.dromara.heron.api.contract.NewsArticleBody;
 import org.dromara.heron.config.properties.HeronProductionProperties;
 import org.dromara.heron.video.evidence.dataset.DatasetAdapter;

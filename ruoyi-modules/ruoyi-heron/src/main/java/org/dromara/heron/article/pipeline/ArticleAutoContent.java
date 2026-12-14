@@ -21,7 +21,7 @@ import org.dromara.heron.domain.AccountProfileSnapshot;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.kernel.support.ModelJson;
 import org.dromara.heron.kernel.support.OpenAiModelClient;
-import org.dromara.heron.video.media.MediaAssetStorage;
+import org.dromara.heron.kernel.artifact.ImageInspector;
 import org.jsoup.Jsoup;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -2051,7 +2051,7 @@ class ArticleAutoContent {
                 var image = loadWithRetry(candidate);
                 String rights = image == null ? "UNKNOWN" : rightsStatus(image.license());
                 if (image != null) {
-                    long hash = MediaAssetStorage.inspectImage(image.bytes()).differenceHash();
+                    long hash = ImageInspector.inspect(image.bytes()).differenceHash();
                     if (usedHashes.stream().anyMatch(seen -> Long.bitCount(seen ^ hash) <= 6)) {
                         log.info("图文候选图与已选图近似，顺延下一张 paragraph={} provider={} id={}", paragraph,
                             candidate.provider(), candidate.id());

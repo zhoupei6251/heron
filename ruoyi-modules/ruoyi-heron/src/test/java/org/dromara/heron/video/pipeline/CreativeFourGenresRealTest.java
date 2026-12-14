@@ -1,7 +1,7 @@
 package org.dromara.heron.video.pipeline;
 
 import cn.hutool.crypto.digest.DigestUtil;
-import org.dromara.heron.content.research.agentscope.agent.ShotDirectorAgent;
+import org.dromara.heron.video.director.ShotDirectorAgent;
 import org.dromara.heron.config.properties.HeronProductionProperties;
 import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.domain.enums.ProductionBizType;
@@ -179,7 +179,7 @@ class CreativeFourGenresRealTest {
                 var music = beats.analyzeMusic(run, work, bgm.file(), bgm.track().key(),
                     "fixture:heron-acceptance", "acceptance-only", "preview-only", direction.creative().body().durationMs());
                 plan = director.plan(run, direction, music, DigestUtil.sha256Hex(Files.readAllBytes(bgm.file())),
-                    org.dromara.heron.content.research.agentscope.toolkit.ShotRenderTools.candidates(repo.resolve("data/creative-knowledge")),
+                    org.dromara.heron.video.director.ShotRenderTools.candidates(repo.resolve("data/creative-knowledge")),
                     List.of());
                 savePlan(work, plan);
             } else {

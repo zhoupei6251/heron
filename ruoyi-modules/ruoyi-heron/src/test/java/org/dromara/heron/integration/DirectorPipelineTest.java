@@ -5,7 +5,7 @@ import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.enums.ProductionBizType;
 import org.dromara.heron.video.pipeline.DirectorPipeline;
 import org.dromara.heron.video.pipeline.DirectorVisualRework;
-import org.dromara.heron.api.contract.NewsNarrationTiming;
+import org.dromara.heron.video.media.NewsNarrationTiming;
 import org.dromara.heron.video.pipeline.NewsWorkServiceImpl;
 import org.dromara.heron.video.pipeline.ProfileRegistry;
 import org.junit.jupiter.api.Test;

@@ -11,7 +11,7 @@ import org.dromara.heron.video.media.SoundCue;
 import org.dromara.heron.video.media.SoundCueMixer;
 import org.dromara.heron.video.media.SubtitleBurn;
 import org.dromara.heron.video.pipeline.FrozenContextService;
-import org.dromara.heron.api.contract.NewsNarrationTiming;
+import org.dromara.heron.video.media.NewsNarrationTiming;
 import org.dromara.heron.video.pipeline.NewsProductionDomain;
 import org.dromara.heron.video.pipeline.NewsProductionPipeline;
 import org.dromara.heron.kernel.artifact.ProductionArtifactService;

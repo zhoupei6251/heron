@@ -1,5 +1,6 @@
 package org.dromara.heron.content.research;
 
+import org.dromara.heron.domain.vo.VideoPerformanceVo;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.dromara.heron.domain.HeronNewsCandidate;
@@ -65,7 +66,7 @@ public class NewsCandidateScreener {
     }
 
     /** 表现数据是参考项，读失败不影响选题；没有数据就退化成纯规则判断。 */
-    private List<HeronNewsMetricMapper.Performance> recentPerformance() {
+    private List<VideoPerformanceVo> recentPerformance() {
         if (metrics == null) {
             return List.of();
         }
@@ -97,11 +98,11 @@ public class NewsCandidateScreener {
         }
     }
 
-    static String prompt(List<HeronNewsCandidate> pool, List<HeronNewsMetricMapper.Performance> performance) {
+    static String prompt(List<HeronNewsCandidate> pool, List<VideoPerformanceVo> performance) {
         StringBuilder text = new StringBuilder();
         if (!performance.isEmpty()) {
             text.append("最近几期的实际表现（完播率越高说明选题越能留人，可据此判断同类选题）：\n");
-            for (HeronNewsMetricMapper.Performance item : performance) {
+            for (VideoPerformanceVo item : performance) {
                 text.append("- ").append(item.title())
                     .append(" 播放 ").append(item.plays() == null ? "未知" : item.plays())
                     .append(" / 完播 ").append(item.completionRate() == null ? "未知"

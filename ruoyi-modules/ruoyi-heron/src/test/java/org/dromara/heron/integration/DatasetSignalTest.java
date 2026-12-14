@@ -1,7 +1,7 @@
 package org.dromara.heron.integration;
 
-import org.dromara.heron.video.evidence.dataset.DatasetSignal;
-import org.dromara.heron.content.research.DataOpportunityService;
+import org.dromara.heron.content.research.DatasetSignal;
+import org.dromara.heron.video.evidence.dataset.DataOpportunityService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;

@@ -1,6 +1,6 @@
 package org.dromara.heron.video.pipeline;
 
-import org.dromara.heron.api.contract.NewsNarrationTiming;
+import org.dromara.heron.video.media.NewsNarrationTiming;
 import cn.hutool.core.util.EscapeUtil;
 import lombok.extern.slf4j.Slf4j;
 import org.dromara.heron.domain.HeronBusinessException;

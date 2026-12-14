@@ -2,7 +2,7 @@ package org.dromara.heron.video.evidence.trend;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.dromara.heron.content.research.agentscope.agent.TrendLearningAgent;
+import org.dromara.heron.video.evidence.trend.TrendLearningAgent;
 import org.dromara.heron.config.properties.HeronNewsProperties;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.HeronTrendVideo;

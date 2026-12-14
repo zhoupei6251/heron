@@ -1,8 +1,8 @@
 package org.dromara.heron.video.pipeline;
 
 import lombok.extern.slf4j.Slf4j;
-import org.dromara.heron.content.research.agentscope.agent.ShotDirectorAgent;
-import org.dromara.heron.content.research.agentscope.toolkit.ShotRenderTools;
+import org.dromara.heron.video.director.ShotDirectorAgent;
+import org.dromara.heron.video.director.ShotRenderTools;
 import org.dromara.heron.config.properties.HeronProductionProperties;
 import org.dromara.heron.domain.bo.ProductionProcessBo;
 import org.dromara.heron.domain.vo.ProductionProcessVo;

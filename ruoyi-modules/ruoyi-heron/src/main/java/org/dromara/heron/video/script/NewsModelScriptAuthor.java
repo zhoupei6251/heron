@@ -11,7 +11,7 @@ import org.dromara.heron.api.NewsScriptAuthor;
 import org.dromara.heron.video.pipeline.FrozenArticleService;
 import org.dromara.heron.video.pipeline.NewsProductionPipeline;
 import org.dromara.heron.api.contract.StoryboardContract;
-import org.dromara.heron.article.pipeline.ArticleImages;
+import org.dromara.heron.content.source.SourceImages;
 import org.dromara.heron.kernel.support.ModelJson;
 import org.dromara.heron.kernel.support.OpenAiModelClient;
 import org.springframework.stereotype.Service;
@@ -166,7 +166,7 @@ public class NewsModelScriptAuthor implements NewsScriptAuthor {
      * 老快照（手工路径）没有 editorial 节点，对应的行整行省略，不塞空字符串。
      */
     public static String prompt(JsonNode input, NewsArticleBody article, String sceneCapability) {
-        ArrayNode images = ArticleImages.extract(article.html(), article.url());
+        ArrayNode images = SourceImages.extract(article.html(), article.url());
         StringBuilder text = new StringBuilder()
             .append("标题：").append(input.path("title").asString("")).append('\n')
             .append("草稿：").append(input.path("draft").asString("")).append('\n');
@@ -174,7 +174,7 @@ public class NewsModelScriptAuthor implements NewsScriptAuthor {
         text.append("出处：").append(article.url())
             .append("（抓取时间 ").append(article.fetchedAt()).append("）\n")
             .append("正文 HTML：\n").append(article.html()).append('\n')
-            .append(ArticleImages.promptHint(images)).append('\n')
+            .append(SourceImages.promptHint(images)).append('\n')
             .append("只用上面正文里能站住的事实，按契约输出完整稿件 JSON。").append(sceneCapability);
         return text.toString();
     }

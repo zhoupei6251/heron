@@ -51,7 +51,7 @@ public class FirecrawlScrapeClient {
     }
 
     /**
-     * 调用 Firecrawl 并把 Markdown 包成与 {@link org.dromara.heron.article.pipeline.ArticleAutoContent#source} 兼容的 HTML。
+     * 调用 Firecrawl 并把 Markdown 包成与 {@code ArticleAutoContent#source} 兼容的 HTML。
      */
     public NewsArticleBody scrapeArticle(URI url, int maxCodePoints) {
         if (!configured()) {

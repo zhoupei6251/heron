@@ -7,7 +7,7 @@ import org.commonmark.parser.Parser;
 import org.commonmark.renderer.html.HtmlRenderer;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.api.contract.ToutiaoArticleContract;
-import org.dromara.heron.video.media.MediaAssetStorage;
+import org.dromara.heron.kernel.artifact.ImageInspector;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -165,7 +165,7 @@ public class ArticleBundleService {
 
     /** 大图先压到手机可用的边长和体积，避免 30MB 原图把发布包撑爆。 */
     private static PreparedImage prepare(ArticleImageSources.VerifiedImage source) {
-        var info = MediaAssetStorage.inspectImage(source.bytes());
+        var info = ImageInspector.inspect(source.bytes());
         if (source.bytes().length <= IMAGE_BYTES && Math.max(info.width(), info.height()) <= IMAGE_EDGE) {
             return new PreparedImage(source, info);
         }
@@ -180,7 +180,7 @@ public class ArticleBundleService {
             var image = new ArticleImageSources.VerifiedImage(source.provider(), source.id(), source.title(),
                 source.creator(), source.creatorUrl(), source.sourcePage(), source.imageUrl(), source.license(),
                 source.licenseUrl(), source.evidence(), source.credit(), "image/jpeg", bytes);
-            return new PreparedImage(image, MediaAssetStorage.inspectImage(bytes));
+            return new PreparedImage(image, ImageInspector.inspect(bytes));
         } catch (IOException e) {
             throw conflict("article_image_invalid", "图文组装闸：图片压缩失败");
         }
@@ -322,7 +322,7 @@ public class ArticleBundleService {
     /** 用图源和图源 ID 选图，不接收 URL 或客户端自报的许可证。 */
     public record Selection(String provider, String id) { }
 
-    private record Asset(ArticleImageSources.VerifiedImage source, MediaAssetStorage.ImageInfo info, String file, String sha256) { }
+    private record Asset(ArticleImageSources.VerifiedImage source, ImageInspector.ImageInfo info, String file, String sha256) { }
 
-    private record PreparedImage(ArticleImageSources.VerifiedImage image, MediaAssetStorage.ImageInfo info) { }
+    private record PreparedImage(ArticleImageSources.VerifiedImage image, ImageInspector.ImageInfo info) { }
 }

@@ -344,7 +344,7 @@ class HeronResearchToolsTest {
     void performanceFromMetrics() {
         var metrics = mock(org.dromara.heron.persistence.mapper.HeronNewsMetricMapper.class);
         when(metrics.recentPerformance(anyInt())).thenReturn(java.util.List.of(
-            new org.dromara.heron.persistence.mapper.HeronNewsMetricMapper.Performance(
+            new org.dromara.heron.domain.vo.VideoPerformanceVo(
                 "澳元创窗口新低", 1200L, new java.math.BigDecimal("0.42"))));
 
         Map<String, Object> result = new HeronResearchTools(mock(DatasetFetchService.class),

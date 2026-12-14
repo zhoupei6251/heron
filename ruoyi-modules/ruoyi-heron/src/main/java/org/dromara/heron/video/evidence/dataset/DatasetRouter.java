@@ -1,5 +1,6 @@
 package org.dromara.heron.video.evidence.dataset;
 
+import org.dromara.heron.content.topic.Column;
 import lombok.RequiredArgsConstructor;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.HeronDataSource;

@@ -19,7 +19,6 @@ import org.dromara.heron.content.research.agentscope.research.ResearchSnapshots;
 import org.dromara.heron.content.research.agentscope.research.ResearchVerification;
 import org.dromara.heron.content.research.agentscope.toolkit.HeronResearchTools;
 import org.dromara.heron.content.research.agentscope.toolkit.ResearchVerificationTool;
-import org.dromara.heron.content.research.agentscope.toolkit.ShotRenderTools;
 
 /**
  * 按会话创建研究 Agent。

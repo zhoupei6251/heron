@@ -2,9 +2,9 @@ package org.dromara.heron.video.pipeline;
 
 import cn.hutool.crypto.digest.DigestUtil;
 import lombok.extern.slf4j.Slf4j;
-import org.dromara.heron.content.research.agentscope.agent.ShotDirectorAgent;
+import org.dromara.heron.video.director.ShotDirectorAgent;
 import org.dromara.heron.content.research.agentscope.research.ResearchBudget;
-import org.dromara.heron.content.research.agentscope.toolkit.ShotRenderTools;
+import org.dromara.heron.video.director.ShotRenderTools;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.kernel.observability.RunMetrics;

@@ -2,7 +2,7 @@ package org.dromara.heron.video.pipeline;
 
 import org.dromara.heron.config.properties.HeronNewsProperties;
 import org.dromara.heron.domain.vo.ProductionRunVo;
-import org.dromara.heron.api.contract.NewsNarrationTiming;
+import org.dromara.heron.video.media.NewsNarrationTiming;
 import org.dromara.heron.api.contract.ProductionGate;
 import org.dromara.heron.video.media.NewsCover;
 import org.dromara.heron.video.media.SubtitleBurn;

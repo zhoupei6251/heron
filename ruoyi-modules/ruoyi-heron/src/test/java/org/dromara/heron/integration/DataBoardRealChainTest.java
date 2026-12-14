@@ -12,7 +12,7 @@ import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.persistence.mapper.HeronDataSourceMapper;
 import org.dromara.heron.persistence.mapper.HeronDatasetUsageMapper;
 import org.dromara.heron.api.NewsScriptAuthor;
-import org.dromara.heron.video.evidence.dataset.Column;
+import org.dromara.heron.content.topic.Column;
 import org.dromara.heron.video.evidence.dataset.DatasetContract;
 import org.dromara.heron.video.evidence.dataset.DatasetFetchService;
 import org.dromara.heron.video.evidence.dataset.DatasetRouter;

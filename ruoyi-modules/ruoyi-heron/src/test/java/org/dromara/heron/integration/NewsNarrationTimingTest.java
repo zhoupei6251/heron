@@ -1,7 +1,7 @@
 package org.dromara.heron.integration;
 
 import org.dromara.heron.domain.HeronBusinessException;
-import org.dromara.heron.api.contract.NewsNarrationTiming;
+import org.dromara.heron.video.media.NewsNarrationTiming;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;

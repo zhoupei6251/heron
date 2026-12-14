@@ -8,14 +8,16 @@ import org.dromara.heron.domain.HeronTopicDecision;
  *
  * <p>快照与决策是唯一生产路由权威；请求里带的旧标题、URL、sourceId 只能做一致性校验，
  * 不一致必须拒绝，不能覆盖冻结证据。
+ *
+ * <p>两条线的选题发起服务（{@code article.workbench}、{@code video.pipeline}）共用，因此公开。
  */
-final class TopicLaunchGuards {
+public final class TopicLaunchGuards {
 
     private TopicLaunchGuards() {
     }
 
     /** 决策产品线必须与启动入口一致：ARTICLE 决策不能走 Vibe，VIDEO 决策不能走图文。 */
-    static void requireLine(HeronTopicDecision decision, String expectedLine) {
+    public static void requireLine(HeronTopicDecision decision, String expectedLine) {
         if (!expectedLine.equalsIgnoreCase(decision.getLine())) {
             throw new HeronBusinessException(409, "topic_launch_line_mismatch",
                 "该决策不是 " + expectedLine + " 产品线，不能通过本入口启动");
@@ -23,7 +25,7 @@ final class TopicLaunchGuards {
     }
 
     /** 决策冻结的 routeKey/sourceType 必须与产品线自洽，不能凭请求改走另一条生产路径。 */
-    static void requireRouteConsistent(HeronTopicDecision decision) {
+    public static void requireRouteConsistent(HeronTopicDecision decision) {
         String routeKey = decision.getRouteKey();
         if ("ARTICLE".equals(decision.getLine())) {
             if (routeKey != null && !"article_v3:article".equals(routeKey)) {
@@ -43,7 +45,7 @@ final class TopicLaunchGuards {
     }
 
     /** 请求字段与冻结值不一致时拒绝；请求留空则采用冻结值。 */
-    static void requireConsistent(String field, String requested, String frozen) {
+    public static void requireConsistent(String field, String requested, String frozen) {
         if (requested == null || requested.isBlank()) {
             return;
         }

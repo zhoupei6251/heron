@@ -10,7 +10,7 @@ import org.dromara.heron.article.publish.account.PublishSessionService;
 import org.dromara.heron.article.publish.toutiao.ArticlePublishService;
 import org.dromara.heron.article.publish.toutiao.PublishDispatcher;
 import org.dromara.heron.article.publish.toutiao.ToutiaoPublisher;
-import org.dromara.heron.content.topic.TopicArticleConsumer;
+import org.dromara.heron.article.workbench.TopicArticleConsumer;
 import org.dromara.heron.domain.HeronArticleAutoRun;
 import org.dromara.heron.domain.HeronArticleVersion;
 import org.dromara.heron.domain.HeronArticleWork;

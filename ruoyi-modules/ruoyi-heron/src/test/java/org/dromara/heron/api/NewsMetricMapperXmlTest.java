@@ -1,5 +1,6 @@
 package org.dromara.heron.api;
 
+import org.dromara.heron.domain.vo.VideoPerformanceVo;
 import org.dromara.heron.persistence.mapper.HeronNewsMetricMapper;
 import org.dromara.heron.support.NewsMysqlTestSupport;
 import org.junit.jupiter.api.DisplayName;
@@ -28,7 +29,7 @@ class NewsMetricMapperXmlTest extends NewsMysqlTestSupport {
         insertMetric(versionId, 100L, "0.2000", "2026-11-01 10:00:00");
         insertMetric(versionId, 900L, "0.8000", "2026-11-02 10:00:00");
 
-        List<HeronNewsMetricMapper.Performance> rows = metricMapper.recentPerformance(10);
+        List<VideoPerformanceVo> rows = metricMapper.recentPerformance(10);
 
         assertEquals(1, rows.size(), "同一版本只能出一行");
         assertEquals("联查标题", rows.get(0).title());

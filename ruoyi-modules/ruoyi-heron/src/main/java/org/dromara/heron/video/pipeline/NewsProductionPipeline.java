@@ -1,15 +1,15 @@
 package org.dromara.heron.video.pipeline;
 
-import org.dromara.heron.api.contract.NewsNarrationTiming;
+import org.dromara.heron.video.media.NewsNarrationTiming;
 import org.dromara.heron.api.contract.ProductionGate;
 import org.dromara.heron.video.media.ImageChecks;
 import org.dromara.heron.kernel.support.ProductionProcessService;
 import org.dromara.heron.kernel.artifact.ProductionArtifactService;
 import cn.hutool.crypto.digest.DigestUtil;
 import cn.hutool.core.util.EscapeUtil;
-import org.dromara.heron.content.research.agentscope.agent.DirectorRepairAgent;
-import org.dromara.heron.content.research.agentscope.agent.ShotDirectorAgent;
-import org.dromara.heron.content.research.agentscope.toolkit.ShotRenderTools;
+import org.dromara.heron.video.director.DirectorRepairAgent;
+import org.dromara.heron.video.director.ShotDirectorAgent;
+import org.dromara.heron.video.director.ShotRenderTools;
 import org.dromara.heron.config.properties.HeronNewsProperties;
 import org.dromara.heron.config.properties.HeronProductionProperties;
 import org.dromara.heron.domain.EditorialSelection;
@@ -52,7 +52,7 @@ import org.dromara.heron.video.media.SubtitleBurn;
 import org.dromara.heron.video.quality.QualityCriteria;
 import org.dromara.heron.video.quality.QualityReviewer;
 import org.dromara.heron.video.quality.VideoSignalCheck;
-import org.dromara.heron.content.research.ContentProfileWriter;
+import org.dromara.heron.video.script.ContentProfileWriter;
 import org.dromara.heron.content.research.EditorialReviewer;
 import org.dromara.heron.content.source.NewsSourceFetcher;
 import org.dromara.heron.kernel.artifact.RunAssetResolver;

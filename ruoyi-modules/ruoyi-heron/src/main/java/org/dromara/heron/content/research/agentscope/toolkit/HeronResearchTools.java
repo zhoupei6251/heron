@@ -1,5 +1,7 @@
 package org.dromara.heron.content.research.agentscope.toolkit;
 
+import org.dromara.heron.domain.vo.VideoPerformanceVo;
+import org.dromara.heron.content.research.DatasetSnapshotSource;
 import io.agentscope.core.tool.Tool;
 import io.agentscope.core.tool.ToolParam;
 import org.dromara.common.mybatis.core.query.QueryBuilder;
@@ -15,8 +17,7 @@ import org.dromara.heron.persistence.mapper.HeronDataOpportunityMapper;
 import org.dromara.heron.persistence.mapper.HeronDataSourceMapper;
 import org.dromara.heron.persistence.mapper.HeronNewsMetricMapper;
 import org.dromara.heron.persistence.mapper.HeronVideoVersionMapper;
-import org.dromara.heron.video.evidence.dataset.DatasetFetchService;
-import org.dromara.heron.video.evidence.dataset.DatasetSignal;
+import org.dromara.heron.content.research.DatasetSignal;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -58,7 +59,7 @@ public class HeronResearchTools {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
-    private final DatasetFetchService datasets;
+    private final DatasetSnapshotSource datasets;
     private final HeronDataOpportunityMapper opportunities;
     private final HeronDataSourceMapper sources;
     private final HeronVideoVersionMapper videos;
@@ -72,20 +73,20 @@ public class HeronResearchTools {
     private final ResearchSnapshots snapshots;
 
     /** 最简装配：不设预算、不冻结快照、不接历史表现。 */
-    public HeronResearchTools(DatasetFetchService datasets, HeronDataOpportunityMapper opportunities,
+    public HeronResearchTools(DatasetSnapshotSource datasets, HeronDataOpportunityMapper opportunities,
                               HeronDataSourceMapper sources, HeronVideoVersionMapper videos) {
         this(datasets, opportunities, sources, videos, null, new ResearchFindings(), null);
     }
 
     /** 带上预算与结论容器；快照冻结与历史表现仍不接。 */
-    public HeronResearchTools(DatasetFetchService datasets, HeronDataOpportunityMapper opportunities,
+    public HeronResearchTools(DatasetSnapshotSource datasets, HeronDataOpportunityMapper opportunities,
                               HeronDataSourceMapper sources, HeronVideoVersionMapper videos,
                               ResearchBudget budget, ResearchFindings findings) {
         this(datasets, opportunities, sources, videos, budget, findings, null);
     }
 
     /** 再接历史表现数据源；metrics 为 null 时该工具会如实报不可用。 */
-    public HeronResearchTools(DatasetFetchService datasets, HeronDataOpportunityMapper opportunities,
+    public HeronResearchTools(DatasetSnapshotSource datasets, HeronDataOpportunityMapper opportunities,
                               HeronDataSourceMapper sources, HeronVideoVersionMapper videos,
                               ResearchBudget budget, ResearchFindings findings,
                               HeronNewsMetricMapper metrics) {
@@ -102,7 +103,7 @@ public class HeronResearchTools {
      * @param metrics     历史发布表现；null 表示未接入
      * @param snapshots   本次 attempt 的快照冻结；null 表示不落库
      */
-    public HeronResearchTools(DatasetFetchService datasets, HeronDataOpportunityMapper opportunities,
+    public HeronResearchTools(DatasetSnapshotSource datasets, HeronDataOpportunityMapper opportunities,
                               HeronDataSourceMapper sources, HeronVideoVersionMapper videos,
                               ResearchBudget budget, ResearchFindings findings,
                               HeronNewsMetricMapper metrics, ResearchSnapshots snapshots) {
@@ -596,7 +597,7 @@ public class HeronResearchTools {
         }
         int bounded = limit <= 0 ? 10 : boundedLimit(limit);
         List<Map<String, Object>> items = new ArrayList<>();
-        for (HeronNewsMetricMapper.Performance row : metrics.recentPerformance(bounded)) {
+        for (VideoPerformanceVo row : metrics.recentPerformance(bounded)) {
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("title", truncate(row.title(), 120));
             item.put("plays", row.plays());

@@ -1,7 +1,7 @@
 package org.dromara.heron.video.pipeline;
 
 import org.dromara.heron.domain.HeronBusinessException;
-import org.dromara.heron.api.contract.NewsNarrationTiming.Span;
+import org.dromara.heron.video.media.NewsNarrationTiming.Span;
 import org.dromara.heron.video.evidence.knowledge.KnowledgePack;
 import tools.jackson.databind.JsonNode;
 

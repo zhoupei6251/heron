@@ -10,7 +10,7 @@ import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.video.evidence.dataset.DatasetRouter;
 import org.dromara.heron.video.evidence.dataset.DatasetStoryPlanner;
 import org.dromara.heron.content.research.EditorialDecisionService;
-import org.dromara.heron.content.research.EditorialLineEditor;
+import org.dromara.heron.video.evidence.EditorialLineEditor;
 import org.dromara.heron.content.research.NewsCandidateScreener;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;

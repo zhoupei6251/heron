@@ -2,7 +2,7 @@ package org.dromara.heron.video.pipeline;
 
 import cn.hutool.core.util.EscapeUtil;
 import org.dromara.heron.domain.HeronBusinessException;
-import org.dromara.heron.api.contract.NewsNarrationTiming;
+import org.dromara.heron.video.media.NewsNarrationTiming;
 import org.dromara.heron.video.evidence.dataset.DatasetPlaceholders;
 import org.dromara.heron.video.evidence.dataset.DatasetScriptContract;
 import org.dromara.heron.video.evidence.dataset.DatasetVisualFocus;

@@ -7,7 +7,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.dromara.heron.content.research.agentscope.research.EvidenceCollector;
 import org.dromara.heron.content.research.agentscope.research.ResearchBudget;
 import org.dromara.heron.content.research.agentscope.research.ResearchFindings;
-import org.dromara.heron.content.research.agentscope.research.ResearchGrade;
+import org.dromara.heron.api.contract.ResearchGrade;
 import org.dromara.heron.content.research.agentscope.research.ResearchReport;
 import org.dromara.heron.content.research.agentscope.research.ResearchSnapshots;
 import org.dromara.heron.content.research.agentscope.research.ResearchVerification;

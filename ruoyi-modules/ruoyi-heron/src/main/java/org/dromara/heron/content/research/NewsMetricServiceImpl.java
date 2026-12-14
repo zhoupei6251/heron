@@ -1,5 +1,6 @@
 package org.dromara.heron.content.research;
 
+import org.dromara.heron.domain.vo.VideoPerformanceVo;
 import cn.hutool.core.util.IdUtil;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import lombok.RequiredArgsConstructor;
@@ -110,7 +111,7 @@ public class NewsMetricServiceImpl implements INewsMetricService {
     }
 
     @Override
-    public List<HeronNewsMetricMapper.Performance> recentPerformance(int limit) {
+    public List<VideoPerformanceVo> recentPerformance(int limit) {
         return metrics.recentPerformance(Math.max(1, limit));
     }
 

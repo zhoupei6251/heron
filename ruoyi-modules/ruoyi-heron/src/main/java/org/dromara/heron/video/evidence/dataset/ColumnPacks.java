@@ -1,5 +1,6 @@
 package org.dromara.heron.video.evidence.dataset;
 
+import org.dromara.heron.content.topic.Column;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;

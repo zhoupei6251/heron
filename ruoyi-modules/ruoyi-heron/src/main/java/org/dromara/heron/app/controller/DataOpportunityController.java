@@ -10,7 +10,7 @@ import org.dromara.common.mybatis.core.page.PageQuery;
 import org.dromara.common.redis.annotation.RepeatSubmit;
 import org.dromara.common.web.core.BaseController;
 import org.dromara.heron.domain.vo.DataOpportunityVo;
-import org.dromara.heron.content.research.DataOpportunityService;
+import org.dromara.heron.video.evidence.dataset.DataOpportunityService;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;

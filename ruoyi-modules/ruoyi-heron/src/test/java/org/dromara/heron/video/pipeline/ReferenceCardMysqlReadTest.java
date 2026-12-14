@@ -5,7 +5,7 @@ import com.baomidou.mybatisplus.core.MybatisSqlSessionFactoryBuilder;
 import org.apache.ibatis.datasource.unpooled.UnpooledDataSource;
 import org.apache.ibatis.mapping.Environment;
 import org.apache.ibatis.transaction.jdbc.JdbcTransactionFactory;
-import org.dromara.heron.content.research.agentscope.toolkit.ShotRenderTools;
+import org.dromara.heron.video.director.ShotRenderTools;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.persistence.mapper.HeronReferenceCardMapper;
 import org.junit.jupiter.api.Tag;

@@ -1,7 +1,7 @@
 package org.dromara.heron.integration;
 
 import org.dromara.heron.video.media.AudioLoudness;
-import org.dromara.heron.api.contract.NewsNarrationTiming;
+import org.dromara.heron.video.media.NewsNarrationTiming;
 import org.dromara.heron.video.pipeline.NewsProductionPipeline;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
