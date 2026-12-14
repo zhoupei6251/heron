@@ -6,7 +6,7 @@ package org.dromara.heron.api;
  * <p>暂停有两种来法：人按下的，和连续失败后自动刹车的。两者只在布尔位上是同一件事，
  * 「为什么停了」必须一起存，否则暂停原因埋在一次运行时的日志里，看板只能看到一个没有解释的暂停。
  */
-public interface AutoPauseStore {
+public interface IAutoPauseStore {
     /** 当前是否处于暂停。 */
     boolean paused();
 

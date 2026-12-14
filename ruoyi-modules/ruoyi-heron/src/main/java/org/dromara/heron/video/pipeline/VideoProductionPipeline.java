@@ -19,7 +19,7 @@ import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.api.IProductionPipeline;
 import org.dromara.heron.api.IMediaAssetService;
 import org.dromara.heron.api.IVideoScriptAuthor;
-import org.dromara.heron.api.ProductionStageReporter;
+import org.dromara.heron.api.IProductionStageReporter;
 import org.dromara.heron.video.evidence.dataset.DatasetFetchService;
 import org.dromara.heron.video.evidence.dataset.DatasetRouter;
 import org.dromara.heron.video.evidence.dataset.DatasetScriptAuthor;
@@ -53,7 +53,7 @@ public class VideoProductionPipeline {
     private final ProductionArtifactService artifacts;
     private final HeronProductionProperties properties;
     private final HeronNewsProperties newsProperties;
-    private final ProductionStageReporter stages;
+    private final IProductionStageReporter stages;
     private final VideoEvidenceStage evidenceStage;
     private final VideoScriptReviewStage scriptReview;
     private final QualityReviewer qualityReviewer;
@@ -71,7 +71,7 @@ public class VideoProductionPipeline {
     public VideoProductionPipeline(IVideoScriptAuthor author, KnowledgeScriptAuthor knowledgeAuthor,
                                   ProductionProcessService processes,
                                   ProductionArtifactService artifacts, HeronProductionProperties properties,
-                                  ProductionStageReporter stages, DatasetRouter router,
+                                  IProductionStageReporter stages, DatasetRouter router,
                                   DatasetFetchService datasets, DatasetScriptAuthor datasetAuthor,
                                   EditorialReviewer reviewer, QualityReviewer qualityReviewer,
                                   NewsSourceFetcher fetcher, FrozenContextService contexts) {
@@ -82,7 +82,7 @@ public class VideoProductionPipeline {
     public VideoProductionPipeline(IVideoScriptAuthor author, KnowledgeScriptAuthor knowledgeAuthor,
                                   ProductionProcessService processes,
                                   ProductionArtifactService artifacts, HeronProductionProperties properties,
-                                  ProductionStageReporter stages, DatasetRouter router,
+                                  IProductionStageReporter stages, DatasetRouter router,
                                   DatasetFetchService datasets, DatasetScriptAuthor datasetAuthor,
                                   EditorialReviewer reviewer, QualityReviewer qualityReviewer,
                                   NewsSourceFetcher fetcher, FrozenContextService contexts,
@@ -94,7 +94,7 @@ public class VideoProductionPipeline {
     public VideoProductionPipeline(IVideoScriptAuthor author, KnowledgeScriptAuthor knowledgeAuthor,
                                   ProductionProcessService processes,
                                   ProductionArtifactService artifacts, HeronProductionProperties properties,
-                                  ProductionStageReporter stages, DatasetRouter router,
+                                  IProductionStageReporter stages, DatasetRouter router,
                                   DatasetFetchService datasets, DatasetScriptAuthor datasetAuthor,
                                   EditorialReviewer reviewer, QualityReviewer qualityReviewer,
                                   NewsSourceFetcher fetcher, FrozenContextService contexts,
@@ -106,7 +106,7 @@ public class VideoProductionPipeline {
     public VideoProductionPipeline(IVideoScriptAuthor author, KnowledgeScriptAuthor knowledgeAuthor,
                                   ProductionProcessService processes,
                                   ProductionArtifactService artifacts, HeronProductionProperties properties,
-                                  ProductionStageReporter stages, DatasetRouter router,
+                                  IProductionStageReporter stages, DatasetRouter router,
                                   DatasetFetchService datasets, DatasetScriptAuthor datasetAuthor,
                                   EditorialReviewer reviewer, QualityReviewer qualityReviewer,
                                   NewsSourceFetcher fetcher, FrozenContextService contexts,

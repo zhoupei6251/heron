@@ -12,7 +12,7 @@ import org.dromara.heron.persistence.mapper.HeronNewsCandidateMapper;
 import org.dromara.heron.persistence.mapper.HeronNewsSourceMapper;
 import org.dromara.heron.persistence.mapper.HeronProductionTaskMapper;
 import org.dromara.heron.persistence.mapper.HeronUsageRecordMapper;
-import org.dromara.heron.api.AutoPauseStore;
+import org.dromara.heron.api.IAutoPauseStore;
 import org.dromara.heron.api.IHeronHealthService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -38,19 +38,19 @@ public class HeronHealthServiceImpl implements IHeronHealthService {
     private final HeronNewsCandidateMapper candidateMapper;
     private final HeronProductionTaskMapper taskMapper;
     private final HeronUsageRecordMapper usageMapper;
-    private final AutoPauseStore pauseStore;
+    private final IAutoPauseStore pauseStore;
     private final Clock clock;
 
     @org.springframework.beans.factory.annotation.Autowired
     public HeronHealthServiceImpl(HeronNewsSourceMapper sourceMapper, HeronNewsCandidateMapper candidateMapper,
                                   HeronProductionTaskMapper taskMapper, HeronUsageRecordMapper usageMapper,
-                                  AutoPauseStore pauseStore) {
+                                  IAutoPauseStore pauseStore) {
         this(sourceMapper, candidateMapper, taskMapper, usageMapper, pauseStore, Clock.systemUTC());
     }
 
     public HeronHealthServiceImpl(HeronNewsSourceMapper sourceMapper, HeronNewsCandidateMapper candidateMapper,
                                   HeronProductionTaskMapper taskMapper, HeronUsageRecordMapper usageMapper,
-                                  AutoPauseStore pauseStore, Clock clock) {
+                                  IAutoPauseStore pauseStore, Clock clock) {
         this.sourceMapper = sourceMapper;
         this.candidateMapper = candidateMapper;
         this.taskMapper = taskMapper;

@@ -2,7 +2,7 @@ package org.dromara.heron.video.auto;
 
 import lombok.extern.slf4j.Slf4j;
 import org.dromara.common.mybatis.core.query.QueryBuilder;
-import org.dromara.heron.api.AutoPauseStore;
+import org.dromara.heron.api.IAutoPauseStore;
 import org.dromara.heron.domain.EditorialChoice;
 import org.dromara.heron.domain.EditorialDecision;
 import org.dromara.heron.domain.HeronAutoSlot;
@@ -42,10 +42,10 @@ final class VideoAutoSlotLedger {
     static final int AUTO_STOP_FAILURE_STREAK = 3;
 
     private final HeronAutoSlotMapper slotMapper;
-    private final AutoPauseStore pauseStore;
+    private final IAutoPauseStore pauseStore;
     private final Clock clock;
 
-    VideoAutoSlotLedger(HeronAutoSlotMapper slotMapper, AutoPauseStore pauseStore, Clock clock) {
+    VideoAutoSlotLedger(HeronAutoSlotMapper slotMapper, IAutoPauseStore pauseStore, Clock clock) {
         this.slotMapper = slotMapper;
         this.pauseStore = pauseStore;
         this.clock = clock;

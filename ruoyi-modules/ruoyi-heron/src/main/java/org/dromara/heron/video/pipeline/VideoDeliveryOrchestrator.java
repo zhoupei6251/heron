@@ -14,7 +14,7 @@ import org.dromara.heron.domain.vo.ProductionArtifactVo;
 import org.dromara.heron.domain.vo.ProductionResultVo;
 import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.domain.enums.ProductionBizType;
-import org.dromara.heron.api.ProductionStageReporter;
+import org.dromara.heron.api.IProductionStageReporter;
 import org.dromara.heron.video.media.VideoNarrationTiming;
 import org.dromara.heron.api.contract.ProductionGate;
 import org.dromara.heron.video.evidence.dataset.DatasetPlaceholders;
@@ -59,7 +59,7 @@ public final class VideoDeliveryOrchestrator {
     private final ProductionProcessService processes;
     private final HeronProductionProperties properties;
     private final HeronNewsProperties newsProperties;
-    private final ProductionStageReporter stages;
+    private final IProductionStageReporter stages;
     private final ShotDirectorAgent shotDirector;
     private final DirectorRepairAgent repairAgent;
     private final TreatmentDirector treatmentDirector;
@@ -73,7 +73,7 @@ public final class VideoDeliveryOrchestrator {
 
     public VideoDeliveryOrchestrator(ProductionArtifactService artifacts, ProductionProcessService processes,
                                     HeronProductionProperties properties, HeronNewsProperties newsProperties,
-                                    ProductionStageReporter stages, ShotDirectorAgent shotDirector,
+                                    IProductionStageReporter stages, ShotDirectorAgent shotDirector,
                                     DirectorRepairAgent repairAgent, TreatmentDirector treatmentDirector,
                                     BeatAnalysis beatAnalysis, VideoRenderStage renderStage, VideoAudioStage audioStage,
                                     VideoAssetStage assetStage, VideoDirectorExecutionStage directorExecutionStage,

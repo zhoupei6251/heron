@@ -7,7 +7,7 @@ import org.dromara.heron.domain.vo.ProductionRunVo;
  * 收成单方法接口也是为了让流水线能在测试里直接构造。
  */
 @FunctionalInterface
-public interface ProductionStageReporter {
+public interface IProductionStageReporter {
 
     /** 回报阶段开始与进度；返回 false 表示执行权已失效，流水线应停止。 */
     boolean beginStage(ProductionRunVo run, String stage, int progress);

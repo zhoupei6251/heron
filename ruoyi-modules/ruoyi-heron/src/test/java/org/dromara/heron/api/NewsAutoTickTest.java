@@ -83,8 +83,8 @@ class NewsAutoTickTest extends NewsMysqlTestSupport {
     }
 
     /** 测试里不接 Redis：暂停标记用进程内实现即可。 */
-    private AutoPauseStore memoryPause() {
-        return new AutoPauseStore() {
+    private IAutoPauseStore memoryPause() {
+        return new IAutoPauseStore() {
             private boolean paused;
 
             @Override

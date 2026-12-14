@@ -2,13 +2,13 @@ package org.dromara.heron.kernel.support;
 
 import lombok.extern.slf4j.Slf4j;
 import org.dromara.common.redis.utils.RedisUtils;
-import org.dromara.heron.api.AutoPauseStore;
+import org.dromara.heron.api.IAutoPauseStore;
 import org.springframework.stereotype.Component;
 
 /** 暂停标记放 Redis：重启不丢，且不需要新增配置表。 */
 @Component
 @Slf4j
-public class RedisAutoPauseStore implements AutoPauseStore {
+public class RedisAutoPauseStore implements IAutoPauseStore {
     private static final String PAUSED_KEY = "heron:news:auto:paused";
     private static final String REASON_KEY = "heron:news:auto:pause-reason";
     /** reason 只给人看一句话：超长原因截断，别把 Redis 值堆成日志。 */

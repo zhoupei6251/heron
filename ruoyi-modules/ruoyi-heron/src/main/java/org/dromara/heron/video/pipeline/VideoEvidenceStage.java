@@ -1,7 +1,7 @@
 package org.dromara.heron.video.pipeline;
 
 import lombok.extern.slf4j.Slf4j;
-import org.dromara.heron.api.ProductionStageReporter;
+import org.dromara.heron.api.IProductionStageReporter;
 import org.dromara.heron.api.contract.ProductionGate;
 import org.dromara.heron.config.properties.HeronProductionProperties;
 import org.dromara.heron.domain.EditorialStory;
@@ -37,12 +37,12 @@ final class VideoEvidenceStage {
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     private final HeronProductionProperties properties;
-    private final ProductionStageReporter stages;
+    private final IProductionStageReporter stages;
     private final DatasetRouter router;
     private final DatasetFetchService datasets;
     private final FrozenContextService contexts;
 
-    VideoEvidenceStage(HeronProductionProperties properties, ProductionStageReporter stages, DatasetRouter router,
+    VideoEvidenceStage(HeronProductionProperties properties, IProductionStageReporter stages, DatasetRouter router,
                        DatasetFetchService datasets, FrozenContextService contexts) {
         this.properties = properties;
         this.stages = stages;

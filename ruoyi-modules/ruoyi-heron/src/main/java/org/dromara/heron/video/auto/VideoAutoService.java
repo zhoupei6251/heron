@@ -24,7 +24,7 @@ import org.dromara.heron.persistence.mapper.HeronNewsCandidateMapper;
 import org.dromara.heron.persistence.mapper.HeronNewsSourceMapper;
 import org.dromara.heron.persistence.mapper.HeronNewsWorkMapper;
 import org.dromara.heron.persistence.mapper.HeronVideoVersionMapper;
-import org.dromara.heron.api.AutoPauseStore;
+import org.dromara.heron.api.IAutoPauseStore;
 import org.dromara.heron.video.evidence.dataset.DatasetRouter;
 import org.dromara.heron.video.evidence.knowledge.KnowledgeCandidateCollector;
 import org.dromara.heron.intake.research.EditorialDecisionService;
@@ -88,7 +88,7 @@ public class VideoAutoService {
                            HeronVideoVersionMapper versionMapper, HeronAutoSlotMapper slotMapper,
                            HeronDataOpportunityMapper opportunityMapper,
                            HeronDataSourceMapper dataSourceMapper,
-                           VideoWorkServiceImpl newsWork, AutoPauseStore pauseStore, NewsCandidateScreener screener,
+                           VideoWorkServiceImpl newsWork, IAutoPauseStore pauseStore, NewsCandidateScreener screener,
                            EditorialDecisionService editorial, VideoProductionDomain domain, EditorialLineEditor lineEditor,
                            DatasetRouter datasetRouter, StrategyReferenceService references,
                            KnowledgeCandidateCollector knowledgeCollector, StoryRewriter storyRewriter) {
@@ -102,7 +102,7 @@ public class VideoAutoService {
                            HeronVideoVersionMapper versionMapper, HeronAutoSlotMapper slotMapper,
                            HeronDataOpportunityMapper opportunityMapper,
                            HeronDataSourceMapper dataSourceMapper,
-                           VideoWorkServiceImpl newsWork, AutoPauseStore pauseStore, NewsCandidateScreener screener,
+                           VideoWorkServiceImpl newsWork, IAutoPauseStore pauseStore, NewsCandidateScreener screener,
                            EditorialDecisionService editorial, VideoProductionDomain domain, EditorialLineEditor lineEditor,
                            DatasetRouter datasetRouter, StrategyReferenceService references,
                            KnowledgeCandidateCollector knowledgeCollector, StoryRewriter storyRewriter, Clock clock) {
