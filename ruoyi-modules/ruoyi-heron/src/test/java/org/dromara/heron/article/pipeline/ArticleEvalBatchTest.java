@@ -1,6 +1,7 @@
 package org.dromara.heron.article.pipeline;
 
 import org.dromara.heron.api.contract.NewsArticleBody;
+import org.dromara.heron.config.properties.HeronNetworkProperties;
 import org.dromara.heron.article.image.ArticleImageSources;
 import org.dromara.heron.article.quality.ArticleFormatProfile;
 import org.dromara.heron.article.quality.ArticleFormatSelector;
@@ -105,7 +106,8 @@ class ArticleEvalBatchTest {
         when(spring.getProperty(anyString())).thenReturn(null);
 
         List<Row> rows = new ArrayList<>();
-        try (ApacheNewsTransport transport = new ApacheNewsTransport()) {
+        // 代理与运行时同一套配置：直连 pixabay.com 会被 Cloudflare 挑战页挡掉，评测必须走 .env 里的代理。
+        try (ApacheNewsTransport transport = new ApacheNewsTransport(network(env))) {
             OpenAiModelClient llm = new OpenAiModelClient(config, spring, mock(ProductionUsageService.class));
             assertTrue(!env.getOrDefault("PIXABAY_API_KEY", "").isBlank(), "缺少 PIXABAY_API_KEY：生产主图源是 Pixabay，评测不能换源跑");
             ArticleImageSources images = new ArticleImageSources(transport, "", env.get("PIXABAY_API_KEY"),
@@ -208,6 +210,16 @@ class ArticleEvalBatchTest {
             Files.writeString(dir.resolve("error.txt"), trace.toString(), StandardCharsets.UTF_8);
             return Row.unscored(c, formatId, formatSource, "error", e.getClass().getSimpleName(), seconds(started));
         }
+    }
+
+    /** 出网配置：与 application-dev.yml 同源（.env 的 *_NETWORK_PROXY），代理主机清单同档案默认值。 */
+    private static HeronNetworkProperties network(Map<String, String> env) {
+        var network = new HeronNetworkProperties();
+        network.setProxy(env.getOrDefault("HERON_NETWORK_PROXY", ""));
+        network.setProxyHosts(List.of("pixabay.com", "api.openverse.org", "www.ithome.com", "www.ifanr.com"));
+        System.out.println("EVAL proxy=" + (network.getProxy().isBlank() ? "<direct>" : network.getProxy())
+            + " hosts=" + network.getProxyHosts());
+        return network;
     }
 
     /** 非新闻选题的冻结证据文件，按选题清单里的相对路径从测试资源读取。 */
