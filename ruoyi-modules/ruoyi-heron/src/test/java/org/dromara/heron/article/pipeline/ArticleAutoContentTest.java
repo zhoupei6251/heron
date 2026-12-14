@@ -123,7 +123,7 @@ class ArticleAutoContentTest {
     void planRejectsDeltaThatMissesTheOpeningCards() {
         var plan = plan();
         var delta = plan.putArray("delta");
-        delta.addObject().put("point", "同题报道只说了开放，没说分批顺序").put("claim", 7);
+        delta.addObject().put("point", "同题报道只说了开放，没说分批顺序").put("card", 7);
         when(llm.modelName()).thenReturn(ArticleAutoContent.MODEL);
         when(llm.chatWithoutUsage(anyString(), anyString(), eq(ArticleAutoContent.MODEL), nullable(Duration.class)))
             .thenReturn(plan.toString(), plan.toString(), plan.toString(), plan.toString());
@@ -133,6 +133,16 @@ class ArticleAutoContentTest {
 
         assertEquals("article_auto_plan", error.getCode());
         assertTrue(error.getMessage().contains("至少一条 delta 要落在前 2 张证据卡上"));
+    }
+
+    /** delta 的卡号只认整数或纯数字串；旧字段 claim 仍可读，但填成断言文本时交给闸报错，不从文本里猜。 */
+    @Test
+    void deltaCardReadsIntegerAndLegacyFieldButNotClaimText() {
+        assertEquals(2, ArticlePlanner.deltaCard(JSON.createObjectNode().put("card", 2)));
+        assertEquals(3, ArticlePlanner.deltaCard(JSON.createObjectNode().put("card", " 3 ")));
+        assertEquals(1, ArticlePlanner.deltaCard(JSON.createObjectNode().put("claim", 1)));
+        assertEquals(0, ArticlePlanner.deltaCard(JSON.createObjectNode().put("claim", "同步功能分批开放")));
+        assertEquals(0, ArticlePlanner.deltaCard(JSON.createObjectNode().put("card", "第2张")));
     }
 
     /** 修复稿回填的 card 不作依据：只取 text，段卡仍按原文绑定，否则一处回填偏差就整篇退稿。 */

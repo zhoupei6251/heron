@@ -320,18 +320,29 @@ final class ArticlePlanner {
         for (int i = 0; i < delta.size(); i++) {
             var item = delta.get(i);
             String point = item.path("point").asString("").strip();
-            int card = item.path("claim").asInt(0);
+            int card = deltaCard(item);
             if (point.length() < 8 || point.length() > 80) {
                 issues.add("delta 第 " + (i + 1) + " 条的 point 应为 8-80 字");
             }
             if (card < 1 || card > cards) {
-                issues.add("delta 第 " + (i + 1) + " 条必须指向 1-" + cards + " 号证据卡");
+                issues.add("delta 第 " + (i + 1) + " 条必须指向 1-" + cards + " 号证据卡（card 填整数序号）");
             } else if (card <= DELTA_LEAD_CARDS) {
                 early = true;
             }
         }
         // 增量埋在第十几段等于没有：读者在信息流里只看到标题和开头就决定走不走。
         if (!early) issues.add("至少一条 delta 要落在前 " + DELTA_LEAD_CARDS + " 张证据卡上（标题与首段要能兑现）");
+    }
+
+    /**
+     * delta 指向的证据卡序号。字段叫 {@code card}；早期提示词叫 {@code claim}，与证据卡的断言文本同名，
+     * 模型常把断言文本填进来，故只作旧存档兼容。只认整数或纯数字串，其余一律当 0 交给闸报错，不从文本里猜。
+     */
+    static int deltaCard(JsonNode item) {
+        JsonNode node = item.has("card") ? item.path("card") : item.path("claim");
+        if (node.isIntegralNumber()) return node.asInt(0);
+        String text = node.asString("").strip();
+        return text.matches("\\d{1,3}") ? Integer.parseInt(text) : 0;
     }
 
     /**
