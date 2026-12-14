@@ -14,7 +14,7 @@ import java.time.LocalDateTime;
  * （记录批准人、原因）的实验才能进入 RUNNING。进入 RUNNING 后冻结变量键、取值、
  * 对照值与版本快照；已有发布回执的实验不得再改写变量或分配身份。
  *
- * <p>实验是否启用由全局开关 {@code heron.intake.strategy-experiment.enabled} 控制，
+ * <p>实验是否启用由全局开关 {@code heron.content.strategy-experiment.enabled} 控制，
  * 表内不存启用标记；实验变量只作用于被分配账号，不污染主策略默认值。
  */
 @Data

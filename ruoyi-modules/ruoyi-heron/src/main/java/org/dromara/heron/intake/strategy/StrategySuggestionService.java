@@ -23,7 +23,7 @@ import java.util.Set;
  *
  * <p>未审批建议不得被任何生产路径消费：{@link #consumable(String)} 只返回 APPROVED；
  * 本服务不写 Prompt、不改配置，也不提供自动生效入口。生成受
- * {@code heron.intake.strategy-suggestion.enabled} 开关控制，默认关闭。
+ * {@code heron.content.strategy-suggestion.enabled} 开关控制，默认关闭。
  */
 @Service
 @RequiredArgsConstructor
@@ -78,7 +78,7 @@ public class StrategySuggestionService {
     public HeronStrategySuggestion propose(Proposal proposal) {
         if (!properties.isEnabled()) {
             throw new HeronBusinessException(409, "strategy_suggestion_disabled",
-                "策略建议生成开关关闭（heron.intake.strategy-suggestion.enabled=false）");
+                "策略建议生成开关关闭（heron.content.strategy-suggestion.enabled=false）");
         }
         if (proposal == null) {
             throw new HeronBusinessException(400, "strategy_suggestion_invalid", "建议内容不能为空");

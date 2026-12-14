@@ -12,7 +12,7 @@ import java.util.List;
 /**
  * 图文共享执行计划。
  *
- * <p>{@code article-v3/2} 把原先集中在 {@code intake.generate} 的工作拆成六个真实阶段：
+ * <p>{@code article-v3/2} 把原先集中在 {@code content.generate} 的工作拆成六个真实阶段：
  * <ul>
  *   <li>{@code research.fetch}：抓取并冻结来源正文；</li>
  *   <li>{@code editorial.plan}：选题判断、读者、角度、标题候选和结构；</li>

@@ -33,7 +33,7 @@ import java.util.Map;
  * </ul>
  *
  * <p>实验变量只作用于被分配账号；未分配账号读到的仍是对照值/主策略默认值。开关
- * {@code heron.intake.strategy-experiment.enabled} 默认 false：关闭时不分配、不读实验变量，
+ * {@code heron.content.strategy-experiment.enabled} 默认 false：关闭时不分配、不读实验变量，
  * 生产 Prompt 与旧行为逐字一致。本服务不自动改 Prompt、不改主策略配置。
  */
 @Slf4j
@@ -341,7 +341,7 @@ public class ContentStrategyExperimentService {
     private void requireEnabled() {
         if (!properties.isEnabled()) {
             throw new HeronBusinessException(409, "content_strategy_experiment_disabled",
-                "策略实验开关关闭（heron.intake.strategy-experiment.enabled=false）");
+                "策略实验开关关闭（heron.content.strategy-experiment.enabled=false）");
         }
     }
 
