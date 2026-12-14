@@ -13,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * 三维组件的准入规则：投影维度是硬门控，三维镜只能有一个组件，且不得混排平面实体。
@@ -97,6 +98,23 @@ class CreativeSceneSpecTest {
             CreativeSceneSpec.Tone.SURFACE, CreativeSceneSpec.Material.PAPER);
         var mixed = scene("3d", List.of(globe("globe"), plane), CreativeSceneSpec.Motion.SPIN, "globe");
         assertThrows(HeronBusinessException.class, () -> mixed.validate(shot(mixed)));
+    }
+
+    @Test
+    void bigBackdropDoesNotStandInForSmallActedSubject() {
+        // 第 12 轮声明式首镜：底板铺满、真正在变的物件很小，审片判主体过小；契约应在渲染前拦下。
+        var backdrop = new CreativeSceneSpec.Entity("desk", CreativeSceneSpec.Shape.PLANE, 50, 30, 90, 40,
+            CreativeSceneSpec.Tone.SURFACE, CreativeSceneSpec.Material.PAPER);
+        var token = new CreativeSceneSpec.Entity("token", CreativeSceneSpec.Shape.SPHERE, 50, 60, 12, 12,
+            CreativeSceneSpec.Tone.ACCENT, CreativeSceneSpec.Material.MATTE);
+        var small = new CreativeSceneSpec(CreativeSceneSpec.Light.SIDE, List.of(backdrop, token),
+            List.of(new CreativeSceneSpec.Action(CreativeSceneSpec.Motion.SHIFT_Y, "token", 0, 1200, 40)));
+        var error = assertThrows(HeronBusinessException.class, () -> small.validate(shot(small)));
+        assertTrue(error.getMessage().contains("缺少大主体"), error.getMessage());
+
+        var acted = new CreativeSceneSpec(CreativeSceneSpec.Light.SIDE, List.of(backdrop, token),
+            List.of(new CreativeSceneSpec.Action(CreativeSceneSpec.Motion.SHIFT_X, "desk", 0, 1200, 40)));
+        assertDoesNotThrow(() -> acted.validate(shot(acted)));
     }
 
     @Test

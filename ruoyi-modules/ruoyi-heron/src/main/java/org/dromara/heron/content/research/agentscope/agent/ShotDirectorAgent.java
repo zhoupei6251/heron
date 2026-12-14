@@ -196,12 +196,18 @@ public class ShotDirectorAgent {
 
     /** 读取镜头导演提示词；缺失或不可读直接抛 {@link IllegalStateException}——这是配置错误，不降级。 */
     private static String resource(ProductionRunVo run, String callId, String shotId) {
+        String system = systemPrompt();
+        log.info("镜头导演开始 taskId={} callId={} shotId={} systemSha256={}", run.taskId(), callId, shotId,
+            cn.hutool.crypto.digest.DigestUtil.sha256Hex(system));
+        return system;
+    }
+
+    /** 镜头导演 system：导演规则 + 与审片共用的镜头验收单，拍的人和审的人看同一张单。 */
+    static String systemPrompt() {
         try {
-            String system = new ClassPathResource("/prompt/shot-director/shot-director.md")
-                .getContentAsString(StandardCharsets.UTF_8);
-            log.info("镜头导演开始 taskId={} callId={} shotId={} systemSha256={}", run.taskId(), callId, shotId,
-                cn.hutool.crypto.digest.DigestUtil.sha256Hex(system));
-            return system;
+            return new ClassPathResource("/prompt/shot-director/shot-director.md").getContentAsString(StandardCharsets.UTF_8)
+                + "\n\n---\n\n"
+                + new ClassPathResource("/prompt/creative/shot-acceptance.md").getContentAsString(StandardCharsets.UTF_8);
         } catch (IOException e) {
             throw new IllegalStateException("镜头导演提示词不可读", e);
         }

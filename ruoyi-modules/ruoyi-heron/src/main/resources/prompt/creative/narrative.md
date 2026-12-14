@@ -59,7 +59,7 @@
 2. 前 3 秒是否有具体对象、数字或动作？去掉标题、问候和「你知道吗」后是否仍成立？
 3. 每一拍是否带来新信息？删掉任意一拍，观众是否会少懂一件事？
 4. 揭示是否回答开场提出的同一个问题？结尾是否没有回锅复述中段？
-5. `hookPlan` 五项总分是否达到 18，`firstFramePromise` 是否具体到可拍？
+5. `hookPlan` 五项总分是否达到 18，`firstFramePromise` 是否具体到首镜开头几秒就能拍出来？
 
 ## 输出
 
@@ -67,8 +67,9 @@
 hook, misconception, revelation, narrativeStrategy（讲述策略与选这种语法的一句话理由）, visualMetaphor, endingIdea,
 durationMs（60000 至 90000 的整数毫秒）, storyBeats（数组，每项 id/purpose/audienceEmotion）。
 hookPlan（对象，前 3 秒的注意力设计，必填）：type（counterintuitive/number_shock/identity_callout/
-conflict/visual_spectacle 五选一）、firstFramePromise（第一帧观众看到的具体画面或数字，不能是抽象概念）、
-curiosityGap（观众此刻想知道但还不知道的那一件事）、hookText（前 3 秒字幕原文，≤40 字，必须与首镜字幕一致）、
+conflict/visual_spectacle 五选一）、firstFramePromise（第一帧观众看到的具体画面或数字，不能是抽象概念；
+要能在首镜开头几秒内拍出来，钩子里的终局留给 revelation）、curiosityGap（观众此刻想知道但还不知道的那一件事）、
+hookText（前 3 秒字幕原文，≤40 字；分镜首镜字幕沿用它的主体、数字与单位，可改写措辞，不得矛盾）、
 score（对象：specificity 具体、address 直接指向观众、stakes 代价明确、curiosity 缺口清楚、brevity 句子短，
 各 0–5 整数）。五项总分必须 ≥18，低于门槛会被直接退回重写；不要用「一个惊人的事实」这类空话凑分。
 旁白例外：只有知识确实依赖口头推演或引用时，才额外给 narrationReason（为何必须旁白，≤120字）；

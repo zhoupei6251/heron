@@ -31,9 +31,12 @@ final class CreativeDirector {
     private static final String STORYBOARD_REPAIR = resource("/prompt/creative/storyboard-repair.md");
     private static final String SCENE_PLAN = resource("/prompt/creative/scene-plan.md");
     private static final String SCENE_RULES = resource("/prompt/creative/scene-rules.md");
-    /** 完整场景提示词：固定规则 + 由注册表生成的组件段落，登记即对模型可见。 */
-    private static String scenePlan() {
-        return SCENE_PLAN + org.dromara.heron.domain.CreativeSceneSpec.componentPrompt() + "\n" + SCENE_RULES;
+    /** 镜头验收单：分镜、声明式场景、镜头导演与审片共用，生成侧与审片看同一张单。 */
+    private static final String SHOT_ACCEPTANCE = resource("/prompt/creative/shot-acceptance.md");
+    /** 完整场景提示词：固定规则 + 由注册表生成的组件段落 + 镜头验收单，登记即对模型可见。 */
+    static String scenePlan() {
+        return SCENE_PLAN + org.dromara.heron.domain.CreativeSceneSpec.componentPrompt() + "\n" + SCENE_RULES
+            + "\n\n---\n\n" + SHOT_ACCEPTANCE;
     }
 
     private final OpenAiModelClient model;
@@ -842,10 +845,11 @@ final class CreativeDirector {
         throw new HeronBusinessException(409, "creative_contract_invalid", stage + "：模型输出为空");
     }
 
-    /** 分镜模板按 Java 计算的开场阈值渲染；阈值只在这里注入，不让模型自己推算。 */
-    private static String storyboard() {
+    /** 分镜模板按 Java 计算的开场阈值渲染，再附镜头验收单；阈值只在这里注入，不让模型自己推算。 */
+    static String storyboard() {
         return STORYBOARD_TEMPLATE.replace("{{opening_ms}}", Integer.toString(OPENING_MS))
-            .replace("{{action_evidence_ms}}", Integer.toString(ACTION_EVIDENCE_MS));
+            .replace("{{action_evidence_ms}}", Integer.toString(ACTION_EVIDENCE_MS))
+            + "\n\n---\n\n" + SHOT_ACCEPTANCE;
     }
 
     /** 读取类路径提示词；缺失或不可读属于打包错误，直接失败，不静默降级。 */

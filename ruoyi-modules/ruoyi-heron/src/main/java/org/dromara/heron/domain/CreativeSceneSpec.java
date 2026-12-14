@@ -409,9 +409,14 @@ public record CreativeSceneSpec(Light light, List<Entity> entities, List<Action>
             }
         }
         // 审片把“横或竖都没占到画面一半”判成主体过小；纸片剖面这类语义上就该很薄的物体，
-        // 必须在画面上夸张成大面积，否则这一镜注定被打回。
-        require(shot, entities.stream().anyMatch(entity -> Math.max(entity.width(), entity.height()) >= 50),
-            "缺少大主体：至少一个实体的一边要占到画面 50% 以上");
+        // 必须在画面上夸张成大面积，否则这一镜注定被打回。只认被动作作用的实体：底板铺满而
+        // 真正在变的物件很小，正是第 12 轮声明式首镜被判“主体过小”的画面。
+        var acted = actions.stream().map(Action::target).filter(target -> !"camera".equals(target))
+            .collect(java.util.stream.Collectors.toSet());
+        // 只有镜头运动时分不出主体与底板，沿用“任一实体”的口径，交给审片判。
+        require(shot, entities.stream().filter(entity -> acted.isEmpty() || acted.contains(entity.id()))
+                .anyMatch(entity -> Math.max(entity.width(), entity.height()) >= 50),
+            "缺少大主体：被动作作用的实体里，至少一个的一边要占到画面 50% 以上（底板不算主体）");
         for (Action action : actions) {
             Motion motion = action.motion();
             boolean camera = "camera".equals(action.target());

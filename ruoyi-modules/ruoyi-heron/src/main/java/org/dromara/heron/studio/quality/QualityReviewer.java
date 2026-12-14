@@ -47,6 +47,9 @@ public class QualityReviewer {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final String SYSTEM = resource("/prompt/review/quality-review.md");
+    /** 创意审片 system：审片规则 + 与生成侧共用的镜头验收单，审的人和拍的人看同一张单。 */
+    static final String CREATIVE_REVIEW_SYSTEM = resource("/prompt/review/creative-review.md")
+        + "\n\n---\n\n" + resource("/prompt/creative/shot-acceptance.md");
     private static final String STAGE = "quality-review";
     private static final String REFLECT_STAGE = "quality-reflect";
 
@@ -164,7 +167,7 @@ public class QualityReviewer {
                 throw new org.dromara.heron.domain.HeronBusinessException(409, "creative_review_invalid", scope + "：联络表为空或超限");
             }
             return model.chatWithContactSheet(run, "creative-qa", name,
-                resource("/prompt/review/creative-review.md"), scope + "\n" + brief, png);
+                CREATIVE_REVIEW_SYSTEM, scope + "\n" + brief, png);
         } catch (IOException e) {
             throw new org.dromara.heron.domain.HeronBusinessException(503, "creative_review_unavailable", scope + "：联络表不可读", e);
         }

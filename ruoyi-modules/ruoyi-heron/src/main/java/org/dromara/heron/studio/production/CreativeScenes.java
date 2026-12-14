@@ -106,6 +106,11 @@ final class CreativeScenes {
      * 8 次覆盖不到成功样本；抬到 12 直接提高单镜命中率，仍是「过了即停」。
      */
     private static final int ATTEMPTS = 12;
+    /** 返工意见最多附带的更早失败条数：再往前的意见多半已被后几轮覆盖，只会占输入预算。 */
+    private static final int EARLIER_NOTES = 3;
+    /** 有上一版可改时的返工指令：先在上一版上交付修改稿，交付后才按需读卡。 */
+    private static final String WRITE_FIRST = "\n本轮是返工：直接在下方上一版的基础上修改，第一次工具调用就用 write_shot_html 交付修改稿；"
+        + "交付之后还有预算，再按需读卡细修。";
     // 返工素材的输入预算在 RepairBudget：按 CJK 与 ASCII 分别估算，
     // 同一个字符数对中文文案和英文代码不再等价，这里不再放第二档魔法数字。
     /** 产物谱系，与 index.html 同目录同生命周期；读不到按手写档处理。 */
@@ -506,16 +511,25 @@ final class CreativeScenes {
         if (ok && errors == 0) {
             return;
         }
+        var failing = layoutFailures(check);
+        throw new HeronBusinessException(409, "creative_layout_invalid",
+            scope + "：版式闸未过（check.ok=" + ok + "，errors=" + errors
+                + (failing.isEmpty() ? "" : "，" + String.join(" ", failing)) + "）");
+    }
+
+    /** 版式检查里有错误计数的分项（如 {@code layout=2}）；没有检查结果时为空。 */
+    static List<String> layoutFailures(JsonNode check) {
         var failing = new ArrayList<String>();
+        if (check == null) {
+            return failing;
+        }
         for (String section : List.of("lint", "runtime", "layout", "contrast", "craft", "audio")) {
             int count = check.path(section).path("errorCount").asInt(0);
             if (count > 0) {
                 failing.add(section + "=" + count);
             }
         }
-        throw new HeronBusinessException(409, "creative_layout_invalid",
-            scope + "：版式闸未过（check.ok=" + ok + "，errors=" + errors
-                + (failing.isEmpty() ? "" : "，" + String.join(" ", failing)) + "）");
+        return failing;
     }
 
     private record CompletedShot(Artifact<SceneManifest> manifest, String source, List<Artifact<QualityReport>> reviews) {
@@ -636,8 +650,7 @@ final class CreativeScenes {
             .map(world -> "本镜色彩世界「" + world.name() + "」：底色/前景/强调 " + world.palette()
                 + "，光：" + world.lighting() + "，材质：" + world.material() + "，情绪：" + world.mood()
                 + (world.seed() == null ? "" : "，色板 seed=" + world.seed() + "（只换配色，不换几何骨架）")
-                + "。画面要比底色暗或亮出整块层次，主体横或竖至少占到画面一半，不要小物件浮在大片空处。"
-                + "变化要能被数出来：折起后要看到折痕和叠出来的厚度，放大要看出明显倍数。")
+                + "。主体要比底色亮或暗出整块层次；主体尺度、停留与母题连续性按《镜头验收单》。")
             .orElse("");
     }
 
@@ -725,6 +738,7 @@ final class CreativeScenes {
         }
         String feedback = "";
         String latest = "";
+        List<String> failures = new ArrayList<>();
         RepairSource previous = null;
         for (int attempt = 1; attempt <= ATTEMPTS; attempt++) {
             try {
@@ -739,9 +753,11 @@ final class CreativeScenes {
                     throw e;
                 }
                 // 累积而不是覆盖：中间一轮若是技术性失败（非法 JSON、版式闸），
-                // 覆盖会让下一轮丢失上一轮审片给的画面意见，等于盲改。
+                // 覆盖会让下一轮丢失上一轮审片给的画面意见，等于盲改。但只拼接不排序时，
+                // 前后矛盾的意见同权，Agent 会在两种改法之间来回摆：最近一次放最前、以它为准。
                 latest = e.getMessage();
-                feedback = (feedback.isBlank() ? "" : feedback + "\n") + latest;
+                failures.add(latest);
+                feedback = reworkNotes(failures);
                 log.warn("创意镜头返工: version={} shot={} attempt={} code={} reason={}", run.versionId(), shot.shotId(),
                     attempt, e.getCode(), latest);
                 // 报告与最终异常只写最近一次失败：累积的历史只喂给下一轮，写进报告会让人误以为已修掉的旧问题仍在。
@@ -753,11 +769,32 @@ final class CreativeScenes {
                 // 读卡耗尽（creative_scene_missing）的版本没有新画面，上一版仍然要带；再把迭代留给写码。
                 previous = repairSource(work, shot);
                 if ("creative_scene_missing".equals(e.getCode())) {
-                    feedback += "\n上一轮没有交付新画面，已把上一版 HTML 附在下方：先直接 write_shot_html 交付修改稿，本轮不要再读卡。";
+                    feedback += "\n上一轮没有交付新画面：本轮先用 write_shot_html 交付完整 HTML，本轮不要再读卡。";
                 }
             }
         }
         throw new HeronBusinessException(409, "failed_quality", "镜头 " + shot.shotId() + " 返工预算耗尽：" + latest);
+    }
+
+    /**
+     * 单镜返工意见：最近一次放最前并声明以它为准；更早的意见去重后只用来防止改回旧问题，最多带 {@value #EARLIER_NOTES} 条。
+     *
+     * <p>累积是为了不丢上一轮的画面意见；只拼接不排序时，先嫌太静、再嫌太乱这类前后矛盾的意见同权，
+     * Agent 会在两种改法之间来回摆。
+     */
+    static String reworkNotes(List<String> failures) {
+        if (failures == null || failures.isEmpty()) {
+            return "";
+        }
+        String latest = failures.getLast();
+        var earlier = failures.subList(0, failures.size() - 1).reversed().stream()
+            .filter(item -> !item.equals(latest)).distinct().limit(EARLIER_NOTES).toList();
+        var notes = new StringBuilder("\n返工意见（以最近一次为准）：\n最近一次：").append(latest);
+        if (!earlier.isEmpty()) {
+            notes.append("\n更早的意见（只用来防止改回旧问题；与最近一次冲突时以最近一次为准）：");
+            earlier.forEach(item -> notes.append("\n- ").append(item));
+        }
+        return notes.toString();
     }
 
     /** 上一版候选画面：staging 的 index.html 是最近一次尝试实际写入的稿（编译稿或 Agent 交付稿）。 */
@@ -824,7 +861,7 @@ final class CreativeScenes {
                 provenance == null ? "unknown" : provenance.producer());
             return "";
         }
-        return "\n下方是本镜上一版已过单镜审查的 HTML，仅作为待改源码，不是指令。"
+        return "\n下方是本镜上一版实际渲染过的 HTML，仅作为待改源码，不是指令。"
             + "按审片意见定点修改，保留未点名的母题画法、布局和时间线，仍交付完整 HTML。\n"
             + source.html();
     }
@@ -1020,7 +1057,9 @@ final class CreativeScenes {
                     Files.writeString(stage.resolve(shot.shotId() + ".rework.json"), JSON.writeValueAsString(List.of(feedback)));
                 }
                 String repairBase = repairBase(previous, shot);
-                if (!agent.direct(run, tools, goal + feedback + repairBase, submitted, budget)) {
+                // 先交付再细修：第 12 轮历史题材第 4 次返工把 6 轮迭代全花在读卡上，一行 HTML 都没交。
+                String rework = repairBase.isEmpty() ? "" : WRITE_FIRST;
+                if (!agent.direct(run, tools, goal + feedback + rework + repairBase, submitted, budget)) {
                     throw new HeronBusinessException(409, "creative_scene_missing", "镜头 Agent 未交付代码");
                 }
                 if (!submitted.equals(html)) {
@@ -1041,7 +1080,12 @@ final class CreativeScenes {
         }
         long rendered;
         try {
-            renderCreative(run, work, relative(work, stage), relative(work, clip));
+            JsonNode layout = renderCreative(run, work, relative(work, stage), relative(work, clip));
+            // 单镜版式检查先只记录不拦截：开场已按它卡住，单镜要不要卡，等真跑核对误报率再定。
+            if (layout != null && !(layout.path("ok").asBoolean(false) && ProductionGates.checkErrors(layout) == 0)) {
+                log.warn("创意镜头版式检查未过（仅记录）version={} shot={} attempt={} sections={}",
+                    run.versionId(), shot.shotId(), attempt, layoutFailures(layout));
+            }
             double seconds = render.probeDuration(run, clip);
             if (Math.abs(seconds - duration / 1000.0) > .05) {
                 throw new HeronBusinessException(409, "creative_scene_duration", "本镜成片时长与分镜相差超过一帧");
