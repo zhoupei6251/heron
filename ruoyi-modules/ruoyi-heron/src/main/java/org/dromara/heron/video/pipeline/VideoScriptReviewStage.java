@@ -1,6 +1,6 @@
 package org.dromara.heron.video.pipeline;
 
-import org.dromara.heron.api.NewsScriptAuthor;
+import org.dromara.heron.api.IVideoScriptAuthor;
 import org.dromara.heron.domain.EditorialStory;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.vo.ProductionRunVo;
@@ -33,7 +33,7 @@ final class VideoScriptReviewStage {
     ReviewOutcome reviewScript(ProductionRunVo run, String scriptJson, String basisJson,
                                DatasetFetchService.Result datasetFetched,
                                String hookType, JsonNode trend, EditorialStory story,
-                               NewsScriptAuthor repairer,
+                               IVideoScriptAuthor repairer,
                                String reviewKind) {
         EditorialReviewer.Verdict verdict = review(run, scriptJson, basisJson, story, reviewKind);
         if (!verdict.blocked()) {

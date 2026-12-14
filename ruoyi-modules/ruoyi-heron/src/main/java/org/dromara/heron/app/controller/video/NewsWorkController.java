@@ -13,7 +13,7 @@ import org.dromara.common.redis.annotation.RepeatSubmit;
 import org.dromara.common.web.core.BaseController;
 import org.dromara.heron.domain.bo.*;
 import org.dromara.heron.domain.vo.*;
-import org.dromara.heron.api.INewsWorkService;
+import org.dromara.heron.api.IVideoWorkService;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
@@ -38,7 +38,7 @@ public class NewsWorkController extends BaseController {
 
     private static final Pattern RANGE = Pattern.compile("bytes=(\\d{0,18})-(\\d{0,18})");
     private static final long[] UNSATISFIED = {-1, -1};
-    private final INewsWorkService news;
+    private final IVideoWorkService news;
 
     /**
      * 分页查询作品，支持标题、候选 ID 与更新时间范围过滤。

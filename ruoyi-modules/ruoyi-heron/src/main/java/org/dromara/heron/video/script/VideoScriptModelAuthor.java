@@ -7,7 +7,7 @@ import lombok.RequiredArgsConstructor;
 import org.dromara.heron.config.properties.HeronProductionProperties;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.vo.ProductionRunVo;
-import org.dromara.heron.api.NewsScriptAuthor;
+import org.dromara.heron.api.IVideoScriptAuthor;
 import org.dromara.heron.video.pipeline.FrozenArticleService;
 import org.dromara.heron.video.pipeline.VideoProductionPipeline;
 import org.dromara.heron.api.contract.StoryboardContract;
@@ -34,7 +34,7 @@ import java.util.List;
  */
 @Service
 @RequiredArgsConstructor
-public class VideoScriptModelAuthor implements NewsScriptAuthor {
+public class VideoScriptModelAuthor implements IVideoScriptAuthor {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
     /** 契约管形状，风格管说人话；两份一起给模型，避免"符合格式但没人听"。 */

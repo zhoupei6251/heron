@@ -6,7 +6,7 @@ import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.enums.ProductionBizType;
 import org.dromara.heron.domain.vo.ProductionResultVo;
 import org.dromara.heron.domain.vo.ProductionRunVo;
-import org.dromara.heron.api.NewsScriptAuthor;
+import org.dromara.heron.api.IVideoScriptAuthor;
 import org.dromara.heron.video.evidence.dataset.DatasetScriptAuthor;
 import org.dromara.heron.video.evidence.knowledge.KnowledgeScriptAuthor;
 import org.dromara.heron.video.evidence.trend.TrendAnalysis;
@@ -27,7 +27,7 @@ import tools.jackson.databind.json.JsonMapper;
  * @param properties      生产配置
  */
 @Slf4j
-public record VideoLanePipelines(VideoProductionPipeline video, NewsScriptAuthor articleAuthor,
+public record VideoLanePipelines(VideoProductionPipeline video, IVideoScriptAuthor articleAuthor,
                           KnowledgeScriptAuthor knowledgeAuthor, DatasetScriptAuthor datasetAuthor,
                           HeronProductionProperties properties) {
 

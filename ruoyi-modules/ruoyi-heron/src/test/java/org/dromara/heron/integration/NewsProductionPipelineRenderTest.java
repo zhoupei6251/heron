@@ -7,7 +7,7 @@ import org.dromara.heron.domain.enums.ProductionBizType;
 import org.dromara.heron.domain.vo.ProductionArtifactVo;
 import org.dromara.heron.domain.vo.ProductionResultVo;
 import org.dromara.heron.domain.vo.ProductionRunVo;
-import org.dromara.heron.api.NewsScriptAuthor;
+import org.dromara.heron.api.IVideoScriptAuthor;
 import org.dromara.heron.video.pipeline.FrozenContextService;
 import org.dromara.heron.video.pipeline.VideoProductionPipeline;
 import org.dromara.heron.kernel.artifact.ProductionArtifactService;
@@ -296,8 +296,8 @@ class NewsProductionPipelineRenderTest {
         return JSON.writeValueAsString(Map.of("kind", "article", "assets", assets));
     }
 
-    private static NewsScriptAuthor fixedAuthor(String script) {
-        return new NewsScriptAuthor() {
+    private static IVideoScriptAuthor fixedAuthor(String script) {
+        return new IVideoScriptAuthor() {
             @Override
             public String author(ProductionRunVo run) {
                 return script;

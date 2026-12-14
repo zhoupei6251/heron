@@ -4,7 +4,7 @@ import lombok.RequiredArgsConstructor;
 import org.dromara.heron.config.properties.HeronProductionProperties;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.vo.ProductionRunVo;
-import org.dromara.heron.api.NewsScriptAuthor;
+import org.dromara.heron.api.IVideoScriptAuthor;
 import org.dromara.heron.api.contract.NewsScriptContract;
 import org.dromara.heron.kernel.support.ModelJson;
 import org.dromara.heron.kernel.support.OpenAiModelClient;
@@ -27,7 +27,7 @@ import java.util.List;
  */
 @Service
 @RequiredArgsConstructor
-public class KnowledgeScriptAuthor implements NewsScriptAuthor {
+public class KnowledgeScriptAuthor implements IVideoScriptAuthor {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final String SYSTEM = resource("/prompt/knowledge-explainer/writing-style.md")

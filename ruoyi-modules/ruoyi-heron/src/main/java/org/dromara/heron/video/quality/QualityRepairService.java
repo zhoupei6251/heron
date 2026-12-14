@@ -18,7 +18,7 @@ import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.persistence.mapper.HeronNewsWorkMapper;
 import org.dromara.heron.persistence.mapper.HeronVideoVersionMapper;
 import org.dromara.heron.api.IProductionService;
-import org.dromara.heron.api.NewsScriptAuthor;
+import org.dromara.heron.api.IVideoScriptAuthor;
 import org.dromara.heron.video.evidence.dataset.DatasetScriptAuthor;
 import org.dromara.heron.video.evidence.dataset.DatasetScriptContract;
 import org.dromara.heron.video.evidence.knowledge.KnowledgeScriptAuthor;
@@ -87,7 +87,7 @@ public class QualityRepairService {
     private final HeronNewsWorkMapper workMapper;
     private final IProductionService production;
     private final IProductionDomainView domain;
-    private final NewsScriptAuthor author;
+    private final IVideoScriptAuthor author;
     private final KnowledgeScriptAuthor knowledgeAuthor;
     private final DatasetScriptAuthor datasetAuthor;
     private final Environment environment;
@@ -98,7 +98,7 @@ public class QualityRepairService {
 
     public QualityRepairService(HeronVideoVersionMapper versionMapper, HeronNewsWorkMapper workMapper,
                                 IProductionService production, IProductionDomainView domain,
-                                @Qualifier("videoScriptModelAuthor") NewsScriptAuthor author,
+                                @Qualifier("videoScriptModelAuthor") IVideoScriptAuthor author,
                                 KnowledgeScriptAuthor knowledgeAuthor,
                                 DatasetScriptAuthor datasetAuthor, Environment environment,
                                 HeronScheduleRegistry schedule) {
