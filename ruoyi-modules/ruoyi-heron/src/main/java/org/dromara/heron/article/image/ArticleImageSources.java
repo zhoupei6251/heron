@@ -1,4 +1,4 @@
-package org.dromara.heron.article.pipeline;
+package org.dromara.heron.article.image;
 
 import cn.hutool.crypto.digest.DigestUtil;
 import lombok.extern.slf4j.Slf4j;
@@ -127,7 +127,7 @@ public class ArticleImageSources {
     }
 
     /** 按图源 ID 验证授权和文件身份；凭据仅发给 Pexels API，不发给下载主机。 */
-    VerifiedImage load(String provider, String id) {
+    public VerifiedImage load(String provider, String id) {
         return switch (Objects.toString(provider, "")) {
             case "openverse" -> loadOpenverse(id);
             case "pexels" -> loadPexels(id);
@@ -448,6 +448,6 @@ public class ArticleImageSources {
     public record Candidate(String provider, String id, String title, String creator, String license, URI sourcePage) { }
 
     /** 来源回查通过并下载的图，进入组装前还要校验真实图片。 */
-    record VerifiedImage(String provider, String id, String title, String creator, URI creatorUrl, URI sourcePage,
+    public record VerifiedImage(String provider, String id, String title, String creator, URI creatorUrl, URI sourcePage,
                          URI imageUrl, String license, URI licenseUrl, URI evidence, String credit, String mediaType, byte[] bytes) { }
 }

@@ -1,5 +1,6 @@
 package org.dromara.heron.article.pipeline;
 
+import org.dromara.heron.article.publish.ArticleSandboxPublisher;
 import cn.hutool.core.util.IdUtil;
 import cn.hutool.crypto.digest.DigestUtil;
 import lombok.extern.slf4j.Slf4j;

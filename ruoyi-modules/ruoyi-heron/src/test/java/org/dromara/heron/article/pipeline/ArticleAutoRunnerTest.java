@@ -1,5 +1,6 @@
 package org.dromara.heron.article.pipeline;
 
+import org.dromara.heron.article.publish.ArticleSandboxPublisher;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import org.apache.ibatis.builder.MapperBuilderAssistant;

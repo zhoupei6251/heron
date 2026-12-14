@@ -11,7 +11,6 @@ import org.dromara.heron.domain.HeronAccessException;
 import org.dromara.heron.domain.HeronArticleVersion;
 import org.dromara.heron.domain.HeronArticleWork;
 import org.dromara.heron.domain.HeronBusinessException;
-import org.dromara.heron.article.pipeline.ArticleMarkdown;
 import org.dromara.heron.domain.bo.ArticleMarkdownBo;
 import org.dromara.heron.domain.bo.ArticleReviewBo;
 import org.dromara.heron.domain.bo.ArticleVersionBo;

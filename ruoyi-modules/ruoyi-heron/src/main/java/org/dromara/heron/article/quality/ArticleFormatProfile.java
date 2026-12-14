@@ -1,4 +1,4 @@
-package org.dromara.heron.article.pipeline;
+package org.dromara.heron.article.quality;
 
 import cn.hutool.crypto.digest.DigestUtil;
 import org.dromara.heron.domain.HeronBusinessException;
@@ -144,7 +144,7 @@ public record ArticleFormatProfile(String id, String version, String narrative, 
     }
 
     /** 结构闸区间：质量评分只消费这四个值，其余平台契约保持统一。 */
-    ArticleQualityGate.Limits limits() {
+    public ArticleQualityGate.Limits limits() {
         return new ArticleQualityGate.Limits(minParagraphs, maxParagraphs, minBody, maxBody);
     }
 

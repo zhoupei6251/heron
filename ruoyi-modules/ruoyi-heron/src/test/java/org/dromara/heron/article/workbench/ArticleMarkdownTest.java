@@ -1,4 +1,4 @@
-package org.dromara.heron.article.pipeline;
+package org.dromara.heron.article.workbench;
 
 import org.dromara.heron.domain.HeronBusinessException;
 import org.junit.jupiter.api.Test;

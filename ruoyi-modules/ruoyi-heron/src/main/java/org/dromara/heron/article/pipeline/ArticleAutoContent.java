@@ -1,5 +1,8 @@
 package org.dromara.heron.article.pipeline;
 
+import org.dromara.heron.article.quality.ArticleQualityGate;
+import org.dromara.heron.article.image.ArticleImageSources;
+import org.dromara.heron.article.quality.ArticleFormatProfile;
 import cn.hutool.crypto.digest.DigestUtil;
 import lombok.extern.slf4j.Slf4j;
 import org.dromara.common.core.utils.StringUtils;

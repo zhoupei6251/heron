@@ -1,4 +1,4 @@
-package org.dromara.heron.article.pipeline;
+package org.dromara.heron.article.image;
 
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.intake.source.ApacheNewsTransport;

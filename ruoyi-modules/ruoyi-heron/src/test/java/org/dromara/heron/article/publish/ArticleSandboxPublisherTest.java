@@ -1,4 +1,4 @@
-package org.dromara.heron.article.pipeline;
+package org.dromara.heron.article.publish;
 
 import cn.hutool.crypto.digest.DigestUtil;
 import org.dromara.heron.domain.HeronArticleSandboxAttempt;
@@ -15,7 +15,7 @@ import java.util.zip.ZipOutputStream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-class ArticleSandboxPublisherTest {
+public class ArticleSandboxPublisherTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private final ArticleSandboxPublisher publisher = new ArticleSandboxPublisher();
 
@@ -55,7 +55,7 @@ class ArticleSandboxPublisherTest {
         return fixture(placement, originalImage, "a".repeat(64));
     }
 
-    static byte[] fixture(boolean placement, boolean originalImage, String contentSha) throws Exception {
+    public static byte[] fixture(boolean placement, boolean originalImage, String contentSha) throws Exception {
         var parts = new LinkedHashMap<String, String>();
         var manifest = JSON.createObjectNode().put("schema", "heron-article-assets/1")
             .put("cover_asset_id", "1").put("content_sha256", contentSha);

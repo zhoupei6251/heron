@@ -1,5 +1,6 @@
-package org.dromara.heron.article.pipeline;
+package org.dromara.heron.article.workbench;
 
+import org.dromara.heron.article.quality.ArticleFormatProfile;
 import cn.hutool.core.util.IdUtil;
 import cn.hutool.crypto.digest.DigestUtil;
 import lombok.RequiredArgsConstructor;

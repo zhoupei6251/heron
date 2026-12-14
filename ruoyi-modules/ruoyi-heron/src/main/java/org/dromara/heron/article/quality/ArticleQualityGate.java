@@ -1,4 +1,4 @@
-package org.dromara.heron.article.pipeline;
+package org.dromara.heron.article.quality;
 
 import tools.jackson.databind.JsonNode;
 
@@ -18,10 +18,10 @@ import java.util.regex.Pattern;
  * <p>编辑模型给主观分，本类给可复现的结构分；两边都过线才算通过。这里不判断事实真伪，
  * 事实由 {@link ArticleAutoContent} 的逐段引文核验负责。</p>
  */
-final class ArticleQualityGate {
+public final class ArticleQualityGate {
     /** 结构闸规则版本；阈值或正则变化时递增，防止阶段缓存复用旧审核结论。 */
     static final String VERSION = "article-quality-gate/2026-12-11";
-    static final int THRESHOLD = 78;
+    public static final int THRESHOLD = 78;
     static final int MAX_AI_SMELL = 3;
     static final int MIN_TITLE = 18;
     static final int MAX_TITLE = 30;
@@ -90,16 +90,16 @@ final class ArticleQualityGate {
     private static final Pattern LATIN = Pattern.compile("[A-Za-z][A-Za-z0-9.+\\-]{2,}");
 
     /** 结构闸指纹：阈值、点击诱饵词和 AI 腔正则都进入阶段缓存键。 */
-    static String fingerprint() {
+    public static String fingerprint() {
         return fingerprint(Limits.defaults(), ArticleFormatProfile.GatePolicy.standard());
     }
 
     /** 格式档案会改段数、字数与闸门策略，指纹必须跟着变，否则缓存会复用旧格式的审核结论。 */
-    static String fingerprint(Limits limits) {
+    public static String fingerprint(Limits limits) {
         return fingerprint(limits, ArticleFormatProfile.GatePolicy.standard());
     }
 
-    static String fingerprint(Limits limits, ArticleFormatProfile.GatePolicy policy) {
+    public static String fingerprint(Limits limits, ArticleFormatProfile.GatePolicy policy) {
         return VERSION + ":" + policy.threshold() + ":" + policy.maxAiSmell() + ":" + MIN_TITLE + "-" + MAX_TITLE
             + ":" + limits.minParagraphs() + "-" + limits.maxParagraphs()
             + ":" + limits.minBody() + "-" + limits.maxBody()
@@ -112,24 +112,24 @@ final class ArticleQualityGate {
     }
 
     /** 结构闸区间；默认档案等于历史常量，其他格式只改段数与正文长度。 */
-    record Limits(int minParagraphs, int maxParagraphs, int minBody, int maxBody) {
+    public record Limits(int minParagraphs, int maxParagraphs, int minBody, int maxBody) {
         static Limits defaults() {
             return new Limits(MIN_PARAGRAPHS, MAX_PARAGRAPHS, MIN_BODY, MAX_BODY);
         }
     }
 
-    Report evaluate(JsonNode article, JsonNode plan, String source, JsonNode review, String candidateTitle) {
+    public Report evaluate(JsonNode article, JsonNode plan, String source, JsonNode review, String candidateTitle) {
         return evaluate(article, plan, source, review, candidateTitle, Limits.defaults(),
             ArticleFormatProfile.GatePolicy.standard());
     }
 
-    Report evaluate(JsonNode article, JsonNode plan, String source, JsonNode review, String candidateTitle,
+    public Report evaluate(JsonNode article, JsonNode plan, String source, JsonNode review, String candidateTitle,
                     Limits limits) {
         return evaluate(article, plan, source, review, candidateTitle, limits,
             ArticleFormatProfile.GatePolicy.standard());
     }
 
-    Report evaluate(JsonNode article, JsonNode plan, String source, JsonNode review, String candidateTitle,
+    public Report evaluate(JsonNode article, JsonNode plan, String source, JsonNode review, String candidateTitle,
                     Limits limits, ArticleFormatProfile.GatePolicy policy) {
         List<Check> checks = new ArrayList<>();
         List<String> hard = new ArrayList<>();
@@ -370,7 +370,7 @@ final class ArticleQualityGate {
     }
 
     /** 句长分布；修订侧用同一份切分判断哪些段落需要拆短句。 */
-    static List<Integer> sentenceLengths(String body) {
+    public static List<Integer> sentenceLengths(String body) {
         List<Integer> lengths = new ArrayList<>();
         for (String part : body.split("[。！？!?；;]")) {
             String value = part.trim();
@@ -401,21 +401,21 @@ final class ArticleQualityGate {
         return node == null || node.isNull() ? "" : node.asString("");
     }
 
-    static int codePoints(String value) {
+    public static int codePoints(String value) {
         return value == null ? 0 : value.codePointCount(0, value.length());
     }
 
-    static String normalize(String value) {
+    public static String normalize(String value) {
         return value == null ? "" : value.replace('\u00a0', ' ').replaceAll("\\s+", " ").trim();
     }
 
     /** 原文与模型引文只比较文字；HTML 抽取产生的空格、换行不构成事实差异。 */
-    static boolean containsQuote(String source, String quote) {
+    public static boolean containsQuote(String source, String quote) {
         return normalizeForMatch(source).contains(normalizeForMatch(quote));
     }
 
     /** 引文可以是一段连续原文，也可以由多句各自可核验的原文组成；逐句仍须逐字有据。 */
-    static boolean supportsQuote(String source, String quote) {
+    public static boolean supportsQuote(String source, String quote) {
         if (containsQuote(source, quote)) return true;
         int checked = 0;
         for (String part : quote.split("[。！？!?；;]")) {
@@ -441,9 +441,9 @@ final class ArticleQualityGate {
         return value == null ? "" : value.replace('\u00a0', ' ').replaceAll("\\s+", "");
     }
 
-    record Check(String id, int weight, double value, boolean hard, String detail) { }
+    public record Check(String id, int weight, double value, boolean hard, String detail) { }
 
-    record Report(int deterministicScore, int editorialScore, int combinedScore, String grade, boolean pass,
+    public record Report(int deterministicScore, int editorialScore, int combinedScore, String grade, boolean pass,
                   List<Check> checks, List<String> hardViolations, List<String> mustFix,
                   List<String> repairHints, Map<String, Integer> dimensions, String summary) { }
 }

@@ -1,5 +1,6 @@
 package org.dromara.heron.article.pipeline;
 
+import org.dromara.heron.article.image.ArticleImageSources;
 import org.dromara.heron.api.contract.NewsArticleBody;
 import org.dromara.heron.intake.research.ArticleResearchPackage;
 import org.dromara.heron.intake.research.ResearchRef;

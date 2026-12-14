@@ -1,5 +1,7 @@
 package org.dromara.heron.article.pipeline;
 
+import org.dromara.heron.article.quality.ArticleFormatProfile;
+import org.dromara.heron.article.publish.ArticleSandboxPublisherTest;
 import cn.hutool.crypto.digest.DigestUtil;
 import org.dromara.heron.config.properties.ArticleQualityProperties;
 import org.dromara.heron.config.properties.ArticleClaimProperties;

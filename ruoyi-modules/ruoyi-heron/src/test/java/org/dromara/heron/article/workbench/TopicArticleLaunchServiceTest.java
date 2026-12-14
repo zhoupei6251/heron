@@ -5,7 +5,6 @@ import org.dromara.heron.intake.topic.TopicReservationService;
 import org.dromara.heron.intake.topic.TopicFrozenSourceResolver;
 import org.dromara.heron.intake.topic.TopicDecisionService;
 import org.dromara.heron.config.properties.ArticleAutoProperties;
-import org.dromara.heron.article.pipeline.ArticleLaunchService;
 import org.dromara.heron.article.workbench.ArticleProjectService;
 import org.dromara.heron.domain.HeronArticleProject;
 import org.dromara.heron.domain.HeronBusinessException;

@@ -1,5 +1,7 @@
 package org.dromara.heron.article.pipeline;
 
+import org.dromara.heron.article.image.ArticleImageSources;
+import org.dromara.heron.article.workbench.ArticleMarkdown;
 import cn.hutool.crypto.digest.DigestUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;

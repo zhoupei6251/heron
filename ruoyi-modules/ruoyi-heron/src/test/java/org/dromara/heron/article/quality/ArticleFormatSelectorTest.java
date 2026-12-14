@@ -1,4 +1,4 @@
-package org.dromara.heron.article.pipeline;
+package org.dromara.heron.article.quality;
 
 import org.junit.jupiter.api.Test;
 

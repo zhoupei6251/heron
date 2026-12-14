@@ -1,4 +1,4 @@
-package org.dromara.heron.article.pipeline;
+package org.dromara.heron.article.quality;
 
 import org.dromara.heron.domain.HeronBusinessException;
 import org.junit.jupiter.api.Test;
@@ -74,22 +74,6 @@ class ArticleFormatProfileTest {
         assertThat(knowledge.gate().earlyStake()).isZero();
         assertThat(knowledge.gate().emotional()).isLessThan(
             ArticleFormatProfile.standard().gate().emotional());
-    }
-
-    @Test
-    void reviewPromptComposesTheFrozenFormatRubric() {
-        ArticleFormatProfile standard = ArticleFormatProfile.standard();
-        ArticleFormatProfile knowledge = ArticleFormatProfile.resolve("knowledge");
-
-        String standardPrompt = ArticleAutoContent.reviewSystem(standard);
-        String knowledgePrompt = ArticleAutoContent.reviewSystem(knowledge);
-        assertThat(standardPrompt).contains("本次审稿格式：standard");
-        assertThat(knowledgePrompt).contains("本次审稿格式：knowledge");
-        assertThat(knowledgePrompt).contains("不要求");
-        assertThat(knowledgePrompt).isNotEqualTo(standardPrompt);
-        assertThat(knowledgePrompt).doesNotContain("<!-- EDITORIAL-RUBRIC -->");
-        assertThat(ArticleAutoContent.localReviewSystem(knowledge))
-            .contains("局部修订").contains("本次审稿格式：knowledge");
     }
 
     @Test

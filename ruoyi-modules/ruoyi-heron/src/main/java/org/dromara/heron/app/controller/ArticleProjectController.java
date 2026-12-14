@@ -12,7 +12,7 @@ import org.dromara.common.log.annotation.Log;
 import org.dromara.common.log.enums.BusinessType;
 import org.dromara.common.mybatis.core.page.PageQuery;
 import org.dromara.common.satoken.utils.LoginHelper;
-import org.dromara.heron.article.pipeline.ArticleLaunchService;
+import org.dromara.heron.article.workbench.ArticleLaunchService;
 import org.dromara.heron.article.workbench.ArticleProjectService;
 import org.dromara.heron.article.workbench.ArticleRunService;
 import org.dromara.heron.intake.topic.TopicReservationService;

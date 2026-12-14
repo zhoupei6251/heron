@@ -1,4 +1,4 @@
-package org.dromara.heron.article.pipeline;
+package org.dromara.heron.article.publish;
 
 import cn.hutool.crypto.digest.DigestUtil;
 import lombok.extern.slf4j.Slf4j;
@@ -28,7 +28,7 @@ public class ArticleSandboxPublisher {
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     /** 以版本和包指纹为锚，检查封面、正文插图位置及字节后产生本地回执。 */
-    Receipt run(HeronArticleSandboxAttempt attempt, byte[] archive) {
+    public Receipt run(HeronArticleSandboxAttempt attempt, byte[] archive) {
         int images = validateArchive(archive, attempt.getBundleSha256(), attempt.getContentSha256());
         log.info("图文沙箱校验通过 attemptId={} versionId={} bytes={} images={}",
             attempt.getId(), attempt.getVersionId(), archive.length, images);
@@ -36,7 +36,7 @@ public class ArticleSandboxPublisher {
     }
 
     /** 冻结恢复、沙箱登记和提交都验证同一份 ZIP，不创建尝试或回执。 */
-    static int validateArchive(byte[] archive, String bundleSha, String contentSha) {
+    public static int validateArchive(byte[] archive, String bundleSha, String contentSha) {
         if (archive == null || archive.length > MAX_BUNDLE_BYTES || !DigestUtil.sha256Hex(archive).equals(bundleSha)) {
             throw invalid("冻结 ZIP 与登记指纹不一致或超限");
         }
@@ -111,7 +111,7 @@ public class ArticleSandboxPublisher {
         }
     }
 
-    static Receipt receipt(HeronArticleSandboxAttempt attempt) {
+    public static Receipt receipt(HeronArticleSandboxAttempt attempt) {
         return new Receipt(Long.toString(attempt.getId()), Long.toString(attempt.getVersionId()), "sandbox", attempt.getAccount(),
             attempt.getBundleSha256(), false, true, false);
     }
@@ -122,6 +122,6 @@ public class ArticleSandboxPublisher {
     }
 
     /** 没有作品 ID 或外链；声明字段只是沙箱演练值。 */
-    record Receipt(String attemptId, String versionId, String publishSource, String account, String bundleSha256,
+    public record Receipt(String attemptId, String versionId, String publishSource, String account, String bundleSha256,
                    boolean platformPublished, boolean aiGenerated, boolean original) { }
 }

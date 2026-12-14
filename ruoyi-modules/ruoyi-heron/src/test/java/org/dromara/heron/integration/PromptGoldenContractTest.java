@@ -113,7 +113,7 @@ class PromptGoldenContractTest {
             "creative/shot-acceptance.md")) {
             assertFalse(resource(path).isBlank(), path);
         }
-        for (String id : org.dromara.heron.article.pipeline.ArticleFormatProfile.ids()) {
+        for (String id : org.dromara.heron.article.quality.ArticleFormatProfile.ids()) {
             assertFalse(resource("toutiao-article/rubrics/" + id + ".md").isBlank(), "缺少 rubric：" + id);
         }
         String storyboard = resource("creative/storyboard.md");

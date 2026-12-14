@@ -14,7 +14,7 @@ import org.dromara.common.redis.annotation.RepeatSubmit;
 import org.dromara.common.web.core.BaseController;
 import org.dromara.heron.api.IArticleWorkService;
 import org.dromara.heron.article.pipeline.ArticleBundleService;
-import org.dromara.heron.article.pipeline.ArticleImageSources;
+import org.dromara.heron.article.image.ArticleImageSources;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;

@@ -1,5 +1,8 @@
 package org.dromara.heron.article.pipeline;
 
+import org.dromara.heron.article.quality.ArticleQualityGate;
+import org.dromara.heron.article.quality.ArticleFormatProfile;
+import org.dromara.heron.article.image.ArticleImageSources;
 import org.dromara.heron.api.contract.NewsArticleBody;
 import org.dromara.heron.article.claim.ArticleClaimCompiler;
 import org.dromara.heron.intake.profile.AccountProfileService;
@@ -21,6 +24,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
@@ -1286,5 +1290,21 @@ class ArticleAutoContentTest {
     private static NewsArticleBody body(boolean full) {
         return new NewsArticleBody("https://example.test/news", LocalDateTime.now(),
             full ? "<article>" + SOURCE + "</article>" : "<nav>只有标题</nav>", "a".repeat(64));
+    }
+
+    @Test
+    void reviewPromptComposesTheFrozenFormatRubric() {
+        ArticleFormatProfile standard = ArticleFormatProfile.standard();
+        ArticleFormatProfile knowledge = ArticleFormatProfile.resolve("knowledge");
+
+        String standardPrompt = ArticleAutoContent.reviewSystem(standard);
+        String knowledgePrompt = ArticleAutoContent.reviewSystem(knowledge);
+        assertThat(standardPrompt).contains("本次审稿格式：standard");
+        assertThat(knowledgePrompt).contains("本次审稿格式：knowledge");
+        assertThat(knowledgePrompt).contains("不要求");
+        assertThat(knowledgePrompt).isNotEqualTo(standardPrompt);
+        assertThat(knowledgePrompt).doesNotContain("<!-- EDITORIAL-RUBRIC -->");
+        assertThat(ArticleAutoContent.localReviewSystem(knowledge))
+            .contains("局部修订").contains("本次审稿格式：knowledge");
     }
 }
