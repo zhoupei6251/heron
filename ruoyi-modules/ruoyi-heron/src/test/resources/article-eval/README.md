@@ -14,6 +14,7 @@
 | `title` | 是 | 选题标题（冻结后不改，否则前后轮次不可比） |
 | `url` | news 必填 | HTTPS 正文页 |
 | `selector` | news 必填 | 正文 CSS 选择器 |
+| `evidence` | 非 news 必填 | 冻结证据，相对本目录，如 `evidence/d01.json`；由 `script/article-eval-freeze.py` 生成 |
 | `format` | 否 | 指定格式档案 id；留空由格式选择器按标题、栏目、角度选 |
 | `category` / `angle` | 否 | 交给格式选择器 |
 | `reference` | 建议 | 头条同题表现较好的一篇链接，只给评审对照，不进生成输入 |
@@ -21,6 +22,16 @@
 配额（共 20）：新闻 8、数据 4、知识 4、趋势或读者问题 4；格式至少覆盖五种。
 
 非新闻选题当前会记为 `blocked`（写作入口只支持 `news`，待 P1）。照样列进清单：基线要如实记录这一块是空的。
+
+**冻结证据**（`evidence/`）只存原始数据，不存推断：
+
+| 类型 | 来源 | 内容 |
+| --- | --- | --- |
+| `dataset`（d01–d04） | USGS 地震目录、Open-Meteo 历史天气、欧洲央行参考汇率 | `DatasetSnapshot.Spec` 同名字段 + 原始行；`dataset/1` 由跑批用生产的 `DatasetSnapshot.build` 组装 |
+| `trend`（t01–t04） | 维基媒体页面浏览统计（中文维基，按规范标题） | 同上；`trend/1` 由生产的 `TrendAnalysis.analyze` 判定 |
+| `knowledge_pack`（k01–k04） | 中文维基条目纯文本（简体，CC BY-SA 4.0） | 按修订号冻结，`citationUrl` 指向该修订 |
+
+**参照稿**：没有头条站内检索渠道，新闻题的 `reference` 暂用原报道本身，「信息增量」问的是「比原报道多讲清楚了什么」；非新闻题没有参照，评审与印象中的同题内容比。拿到头条同题链接后另起一列，不改已有 id。
 
 选题一旦用于基线就不再修改；换题要新增 id，旧 id 保留。
 

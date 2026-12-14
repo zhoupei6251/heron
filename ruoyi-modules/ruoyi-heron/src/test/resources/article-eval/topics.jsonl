@@ -1,1 +1,20 @@
-{"id":"n01","sourceType":"news","title":"特斯拉汽车充电站虚拟排队系统在美国实际投用遇阻，部分车主素质不佳导致插队问题频发","url":"https://www.ithome.com/1/036/814.htm","selector":".post_content","format":null,"category":null,"angle":null,"reference":null}
+{"id":"n01","sourceType":"news","title":"特斯拉汽车充电站虚拟排队系统在美国实际投用遇阻，部分车主素质不佳导致插队问题频发","url":"https://www.ithome.com/1/036/814.htm","selector":".post_content","format":null,"reference":"https://www.ithome.com/1/036/814.htm"}
+{"id":"n02","sourceType":"news","title":"GPT-6.3 Astra 发布：审美在线、额度大涨","url":"https://www.ifanr.com/1700660","selector":".o-single-content__body__content","format":null,"reference":"https://www.ifanr.com/1700660"}
+{"id":"n03","sourceType":"news","title":"Claude 之父卷入「窃书」丑闻，柯达想给人类文明留份「底稿」","url":"https://www.ifanr.com/1700605","selector":".o-single-content__body__content","format":null,"reference":"https://www.ifanr.com/1700605"}
+{"id":"n04","sourceType":"news","title":"TGA 2026 汇总：《逆转裁判》十年归来，GTA 6 领跑","url":"https://www.ifanr.com/1700415","selector":".o-single-content__body__content","format":null,"reference":"https://www.ifanr.com/1700415"}
+{"id":"n05","sourceType":"news","title":"民航局将充电宝 3C 要求扩大到境内始发国际航班","url":"https://sspai.com/post/120643","selector":".wangEditor-txt","format":"practical-guide","reference":"https://sspai.com/post/120643"}
+{"id":"n06","sourceType":"news","title":"中国足协回应“中青赛男子U13组冠军无人入选精英训练营”","url":"https://www.thepaper.cn/newsDetail_forward_34694896","selector":"[class*=cententWrap]","format":"opinion","reference":"https://www.thepaper.cn/newsDetail_forward_34694896"}
+{"id":"n07","sourceType":"news","title":"代季峰与陈天桥矛盾激化，离职 MiroMind","url":"https://www.tmtpost.com/7965984.html","selector":"article","format":"breaking-news","reference":"https://www.tmtpost.com/7965984.html"}
+{"id":"n08","sourceType":"news","title":"大厂员工被迫用 AI","url":"https://www.tmtpost.com/7941643.html","selector":"article","format":"industry-analysis","reference":"https://www.tmtpost.com/7941643.html"}
+{"id":"d01","sourceType":"dataset","title":"今年全球 6 级以上地震多不多？拿 27 年同期数据比一比","evidence":"evidence/d01.json","format":"data-story","reference":null}
+{"id":"d02","sourceType":"dataset","title":"北京今年 12 月头一周冷不冷？和过去 30 年比一比","evidence":"evidence/d02.json","format":null,"reference":null}
+{"id":"d03","sourceType":"dataset","title":"日元这一年怎么走的？100 元人民币能换多少日元","evidence":"evidence/d03.json","format":"data-story","reference":null}
+{"id":"d04","sourceType":"dataset","title":"美元兑人民币这一年怎么走的","evidence":"evidence/d04.json","format":null,"reference":null}
+{"id":"k01","sourceType":"knowledge_pack","title":"冬至为什么重要？它的来历和习俗","evidence":"evidence/k01.json","format":"knowledge","reference":null}
+{"id":"k02","sourceType":"knowledge_pack","title":"充电宝为什么会自燃？锂电池热失控是怎么回事","evidence":"evidence/k02.json","format":"deep-explainer","reference":null}
+{"id":"k03","sourceType":"knowledge_pack","title":"震级和烈度有什么不一样","evidence":"evidence/k03.json","format":"knowledge","reference":null}
+{"id":"k04","sourceType":"knowledge_pack","title":"流感和普通感冒怎么区分","evidence":"evidence/k04.json","format":null,"reference":null}
+{"id":"t01","sourceType":"trend","title":"《GTA 6》的关注度这几个月怎么变了","evidence":"evidence/t01.json","format":null,"reference":null}
+{"id":"t02","sourceType":"trend","title":"流感季来了吗？从三年的关注度看今年的流感","evidence":"evidence/t02.json","format":"data-story","reference":null}
+{"id":"t03","sourceType":"trend","title":"最近关注黄金的人变多了吗","evidence":"evidence/t03.json","format":null,"reference":null}
+{"id":"t04","sourceType":"trend","title":"滑雪季到了：一年里关注滑雪的人什么时候最多","evidence":"evidence/t04.json","format":null,"reference":null}

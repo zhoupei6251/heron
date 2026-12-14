@@ -233,15 +233,23 @@ class ArticleEvalBatchTest {
             if (line.isEmpty()) continue;
             JsonNode n = JSON.readTree(line);
             EvalCase c = new EvalCase(text(n, "id"), text(n, "sourceType"), text(n, "title"), text(n, "url"),
-                text(n, "selector"), text(n, "format"), text(n, "category"), text(n, "angle"), text(n, "reference"));
+                text(n, "selector"), text(n, "evidence"), text(n, "format"), text(n, "category"), text(n, "angle"),
+                text(n, "reference"));
             String where = "选题清单第 " + (i + 1) + " 行";
             if (c.id() == null || c.sourceType() == null || c.title() == null) {
                 throw new IllegalArgumentException(where + "：id、sourceType、title 必填");
             }
             if (!ids.add(c.id())) throw new IllegalArgumentException(where + "：id 重复 " + c.id());
+            if (!c.sourceType().equals(SourceType.normalize(c.sourceType()))) {
+                throw new IllegalArgumentException(where + "：sourceType 必须是规范取值 " + c.sourceType());
+            }
             if (SourceType.isNews(c.sourceType())
                 && (c.url() == null || !c.url().startsWith("https://") || c.selector() == null)) {
                 throw new IllegalArgumentException(where + "：news 选题必须有 https 正文地址与正文选择器");
+            }
+            if (!SourceType.isNews(c.sourceType())
+                && (c.evidence() == null || ArticleEvalBatchTest.class.getResource("/article-eval/" + c.evidence()) == null)) {
+                throw new IllegalArgumentException(where + "：非新闻选题必须指向已冻结的证据文件 evidence/<id>.json");
             }
             cases.add(c);
         }
@@ -278,8 +286,11 @@ class ArticleEvalBatchTest {
         return text;
     }
 
-    /** 选题清单一行；{@code reference} 是头条同题参照稿链接，只给评审对照用。 */
-    private record EvalCase(String id, String sourceType, String title, String url, String selector,
+    /**
+     * 选题清单一行。新闻题给 {@code url} + {@code selector}；非新闻题给 {@code evidence}（相对 article-eval/ 的冻结证据，
+     * 由 {@code script/article-eval-freeze.py} 生成）。{@code reference} 只给评审对照，不进生成输入。
+     */
+    private record EvalCase(String id, String sourceType, String title, String url, String selector, String evidence,
                             String format, String category, String angle, String reference) { }
 
     private record Row(String id, String sourceType, String format, String formatSource, String status, String code,
