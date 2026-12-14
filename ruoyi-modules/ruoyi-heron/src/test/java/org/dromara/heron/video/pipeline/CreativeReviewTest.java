@@ -1,12 +1,13 @@
 package org.dromara.heron.video.pipeline;
 
+import org.dromara.heron.domain.creative.*;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
 import java.util.List;
 
-import static org.dromara.heron.domain.CreativeContracts.*;
+import static org.dromara.heron.domain.creative.CreativeContracts.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class CreativeReviewTest {
@@ -27,8 +28,8 @@ class CreativeReviewTest {
 
     @Test
     void shotSamplingIncludesFramesImmediatelyBeforeAndAfterThePlannedEvent() {
-        var shot = CreativeSceneCompilerTest.shot(new org.dromara.heron.domain.CreativeSceneSpec.Action(
-            org.dromara.heron.domain.CreativeSceneSpec.Motion.GROW, "seed", 0, 900, 50));
+        var shot = CreativeSceneCompilerTest.shot(new CreativeSceneSpec.Action(
+            CreativeSceneSpec.Motion.GROW, "seed", 0, 900, 50));
         var times = CreativeReview.shotSamples(shot).stream().map(DirectorVisualRework.Sample::atMs).toList();
         assertTrue(times.contains(6200L));
         assertTrue(times.contains(6800L));

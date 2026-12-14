@@ -1,8 +1,8 @@
-package org.dromara.heron.domain;
+package org.dromara.heron.domain.creative;
 
 import cn.hutool.crypto.digest.DigestUtil;
-import com.fasterxml.jackson.annotation.JsonInclude;
 import lombok.extern.slf4j.Slf4j;
+import org.dromara.heron.domain.HeronBusinessException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.MapperFeature;
 import tools.jackson.databind.SerializationFeature;
@@ -15,6 +15,9 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 
+import static org.dromara.heron.domain.creative.CreativeShotTiming.CAPTION_CHARS_PER_SECOND;
+import static org.dromara.heron.domain.creative.CreativeShotTiming.CAPTION_LEAD_MS;
+
 /** 创意产物的不可变边界；所有时刻均为成片坐标系内的整数毫秒。 */
 @Slf4j
 public final class CreativeContracts {
@@ -25,34 +28,12 @@ public final class CreativeContracts {
     /** 给可见动作展开和取样留出的最短时间。 */
     public static final int ACTION_EVIDENCE_MS = 400;
     private static final int SCHEMA_VERSION = 1;
-    /** 字幕阅读口径：0.6 秒入场 + 每秒 6 字；导演提示词与镜头任务卡共用同一套数。 */
-    private static final int CAPTION_LEAD_MS = 600;
-    private static final double CAPTION_CHARS_PER_SECOND = 6;
     /** 分镜切点与音乐拍点的容差；超过它就不算卡在拍上。 */
     private static final int CUT_TOLERANCE_MS = 120;
     /** 换场与小节线的容差：一帧（30fps ≈ 33.3ms，向上取 34ms）。 */
     private static final int DOWNBEAT_TOLERANCE_MS = 34;
     /** 字幕里的四位年份；前后不能紧邻数字，避免把更长的数字串截成年份。 */
     private static final java.util.regex.Pattern YEAR = java.util.regex.Pattern.compile("(?<!\\d)((?:19|20)\\d{2})(?!\\d)");
-    /** 分镜 actions 中标了悬置/等待：审片豁免与契约对齐用。 */
-    private static final java.util.regex.Pattern WAIT_BEAT =
-        java.util.regex.Pattern.compile(".*(等待|停住|悬置|屏息|等待选择|题目悬置|轻微呼吸).*");
-    /** 入场/就位只建立画面，不算开场知识动作的“结果证据”。 */
-    private static final java.util.regex.Pattern SETUP_ACTION =
-        java.util.regex.Pattern.compile(".*(入场|就位|入画|主体出现|画面建立).*");
-    /** 与等待段不宜叠在同镜的主变化动词；「翻倍发生的条件」是解释句，不是可见变化。 */
-    private static final java.util.regex.Pattern MAJOR_CHANGE =
-        java.util.regex.Pattern.compile(".*(生长|堆叠|长成|翻倍(?!的?(?:条件|原因|发生))|对折|折起|冲出|层数|加厚).*");
-    /** 蒙太奇式复述（重放/扫过/回放）：复述已有变化，不是新的知识变化，不参与悬置后主变化判定。 */
-    private static final java.util.regex.Pattern REPLAY_MONTAGE =
-        java.util.regex.Pattern.compile(".*(重放|回放|扫过|快进|闪回|重现|重演).*");
-    /** 并排比分镜要求两个可比较的主体；composition 只有单一主体却声明并排比时整片退回。 */
-    private static final java.util.regex.Pattern SIDE_BY_SIDE =
-        java.util.regex.Pattern.compile(".*(并排|左右|对照|两侧|比较).*");
-    /** composition 里表示「会动」的动词；含这些词的分句必须在 actions 有动作兑现。 */
-    private static final List<String> MOTION_VERBS = List.of("前进", "滚动", "跳动", "翻转", "生长", "攀升", "升起",
-        "滑出", "弹出", "加速", "切换", "翻倍", "缩小", "放大", "旋转", "位移", "冲出", "冒出", "亮起", "点亮",
-        "飞入", "落下", "增长", "加厚", "减半", "拉长", "缩短", "对折", "折起", "叠高", "推移", "延伸", "收缩");
     /** 百分数与小数：上屏即主张，必须有冻结出处；裸整数不算。 */
     private static final java.util.regex.Pattern NUMBER_CLAIM =
         java.util.regex.Pattern.compile("(?<![\\d.])(\\d+(?:\\.\\d+)?\\s*%|\\d+\\.\\d+)(?![\\d%])");
@@ -61,47 +42,13 @@ public final class CreativeContracts {
         .enable(MapperFeature.SORT_PROPERTIES_ALPHABETICALLY)
         .enable(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS).build();
 
-    private CreativeContracts() { }
-
-    /** 同一内容、冻结输入及父件得到同一个身份，返工不覆盖旧身份。 */
-    public record Artifact<T>(String id, int schemaVersion, String type, String inputHash,
-                              String outputHash, List<String> parentArtifactIds, T body) {
-        public Artifact { parentArtifactIds = List.copyOf(parentArtifactIds); }
-    }
-
-    /** 知识真值，不从最终字幕回推。 */
-    public record KnowledgeBrief(String topic, String coreQuestion, String coreThesis, List<Fact> facts,
-                                    List<Evidence> evidence, List<String> uncertaintyNotes) {
-        public KnowledgeBrief {
-            facts = List.copyOf(facts);
-            evidence = List.copyOf(evidence);
-            uncertaintyNotes = List.copyOf(uncertaintyNotes);
-        }
-    }
-
-    public record Fact(String id, String statement, List<String> evidenceIds) {
-        public Fact { evidenceIds = List.copyOf(evidenceIds); }
-    }
-
-    public record Evidence(String id, String source, String excerpt) { }
-
     /** 八种叙事语法白名单：导演必须从其中选一；兑现程度由整片审片按最小承诺抽查，不单独计维度。 */
     public static final Set<String> STORY_GRAMMARS = Set.of("mystery", "dilemma", "mechanism", "story-journey",
         "challenge", "investigation", "comparison", "scale-journey");
+    /** 进入导演阶段的最低钩子分；低于它的片子先重写，不烧渲染和审片。 */
+    public static final int HOOK_MIN_TOTAL = 18;
 
-    /**
-     * 输出规格：交付比例、帧率与时长档的登记表。导演只能选 {@code enabled=true} 的档位；
-     * 已登记但未启用的规格（横屏）直接拒绝，等渲染链路真的支持后再打开开关，契约不用改。
-     */
-    public record OutputProfile(String profileId, int width, int height, int fps, int minDurationMs,
-                                int maxDurationMs, boolean enabled) {
-        public static final OutputProfile VERTICAL_60_90S =
-            new OutputProfile("vertical-60-90s", 1080, 1920, 30, 60_000, 90_000, true);
-        public static final OutputProfile LANDSCAPE_16_9 =
-            new OutputProfile("landscape-16-9", 1920, 1080, 30, 60_000, 90_000, false);
-        public static final Map<String, OutputProfile> REGISTRY = Map.of(
-            VERTICAL_60_90S.profileId(), VERTICAL_60_90S, LANDSCAPE_16_9.profileId(), LANDSCAPE_16_9);
-    }
+    private CreativeContracts() { }
 
     /** 按所选规格解析白名单；{@code null}（旧冻结产物没有该字段）回退默认竖屏档，与 visualMethod 的兼容口径一致。 */
     public static OutputProfile outputProfile(String profileId) {
@@ -112,369 +59,6 @@ public final class CreativeContracts {
         require(profile != null, "OutputProfile: 未登记的输出规格 " + profileId + "，可用：" + OutputProfile.REGISTRY.keySet());
         require(profile.enabled(), "OutputProfile: 输出规格 " + profileId + " 未启用，当前只有 vertical-60-90s 可选");
         return profile;
-    }
-
-    /**
-     * 前 3 秒的注意力设计。{@code hook} 是给整段叙事的一句话概述，这里必须落到可执行的四件事：
-     * 钩子类型、第一帧承诺、好奇缺口、前 3 秒字幕原文，以及五维评分。
-     *
-     * <p>评分不是审美评价，而是可复核的结构检查：越具体、越直接指向观众、代价越明确、
-     * 缺口越清楚、句子越短，观众越可能在划走前停下来。总分低于 {@link #MIN_TOTAL} 在写稿阶段退回。
-     */
-    public record HookPlan(String type, String firstFramePromise, String curiosityGap, String hookText,
-                           HookScore score) {
-
-        /** 钩子类型白名单：类型决定首镜构图和字幕句式，导演不能自造。 */
-        public static final List<String> TYPES = List.of("counterintuitive", "number_shock", "identity_callout",
-            "conflict", "visual_spectacle");
-
-        /** 单项 0–5 分；总分 25，18 分是进入导演阶段的门槛。 */
-        public record HookScore(int specificity, int address, int stakes, int curiosity, int brevity) {
-            public int total() {
-                return specificity + address + stakes + curiosity + brevity;
-            }
-        }
-
-        /** 兼容旧调用点；旧产物没有评分时按 0 分处理，由校验层决定是否放行。 */
-        public HookPlan(String type, String firstFramePromise, String curiosityGap, String hookText) {
-            this(type, firstFramePromise, curiosityGap, hookText, null);
-        }
-
-        public int total() {
-            return score == null ? 0 : score.total();
-        }
-    }
-
-    /** 进入导演阶段的最低钩子分；低于它的片子先重写，不烧渲染和审片。 */
-    public static final int HOOK_MIN_TOTAL = 18;
-
-    /** 叙事节奏独立于镜头；一个叙事拍可以由多镜共同表达。 */
-    public record CreativeBrief(String hook, String misconception, String revelation, String narrativeStrategy,
-                                   String visualMetaphor, String endingIdea, int durationMs, List<StoryBeat> storyBeats,
-                                   String narrationReason,
-                                   @JsonInclude(JsonInclude.Include.NON_NULL) String storyGrammarId,
-                                   @JsonInclude(JsonInclude.Include.NON_NULL) String outputProfileId,
-                                   @JsonInclude(JsonInclude.Include.NON_NULL) HookPlan hookPlan) {
-        public CreativeBrief { storyBeats = List.copyOf(storyBeats); }
-
-        /** 兼容已有 Java 调用点；不为旧产物补造叙事语法或钩子方案。 */
-        public CreativeBrief(String hook, String misconception, String revelation, String narrativeStrategy,
-                             String visualMetaphor, String endingIdea, int durationMs, List<StoryBeat> storyBeats,
-                             String narrationReason, String storyGrammarId, String outputProfileId) {
-            this(hook, misconception, revelation, narrativeStrategy, visualMetaphor, endingIdea, durationMs,
-                storyBeats, narrationReason, storyGrammarId, outputProfileId, null);
-        }
-
-        /** 兼容更早的调用点；旧产物没有叙事语法、输出规格和钩子方案。 */
-        public CreativeBrief(String hook, String misconception, String revelation, String narrativeStrategy,
-                             String visualMetaphor, String endingIdea, int durationMs, List<StoryBeat> storyBeats,
-                             String narrationReason) {
-            this(hook, misconception, revelation, narrativeStrategy, visualMetaphor, endingIdea, durationMs,
-                storyBeats, narrationReason, null, null, null);
-        }
-
-        /** 旁白是例外：必须给出理由才算导演申请。 */
-        public boolean voiceRequired() {
-            return narrationReason != null && !narrationReason.isBlank();
-        }
-    }
-
-    /**
-     * 一个叙事拍。{@code intensity} 是该拍的视觉强度（0 到 1，可空）：悬念、探索、展开、高潮、沉淀
-     * 本来就是拍而不是镜头，镜头已经通过 {@code storyBeatRefs} 引用拍，曲线挂在这里不必动 ShotPlan。
-     * 旧冻结产物没有该字段，读回为 null，表示不启用曲线规则。
-     *
-     * <p>{@code beatType} 是拍型白名单（setup/escalation/turn/climax/resolution/callout）；
-     * {@code loopBack} 回指更早一拍的 id（首尾呼应）；{@code shareTrigger} 是本拍触发转发/收藏的钩子文案。
-     * 三者都是可选新字段：旧冻结产物读回 null，保持旧判定；只有新 Run 显式带了任一字段，才启用新硬门
-     * （见 {@link #validateBeatEndpoints}），不按 schema 版本一刀切。
-     */
-    public record StoryBeat(String id, String purpose, String audienceEmotion, Double intensity,
-                            String beatType, String loopBack, String shareTrigger) {
-        public StoryBeat(String id, String purpose, String audienceEmotion) {
-            this(id, purpose, audienceEmotion, null);
-        }
-
-        public StoryBeat(String id, String purpose, String audienceEmotion, Double intensity) {
-            this(id, purpose, audienceEmotion, intensity, null, null, null);
-        }
-
-        /** 拍型白名单：导演不能自造拍型。 */
-        public static final List<String> BEAT_TYPES =
-            List.of("setup", "escalation", "turn", "climax", "resolution", "callout");
-    }
-
-    /** 弹药库候选：id 用来引用，一句话摘要让导演选得动——只给 id 时模型等于在猜。 */
-    public record RecipeCard(String id, String summary) { }
-
-    /**
-     * 一个色彩世界：色板、光源、材质与情绪四件套。
-     *
-     * <p>全片共用一个色板时，十几个镜头看起来就是同一张底图在换贴纸；世界层让色彩成段，
-     * 观众才感觉得到换场。{@code palette} 按背景、前景、强调三个 {@code #RRGGBB} 给。
-     */
-    public record World(String id, String name, String palette, String lighting, String material, String mood,
-                        Long seed) {
-        /** 兼容旧冻结产物：没有 seed 时只按色板约束，不改变既有画面。 */
-        public World(String id, String name, String palette, String lighting, String material, String mood) {
-            this(id, name, palette, lighting, material, mood, null);
-        }
-    }
-
-    /**
-     * 跨镜重复出现的视觉母题：画法固定，只有状态在镜头间变化。
-     *
-     * @param id      母题标识，分镜的 {@code motifRefs} 引用它
-     * @param name    母题名
-     * @param drawing 固定画法：形状、材质、比例，不随镜头改变
-     * @param states  有序状态（如 悬念→机制），每镜演出其中相邻一段
-     * @param seed    固定几何的随机种子；同一母题跨镜复用，保证每次画出来是同一副骨架
-     * @param geometry 可查询的几何约束（基线、纵横比、关键锚点），用于跨镜对位
-     */
-    public record Motif(String id, String name, String drawing, List<String> states, Long seed, String geometry) {
-        public Motif {
-            states = states == null ? List.of() : List.copyOf(states);
-        }
-
-        /** 兼容旧冻结产物：没有 seed/geometry 时按文本画法执行。 */
-        public Motif(String id, String name, String drawing, List<String> states) {
-            this(id, name, drawing, states, null, null);
-        }
-    }
-
-    /** 片级视觉方向，不绑定题材或线级皮肤。 */
-    public record VisualBible(String artDirection, List<String> visualMotifs, String palette, String typography,
-                                 String materials, String lighting, String camera, String motion, String layout,
-                                 String continuityRules, List<World> worlds, List<String> recipeRefs,
-                                 List<Motif> motifs) {
-        public VisualBible {
-            visualMotifs = visualMotifs == null ? List.of() : List.copyOf(visualMotifs);
-            worlds = worlds == null ? List.of() : List.copyOf(worlds);
-            recipeRefs = recipeRefs == null ? List.of() : List.copyOf(recipeRefs);
-            // 旧冻结产物没有 motifs 字段，读回为空；空表示不启用母题规则。
-            motifs = motifs == null ? List.of() : List.copyOf(motifs);
-        }
-
-        /** 只替换母题，其余字段原样保留。 */
-        public VisualBible withMotifs(List<Motif> replaced) {
-            return new VisualBible(artDirection, visualMotifs, palette, typography, materials, lighting, camera, motion,
-                layout, continuityRules, worlds, recipeRefs, replaced);
-        }
-    }
-
-    /** 测量结果与音乐授权同件冻结；授权范围不可从曲名推断。 */
-    public record MusicMap(String musicAssetId, String source, String license, String useScope, double bpm,
-                              int durationMs, List<MusicSection> sections, List<BeatAnchor> beatAnchors,
-                              List<EnergyPoint> energyCurve, Integer meter, List<Integer> barStartsMs) {
-        /** 旧冻结产物没有小节字段：meter 为 null、barStarts 为空，退回只有拍点的模式。 */
-        public MusicMap(String musicAssetId, String source, String license, String useScope, double bpm,
-                        int durationMs, List<MusicSection> sections, List<BeatAnchor> beatAnchors,
-                        List<EnergyPoint> energyCurve) {
-            this(musicAssetId, source, license, useScope, bpm, durationMs, sections, beatAnchors, energyCurve, null,
-                List.of());
-        }
-
-        public MusicMap {
-            sections = List.copyOf(sections);
-            beatAnchors = List.copyOf(beatAnchors);
-            energyCurve = List.copyOf(energyCurve);
-            barStartsMs = barStartsMs == null ? List.of() : List.copyOf(barStartsMs);
-        }
-    }
-
-    public record MusicSection(String label, int startMs, int endMs) { }
-    public record BeatAnchor(String id, int timeMs, double strength) { }
-    public record EnergyPoint(int timeMs, double energy) { }
-    /**
-     * 音效落点：{@code timeMs} 直给毫秒；{@code eventRef} 绑定本镜动作下标，与画面同一时刻；
-     * {@code beatAnchorRef} 绑拍点。三者至少给一个，解析后时刻落在本镜内。
-     */
-    public record SoundCuePlan(Integer timeMs, String assetRef, Integer eventRef, String beatAnchorRef) {
-
-        /** 旧冻结产物只有 timeMs 与 assetRef。 */
-        public SoundCuePlan(int timeMs, String assetRef) {
-            this(timeMs, assetRef, null, null);
-        }
-
-        /** 解析后的绝对毫秒；校验与导演归一共用 {@link #resolveEventTime}。 */
-        public int resolveMs(List<VisualAction> actions, Map<String, BeatAnchor> anchors, int shotStart, int shotEnd) {
-            return resolveEventTime(actions, anchors, shotStart, shotEnd, eventRef, beatAnchorRef, timeMs);
-        }
-    }
-
-    /** 屏上可核对的主张：字幕数字、年份或配方读数终值，须能追到冻结事实。 */
-    public record DisplayClaim(String claimId, String shotId, String kind, String literal,
-                             List<String> factRefs, List<String> evidenceIds) {
-        public static final String KIND_CAPTION_NUMBER = "caption_number";
-        public static final String KIND_CAPTION_YEAR = "caption_year";
-        public static final String KIND_CAPTION_QUOTE = "caption_quote";
-        public static final String KIND_RECIPE_READOUT = "recipe_readout";
-
-        public DisplayClaim {
-            factRefs = factRefs == null ? List.of() : List.copyOf(factRefs);
-            evidenceIds = evidenceIds == null ? List.of() : List.copyOf(evidenceIds);
-        }
-    }
-
-
-    /** 音频例外必须带依据；V1 默认无旁白。 */
-    public record VideoSpec(int width, int height, int fps, String audioMode, String narrationReason) {
-        public static final VideoSpec VERTICAL_NO_VOICE = new VideoSpec(1080, 1920, 30, "NO_VOICE", null);
-    }
-
-    /** 分镜描述意图，镜头代码和成片不写回该契约。 */
-    public record Storyboard(VideoSpec videoSpec, List<ShotPlan> shots, List<DisplayClaim> displayClaims) {
-        public Storyboard(VideoSpec videoSpec, List<ShotPlan> shots) {
-            this(videoSpec, shots, List.of());
-        }
-
-        public Storyboard {
-            shots = List.copyOf(shots);
-            displayClaims = displayClaims == null ? List.of() : List.copyOf(displayClaims);
-        }
-
-        public Storyboard withDisplayClaims(List<DisplayClaim> claims) {
-            return new Storyboard(videoSpec, shots, claims);
-        }
-    }
-
-    public record ShotPlan(String shotId, int startMs, int endMs, String narrativePurpose, List<String> evidenceRefs,
-                              List<String> storyBeatRefs, String caption, String composition, List<VisualAction> actions,
-                              String cameraMove, String transitionOut, List<SoundCuePlan> soundCues,
-                              List<String> recipeRefs, List<String> assetRefs, String world, CreativeSceneSpec scene,
-                              List<String> motifRefs, String visualMethod) {
-        /** 本镜画法：六种讲解画法或停住/回场/合体之一；旧冻结产物没有该字段，保持 null 不判死。 */
-        public static final Set<String> VISUAL_METHODS = Set.of(
-            "亲自试", "照着句子画", "当场做一遍", "并排比", "摆到一张图上", "只上字", "停住", "回场", "合体");
-
-        /**
-         * 画法名归一：错别字、同义写法折回白名单（并排对比 → 并排比、并列比较 → 并排比等）；
-         * 无法归一的返回原值，交给硬校验整片退回。
-         *
-         * @param method 模型给的画法名，可为 null
-         * @return 白名单内的画法名；null 或无法归一时原样返回
-         */
-        public static String normalizeVisualMethod(String method) {
-            if (method == null || VISUAL_METHODS.contains(method)) {
-                return method;
-            }
-            String compact = method.replaceAll("[\\s的画法]", "");
-            if (compact.contains("并排") || compact.contains("并列") || compact.contains("对比")) {
-                return "并排比";
-            }
-            if (compact.contains("照着句子") || compact.contains("按句子") || compact.contains("照句子")) {
-                return "照着句子画";
-            }
-            if (compact.contains("当场") || compact.contains("做一遍") || compact.contains("演示")) {
-                return "当场做一遍";
-            }
-            if (compact.contains("只上字") || compact.contains("纯文字") || compact.contains("上字")) {
-                return "只上字";
-            }
-            if (compact.contains("停住") || compact.contains("定格") || compact.contains("悬置")) {
-                return "停住";
-            }
-            if (compact.contains("摆到") || compact.contains("一张图")) {
-                return "摆到一张图上";
-            }
-            if (compact.contains("亲自") || compact.contains("尝试")) {
-                return "亲自试";
-            }
-            if (compact.contains("回场")) {
-                return "回场";
-            }
-            if (compact.contains("合体") || compact.contains("合并")) {
-                return "合体";
-            }
-            return method;
-        }
-
-        public ShotPlan(String shotId, int startMs, int endMs, String narrativePurpose, List<String> evidenceRefs,
-                        List<String> storyBeatRefs, String caption, String composition, List<VisualAction> actions,
-                        String cameraMove, String transitionOut, List<SoundCuePlan> soundCues,
-                        List<String> recipeRefs, List<String> assetRefs, String world, CreativeSceneSpec scene,
-                        List<String> motifRefs) {
-            this(shotId, startMs, endMs, narrativePurpose, evidenceRefs, storyBeatRefs, caption, composition, actions,
-                cameraMove, transitionOut, soundCues, recipeRefs, assetRefs, world, scene, motifRefs, null);
-        }
-
-        public ShotPlan(String shotId, int startMs, int endMs, String narrativePurpose, List<String> evidenceRefs,
-                        List<String> storyBeatRefs, String caption, String composition, List<VisualAction> actions,
-                        String cameraMove, String transitionOut, List<SoundCuePlan> soundCues,
-                        List<String> recipeRefs, List<String> assetRefs, String world) {
-            this(shotId, startMs, endMs, narrativePurpose, evidenceRefs, storyBeatRefs, caption, composition, actions,
-                cameraMove, transitionOut, soundCues, recipeRefs, assetRefs, world, null, List.of(), null);
-        }
-
-        /** 旧 16 参写法（末位场景，无母题引用）保留给既有调用点；母题引用取空。 */
-        public ShotPlan(String shotId, int startMs, int endMs, String narrativePurpose, List<String> evidenceRefs,
-                        List<String> storyBeatRefs, String caption, String composition, List<VisualAction> actions,
-                        String cameraMove, String transitionOut, List<SoundCuePlan> soundCues,
-                        List<String> recipeRefs, List<String> assetRefs, String world, CreativeSceneSpec scene) {
-            this(shotId, startMs, endMs, narrativePurpose, evidenceRefs, storyBeatRefs, caption, composition, actions,
-                cameraMove, transitionOut, soundCues, recipeRefs, assetRefs, world, scene, List.of(), null);
-        }
-
-        public ShotPlan {
-            evidenceRefs = List.copyOf(evidenceRefs);
-            storyBeatRefs = List.copyOf(storyBeatRefs);
-            actions = List.copyOf(actions);
-            soundCues = List.copyOf(soundCues);
-            recipeRefs = List.copyOf(recipeRefs);
-            assetRefs = List.copyOf(assetRefs);
-            motifRefs = motifRefs == null ? List.of() : List.copyOf(motifRefs);
-        }
-
-        /** 只替换声明式场景，其余字段（含母题引用与画法）原样保留。 */
-        public ShotPlan withScene(CreativeSceneSpec replaced) {
-            return new ShotPlan(shotId, startMs, endMs, narrativePurpose, evidenceRefs, storyBeatRefs, caption, composition,
-                actions, cameraMove, transitionOut, soundCues, recipeRefs, assetRefs, world, replaced, motifRefs,
-                visualMethod);
-        }
-    }
-
-    /**
-     * 一条画面动作。{@code role} 是节奏角色（{@code enter} / {@code build} / {@code land} / {@code settle} / {@code cut}），
-     * 与参考卡的「节奏模板」同一套词汇；旧冻结产物没有该字段，保持 {@code null} 不判死。
-     */
-    public record VisualAction(int timeMs, String description, String beatAnchorRef, String role) {
-        public VisualAction(int timeMs, String description, String beatAnchorRef) {
-            this(timeMs, description, beatAnchorRef, null);
-        }
-    }
-
-    /** 生产结果关联实际交付的源代码指纹，而不是 Agent 的自述。 */
-    public record SceneManifest(String shotId, String implementationType, String sourcePath, String compositionId,
-                                   List<String> componentIds, List<String> assetIds, String codeHash, int durationMs,
-                                   int attempt, String renderStatus) {
-        public SceneManifest {
-            componentIds = List.copyOf(componentIds);
-            assetIds = List.copyOf(assetIds);
-        }
-    }
-
-    public enum Verdict { PASS, REPAIR, REJECT }
-
-    public record QualityFinding(String code, String severity, String description, String affectedShotId, String evidence) { }
-
-    /** 联系表中的一格及其在成片中的时间码。 */
-    public record ReviewFrame(String shotId, long atMs) { }
-
-    /** 质量裁决及可回查的证据。 */
-    public record QualityReport(String targetId, String qualityType, Verdict verdict, Double score,
-                                List<QualityFinding> findings, List<String> repairTargets,
-                                List<ReviewFrame> samples, java.util.Map<String, Integer> dimensions) {
-        public QualityReport(String targetId, String qualityType, Verdict verdict, Double score,
-                             List<QualityFinding> findings, List<String> repairTargets) {
-            this(targetId, qualityType, verdict, score, findings, repairTargets, List.of(), java.util.Map.of());
-        }
-
-        public QualityReport {
-            findings = List.copyOf(findings);
-            repairTargets = List.copyOf(repairTargets);
-            samples = samples == null ? List.of() : List.copyOf(samples);
-            dimensions = dimensions == null ? java.util.Map.of() : java.util.Map.copyOf(dimensions);
-        }
     }
 
     /** 以规范化 JSON 计算指纹，不依赖属性或 Map 输入顺序。 */
@@ -516,7 +100,7 @@ public final class CreativeContracts {
         require(text(plan.hookText()), "HookPlan: 缺少前 3 秒字幕 hookText");
         require(plan.hookText().length() <= 40, "HookPlan: hookText 超过 40 字，前 3 秒读不完");
         require(plan.score() != null, "HookPlan: 缺少五维评分 score");
-        HookPlan.HookScore score = plan.score();
+        HookScore score = plan.score();
         require(scoreRange(score.specificity()) && scoreRange(score.address()) && scoreRange(score.stakes())
                 && scoreRange(score.curiosity()) && scoreRange(score.brevity()),
             "HookPlan: 五维评分必须是 0–5 的整数（specificity/address/stakes/curiosity/brevity）");
@@ -659,8 +243,8 @@ public final class CreativeContracts {
                 }
                 lastAction = action.timeMs();
             }
-            validateShotActions(shot, brief.storyGrammarId(), where);
-            validateCompositionCoverage(shot, brief.storyGrammarId(), where);
+            CreativeActionRules.validateShotActions(shot, brief.storyGrammarId(), where);
+            CreativeActionRules.validateCompositionCoverage(shot, brief.storyGrammarId(), where);
             // 前段必须有可见变化：第一个动作拖到镜头后半段，画面就是一张静止配图加字幕。
             require(shot.actions().getFirst().timeMs() - shot.startMs()
                     <= Math.max(600, (shot.endMs() - shot.startMs()) * 2 / 5),
@@ -1053,179 +637,24 @@ public final class CreativeContracts {
         }
     }
 
-    /**
-     * 并排比构图判据：文字里能读出左右/并排/对照/两侧之类的对照关系。
-     *
-     * @param composition 构图文字，可为 null
-     * @return true 表示能读出两个可比较主体
-     */
+    /** 判断构图是否描述了可比较的两个主体。 */
     public static boolean describesSideBySide(String composition) {
-        return composition != null && SIDE_BY_SIDE.matcher(composition).find();
+        return CreativeActionRules.describesSideBySide(composition);
     }
 
-    /**
-     * 新分镜须在开场取样窗口内留出动作证据；旧冻结分镜仍可按实际可见部分回放。
-     *
-     * <p>开场边界镜（起点已在截止点前不足一个证据窗口）不参与本项：它在 12s 内只剩不到
-     * {@link #ACTION_EVIDENCE_MS}，任何动作都必然落在开场后；把它当开场镜只会要求
-     * 「动作在镜头开始前发生」。这类镜头交给开场后的正常审片，不再按开场动作判死。
-     *
-     * <p>跨过截止点的长镜头只要求窗口内至少有一个可见动作结果，不要求整镜所有动作都挤进
-     * 12s：真跑 math 里 s4 从 9.3s 开始、第三段动作在 12.8s，前两段已经给了开场证据，
-     * 按「所有动作」判会把正常的长镜头每轮打回。
-     */
+    /** 检查开场取样窗口内是否留有动作证据。 */
     public static void validateOpeningActions(Storyboard storyboard) {
-        for (ShotPlan shot : storyboard.shots()) {
-            if (shot.startMs() >= OPENING_MS - ACTION_EVIDENCE_MS) {
-                break;
-            }
-            int latest = Math.min(shot.endMs(), OPENING_MS) - ACTION_EVIDENCE_MS;
-            boolean evidenced = false;
-            for (VisualAction action : shot.actions()) {
-                if (action == shot.actions().getLast() && isHoldAction(action)) {
-                    continue;
-                }
-                // 入场/就位只是把主体放上画面，不是“动作结果”；不能拿它给晚到的知识变化作证。
-                if (SETUP_ACTION.matcher(action.description()).find()) {
-                    continue;
-                }
-                if (action.timeMs() <= latest) {
-                    evidenced = true;
-                    continue;
-                }
-                require(evidenced, "Storyboard." + shot.shotId() + ": 开场动作「"
-                    + action.description() + "」开始于 " + action.timeMs() + "ms，最迟须在 " + latest
-                    + "ms 开始以留出 " + ACTION_EVIDENCE_MS + "ms 展示结果；需要晚揭示则移到开场后的镜头");
-                break;
-            }
-        }
+        CreativeActionRules.validateOpeningActions(storyboard);
     }
 
-    /** 可短暂停留的末段状态，与必须呈现结果的主体动作区分。 */
+    /** 判断动作是否仅为末段停留。 */
     public static boolean isHoldAction(VisualAction action) {
-        return WAIT_BEAT.matcher(action.description()).matches() && !MAJOR_CHANGE.matcher(action.description()).matches();
+        return CreativeActionRules.isHoldAction(action);
     }
 
-    /**
-     * 动作表与时间线口径：悬置/等待之后不得再排主变化；mystery 开场镜 actions 条数上限。
-     * Golden math/psychology 真跑里「等待选择」与审片「要持续动」矛盾的契约侧收口。
-     */
-    private static void validateShotActions(ShotPlan shot, String storyGrammar, String where) {
-        if ("mystery".equals(storyGrammar) && "s1".equals(shot.shotId()) && shot.startMs() == 0) {
-            require(shot.actions().size() <= 3,
-                where + ": mystery 开场镜 actions 超过 3 项，应合并为入场、一次提问动作、可选悬置");
-        }
-        for (VisualAction wait : shot.actions()) {
-            if (!WAIT_BEAT.matcher(wait.description()).matches()) {
-                continue;
-            }
-            int waitAt = wait.timeMs();
-            for (VisualAction other : shot.actions()) {
-                if (other == wait) {
-                    continue;
-                }
-                if (REPLAY_MONTAGE.matcher(other.description()).matches()) {
-                    continue;
-                }
-                if (MAJOR_CHANGE.matcher(other.description()).matches() && other.timeMs() >= waitAt) {
-                    require(false, where + ": 已声明「" + wait.description() + "」（" + waitAt
-                        + "ms）后，不得再写主变化「" + other.description() + "」（" + other.timeMs() + "ms）");
-                }
-            }
-        }
-    }
-
-    /**
-     * composition 里承诺会动的元素必须在 actions 有动作兑现：s3 类缺口让审片要求画面做计划里没有的动作，
-     * 镜头怎么补都过不了。旧冻结产物（无 storyGrammarId）跳过，避免恢复旧计划被新规则判死。
-     */
-    private static void validateCompositionCoverage(ShotPlan shot, String storyGrammar, String where) {
-        if (storyGrammar == null) {
-            return;
-        }
-        for (String clause : shot.composition().split("[，。、；：,;]")) {
-            String head = uncoveredMotionHead(clause, shot.actions());
-            require(head == null, where + ": composition 承诺「" + head + "」会动，但 actions 没有对应动作"
-                + "——把该元素的动作写进 actions，或从 composition 删掉这个承诺");
-        }
-    }
-
-    /**
-     * composition 里承诺了动作、但 actions 没有兑现的分句：删掉分句，把整片退回重排降为自动修复。
-     * 全部分句都被删时返回原文——真无动作的构图交给契约兜底，而不是清成空串。
-     *
-     * @param composition 镜头构图
-     * @param actions     该镜动作
-     * @return 去掉未兑现分句后的构图；没有可修的分句时原样返回
-     */
+    /** 移除构图中没有动作兑现的分句，全部移除时保留原文。 */
     public static String stripUncoveredMotion(String composition, List<VisualAction> actions) {
-        if (composition == null || composition.isBlank()) {
-            return composition;
-        }
-        List<String> kept = new java.util.ArrayList<>();
-        for (String clause : composition.split("[，。、；：,;]")) {
-            if (clause.isBlank() || uncoveredMotionHead(clause, actions) == null) {
-                if (!clause.isBlank()) {
-                    kept.add(clause.strip());
-                }
-            }
-        }
-        return kept.isEmpty() ? composition : String.join("，", kept);
-    }
-
-    /**
-     * 该分句承诺的动作在 actions 里找不到兑现证据时返回元素线索（head），否则返回 null。
-     * null 也包括「不是动作承诺」的分句：无动作动词、否定词开头、布局留白、天空 establishing。
-     */
-    private static String uncoveredMotionHead(String clause, List<VisualAction> actions) {
-        int verb = -1;
-        String verbWord = null;
-        for (String candidate : MOTION_VERBS) {
-            int at = clause.indexOf(candidate);
-            if (at >= 0 && (verb < 0 || at < verb)) {
-                verb = at;
-                verbWord = candidate;
-            }
-        }
-        if (verb < 0) {
-            return null;
-        }
-        // 否定/停驻式描述（「纸柱尚未堆叠」「读数带停住不再增长」）是静态铺垫，不是动作承诺。
-        String beforeVerb = clause.substring(0, verb);
-        if (beforeVerb.endsWith("尚未") || beforeVerb.endsWith("还没") || beforeVerb.endsWith("没有")
-            || beforeVerb.endsWith("未") || beforeVerb.endsWith("不") || beforeVerb.contains("停住")
-            || beforeVerb.contains("停止") || beforeVerb.contains("不再") || beforeVerb.contains("静止")
-            || beforeVerb.contains("保持")) {
-            return null;
-        }
-        // 构图留白（「右侧留出对折空间」）是布局说明；对折/加厚出现在此只描述静态态，不算动作承诺。
-        if (beforeVerb.contains("留出") || clause.contains("落位空间") || clause.contains("留白")) {
-            return null;
-        }
-        // 天空/大底establishing 分句里的「亮起/落下」等子串误匹配（如「天空下」），不算本镜动作承诺。
-        if ((clause.startsWith("浅灰天空") || clause.startsWith("深灰天空") || clause.startsWith("夜空"))
-            && verb > 0) {
-            return null;
-        }
-        // 动词在分句开头（「翻倍台阶已叠成矮塔」「生长出层叠」）：主语是动词之后的名词短语，
-        // 或延续上一分句的主语——取动词后 2 字作为元素线索核对 actions。
-        String head;
-        if (verb == 0) {
-            head = clause.length() > verbWord.length() + 2
-                ? clause.substring(verbWord.length(), verbWord.length() + 2) : clause;
-        } else {
-            head = clause.substring(0, verb)
-                .split("(在|从|向|往|至|到|由|被|把|让|和|与)", 2)[0].strip();
-        }
-        if (head.length() < 2) {
-            return null;
-        }
-        String front = head.substring(0, 2);
-        String back = head.substring(head.length() - 2);
-        boolean covered = actions.stream().anyMatch(action -> action.description() != null
-            && (action.description().contains(head) || action.description().contains(front)
-                || action.description().contains(back)));
-        return covered ? null : head;
+        return CreativeActionRules.stripUncoveredMotion(composition, actions);
     }
 
     private static boolean inShot(int time, ShotPlan shot) {
@@ -1316,166 +745,22 @@ public final class CreativeContracts {
         return palette == null ? 0 : (int) HEX.matcher(palette).results().count();
     }
 
-    /**
-     * 把字幕截到镜头读得完的长度：优先在标点处断开，没有标点才硬截。
-     *
-     * <p>模型经常把长句塞进短镜头，重试一次仍犯同样的错，整片就此失败——一句字幕超长不该毁掉整条产线。
-     * 读速低于四字的镜头属于时间轴本身不合理，原样交回硬校验，不在这里掩盖。
-     *
-     * @param caption    原始字幕
-     * @param durationMs 镜头时长
-     * @return 截短后的字幕；预算不足或本来就够短时原样返回
-     */
+    /** 按镜头阅读预算截短字幕，优先在标点处断开。 */
     public static String readableCaption(String caption, int durationMs) {
-        if (caption == null) {
-            return null;
-        }
-        int budget = (int) Math.floor((durationMs - CAPTION_LEAD_MS) * CAPTION_CHARS_PER_SECOND / 1000.0);
-        // 与 validate 的 ceil 对齐：floor 预算在边界上会多算 1 字，按 ceil 读速就差 1ms 被判超。
-        while (budget >= 4
-            && CAPTION_LEAD_MS + (int) Math.ceil(budget * 1000.0 / CAPTION_CHARS_PER_SECOND) > durationMs) {
-            budget--;
-        }
-        if (budget < 4 || caption.length() <= budget) {
-            return caption;
-        }
-        // 只在前 budget 个字符里找标点：cut+1 必须 ≤ budget，否则截完仍超读预算（重跑 13 的 19 字差 5ms 即此）。
-        int cut = -1;
-        for (int i = 0; i < Math.min(budget, caption.length()); i++) {
-            if ("，。、；：！？,;:!?".indexOf(caption.charAt(i)) >= 0) {
-                cut = i;
-            }
-        }
-        return caption.substring(0, cut >= 3 ? cut + 1 : budget).strip();
+        return CreativeShotTiming.readableCaption(caption, durationMs);
     }
 
-    /**
-     * 镜头装不下字幕时把字幕截到该镜头时长读得完的字数。
-     *
-     * <p>与 {@link #readableCaption} 的差别：那个是「字幕相对镜头偏长」时的标点截短（预算 ≥4 字才截），
-     * 这个是「镜头偏短」时压到预算下限也要装进镜头；时长不足 1000ms 的镜头由调用方合并，不靠截字幕解决。
-     *
-     * @param caption    原字幕
-     * @param durationMs 镜头时长
-     * @return 装得下镜头时长的字幕；镜头 ≥1000ms 时返回原句交由正常预算截短
-     */
+    /** 把短镜头的字幕压到可读长度。 */
     public static String fitCaptionToShot(String caption, int durationMs) {
-        if (caption == null || durationMs >= 1000) {
-            return caption;
-        }
-        int budget = Math.max(2, (int) Math.floor((durationMs - CAPTION_LEAD_MS) * CAPTION_CHARS_PER_SECOND / 1000.0));
-        if (caption.length() <= budget) {
-            return caption;
-        }
-        return caption.substring(0, budget).strip();
+        return CreativeShotTiming.fitCaptionToShot(caption, durationMs);
     }
 
-    /**
-     * 把不足 1000ms 的镜头并进邻居：非首镜并入前一镜（延伸其 endMs），首镜并入后一镜（提前其 startMs）。
-     * 时间轴保持连续；被并入镜的内容以保留镜为准——短镜多为误切片段，留着反而拖垮字幕预算。
-     *
-     * @param shots 已按时间排序、首镜 startMs=0 的镜头序列
-     * @return 不含过短镜头的序列；输入为空时原样返回
-     */
+    /** 合并不足一秒的镜头并接齐时间轴。 */
     public static List<ShotPlan> mergeShortShots(List<ShotPlan> shots) {
-        if (shots == null || shots.isEmpty()) {
-            return shots;
-        }
-        var merged = new ArrayList<ShotPlan>();
-        for (ShotPlan shot : shots) {
-            if (shot.endMs() - shot.startMs() >= 1000) {
-                absorbPlaceholder(merged, shot);
-                continue;
-            }
-            if (merged.isEmpty()) {
-                // 过短首镜没有前镜可并：先占位保留 startMs=0，下一个镜把它吃掉（提前 startMs）。
-                merged.add(shot);
-                continue;
-            }
-            ShotPlan previous = merged.getLast();
-            if (previous.endMs() - previous.startMs() < 1000) {
-                absorbPlaceholder(merged, shot);
-            } else if (previous.endMs() == shot.startMs()) {
-                merged.set(merged.size() - 1, new ShotPlan(previous.shotId(), previous.startMs(), shot.endMs(),
-                    previous.narrativePurpose(), previous.evidenceRefs(), previous.storyBeatRefs(), previous.caption(),
-                    previous.composition(), previous.actions(), previous.cameraMove(), previous.transitionOut(),
-                    previous.soundCues(), previous.recipeRefs(), previous.assetRefs(), previous.world(),
-                    previous.scene(), previous.motifRefs(), previous.visualMethod()));
-            }
-            // 过短镜不在接缝上：丢弃该镜，末尾 rechainTimeline 接齐时间轴。
-        }
-        // 时间轴断裂是机械问题：模型给的间隙也在这里接齐（间隙并进前镜、切点保持原 startMs），
-        // 别把「补 500ms 空档」交给分镜重排——重试常修好一处又冒一处。
-        return rechainTimeline(List.copyOf(merged));
+        return CreativeShotTiming.mergeShortShots(shots);
     }
 
-    /**
-     * 吞掉过短镜或间隙碎片后接齐时间轴：镜头之间的间隙并进前镜（延伸其 endMs），后续镜头保持原时间——
-     * 总时长不变，末镜 endMs 仍能对齐全片 duration。首镜若不从 0 开始则前移到 0。
-     */
-    static List<ShotPlan> rechainTimeline(List<ShotPlan> shots) {
-        if (shots == null || shots.isEmpty()) {
-            return shots;
-        }
-        var rechained = new ArrayList<ShotPlan>();
-        for (ShotPlan shot : shots) {
-            int duration = shot.endMs() - shot.startMs();
-            if (duration <= 0) {
-                continue;
-            }
-            if (rechained.isEmpty()) {
-                rechained.add(startAtZero(shot));
-                continue;
-            }
-            ShotPlan previous = rechained.getLast();
-            if (shot.startMs() > previous.endMs()) {
-                rechained.set(rechained.size() - 1, extendEnd(previous, shot.startMs()));
-            }
-            rechained.add(shot);
-        }
-        return List.copyOf(rechained);
-    }
-
-    private static ShotPlan startAtZero(ShotPlan shot) {
-        if (shot.startMs() == 0) {
-            return shot;
-        }
-        return new ShotPlan(shot.shotId(), 0, shot.endMs() - shot.startMs(), shot.narrativePurpose(),
-            shot.evidenceRefs(), shot.storyBeatRefs(), shot.caption(), shot.composition(), shot.actions(),
-            shot.cameraMove(), shot.transitionOut(), shot.soundCues(), shot.recipeRefs(), shot.assetRefs(),
-            shot.world(), shot.scene(), shot.motifRefs(), shot.visualMethod());
-    }
-
-    private static ShotPlan extendEnd(ShotPlan shot, int endMs) {
-        return new ShotPlan(shot.shotId(), shot.startMs(), endMs, shot.narrativePurpose(),
-            shot.evidenceRefs(), shot.storyBeatRefs(), shot.caption(), shot.composition(), shot.actions(),
-            shot.cameraMove(), shot.transitionOut(), shot.soundCues(), shot.recipeRefs(), shot.assetRefs(),
-            shot.world(), shot.scene(), shot.motifRefs(), shot.visualMethod());
-    }
-
-    /**
-     * 吸收占位的过短首镜：本镜 startMs 提前到占位镜的 startMs（保住时间轴从 0 开始），其余字段用本镜的。
-     * 末尾无占位时什么也不做。
-     */
-    private static boolean absorbPlaceholder(ArrayList<ShotPlan> merged, ShotPlan shot) {
-        if (merged.isEmpty()) {
-            merged.add(shot);
-            return false;
-        }
-        ShotPlan previous = merged.getLast();
-        if (previous.endMs() - previous.startMs() >= 1000) {
-            merged.add(shot);
-            return false;
-        }
-        merged.set(merged.size() - 1, new ShotPlan(shot.shotId(), previous.startMs(), shot.endMs(),
-            shot.narrativePurpose(), shot.evidenceRefs(), shot.storyBeatRefs(), shot.caption(),
-            shot.composition(), shot.actions(), shot.cameraMove(), shot.transitionOut(), shot.soundCues(),
-            shot.recipeRefs(), shot.assetRefs(), shot.world(), shot.scene(), shot.motifRefs(),
-            shot.visualMethod()));
-        return true;
-    }
-
-    private static void require(boolean ok, String message) {
+    static void require(boolean ok, String message) {
         if (!ok) {
             throw new HeronBusinessException(409, "creative_contract_invalid", message);
         }

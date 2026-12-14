@@ -8,7 +8,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.dromara.common.mybatis.core.query.QueryBuilder;
 import org.dromara.heron.config.properties.HeronProductionProperties;
 import org.dromara.heron.intake.strategy.MetricCapturePlanner;
-import org.dromara.heron.domain.CreativeContracts;
+import org.dromara.heron.domain.creative.CreativeContracts;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.HeronNewsMetric;
 import org.dromara.heron.domain.HeronVideoVersion;

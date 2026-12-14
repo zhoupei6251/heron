@@ -1,7 +1,7 @@
 package org.dromara.heron.video.pipeline;
 
 import org.dromara.heron.kernel.support.ProductionProcessService;
-import org.dromara.heron.domain.CreativeContracts.Storyboard;
+import org.dromara.heron.domain.creative.Storyboard;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.video.media.VideoNarrationTiming;

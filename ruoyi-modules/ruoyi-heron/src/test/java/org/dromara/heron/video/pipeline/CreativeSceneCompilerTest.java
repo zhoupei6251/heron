@@ -1,12 +1,12 @@
 package org.dromara.heron.video.pipeline;
 
+import org.dromara.heron.domain.creative.*;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
 
-import static org.dromara.heron.domain.CreativeContracts.*;
-import static org.dromara.heron.domain.CreativeSceneSpec.*;
+import static org.dromara.heron.domain.creative.CreativeSceneSpec.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class CreativeSceneCompilerTest {
@@ -46,8 +46,8 @@ class CreativeSceneCompilerTest {
 
     @Test
     void normalizationFixesModelTypingWithoutLosingTheEvent() {
-        var spec = new org.dromara.heron.domain.CreativeSceneSpec(
-            org.dromara.heron.domain.CreativeSceneSpec.Light.SIDE,
+        var spec = new CreativeSceneSpec(
+            CreativeSceneSpec.Light.SIDE,
             List.of(new Entity("probSlot", Shape.SPHERE, 120, -8, 260, 70, Tone.ACCENT, Material.GLASS)),
             List.of(new Action(Motion.REPLICATE, "probSlot", 0, 900, 140),
                 new Action(Motion.GROW, "nottch", 0, 900, 50)));
@@ -67,8 +67,8 @@ class CreativeSceneCompilerTest {
 
     @Test
     void normalizationEnlargesTheActionTargetEvenWhenADecorationIsBigger() {
-        var spec = new org.dromara.heron.domain.CreativeSceneSpec(
-            org.dromara.heron.domain.CreativeSceneSpec.Light.TOP,
+        var spec = new CreativeSceneSpec(
+            CreativeSceneSpec.Light.TOP,
             List.of(new Entity("haze", Shape.PARTICLES, 50, 40, 95, 85, Tone.GLOW, Material.MATTE),
                 new Entity("paper", Shape.PLANE, 50, 30, 40, 8, Tone.SURFACE, Material.PAPER)),
             List.of(new Action(Motion.FOLD, "paper", 0, 900, 70)));
@@ -80,10 +80,10 @@ class CreativeSceneCompilerTest {
 
     @Test
     void normalizationEnlargesASubjectThatWouldFailTheOversightGate() {
-        var spec = new org.dromara.heron.domain.CreativeSceneSpec(
-            org.dromara.heron.domain.CreativeSceneSpec.Light.TOP,
-            List.of(new Entity("paper-edge", org.dromara.heron.domain.CreativeSceneSpec.Shape.PLANE, 50, 55, 40, 8,
-                org.dromara.heron.domain.CreativeSceneSpec.Tone.INK, org.dromara.heron.domain.CreativeSceneSpec.Material.PAPER)),
+        var spec = new CreativeSceneSpec(
+            CreativeSceneSpec.Light.TOP,
+            List.of(new Entity("paper-edge", CreativeSceneSpec.Shape.PLANE, 50, 55, 40, 8,
+                CreativeSceneSpec.Tone.INK, CreativeSceneSpec.Material.PAPER)),
             List.of(new Action(Motion.FOLD, "paper-edge", 0, 900, 70)));
         var normalized = spec.normalized();
         var entity = normalized.entities().getFirst();
@@ -95,8 +95,8 @@ class CreativeSceneCompilerTest {
 
     @Test
     void normalizationEnlargesAFoldedPaperSoTheCreaseIsCountable() {
-        var thin = new org.dromara.heron.domain.CreativeSceneSpec(
-            org.dromara.heron.domain.CreativeSceneSpec.Light.TOP,
+        var thin = new CreativeSceneSpec(
+            CreativeSceneSpec.Light.TOP,
             List.of(new Entity("paper", Shape.PLANE, 50, 30, 40, 8, Tone.SURFACE, Material.PAPER)),
             List.of(new Action(Motion.FOLD, "paper", 0, 900, 70)));
         var normalized = thin.normalized();
@@ -108,8 +108,8 @@ class CreativeSceneCompilerTest {
 
     @Test
     void aFoldedPaperWithAShortSideBelowTheMinimumFailsTheGate() {
-        var thin = new org.dromara.heron.domain.CreativeSceneSpec(
-            org.dromara.heron.domain.CreativeSceneSpec.Light.TOP,
+        var thin = new CreativeSceneSpec(
+            CreativeSceneSpec.Light.TOP,
             List.of(new Entity("paper", Shape.PLANE, 50, 30, 70, 20, Tone.SURFACE, Material.PAPER)),
             List.of(new Action(Motion.FOLD, "paper", 0, 900, 70)));
         var error = assertThrows(HeronBusinessException.class, () -> thin.validate(shot(thin)));
@@ -119,10 +119,10 @@ class CreativeSceneCompilerTest {
     @Test
     void comparisonBarsKeepTheirRelativeLengthWhenBothAreSubjects() {
         // 两倍长条对照：两条都被放大时若各自拉到 55，会变成等长，比例本身消失。
-        var spec = new org.dromara.heron.domain.CreativeSceneSpec(
+        var spec = new CreativeSceneSpec(
             Light.TOP,
             List.of(new Entity("scale", Shape.BALANCE, 50, 29, 57, 44, Tone.INK, Material.METAL,
-                    new org.dromara.heron.domain.CreativeSceneSpec.Balance(true, false, 21)),
+                    new CreativeSceneSpec.Balance(true, false, 21)),
                 new Entity("gain-bar", Shape.PLANE, 41, 57, 14, 5, Tone.INK, Material.MATTE),
                 new Entity("loss-bar", Shape.PLANE, 48, 64, 28, 5, Tone.ACCENT, Material.MATTE)),
             List.of(new Action(Motion.REVEAL, "gain-bar", 0, 800, 50),
@@ -142,10 +142,10 @@ class CreativeSceneCompilerTest {
     @Test
     void revealOnlyLabelsKeepTheirDeclaredSize() {
         // 选项卡只被 REVEAL 点名：它是标签，不是承载变化的主体，不能拉到 55% 出画。
-        var spec = new org.dromara.heron.domain.CreativeSceneSpec(
+        var spec = new CreativeSceneSpec(
             Light.SIDE,
             List.of(new Entity("scale", Shape.BALANCE, 50, 39, 70, 49, Tone.INK, Material.METAL,
-                    new org.dromara.heron.domain.CreativeSceneSpec.Balance(false, false, 0)),
+                    new CreativeSceneSpec.Balance(false, false, 0)),
                 new Entity("choice-card", Shape.PLANE, 84, 11, 16, 9, Tone.ACCENT, Material.MATTE)),
             List.of(new Action(Motion.LOAD_RIGHT, "scale", 0, 400, 60),
                 new Action(Motion.REVEAL, "choice-card", 1, 300, 50)));
@@ -156,29 +156,29 @@ class CreativeSceneCompilerTest {
 
     @Test
     void componentsOnlyAcceptTheirOwnMotionSet() {
-        assertTrue(org.dromara.heron.domain.CreativeSceneSpec.components()
-            .containsKey(org.dromara.heron.domain.CreativeSceneSpec.Shape.BALANCE));
+        assertTrue(CreativeSceneSpec.components()
+            .containsKey(CreativeSceneSpec.Shape.BALANCE));
         // 普通形状不接受组件动作。
-        var sphere = new org.dromara.heron.domain.CreativeSceneSpec(
+        var sphere = new CreativeSceneSpec(
             Light.SIDE,
             List.of(new Entity("seed", Shape.SPHERE, 50, 40, 70, 45, Tone.ACCENT, Material.GLASS)),
             List.of(new Action(Motion.LOAD_RIGHT, "seed", 0, 400, 50)));
         assertThrows(HeronBusinessException.class, () -> sphere.validate(shot(sphere)));
         // 组件不接受通用动作。
-        var scale = new org.dromara.heron.domain.CreativeSceneSpec(
+        var scale = new CreativeSceneSpec(
             Light.SIDE,
             List.of(new Entity("scale", Shape.BALANCE, 50, 40, 70, 45, Tone.INK, Material.METAL,
-                new org.dromara.heron.domain.CreativeSceneSpec.Balance(false, false, 0))),
+                new CreativeSceneSpec.Balance(false, false, 0))),
             List.of(new Action(Motion.GROW, "scale", 0, 400, 50)));
         assertThrows(HeronBusinessException.class, () -> scale.validate(shot(scale)));
     }
 
     @Test
     void unloadingAnEmptyPanFailsInsteadOfRenderingAStillFrame() {
-        var scene = new org.dromara.heron.domain.CreativeSceneSpec(
+        var scene = new CreativeSceneSpec(
             Light.SIDE,
             List.of(new Entity("scale", Shape.BALANCE, 50, 40, 70, 45, Tone.INK, Material.METAL,
-                new org.dromara.heron.domain.CreativeSceneSpec.Balance(false, false, 0))),
+                new CreativeSceneSpec.Balance(false, false, 0))),
             List.of(new Action(Motion.UNLOAD_RIGHT, "scale", 0, 400, 60)));
         var error = assertThrows(HeronBusinessException.class, () -> scene.validate(shot(scene)));
         assertTrue(error.getMessage().contains("卸载与盘内状态矛盾"), error.getMessage());
@@ -257,7 +257,7 @@ class CreativeSceneCompilerTest {
 
     @Test
     void proportionBarFillsAndEmptiesByWholeSegments() {
-        var scene = new org.dromara.heron.domain.CreativeSceneSpec(Light.SIDE,
+        var scene = new CreativeSceneSpec(Light.SIDE,
             List.of(new Entity("bar", Shape.PROPORTION, 50, 40, 80, 30, Tone.INK, Material.MATTE,
                 null, new Proportion(4, 1), null)),
             List.of(new Action(Motion.PART_GROW, "bar", 0, 500, 50),
@@ -269,7 +269,7 @@ class CreativeSceneCompilerTest {
         assertEquals(List.of("proportion", "part_grow", "part_shrink"), compiled.components());
         assertTrue(compiled.html().contains("\"segments\":4"));
         // 1 + round(0.5×4)=3，再减 round(0.25×4)=1 段：越界增减是静默无效动作，直接拒。
-        var beyond = new org.dromara.heron.domain.CreativeSceneSpec(Light.SIDE,
+        var beyond = new CreativeSceneSpec(Light.SIDE,
             List.of(new Entity("bar", Shape.PROPORTION, 50, 40, 80, 30, Tone.INK, Material.MATTE,
                 null, new Proportion(4, 3), null)),
             List.of(new Action(Motion.PART_GROW, "bar", 0, 500, 50)));
@@ -279,7 +279,7 @@ class CreativeSceneCompilerTest {
 
     @Test
     void timelineAdvancesOnlyWithinItsNodes() {
-        var scene = new org.dromara.heron.domain.CreativeSceneSpec(Light.TOP,
+        var scene = new CreativeSceneSpec(Light.TOP,
             List.of(new Entity("story", Shape.TIMELINE, 50, 45, 85, 26, Tone.INK, Material.MATTE,
                 null, null, new Timeline(5, 0))),
             List.of(new Action(Motion.ADVANCE, "story", 0, 600, 50),
@@ -293,7 +293,7 @@ class CreativeSceneCompilerTest {
         assertEquals(List.of("timeline", "advance", "mark", "highlight"), compiled.components());
         assertTrue(compiled.html().contains("\"nodes\":5"));
         // 0 + round(0.5×4)=2 后已在末节点，再前进越界：静默夹紧会被拒。
-        var beyond = new org.dromara.heron.domain.CreativeSceneSpec(Light.TOP,
+        var beyond = new CreativeSceneSpec(Light.TOP,
             List.of(new Entity("story", Shape.TIMELINE, 50, 45, 85, 26, Tone.INK, Material.MATTE,
                 null, null, new Timeline(5, 4))),
             List.of(new Action(Motion.ADVANCE, "story", 0, 600, 50)));
@@ -314,11 +314,11 @@ class CreativeSceneCompilerTest {
         var drafts = CreativeDirector.parseScenes(response);
         assertEquals(1, drafts.length);
         assertEquals("s1", drafts[0].shotId());
-        assertEquals(org.dromara.heron.domain.CreativeSceneSpec.Light.TOP, drafts[0].scene().light());
+        assertEquals(CreativeSceneSpec.Light.TOP, drafts[0].scene().light());
         var entity = drafts[0].scene().entities().getFirst();
         assertEquals(50, entity.x());
         assertEquals(70, entity.width());
-        assertEquals(org.dromara.heron.domain.CreativeSceneSpec.Tone.SURFACE, entity.tone());
+        assertEquals(CreativeSceneSpec.Tone.SURFACE, entity.tone());
         assertEquals(Motion.FOLD, drafts[0].scene().actions().getFirst().motion());
         assertEquals(900, drafts[0].scene().actions().getFirst().durationMs());
     }
@@ -383,11 +383,11 @@ class CreativeSceneCompilerTest {
             null, null, null, new Globe(List.of(new GlobePoint(31, 121, 90))), null, null);
         return new ShotPlan("s1", 0, 4_000, "测试", List.of(), List.of(), "字幕", "构图",
             List.of(new VisualAction(600, "旋转", null)), "固定", "cut", List.of(), List.of(), List.of(), "w1",
-            new org.dromara.heron.domain.CreativeSceneSpec(Light.SIDE, List.of(globe),
+            new CreativeSceneSpec(Light.SIDE, List.of(globe),
                 List.of(new Action(Motion.SPIN, "globe", 0, 1_200, 80)), "3d"));
     }
 
-    private static ShotPlan shot(org.dromara.heron.domain.CreativeSceneSpec scene) {
+    private static ShotPlan shot(CreativeSceneSpec scene) {
         return new ShotPlan("s1", 6000, 9000, "展示增长", List.of(), List.of(), "字幕", "构图",
             List.of(new VisualAction(6400, "纸面折起", null)), "固定", "cut", List.of(), List.of(), List.of(), "w1", scene);
     }
@@ -395,7 +395,7 @@ class CreativeSceneCompilerTest {
     static ShotPlan shot(Action action) {
         return new ShotPlan("s1", 6000, 9000, "展示增长", List.of(), List.of(), "字幕", "构图",
             List.of(new VisualAction(6400, "球体复制", null)), "固定", "cut", List.of(), List.of(), List.of(), "w1",
-            new org.dromara.heron.domain.CreativeSceneSpec(Light.SIDE,
+            new CreativeSceneSpec(Light.SIDE,
                 List.of(new Entity("seed", Shape.SPHERE, 50, 43, 60, 42, Tone.ACCENT, Material.GLASS)), List.of(action)));
     }
 }

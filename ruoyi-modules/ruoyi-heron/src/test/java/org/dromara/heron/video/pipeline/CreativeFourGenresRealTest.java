@@ -5,6 +5,7 @@ import org.dromara.heron.video.director.BeatAnalysis;
 import cn.hutool.crypto.digest.DigestUtil;
 import org.dromara.heron.video.director.ShotDirectorAgent;
 import org.dromara.heron.config.properties.HeronProductionProperties;
+import org.dromara.heron.domain.creative.*;
 import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.domain.enums.ProductionBizType;
 import org.dromara.heron.persistence.mapper.HeronUsageRecordMapper;
@@ -27,7 +28,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-import static org.dromara.heron.domain.CreativeContracts.*;
+import static org.dromara.heron.domain.creative.CreativeContracts.*;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.ArgumentMatchers.*;

@@ -1,10 +1,10 @@
 package org.dromara.heron.video.quality;
 
 import lombok.RequiredArgsConstructor;
-import org.dromara.heron.domain.CreativeContracts.QualityFinding;
-import org.dromara.heron.domain.CreativeContracts.QualityReport;
-import org.dromara.heron.domain.CreativeContracts.ReviewFrame;
-import org.dromara.heron.domain.CreativeContracts.Verdict;
+import org.dromara.heron.domain.creative.QualityFinding;
+import org.dromara.heron.domain.creative.QualityReport;
+import org.dromara.heron.domain.creative.ReviewFrame;
+import org.dromara.heron.domain.creative.Verdict;
 import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.video.evidence.dataset.DatasetFacts;
 import org.dromara.heron.kernel.support.ModelJson;

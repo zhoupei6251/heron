@@ -1,5 +1,6 @@
 package org.dromara.heron.video.pipeline;
 
+import org.dromara.heron.domain.creative.*;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.domain.enums.ProductionBizType;
@@ -9,7 +10,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 import java.util.List;
 
-import static org.dromara.heron.domain.CreativeContracts.*;
+import static org.dromara.heron.domain.creative.CreativeContracts.*;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
@@ -49,7 +50,7 @@ class CreativeDirectorTest {
             .map(java.util.regex.MatchResult::group).toList();
         assertEquals(3, colors.size());
         assertNotEquals(world.palette(), fixed.palette());
-        assertTrue(org.dromara.heron.domain.CreativeContracts.contrastHex(colors.get(0), colors.get(2)) >= 3.0,
+        assertTrue(CreativeContracts.contrastHex(colors.get(0), colors.get(2)) >= 3.0,
             "修正后强调色必须达标：" + fixed.palette());
         validateVisual(CreativeDirector.readableWorlds(visual));
     }
@@ -295,15 +296,15 @@ class CreativeDirectorTest {
             List.of(new World("w1", "冷灰", "#12161f / #f4efe6 / #e07a3f", "侧光", "金属", "冷")), List.of(),
             List.of(new Motif("m1", "天平", "同轴双盘", List.of("平衡", "倾斜"), 42L, "双盘共用梁"),
                 new Motif("m2", "无关", "独立图形", List.of("保持"))));
-        var scene = new org.dromara.heron.domain.CreativeSceneSpec(
-            org.dromara.heron.domain.CreativeSceneSpec.Light.SIDE,
-            List.of(new org.dromara.heron.domain.CreativeSceneSpec.Entity("scale",
-                org.dromara.heron.domain.CreativeSceneSpec.Shape.BALANCE, 50, 40, 70, 48,
-                org.dromara.heron.domain.CreativeSceneSpec.Tone.INK,
-                org.dromara.heron.domain.CreativeSceneSpec.Material.METAL,
-                new org.dromara.heron.domain.CreativeSceneSpec.Balance(true, false, 6))),
-            List.of(new org.dromara.heron.domain.CreativeSceneSpec.Action(
-                org.dromara.heron.domain.CreativeSceneSpec.Motion.TILT_RIGHT, "scale", 1, 600, 60)));
+        var scene = new CreativeSceneSpec(
+            CreativeSceneSpec.Light.SIDE,
+            List.of(new CreativeSceneSpec.Entity("scale",
+                CreativeSceneSpec.Shape.BALANCE, 50, 40, 70, 48,
+                CreativeSceneSpec.Tone.INK,
+                CreativeSceneSpec.Material.METAL,
+                new CreativeSceneSpec.Balance(true, false, 6))),
+            List.of(new CreativeSceneSpec.Action(
+                CreativeSceneSpec.Motion.TILT_RIGHT, "scale", 1, 600, 60)));
         var typed = new ShotPlan("s1", 0, 4_000, "理解倍增", List.of("f1"), List.of("b1"), "右盘下沉", "天平居中",
             List.of(new VisualAction(500, "就位", null), new VisualAction(1_500, "右盘下沉", null)),
             "固定", "cut", List.of(), List.of(), List.of(), "w1", scene, List.of("m1"));
@@ -327,15 +328,15 @@ class CreativeDirectorTest {
         var visual = new VisualBible("测试", List.of("天平"), "#12161f / #f4efe6 / #e07a3f", "黑体", "哑光",
             "冷光", "固定", "缓慢", "居中", "同一空间",
             List.of(new World("w1", "冷灰", "#12161f / #f4efe6 / #e07a3f", "侧光", "金属", "冷")), List.of(), List.of());
-        var scene = new org.dromara.heron.domain.CreativeSceneSpec(
-            org.dromara.heron.domain.CreativeSceneSpec.Light.SIDE,
-            List.of(new org.dromara.heron.domain.CreativeSceneSpec.Entity("scale",
-                org.dromara.heron.domain.CreativeSceneSpec.Shape.BALANCE, 50, 40, 70, 48,
-                org.dromara.heron.domain.CreativeSceneSpec.Tone.INK,
-                org.dromara.heron.domain.CreativeSceneSpec.Material.METAL,
-                new org.dromara.heron.domain.CreativeSceneSpec.Balance(true, false, 6))),
-            List.of(new org.dromara.heron.domain.CreativeSceneSpec.Action(
-                org.dromara.heron.domain.CreativeSceneSpec.Motion.TILT_RIGHT, "scale", 1, 600, 60)));
+        var scene = new CreativeSceneSpec(
+            CreativeSceneSpec.Light.SIDE,
+            List.of(new CreativeSceneSpec.Entity("scale",
+                CreativeSceneSpec.Shape.BALANCE, 50, 40, 70, 48,
+                CreativeSceneSpec.Tone.INK,
+                CreativeSceneSpec.Material.METAL,
+                new CreativeSceneSpec.Balance(true, false, 6))),
+            List.of(new CreativeSceneSpec.Action(
+                CreativeSceneSpec.Motion.TILT_RIGHT, "scale", 1, 600, 60)));
         var typed = new ShotPlan("s1", 0, 4_000, "理解倍增", List.of("f1"), List.of("b1"), "右盘下沉", "天平居中",
             List.of(new VisualAction(500, "就位", null), new VisualAction(1_500, "右盘下沉", null)),
             "固定", "cut", List.of(), List.of(), List.of(), "w1", scene, List.of());

@@ -2,7 +2,7 @@ package org.dromara.heron.video.pipeline;
 
 import org.dromara.heron.video.director.ProfileRegistry;
 import org.dromara.heron.video.director.ShotDirectorAgent;
-import org.dromara.heron.domain.CreativeSceneSpec;
+import org.dromara.heron.domain.creative.*;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.vo.ProductionProcessVo;
 import org.dromara.heron.domain.vo.ProductionRunVo;
@@ -19,7 +19,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 
-import static org.dromara.heron.domain.CreativeContracts.*;
+import static org.dromara.heron.domain.creative.CreativeContracts.*;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;

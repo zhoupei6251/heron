@@ -4,6 +4,7 @@ import io.agentscope.core.tool.Tool;
 import lombok.extern.slf4j.Slf4j;
 import io.agentscope.core.tool.ToolParam;
 import org.dromara.heron.intake.research.agentscope.research.ResearchBudget;
+import org.dromara.heron.domain.creative.RecipeCard;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.video.media.ReferenceCardService.Card;
 import tools.jackson.databind.JsonNode;
@@ -327,27 +328,27 @@ public class ShotRenderTools {
      * @param creativeKnowledgeRoot 弹药库根目录，可为 null
      * @return 候选卡；弹药库未配置时返回空列表
      */
-    public static List<org.dromara.heron.domain.CreativeContracts.RecipeCard> candidates(Path creativeKnowledgeRoot) {
+    public static List<RecipeCard> candidates(Path creativeKnowledgeRoot) {
         return candidates(creativeKnowledgeRoot, null);
     }
 
     /** 即使生产使用数据库货架，也从同一根目录读取仓库自有配方。 */
-    public static List<org.dromara.heron.domain.CreativeContracts.RecipeCard> candidates(
+    public static List<RecipeCard> candidates(
             Path creativeKnowledgeRoot, Map<String, Card> shelf) {
         return new ShotRenderTools(null, null, Map.of(), "", "", "", null, creativeKnowledgeRoot, shelf).recipeCandidates();
     }
 
     /** 只配置数据库、不配置仓库自有配方时的候选。 */
-    public static List<org.dromara.heron.domain.CreativeContracts.RecipeCard> databaseCandidates(Map<String, Card> shelf) {
+    public static List<RecipeCard> databaseCandidates(Map<String, Card> shelf) {
         return candidates(null, shelf);
     }
 
-    private List<org.dromara.heron.domain.CreativeContracts.RecipeCard> recipeCandidates() {
+    private List<RecipeCard> recipeCandidates() {
         var index = JSON.valueToTree(listReferenceCards());
-        List<org.dromara.heron.domain.CreativeContracts.RecipeCard> cards = new java.util.ArrayList<>();
+        List<RecipeCard> cards = new java.util.ArrayList<>();
         for (JsonNode group : index.path("cards")) {
             for (JsonNode card : group) {
-                cards.add(new org.dromara.heron.domain.CreativeContracts.RecipeCard(
+                cards.add(new RecipeCard(
                     card.path("id").asString(), card.path("一句话").asString("")));
             }
         }

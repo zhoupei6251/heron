@@ -1,5 +1,6 @@
 package org.dromara.heron.video.pipeline;
 
+import org.dromara.heron.domain.creative.*;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.video.media.VideoNarrationTiming.Span;
 import org.dromara.heron.video.evidence.knowledge.KnowledgePack;
@@ -8,8 +9,6 @@ import tools.jackson.databind.JsonNode;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-
-import static org.dromara.heron.domain.CreativeContracts.*;
 
 /** 将已校验的创意时间轴接到现有字幕、混音与成片画布。 */
 final class CreativeTimeline {

@@ -1,6 +1,6 @@
 package org.dromara.heron.video.pipeline;
 
-import org.dromara.heron.domain.CreativeContracts;
+import org.dromara.heron.domain.creative.*;
 import org.dromara.heron.api.contract.ProductionGate;
 import org.dromara.heron.video.media.BgmCatalog;
 import org.dromara.heron.video.media.SubtitleBurn;
@@ -12,7 +12,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import static org.dromara.heron.domain.CreativeContracts.*;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
@@ -69,9 +68,9 @@ class VibeStageStateTest {
         var node = JSON.valueToTree(direction);
         var back = new CreativeDirector.Direction(
             new Artifact<>(node.path("knowledge").path("id").asString(), 1, "KnowledgeBrief", "in", "out", List.of(),
-                JSON.treeToValue(node.path("knowledge").path("body"), CreativeContracts.KnowledgeBrief.class)),
+                JSON.treeToValue(node.path("knowledge").path("body"), KnowledgeBrief.class)),
             new Artifact<>(node.path("creative").path("id").asString(), 1, "CreativeBrief", "in", "out", List.of("k1"),
-                JSON.treeToValue(node.path("creative").path("body"), CreativeContracts.CreativeBrief.class)));
+                JSON.treeToValue(node.path("creative").path("body"), CreativeBrief.class)));
 
         assertEquals("k1", back.knowledge().id());
         assertEquals("mystery", back.creative().body().storyGrammarId());

@@ -1,5 +1,6 @@
 package org.dromara.heron.video.pipeline;
 
+import org.dromara.heron.domain.creative.*;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
@@ -8,7 +9,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 
-import static org.dromara.heron.domain.CreativeContracts.*;
+import static org.dromara.heron.domain.creative.CreativeContracts.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class CreativeContractsTest {
@@ -364,7 +365,7 @@ class CreativeContractsTest {
     void refusesHookPlanBelowTheAttentionThreshold() {
         // 五维都在范围内但总分 14：写稿阶段退回，不进入导演。
         var weak = new HookPlan("counterintuitive", "一块木块", "为什么每次都会翻倍", "一块变两块",
-            new HookPlan.HookScore(3, 3, 2, 3, 3));
+            new HookScore(3, 3, 2, 3, 3));
         var error = assertThrows(HeronBusinessException.class, () -> validateHookPlan(weak));
         assertTrue(error.getMessage().contains("钩子总分"), error.getMessage());
     }
@@ -372,7 +373,7 @@ class CreativeContractsTest {
     @Test
     void refusesHookTypeOutsideTheWhitelist() {
         var unknown = new HookPlan("big_reveal", "一块木块", "为什么", "一块变两块",
-            new HookPlan.HookScore(4, 4, 4, 4, 4));
+            new HookScore(4, 4, 4, 4, 4));
         var error = assertThrows(HeronBusinessException.class, () -> validateHookPlan(unknown));
         assertTrue(error.getMessage().contains("HookPlan"), error.getMessage());
     }
@@ -380,7 +381,7 @@ class CreativeContractsTest {
     @Test
     void refusesHookTextTooLongForThreeSeconds() {
         var plan = new HookPlan("counterintuitive", "一块木块", "为什么", "一".repeat(41),
-            new HookPlan.HookScore(5, 5, 5, 5, 0));
+            new HookScore(5, 5, 5, 5, 0));
         var error = assertThrows(HeronBusinessException.class, () -> validateHookPlan(plan));
         assertTrue(error.getMessage().contains("40 字"), error.getMessage());
     }
@@ -388,7 +389,7 @@ class CreativeContractsTest {
     @Test
     void acceptsHookPlanAtTheThreshold() {
         var ok = new HookPlan("counterintuitive", "一块木块在画面中央变成两块", "为什么每次都会翻倍",
-            "一块变两块，再变四块？", new HookPlan.HookScore(4, 4, 3, 4, 3));
+            "一块变两块，再变四块？", new HookScore(4, 4, 3, 4, 3));
         validateHookPlan(ok);
     }
 

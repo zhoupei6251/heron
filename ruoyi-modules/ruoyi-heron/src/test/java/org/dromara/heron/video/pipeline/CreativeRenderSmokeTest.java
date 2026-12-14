@@ -2,6 +2,7 @@ package org.dromara.heron.video.pipeline;
 
 import org.dromara.heron.video.director.ProfileRegistry;
 import org.dromara.heron.config.properties.HeronProductionProperties;
+import org.dromara.heron.domain.creative.*;
 import org.dromara.heron.domain.bo.ProductionProcessBo;
 import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.domain.enums.ProductionBizType;
@@ -20,7 +21,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-import static org.dromara.heron.domain.CreativeContracts.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** 真 HyperFrames / FFmpeg，合成素材，不调用模型或发布出口。 */
@@ -87,8 +87,8 @@ class CreativeRenderSmokeTest {
         assertEquals(1, beat.measured().get("plannedCuts"));
         assertEquals(1, beat.measured().get("matchedCuts"));
 
-        var creativeShot = CreativeSceneCompilerTest.shot(new org.dromara.heron.domain.CreativeSceneSpec.Action(
-            org.dromara.heron.domain.CreativeSceneSpec.Motion.REPLICATE, "seed", 0, 2100, 90));
+        var creativeShot = CreativeSceneCompilerTest.shot(new CreativeSceneSpec.Action(
+            CreativeSceneSpec.Motion.REPLICATE, "seed", 0, 2100, 90));
         Files.writeString(shotDir.resolve("tokens.css"), Files.readString(composition.resolve("tokens.css"))
             + "\n:root{--bg:#141c2c;--fg:#f4e6ca;--accent:#f2a35a}\n");
         Files.writeString(shotDir.resolve("index.html"), CreativeSceneCompiler.compile(creativeShot).html());

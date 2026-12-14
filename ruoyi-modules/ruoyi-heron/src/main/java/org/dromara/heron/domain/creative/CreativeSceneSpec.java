@@ -1,6 +1,7 @@
-package org.dromara.heron.domain;
+package org.dromara.heron.domain.creative;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import org.dromara.heron.domain.HeronBusinessException;
 
 import java.util.HashSet;
 import java.util.List;
@@ -306,7 +307,7 @@ public record CreativeSceneSpec(Light light, List<Entity> entities, List<Action>
      * 动作必须落在本镜时间窗内，开场主体动作还须在预览截止前完成。
      * 模型写得过长时裁到剩余时长；时间窗已不足以排下动作时丢弃。
      */
-    public CreativeSceneSpec fitted(CreativeContracts.ShotPlan shot) {
+    public CreativeSceneSpec fitted(ShotPlan shot) {
         var kept = new java.util.ArrayList<Action>();
         for (Action action : actions) {
             if (action.event() < 0 || action.event() >= shot.actions().size()) {
@@ -349,7 +350,7 @@ public record CreativeSceneSpec(Light light, List<Entity> entities, List<Action>
     }
 
     /** 在调用渲染器之前检查引用、参数和时间窗。 */
-    public void validate(CreativeContracts.ShotPlan shot) {
+    public void validate(ShotPlan shot) {
         require(shot, light != null && !entities.isEmpty() && entities.size() <= 8
             && !actions.isEmpty() && actions.size() <= 12, "缺少光源、实体或动作，或超出场景预算");
         // 投影维度是硬门控：二维镜头里出现三维组件、或三维镜头里混排平面实体，都会渲染成四不像。
@@ -505,7 +506,7 @@ public record CreativeSceneSpec(Light light, List<Entity> entities, List<Action>
         return value >= minimum && value <= maximum;
     }
 
-    private static void require(CreativeContracts.ShotPlan shot, boolean condition, String error) {
+    private static void require(ShotPlan shot, boolean condition, String error) {
         if (!condition) {
             throw new HeronBusinessException(409, "creative_contract_invalid", "SceneSpec." + shot.shotId() + "：" + error);
         }

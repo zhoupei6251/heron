@@ -4,11 +4,7 @@ import org.dromara.heron.video.director.ShotDirectorAgent;
 import org.dromara.heron.video.director.ProfileRegistry;
 import org.dromara.heron.video.director.AttentionContract;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
-import org.dromara.heron.domain.CreativeSceneSpec;
-import org.dromara.heron.domain.CreativeContracts.HookPlan;
-import org.dromara.heron.domain.CreativeContracts.HookPlan.HookScore;
-import org.dromara.heron.domain.CreativeContracts.ShotPlan;
-import org.dromara.heron.domain.CreativeContracts.VisualAction;
+import org.dromara.heron.domain.creative.*;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.vo.ProductionProcessVo;
 import org.dromara.heron.domain.vo.ProductionRunVo;
@@ -109,28 +105,28 @@ class AttentionContractOpeningWiringTest {
     }
 
     private static CreativeDirector.Plan planWithMismatchedHook(ShotPlan... shots) {
-        var knowledge = new org.dromara.heron.domain.CreativeContracts.KnowledgeBrief("口传", "会丢什么？", "信息会流失",
+        var knowledge = new KnowledgeBrief("口传", "会丢什么？", "信息会流失",
             List.of(), List.of(), List.of());
-        var visual = new org.dromara.heron.domain.CreativeContracts.VisualBible("测试", List.of(),
+        var visual = new VisualBible("测试", List.of(),
             "#142030 / #f8f0df / #efbe50", "黑体", "沙粒", "侧光", "固定", "流动", "居中", "同一沙漏",
-            List.of(new org.dromara.heron.domain.CreativeContracts.World("w1", "暗室", "#142030 / #f8f0df / #efbe50",
+            List.of(new World("w1", "暗室", "#142030 / #f8f0df / #efbe50",
                 "侧光", "沙粒", "静")), List.of(), List.of());
-        var music = new org.dromara.heron.domain.CreativeContracts.MusicMap("test", "local:test", "CC0-1.0", "preview",
+        var music = new MusicMap("test", "local:test", "CC0-1.0", "preview",
             120, 12_000, List.of(), List.of(), List.of());
         var duration = shots[shots.length - 1].endMs();
         var hook = new HookPlan("visual_spectacle", "蛋糕被刀切开", "蛋糕去了哪里", "这块蛋糕去了哪里",
             new HookScore(5, 5, 5, 5, 5));
-        var creative = new org.dromara.heron.domain.CreativeContracts.CreativeBrief("蛋糕去了哪里？", "内容不变",
+        var creative = new CreativeBrief("蛋糕去了哪里？", "内容不变",
             "信息会流失", "比较", "蛋糕", "刻痕", duration, List.of(), null, null, null, hook);
-        var storyboard = new org.dromara.heron.domain.CreativeContracts.Storyboard(
-            org.dromara.heron.domain.CreativeContracts.VideoSpec.VERTICAL_NO_VOICE, List.of(shots));
+        var storyboard = new Storyboard(
+            VideoSpec.VERTICAL_NO_VOICE, List.of(shots));
         var direction = new CreativeDirector.Direction(
-            org.dromara.heron.domain.CreativeContracts.freeze("KnowledgeBrief", knowledge, "k", List.of()),
-            org.dromara.heron.domain.CreativeContracts.freeze("CreativeBrief", creative, "c", List.of()));
+            CreativeContracts.freeze("KnowledgeBrief", knowledge, "k", List.of()),
+            CreativeContracts.freeze("CreativeBrief", creative, "c", List.of()));
         return new CreativeDirector.Plan(
             direction,
-            org.dromara.heron.domain.CreativeContracts.freeze("VisualBible", visual, "v", List.of()),
-            org.dromara.heron.domain.CreativeContracts.freeze("MusicMap", music, "m", List.of()),
-            org.dromara.heron.domain.CreativeContracts.freeze("Storyboard", storyboard, "s", List.of()));
+            CreativeContracts.freeze("VisualBible", visual, "v", List.of()),
+            CreativeContracts.freeze("MusicMap", music, "m", List.of()),
+            CreativeContracts.freeze("Storyboard", storyboard, "s", List.of()));
     }
 }
