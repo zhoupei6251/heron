@@ -38,6 +38,17 @@ class CreativeDirectorTest {
     }
 
     @Test
+    void tellsNarrativeModelWhetherTheVideoIsSpoken() {
+        // 讲解模式的钩子按「说出口」设计：叙事模型必须在输入里看到音轨方式；不给方式时输入与旧版一致。
+        var model = model();
+        new CreativeDirector(model).brief(RUN, KNOWLEDGE, NarrationMode.VOICEOVER);
+        verify(model).chat(eq(RUN), eq("creative-narrative"), anyString(), contains("\"narrationMode\":\"voiceover\""));
+        var legacy = model();
+        new CreativeDirector(legacy).brief(RUN, KNOWLEDGE);
+        verify(legacy).chat(eq(RUN), eq("creative-narrative"), anyString(), org.mockito.AdditionalMatchers.not(contains("narrationMode")));
+    }
+
+    @Test
     void pushesAnUnreadableAccentUntilItPassesContrast() {
         // 深底配更深的强调色（对比不足 3:1）：应被推到能看清，而不是整片退回。
         var world = new World("w1", "深空", "#0b1b2b / #e8e2d6 / #1f2a4a", "冷光", "哑光", "冷");

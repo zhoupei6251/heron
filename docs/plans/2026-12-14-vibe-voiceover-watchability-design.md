@@ -1,6 +1,6 @@
 # Vibe 知识视频：旁白讲解模式与可看性改造设计
 
-状态：2026-12-14 设计 + 第一切片实施中（分支 `feat/video-narration`）。
+状态：2026-12-14 S1 已实施并合入 `dev`（分支 `feat/video-narration`），未真跑。
 核对范围：`dev` `b9bde6a1c`。图文线同期在 `dev` 改代码，本设计只动 `video` 包、`domain.creative`、video 提示词与配置类，不碰 `kernel` / `intake` / `article`。
 关联：[单线业务设计](2026-12-02-vibe-single-line-business-design.md)、[术语对齐](2026-12-02-vibe-terminology-and-model-alignment.md)、[导演契约（TTS 前置接缝）](2026-11-26-video-director-contracts.md)、[爆款架构体检](2026-12-04-vibe-hit-video-architecture-review.md)。
 
@@ -132,6 +132,12 @@ opening / scene / final（音频准备复用 VoiceTrack，不再二次合成）
 3. 句子：一句一个信息，8–22 字为主；口语，用「你」；设问后给 300–800ms 停顿；数字用阿拉伯数字并带单位与主体。
 4. 禁止：问候开场、「接下来」「综上所述」类书面转场、结尾复述中段、补证据外的事实。
 5. 一条完整的原创示范稿（示范句式，事实不得带入），配一条「弱稿 → 强稿」的对照。
+
+### 4.10 上游提示词认识音轨方式
+
+- 音轨方式在叙事方案**之前**解析，随输入 `narrationMode` 交给叙事模型；`narrative.md` 按方式分支：讲解模式钩子按「开口第一句」设计、每拍 1–4 句讲得清，不再写「默认无旁白」。不给方式时输入与旧版逐字节一致（旧快照哈希不变）。
+- `storyboard.md`：输入带 `voice` 时明示「字幕时长 / 拍点切点」两条不适用，改为「声画同到」——说到关键名词或数字的那一句窗口里对应动作发生，画面不提前剧透、不滞后。
+- 注意力契约无需改：讲解模式首镜 caption 取自首句台词，而首句已被 `VoiceScriptContract` 卡住与 `hookText` 主体、数字一致。
 
 ## 5. 可看性改造（后续切片，按顺序）
 

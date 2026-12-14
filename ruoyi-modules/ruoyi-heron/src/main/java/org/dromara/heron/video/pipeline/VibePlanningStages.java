@@ -112,12 +112,14 @@ final class VibePlanningStages {
         var director = video.treatmentDirector().creativeDirector();
         KnowledgePack pack = "knowledge_explainer".equals(lane.snapshot().path("kind").asString(""))
             ? video.knowledgePack(lane.snapshot()) : null;
-        var direction = director.brief(run, CreativeTimeline.knowledge(renderScript, lane.snapshot(), state.dataset, pack));
-        // 讲解模式先把台词与声音定下来：分镜要贴句切，配乐也按实测成片时长分析。
+        // 音轨方式先定：叙事方案要知道这条片是「讲出来」还是「看出来」，钩子与节拍的写法不同。
         String narrationMode = NarrationMode.resolve(
             stateInput(run).path("productionBrief").path("expressionHints").path("narrationMode").asString(""),
             video.audioStage().defaultNarrationMode());
         state.narrationMode = narrationMode;
+        var direction = director.brief(run,
+            CreativeTimeline.knowledge(renderScript, lane.snapshot(), state.dataset, pack), narrationMode);
+        // 讲解模式先把台词与声音定下来：分镜要贴句切，配乐也按实测成片时长分析。
         if (NarrationMode.VOICEOVER.equals(narrationMode)) {
             var voiceover = new CreativeVoiceover(director, video.audioStage(),
                 path -> video.renderStage().probeDuration(run, path))

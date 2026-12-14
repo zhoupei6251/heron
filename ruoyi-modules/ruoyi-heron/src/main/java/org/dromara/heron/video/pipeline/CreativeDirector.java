@@ -65,11 +65,28 @@ final class CreativeDirector {
 
     /** 事实先于第一次模型调用冻结，不能把模型产出的句子反写成证据。 */
     Direction brief(ProductionRunVo run, KnowledgeBrief knowledge) {
+        return brief(run, knowledge, null);
+    }
+
+    /**
+     * @param narrationMode 音轨表达方式；非空时随输入告诉叙事模型这条片是讲解还是纯配乐，
+     *                      讲解模式的钩子与节拍要按「说出来」设计，而不是按「看字幕」设计
+     */
+    Direction brief(ProductionRunVo run, KnowledgeBrief knowledge, String narrationMode) {
         validateKnowledge(knowledge);
         var frozen = freeze("KnowledgeBrief", knowledge, run.inputJson(), List.of());
         var hints = JSON.readTree(run.inputJson()).path("productionBrief").path("expressionHints");
-        String narrativeInput = hints.isObject() && !hints.isEmpty()
-            ? JSON.writeValueAsString(Map.of("knowledge", knowledge, "expressionHints", hints))
+        boolean hasHints = hints.isObject() && !hints.isEmpty();
+        Map<String, Object> wrapped = new java.util.LinkedHashMap<>();
+        wrapped.put("knowledge", knowledge);
+        if (hasHints) {
+            wrapped.put("expressionHints", hints);
+        }
+        if (narrationMode != null && !narrationMode.isBlank()) {
+            wrapped.put("narrationMode", narrationMode);
+        }
+        String narrativeInput = wrapped.size() > 1
+            ? JSON.writeValueAsString(wrapped)
             : JSON.writeValueAsString(knowledge);
         String input = narrativeInput;
         // 叙事方案是下游一切冻结产物的起点；真跑里模型偶发漏字段（2026-12-02 数学题材第二次真跑即命中），
