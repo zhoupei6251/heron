@@ -283,7 +283,7 @@ flowchart LR
 | 入口 | `app.controller`（auto） | `status/run/pause/resume`，暂停位在 Redis |
 | 调度器 | `video.auto` | 按 `heron.vibe.auto.slots` 的 cron 列表触发；`heron.vibe.auto.enabled` 才装配 |
 | 业务编排 | `video.auto` | 选源 → 筛候选 → 建 work → 生成 → 可选自动确认 |
-| 暂停位 | `api.AutoPauseStore` 及其实现 | Redis 持久化，重启不丢 |
+| 暂停位 | `api.IAutoPauseStore` 及其实现 | Redis 持久化，重启不丢 |
 | 日槽 | `domain`（AutoSlot 实体与 Mapper） | 每天最多几条由 slots 数量决定 |
 
 `heron.vibe.auto.slots` 为空 = 不自动产出；`confirm-enabled` 控制生成后是否自动确认；`actor-id` 是自动动作的操作人。

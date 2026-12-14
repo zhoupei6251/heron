@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -26,6 +27,16 @@ SIBLING_RE = re.compile(r"^(?:\.\./)+(?:heron-ui|personal-ai-context|harness-fac
 
 
 def iter_md_files(root: Path) -> list[Path]:
+    """Tracked plus untracked-but-not-ignored .md files; falls back to a tree walk outside git."""
+    try:
+        listed = subprocess.run(
+            ["git", "-C", str(root), "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*.md"],
+            check=True, capture_output=True,
+        ).stdout.decode("utf-8").split("\0")
+    except (OSError, subprocess.CalledProcessError):
+        listed = None
+    if listed is not None:
+        return sorted({root / rel for rel in listed if rel and (root / rel).is_file()})
     out: list[Path] = []
     for p in root.rglob("*.md"):
         if ".git" in p.parts or "node_modules" in p.parts:

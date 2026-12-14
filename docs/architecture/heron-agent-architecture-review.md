@@ -128,7 +128,7 @@ Agent 的研究依据必须能追溯到具体快照（plan.md §8）。现有机
                          生产执行底座
 ```
 
-辅助：`heron_auto_slot`（槽位幂等）、`AutoPauseStore` / `RedisAutoPauseStore`（暂停）。
+辅助：`heron_auto_slot`（槽位幂等）、`IAutoPauseStore` / `RedisAutoPauseStore`（暂停）。
 
 **判定：⚠️ 可复用但要接对位置。**
 
@@ -264,7 +264,7 @@ plan.md §15 第 16 条要求「模型和 Prompt 支持版本管理」。现状�
 | `heron_usage_record` + `ProductionUsageService` | Agent 每次模型调用记账 |
 | `FrozenContext` 规范化 + sha256 | 研究依据的冻结与校验 |
 | `sys_config` 模型配置 | 不新增一套配置 |
-| `@Scheduled` + `heron_auto_slot` + `AutoPauseStore` | 定时触发与紧急暂停 |
+| `@Scheduled` + `heron_auto_slot` + `IAutoPauseStore` | 定时触发与紧急暂停 |
 | `@SaCheckPermission` + `sys_oper_log` | 人工入口的权限与审计 |
 | `IPublishAdapter` / `heron_news_metric` | 发布与效果回流 |
 | `heron_data_opportunity` | Agent 的研究输入 |

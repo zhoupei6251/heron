@@ -214,7 +214,7 @@ src/views/heron/
 > - **P4 前端**：`heron-ui` 分支 `dev` 已合并 `refactor/two-line-p4`（`video/`、`intake/`、`shared/` 目录重组；`studio.vue` 拆面板）；Flyway `V20261214035439190__heron_menu_component_by_line.sql` 已入后端主线（**需与前端同批上线**）。
 > - **P5 文档**：`docs/plans` 归档 + `docs/plans/README.md`、`script/check-markdown-links.py`；`CLAUDE.md` / `CODE_WIKI.md` 已更新。链接：2026-12-14 修复 142 处，已入库 Markdown 的相对链接 0 处失效；收录的上游副本、兄弟仓库路径由脚本跳过。
 > - **P4 已定（2026-12-14，用户确认）**：① 参考卡预览夹具删除（未入库、无引用）。② `asset/template`（菜单 2080–2081）与 `proto`（2100–2110）不补页：两组菜单与角色授权已由 `V20261126070733088`、`V20261125051922644` 删除，无需新迁移；`V20261214035439190` 末尾「留给后续确认」的注释已过时，但迁移已入主线，为免校验和不一致不改其内容；`script/sql/heron/004-menu.sql` 是基线历史脚本，不改。③ 上线顺序：前端 dist 与 `ruoyi-admin`（启动时执行 `V20261214035439190`）在同一窗口发布，先前端后后端；发布后重新登录刷新路由，抽测原 `news/*` 入口（视频工作台、选题、来源、参考卡）；回滚时两端一起回退。
-> - **改名**：`content`→`intake`（P1）；视频线实现类改为 `Video*`；`api` 接口 `INewsWorkService`→`IVideoWorkService`、`NewsScriptAuthor`→`IVideoScriptAuthor`（2026-12-14）。**仍未改**：§4 第 4 条的 `AutoPauseStore`、`ProductionStageReporter` 尚未加 `I` 前缀；`domain.bo` / `domain.vo` 的 `News*` 与实体、Mapper 一起按 §4 第 5 条另立项。
+> - **改名**：`content`→`intake`（P1）；视频线实现类改为 `Video*`；`api` 接口 `INewsWorkService`→`IVideoWorkService`、`NewsScriptAuthor`→`IVideoScriptAuthor`、`AutoPauseStore`→`IAutoPauseStore`、`ProductionStageReporter`→`IProductionStageReporter`（2026-12-14，§4 第 4 条已全部完成）。**仍未改**：`domain.bo` / `domain.vo` 的 `News*` 与实体、Mapper 一起按 §4 第 5 条另立项。
 
 ## 9. 参考
 
