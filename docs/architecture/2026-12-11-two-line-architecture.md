@@ -206,6 +206,15 @@ src/views/heron/
 | **P4 前端** | §6 移动 + `sys_menu` Flyway 迁移 + 拆 `studio.vue` | 菜单路径变化 | `pnpm build`、`vitest` 通过，菜单可点开 |
 | **P5 文档** | `docs/plans` 90+ 份按「现行 / 已完成 / 作废」归档；更新 CLAUDE.md、CODE_WIKI.md 的目录说明 | 无 | 每个现行设计有唯一入口 |
 
+> 执行状态（2026-12-14，P2 依赖倒置）：§3.1 规则已在 `PackageBoundaryTest` 全部启用、**无豁免**（11 条，含顶层包白名单）；模块测试 1782 通过 / 0 失败 / 8 跳过，`ruoyi-admin` 打包通过。
+>
+> - **内核调度**：DAG 阶段改由 `api.IProductionStageExecutor` 接入（`ArticleStageExecutor`、`VideoStageExecutor`），`kernel.execution.StageExecutorRegistry` 启动时校验「每个业务类型至多一个执行器」，重叠即启动失败。与 §3.1 原文「注入 `List<IProductionPipeline>`」的差异：阶段节点执行与整链 `execute` 是两个入口，阶段执行单独成接口；legacy 整链仍走 `IProductionPipeline`。
+> - **撤销 `studio` 顶层包**：`studio.production` 整体并入 `kernel.execution`（只依赖 api/domain/kernel/config/persistence）。
+> - **线间依赖清零**：图片探测抽为 `kernel.artifact.ImageInspector`；来源正文抽图 `ArticleImages` → `content.source.SourceImages`；选题发起 `TopicArticle*` → `article.workbench`、`TopicVibeLaunchService` → `video.pipeline`，共用的 `TopicLaunchGuards` 公开。
+> - **共享层不再依赖线**：只被视频线使用的研究类迁入 `video.evidence.*` / `video.script`；导演 Agent 与工具（`ShotDirectorAgent`、`DirectorRepairAgent`、`ShotRenderTools`）迁入新建的 `video.director`；研究工具箱经 `content.research.DatasetSnapshotSource` 端口取数（`DatasetFetchService` 实现），`DatasetSignal` 下沉 `content.research`；栏目枚举 `Column` → `content.topic`。
+> - **契约下沉**：`ResearchGrade`、`RunPlan`、`RunNodeSpec` → `api.contract`；`api.contract.NewsNarrationTiming` → `video.media`；`NewsMetricMapper.Performance` → `domain.vo.VideoPerformanceVo`（`api` 不再暴露 Mapper 类型）。
+> - **未做（留给 P1 收尾 / P3）**：`content` 尚未改名 `intake`；`News*`→`Video*` 类改名、`video.workbench` / `video.auto` 子包、控制器按线分子包未做；超大类未拆。
+
 ## 9. 参考
 
 - [Spring Modulith](https://github.com/spring-projects/spring-modulith)：顶层包即模块、模块间只走公开 API 或事件、`ApplicationModules.verify()` 验证依赖。本方案的「两线互不依赖」可在 P2 之后直接用它验证，替代手写 ArchUnit。
