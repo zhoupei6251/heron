@@ -2,7 +2,7 @@
 
 **日期**：2026-11-19
 **范围**：`heron` 后端 `ruoyi-modules/ruoyi-heron`（`org.dromara.heron`），数据看板线为主（`kind=data_board`），解说线（`kind=article`）只在共用层提及。本文只做设计，不改代码、不建表、不跑迁移、不 commit、不 push。
-**前置**：`docs/plans/2026-11-19-data-board-story-plan.md`（story/1 策划契约，**本文不重写它**）、`docs/plans/2026-11-12-editorial-decision-chain-design.md`（决策链）、`docs/2026-11-19-p0-fact-audio-audit.md`（测试工程师取证）
+**前置**：`docs/plans/2026-11-19-data-board-story-plan.md`（story/1 策划契约，**本文不重写它**）、`docs/plans/done/2026-11-12-editorial-decision-chain-design.md`（决策链）、`docs/2026-11-19-p0-fact-audio-audit.md`（测试工程师取证）
 
 ---
 

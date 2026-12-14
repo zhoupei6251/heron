@@ -251,5 +251,5 @@ if found 为空:
 - [Pixabay License Summary](https://pixabay.com/service/license-summary/)
 - [Pexels API 文档](https://www.pexels.com/api/documentation/)
 - [Openverse API](https://api.openverse.org/v1/)
-- [图文线设计](2026-12-03-hot-article-toutiao-line-design.md)
-- [图文爆款质量层](2026-12-04-article-viral-quality-layer-design.md)
+- [图文线设计](../2026-12-03-hot-article-toutiao-line-design.md)
+- [图文爆款质量层](../2026-12-04-article-viral-quality-layer-design.md)

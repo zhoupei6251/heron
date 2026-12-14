@@ -1,7 +1,7 @@
 # vibe-knowledge 学习笔记（2026-12-02）
 
 对照仓库：[andyhuo520/vibe-knowledge](https://github.com/andyhuo520/vibe-knowledge) @ `c3a13a8`（`c3a13a85f7cc560e5d396f063baecea4b2748e1e`，2026-10-28）。
-学习计划里它列第二梯队（[2026-12-02-vibe-video-reference-learning-plan.md](2026-12-02-vibe-video-reference-learning-plan.md) §4），本轮触发精读。
+学习计划里它列第二梯队（[2026-12-02-vibe-video-reference-learning-plan.md](done/2026-12-02-vibe-video-reference-learning-plan.md) §4），本轮触发精读。
 只记方法与可适配组件。上游 NOTICE.md 明确排除的素材（示例视频、封面、风格墙、`styles/*/still.jpg`、默认 BGM、默认音色）一律未拷贝。
 
 ## 许可与收录

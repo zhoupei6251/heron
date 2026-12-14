@@ -102,7 +102,7 @@
 
 ### Phase A — 零破坏：术语与展示（1–2 天）
 
-- [x] 更新 [CLAUDE.md](../CLAUDE.md)、[业务规格](2026-10-29-heron-business-spec.md) §3 开篇：Vibe 单线 + 本对照表链。
+- [x] 更新 [CLAUDE.md](../../CLAUDE.md)、[业务规格](2026-10-29-heron-business-spec.md) §3 开篇：Vibe 单线 + 本对照表链。
 - [x] Java **JavaDoc / 接口说明**（核心 Controller/枚举/管道；运行时异常文案 `news_line_conflict` 等未动）。
 - [x] heron-ui：生产/发布/分析页 label；**API 字段名未改**。
 - [x] `ProductionCapabilityVo`：对外描述 Vibe + 音乐视频执行能力。

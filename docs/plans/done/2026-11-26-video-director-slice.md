@@ -2,7 +2,7 @@
 
 > 2026-11-26。上游：`docs/architecture/heron-video-director-adr.md`（架构）、
 > `docs/plans/2026-11-26-video-director-contracts.md`（schema 与 TTS 前置接缝）、
-> `docs/plans/2026-11-26-video-director-demolition.md`（拆除与重构清单）。
+> `docs/plans/done/2026-11-26-video-director-demolition.md`（拆除与重构清单）。
 > 目标：**一条真实选题走通全链路**——含 TTS 前置对位、三层 QA 与镜头级返工闭环（Q8 裁决：核心承诺早验证）。
 
 ## 切片范围

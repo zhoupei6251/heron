@@ -2,7 +2,7 @@
 
 **日期**：2026-11-23
 **范围**：`heron` 后端 `ruoyi-modules/ruoyi-heron` + 模板生成器 `data/tools` + `data/templates`。
-**上游**：`docs/reference/root/reference_3d-visual-storytelling.md`（落地建议）、`docs/plans/2026-11-19-data-board-story-plan.md`（story/1）、`docs/plans/2026-11-17-video-visual-upgrade-design.md`（模板生成器）。
+**上游**：`docs/reference/root/reference_3d-visual-storytelling.md`（落地建议）、`docs/plans/2026-11-19-data-board-story-plan.md`（story/1）、`docs/plans/obsolete/2026-11-17-video-visual-upgrade-design.md`（模板生成器）。
 
 ---
 

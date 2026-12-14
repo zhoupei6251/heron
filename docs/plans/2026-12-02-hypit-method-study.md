@@ -11,7 +11,7 @@ LICENSE 是**修改版 Apache-2.0**，附加三条限制：
 2. 禁止为商业收益再分发（自用、为客户做活、单租户部署可以；fork 后可发布但必须同许可且不得商业转售）；
 3. 不得删除 CLI、运行报告、manifest 等用户可见面上的名称、LOGO、版权信息。
 
-不是 MIT/Apache-2.0/BSD 纯许可，按 [学习计划](2026-12-02-vibe-video-reference-learning-plan.md) §2.2「许可可吸收」与仓库「宁缺毋滥」原则：
+不是 MIT/Apache-2.0/BSD 纯许可，按 [学习计划](done/2026-12-02-vibe-video-reference-learning-plan.md) §2.2「许可可吸收」与仓库「宁缺毋滥」原则：
 
 - **一个文件都不收录**（源码、skill 提示词、示例 SVML/SVS 都不进 heron）。
 - 本笔记只写方法结论，每条对照 heron 现有契约/闸/失败点，不搬运其文本。

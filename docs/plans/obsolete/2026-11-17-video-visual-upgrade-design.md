@@ -240,7 +240,7 @@ node data/tools/build-templates.mjs [--template <key>] [--check]
 | `staysInFrame` AIGC 角标 | 保留现有 |
 | `appearsBy` 标题 ≤ 1.5s | 保留现有 |
 
-**人眼期**：渲染联络表逐帧对照 [../reference/video-craft/quality-gate.md](../reference/video-craft/quality-gate.md)——两个焦点、强调色满饱和、数字与配图同时落定、竖屏字幕 600–700px。
+**人眼期**：渲染联络表逐帧对照 [../reference/video-craft/quality-gate.md](../../reference/video-craft/quality-gate.md)——两个焦点、强调色满饱和、数字与配图同时落定、竖屏字幕 600–700px。
 
 **端到端**：真实选题跑一次 `news-data-9x16`，确认变量注入、`dataset/1` 快照取数、发布闸均正常。
 
