@@ -1,0 +1,67 @@
+# 图文评测集（P0 基线）
+
+> 计划：[`docs/plans/2026-12-14-article-line-reader-value-plan.md`](../../../../../../docs/plans/2026-12-14-article-line-reader-value-plan.md) §3 P0。
+> 目的：给图文线每次改动一个可比的读者侧结果。机器分只作对照列，结论以人工盲评为准。
+
+## 1. 选题清单 `topics.jsonl`
+
+一行一题，字段：
+
+| 字段 | 必填 | 说明 |
+| --- | --- | --- |
+| `id` | 是 | 稳定编号，跨轮次不改。建议 `n` 新闻 / `d` 数据 / `k` 知识 / `t` 趋势或读者问题 + 两位序号 |
+| `sourceType` | 是 | `news` / `dataset` / `trend` / `knowledge_pack` |
+| `title` | 是 | 选题标题（冻结后不改，否则前后轮次不可比） |
+| `url` | news 必填 | HTTPS 正文页 |
+| `selector` | news 必填 | 正文 CSS 选择器 |
+| `format` | 否 | 指定格式档案 id；留空由格式选择器按标题、栏目、角度选 |
+| `category` / `angle` | 否 | 交给格式选择器 |
+| `reference` | 建议 | 头条同题表现较好的一篇链接，只给评审对照，不进生成输入 |
+
+配额（共 20）：新闻 8、数据 4、知识 4、趋势或读者问题 4；格式至少覆盖五种。
+
+非新闻选题当前会记为 `blocked`（写作入口只支持 `news`，待 P1）。照样列进清单：基线要如实记录这一块是空的。
+
+选题一旦用于基线就不再修改；换题要新增 id，旧 id 保留。
+
+## 2. 跑批
+
+```bash
+# 全量
+mvn -pl ruoyi-modules/ruoyi-heron -Plive -Dtest=ArticleEvalBatchTest -Dheron.article.eval=true -Dheron.article.eval.label=baseline test
+# 只跑部分
+... -Dheron.article.eval.only=n01,n02
+```
+
+产物在 `ruoyi-modules/ruoyi-heron/target/article-eval/<label>/`：
+
+| 文件 | 给谁 |
+| --- | --- |
+| `blind/<令牌>.md`、`review.csv` | 评审 |
+| `scores.csv`、`blind-map.csv`、`cases/<id>/` | 只留给自己，别发给评审 |
+
+`target/` 会被清掉。跑完把整个目录拷到 `personal-ai-context/deliverables/article-eval/<label>/`，不进业务仓库。
+
+每题状态：`pass`、`below_bar`（跑完未过线）、`rejected`（业务闸具名拒绝，码在 `code` 列）、`blocked`（来源类型未支持）、`error`（非业务异常，测试会失败）。前四种都是基线数据。
+
+## 3. 盲评口径
+
+评审只看 `blind/` 里的成稿和 `review.csv` 里的参照链接，不看机器分、不知道是哪一轮。每篇三项，各 1–5 分：
+
+| 列 | 问的是 | 怎么看 |
+| --- | --- | --- |
+| `click_intent` | 在信息流里会不会点开 | 只看标题和首段，看完就打分，再往下读 |
+| `read_through` | 会不会读完 | 读全文；在哪一段想走，写进 `notes` |
+| `info_gain` | 读完是否比参照稿多知道了东西 | 对照 `reference`；没有参照就和你印象里的同题报道比 |
+
+锚点：5 = 比参照稿明显好；4 = 略好；3 = 相当；2 = 略差；1 = 明显差，或有事实、表达硬伤。
+
+`reviewer` 填评审代号。多位评审可以各填一份，命名为 `review-<代号>.csv`，统计时一起读取；三项必须填齐，空行视为未评。
+
+## 4. 统计
+
+```bash
+python script/article-eval-score.py ruoyi-modules/ruoyi-heron/target/article-eval/<label>
+```
+
+输出每题人工均分、机器分与人工三项的 Pearson / Spearman 相关，以及过线稿与未过线稿的人工均分对比，同时写入 `<label>/summary.md`。样本少于 3 篇时相关系数记 `n/a`。

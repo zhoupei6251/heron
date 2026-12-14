@@ -21,7 +21,7 @@
 
 | # | 现状 | 证据 | 对目标的影响 |
 | --- | --- | --- | --- |
-| G1 | 启动强制 HTTPS 正文 + CSS 选择器，缺一拒绝 | `article/workbench/TopicArticleLaunchService.java:88-110`（`firstHttps`、`topic_source_url_missing`、`topic_source_selector_missing`） | 知识包、数据集、趋势类选题进不了门；研究层已支持非新闻来源，但用不上 |
+| G1 | 启动强制 HTTPS 正文 + CSS 选择器，缺一拒绝；写作入口也只收新闻 | `article/workbench/TopicArticleLaunchService.java:88-110`（`firstHttps`、`topic_source_url_missing`、`topic_source_selector_missing`）；`article/pipeline/ArticleAutoContent.java:115-120`（`article_auto_source_unsupported:<type>`，「专属证据闸尚未落地」） | 知识包、数据集、趋势类选题进不了门；研究层已能产出非新闻研究包，但启动和写作两处都拦着 |
 | G2 | 八个格式档案正文全部 2200–3000 字 | `prompt/toutiao-article/article-formats.json`；`ArticleFormatProfile(minBody, maxBody)`；`ArticleQualityGate.Limits` | 素材只够 1200 字的题被迫注水；快讯和深度解释同一篇幅，格式差异名存实亡 |
 | G3 | 质量分证明的是合规，不是读者价值 | `ArticleQualityGate`：确定性分 + 七维编辑分，`THRESHOLD = 78`；2026-12-04 记录「八项全是 8，审稿模型没有区分度」 | 过线稿和好稿之间没有可测的关系，改提示词无法判断变好变坏 |
 | G4 | 策划没有「信息增量」这一项 | 策划字段有 `skeleton` / `counter` / `ending_question` / `reader` / `angle` / `stakes`，没有「别处没讲的是什么」 | 稿件容易成为同题报道的改写，「多告诉了我一点」无从保证 |
@@ -45,7 +45,9 @@
 - 同时记录机器分（确定性分、编辑分、综合分），计算与人工三项的相关性。
 - 运行方式：沿用 `-Plive` 的真实预演，不调用头条出口。
 
-**验收**：产出当前版本的基线表（20 题 × 人工三项 × 机器分），并写明机器分与人工分的相关系数。之后每阶段都重跑同一评测集。
+**验收**：产出当前版本的基线表（20 题 × 人工三项 × 机器分），并写明机器分与人工分的相关系数。之后每阶段都重跑同一评测集。非新闻题在 P1 之前记为 `blocked`，如实计入基线。
+
+**落地（2026-12-14）**：跑批 `ArticleEvalBatchTest`（走 V3 同一组阶段方法，按题指定或选择格式）、选题清单与评审口径 `src/test/resources/article-eval/`、统计脚本 `script/article-eval-score.py`。待办：补齐 20 题清单与参照稿，跑基线，组织盲评。
 
 **不做**：自动评审替代人工。模型打分可以作为附加列，不作为结论。
 
@@ -59,7 +61,9 @@
 
 **验收**：四类来源各至少一题从启动跑到冻结稿件包；新闻类回归不变；新增错误码有单测。
 
-**风险**：非新闻来源在取证之后的阶段（策划、引文核验）此前没有被真实跑过，P1 预计会暴露下游假设，按暴露的点逐个修，不在本阶段扩大范围。
+- 写作入口：`ArticleAutoContent` 对非新闻研究包目前直接退稿。P1 要为数据集、知识包、趋势各补一道写作证据闸（引文与数字从哪里核、核不上怎么拒），落地一类放开一类，不套新闻提示词。
+
+**风险**：非新闻来源在取证之后的阶段（策划、引文核验）此前没有被真实跑过，P1 预计会暴露下游假设，按暴露的点逐个修，不在本阶段扩大范围。P1 的工作量主要在这三道写作证据闸，不在启动服务。
 
 ### P2 篇幅由素材决定（G2）
 

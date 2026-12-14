@@ -87,7 +87,7 @@ class ArticleLivePreviewTest {
         }
     }
 
-    private static void unzip(byte[] zip, Path target) throws Exception {
+    static void unzip(byte[] zip, Path target) throws Exception {
         try (var in = new ZipInputStream(new ByteArrayInputStream(zip))) {
             for (var entry = in.getNextEntry(); entry != null; entry = in.getNextEntry()) {
                 Path path = target.resolve(entry.getName()).normalize();
@@ -102,7 +102,7 @@ class ArticleLivePreviewTest {
         }
     }
 
-    private static Map<String, String> dotenv(Path path) throws Exception {
+    static Map<String, String> dotenv(Path path) throws Exception {
         Map<String, String> values = new LinkedHashMap<>();
         if (!Files.isRegularFile(path)) return values;
         for (String line : Files.readAllLines(path, StandardCharsets.UTF_8)) {
