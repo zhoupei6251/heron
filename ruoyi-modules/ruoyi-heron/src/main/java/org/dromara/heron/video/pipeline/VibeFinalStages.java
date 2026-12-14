@@ -25,11 +25,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import static org.dromara.heron.domain.creative.CreativeContracts.Artifact;
-import static org.dromara.heron.domain.creative.CreativeContracts.QualityFinding;
-import static org.dromara.heron.domain.creative.CreativeContracts.QualityReport;
-import static org.dromara.heron.domain.creative.CreativeContracts.SceneManifest;
-import static org.dromara.heron.domain.creative.CreativeContracts.Verdict;
+import org.dromara.heron.domain.creative.Artifact;
+import org.dromara.heron.domain.creative.QualityFinding;
+import org.dromara.heron.domain.creative.QualityReport;
+import org.dromara.heron.domain.creative.SceneManifest;
+import org.dromara.heron.domain.creative.Verdict;
 import static org.dromara.heron.video.pipeline.DeliveryFiles.COMPOSITION_DIR;
 import static org.dromara.heron.video.pipeline.DeliveryFiles.FINAL_FILE;
 import static org.dromara.heron.video.pipeline.DeliveryFiles.RAW_FILE;

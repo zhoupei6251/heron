@@ -22,12 +22,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import static org.dromara.heron.domain.creative.CreativeContracts.Artifact;
-import static org.dromara.heron.domain.creative.CreativeContracts.CreativeBrief;
-import static org.dromara.heron.domain.creative.CreativeContracts.KnowledgeBrief;
-import static org.dromara.heron.domain.creative.CreativeContracts.MusicMap;
-import static org.dromara.heron.domain.creative.CreativeContracts.Storyboard;
-import static org.dromara.heron.domain.creative.CreativeContracts.VisualBible;
+import org.dromara.heron.domain.creative.Artifact;
+import org.dromara.heron.domain.creative.CreativeBrief;
+import org.dromara.heron.domain.creative.KnowledgeBrief;
+import org.dromara.heron.domain.creative.MusicMap;
+import org.dromara.heron.domain.creative.Storyboard;
+import org.dromara.heron.domain.creative.VisualBible;
 
 /** 读写节点快照并还原上游契约，优先使用任务状态，工作目录只作本地缓存。 */
 final class VibeStageSnapshot {

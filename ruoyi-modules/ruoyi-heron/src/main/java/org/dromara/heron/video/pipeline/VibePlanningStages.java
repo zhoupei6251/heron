@@ -26,8 +26,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Supplier;
 
-import static org.dromara.heron.domain.creative.CreativeContracts.MusicMap;
-import static org.dromara.heron.domain.creative.CreativeContracts.VisualBible;
+import org.dromara.heron.domain.creative.MusicMap;
+import org.dromara.heron.domain.creative.VisualBible;
 import static org.dromara.heron.video.pipeline.ProductionGates.sha256;
 import static org.dromara.heron.video.pipeline.VibeStageOrchestrator.BRIEF;
 import static org.dromara.heron.video.pipeline.VibeStageOrchestrator.DIRECTOR;
