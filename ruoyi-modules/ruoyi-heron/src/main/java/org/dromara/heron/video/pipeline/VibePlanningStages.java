@@ -27,7 +27,9 @@ import java.util.Set;
 import java.util.function.Supplier;
 
 import org.dromara.heron.domain.creative.MusicMap;
+import org.dromara.heron.domain.creative.NarrationMode;
 import org.dromara.heron.domain.creative.VisualBible;
+import org.dromara.heron.domain.creative.VoiceTrack;
 import static org.dromara.heron.video.pipeline.ProductionGates.sha256;
 import static org.dromara.heron.video.pipeline.VibeStageOrchestrator.BRIEF;
 import static org.dromara.heron.video.pipeline.VibeStageOrchestrator.DIRECTOR;
@@ -110,7 +112,22 @@ final class VibePlanningStages {
         var director = video.treatmentDirector().creativeDirector();
         KnowledgePack pack = "knowledge_explainer".equals(lane.snapshot().path("kind").asString(""))
             ? video.knowledgePack(lane.snapshot()) : null;
-        var direction = director.brief(run, CreativeTimeline.knowledge(renderScript, lane.snapshot(), state.dataset, pack));
+        // 音轨方式先定：叙事方案要知道这条片是「讲出来」还是「看出来」，钩子与节拍的写法不同。
+        String narrationMode = NarrationMode.resolve(
+            stateInput(run).path("productionBrief").path("expressionHints").path("narrationMode").asString(""),
+            video.audioStage().defaultNarrationMode());
+        state.narrationMode = narrationMode;
+        var direction = director.brief(run,
+            CreativeTimeline.knowledge(renderScript, lane.snapshot(), state.dataset, pack), narrationMode);
+        // 讲解模式先把台词与声音定下来：分镜要贴句切，配乐也按实测成片时长分析。
+        if (NarrationMode.VOICEOVER.equals(narrationMode)) {
+            var voiceover = new CreativeVoiceover(director, video.audioStage(),
+                path -> video.renderStage().probeDuration(run, path))
+                .prepare(run, work, direction, voiceKey(run, state));
+            direction = voiceover.direction();
+            state.voiceScript = JSON.valueToTree(voiceover.script());
+            state.voiceTrack = JSON.valueToTree(voiceover.track());
+        }
         var track = pick.track();
         var music = video.beatAnalysis().analyzeMusic(run, work, pick.file(), track.key(),
             track.source().isBlank() ? "catalog:" + track.key() : track.source(),
@@ -149,7 +166,7 @@ final class VibePlanningStages {
         var visual = artifact(state.visual, VisualBible.class);
         var music = artifact(state.music, MusicMap.class);
         var storyboard = director.storyboard(run, direction, visual, music,
-            video.directorExecutionStage().recipeCards(), video.audioStage().creativeSoundAssets());
+            video.directorExecutionStage().recipeCards(), video.audioStage().creativeSoundAssets(), voice(state));
         state.storyboard = JSON.valueToTree(storyboard);
         save(work, state);
         log.info("阶段 storyboard.main 完成 runId={} shots={}", run.taskId(), storyboard.body().shots().size());
@@ -222,6 +239,11 @@ final class VibePlanningStages {
                 "PINNED 音色资产缺少 voiceKey：" + voice.code() + " v" + voice.versionNo());
         }
         return null;
+    }
+
+    /** 实测音轨；纯配乐或旧状态里没有时为 null。 */
+    static VoiceTrack voice(State state) {
+        return state.voiceTrack == null ? null : artifact(state.voiceTrack, VoiceTrack.class).body();
     }
 
     static String voiceKey(ProductionRunVo run, State state) {

@@ -112,6 +112,17 @@ public final class CreativeContracts {
     /** 验证导演输入的引用闭合、字幕与视听时轴边界；外部素材在物化阶段另行验证。 */
     public static void validate(KnowledgeBrief knowledge, CreativeBrief brief, VisualBible visual, MusicMap music,
                                 Storyboard storyboard) {
+        validate(knowledge, brief, visual, music, storyboard, null);
+    }
+
+    /**
+     * 同上，另带实测音轨。
+     *
+     * <p>讲解模式下切点由声音决定：字幕就是语气句原文，长度已被讲解稿契约限制；镜头贴句切，
+     * 不会正好落在音乐拍点或小节线上。所以两条音乐驱动硬校验在这里不适用，改为要求镜头起点落在句起点上。
+     */
+    public static void validate(KnowledgeBrief knowledge, CreativeBrief brief, VisualBible visual, MusicMap music,
+                                Storyboard storyboard, VoiceTrack voice) {
         validateKnowledge(knowledge);
         var facts = index(knowledge.facts(), Fact::id, "KnowledgeBrief.facts");
         // 字幕里的年份必须能在冻结知识里找到出处；只查年份，其他数字仍由证据引用和审片负责。
@@ -191,6 +202,10 @@ public final class CreativeContracts {
         for (ShotPlan shot : storyboard.shots()) {
             String where = "Storyboard." + shot.shotId();
             require(shot.startMs() == end && shot.endMs() > end && shot.endMs() <= duration, where + ": 镜头时间轴断裂或越界");
+            if (voice != null) {
+                require(voice.startsLine(shot.startMs()),
+                    where + ": 讲解模式的镜头起点必须落在句起点上（" + shot.startMs() + "ms）");
+            }
             // 逐字段报错：合并成一句「内容不完整」时，模型重试也不知道该补哪个字段。
             require(text(shot.narrativePurpose()), where + ": 缺少叙事目的");
             // 新分镜要声明画法；旧冻结产物没有该字段（null）不判死，只校验填了的。
@@ -225,10 +240,12 @@ public final class CreativeContracts {
                 + (shot.endMs() - shot.startMs()) + "ms 不足 1000ms，请把 endMs 延后或拆分内容");
             require(shot.soundCues().size() <= 2, where + ": 音效 " + shot.soundCues().size()
                 + " 条超过上限 2，请删减 soundCues");
-            // 无旁白时字幕是唯一叙事通道：读不完的字幕等于没有信息。
-            int readMs = CAPTION_LEAD_MS + (int) Math.ceil(shot.caption().length() * 1000.0 / CAPTION_CHARS_PER_SECOND);
-            require(shot.endMs() - shot.startMs() >= readMs,
-                where + ": 字幕阅读时间不足（" + shot.caption().length() + " 字需 " + readMs + "ms）");
+            // 无旁白时字幕是唯一叙事通道：读不完的字幕等于没有信息。讲解模式的字幕跟着语音走，不受此限。
+            if (voice == null) {
+                int readMs = CAPTION_LEAD_MS + (int) Math.ceil(shot.caption().length() * 1000.0 / CAPTION_CHARS_PER_SECOND);
+                require(shot.endMs() - shot.startMs() >= readMs,
+                    where + ": 字幕阅读时间不足（" + shot.caption().length() + " 字需 " + readMs + "ms）");
+            }
             // 单镜可以只是转场或视觉过渡，不必条条引用事实；但引用必须解析，全片至少要有一条事实落点。
             refsOptional(shot.evidenceRefs(), facts, where + ".evidenceRefs");
             refsOptional(shot.storyBeatRefs(), story, where + ".storyBeatRefs");
@@ -312,40 +329,37 @@ public final class CreativeContracts {
             motifIndex.forEach((id, motif) -> require(motifUses.getOrDefault(id, 0) >= 2,
                 "VisualBible.motifs." + id + ": 母题「" + motif.name() + "」只出现在一个镜头，跨镜一致性无从谈起"));
         }
-        // 音乐驱动不能只写在案上：至少一半切点要真的落在拍点容差内。
-        int cuts = storyboard.shots().size() - 1;
-        int aligned = 0;
-        for (int i = 1; i < storyboard.shots().size(); i++) {
-            int start = storyboard.shots().get(i).startMs();
-            if (music.beatAnchors().stream().anyMatch(anchor -> Math.abs(anchor.timeMs() - start) <= CUT_TOLERANCE_MS)) {
-                aligned++;
-            }
-        }
-        require(cuts <= 0 || aligned * 2 >= cuts,
-            "Storyboard: 过半镜头切点未落在音乐拍点（" + aligned + "/" + cuts + "）");
-        // 小节线非空时，每个世界第一次换场都要落在 downbeat 一帧以内；旧件没有小节线就跳过。
-        if (!music.barStartsMs().isEmpty()) {
-            Map<String, Boolean> seenWorlds = new HashMap<>();
-            for (ShotPlan shot : storyboard.shots()) {
-                if (seenWorlds.putIfAbsent(shot.world(), Boolean.TRUE) != null || shot.startMs() == 0) {
-                    continue; // 世界已经出现过，或首镜本身就是开场，不算换场
-                }
-                int nearestBar = -1;
-                int nearestDrift = Integer.MAX_VALUE;
-                for (int barStart : music.barStartsMs()) {
-                    int drift = Math.abs(barStart - shot.startMs());
-                    if (drift < nearestDrift) {
-                        nearestDrift = drift;
-                        nearestBar = barStart;
-                    }
-                }
-                require(nearestDrift <= DOWNBEAT_TOLERANCE_MS,
-                    "Storyboard." + shot.shotId() + ": 世界 " + shot.world() + " 的首次换场未落在小节线上（startMs="
-                        + shot.startMs() + "，最近小节线 " + nearestBar + "ms，偏差 " + nearestDrift + "ms）");
-            }
+        // 音乐驱动不能只写在案上；讲解模式的切点由配音决定，这两项让位给句起点。
+        if (voice == null) {
+            validateMusicAlignment(music, storyboard);
         }
         require(cited, "Storyboard: 全片没有任何事实引用");
         validateDisplayClaims(knowledge, storyboard, defaultRecipeRoot());
+    }
+
+    /**
+     * 文本里的年份、百分数、小数，只要没有原样出现在冻结知识里就返回一份清单。
+     *
+     * <p>讲解稿和分镜字幕共用同一口径：上屏或念出来的数就是主张，必须能在冻结知识里找到。
+     *
+     * @return 未冻结的数值；空表示全部有出处
+     */
+    public static List<String> unfrozenClaims(KnowledgeBrief knowledge, String text) {
+        String frozen = String.join("\n", frozenKnowledgeTexts(knowledge));
+        List<String> missing = new ArrayList<>();
+        var year = YEAR.matcher(text == null ? "" : text);
+        while (year.find()) {
+            if (!frozen.contains(year.group(1))) {
+                missing.add(year.group(1));
+            }
+        }
+        var claim = NUMBER_CLAIM.matcher(text == null ? "" : text);
+        while (claim.find()) {
+            if (!frozen.contains(claim.group(1).replace(" ", ""))) {
+                missing.add(claim.group(1));
+            }
+        }
+        return List.copyOf(missing);
     }
 
     /**
@@ -655,6 +669,42 @@ public final class CreativeContracts {
     /** 移除构图中没有动作兑现的分句，全部移除时保留原文。 */
     public static String stripUncoveredMotion(String composition, List<VisualAction> actions) {
         return CreativeActionRules.stripUncoveredMotion(composition, actions);
+    }
+
+    /** 音乐驱动不能只写在案上：至少一半切点落在拍点容差内，每个世界的首次换场落在小节线上。 */
+    private static void validateMusicAlignment(MusicMap music, Storyboard storyboard) {
+        int cuts = storyboard.shots().size() - 1;
+        int aligned = 0;
+        for (int i = 1; i < storyboard.shots().size(); i++) {
+            int start = storyboard.shots().get(i).startMs();
+            if (music.beatAnchors().stream().anyMatch(anchor -> Math.abs(anchor.timeMs() - start) <= CUT_TOLERANCE_MS)) {
+                aligned++;
+            }
+        }
+        require(cuts <= 0 || aligned * 2 >= cuts,
+            "Storyboard: 过半镜头切点未落在音乐拍点（" + aligned + "/" + cuts + "）");
+        // 小节线非空时，每个世界第一次换场都要落在 downbeat 一帧以内；旧件没有小节线就跳过。
+        if (music.barStartsMs().isEmpty()) {
+            return;
+        }
+        Map<String, Boolean> seenWorlds = new HashMap<>();
+        for (ShotPlan shot : storyboard.shots()) {
+            if (seenWorlds.putIfAbsent(shot.world(), Boolean.TRUE) != null || shot.startMs() == 0) {
+                continue; // 世界已经出现过，或首镜本身就是开场，不算换场
+            }
+            int nearestBar = -1;
+            int nearestDrift = Integer.MAX_VALUE;
+            for (int barStart : music.barStartsMs()) {
+                int drift = Math.abs(barStart - shot.startMs());
+                if (drift < nearestDrift) {
+                    nearestDrift = drift;
+                    nearestBar = barStart;
+                }
+            }
+            require(nearestDrift <= DOWNBEAT_TOLERANCE_MS,
+                "Storyboard." + shot.shotId() + ": 世界 " + shot.world() + " 的首次换场未落在小节线上（startMs="
+                    + shot.startMs() + "，最近小节线 " + nearestBar + "ms，偏差 " + nearestDrift + "ms）");
+        }
     }
 
     private static boolean inShot(int time, ShotPlan shot) {

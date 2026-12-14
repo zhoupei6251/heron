@@ -170,7 +170,7 @@ public final class AttentionContract {
     }
 
     /** hookText 里出现的每个数字都必须能在首镜字幕里找到同一数值。 */
-    private static boolean numbersConsistent(String hookText, String captions) {
+    static boolean numbersConsistent(String hookText, String captions) {
         Matcher matcher = NUMBER.matcher(hookText == null ? "" : hookText);
         while (matcher.find()) {
             if (!captions.contains(matcher.group())) {
@@ -184,7 +184,7 @@ public final class AttentionContract {
      * 提取候选主体词：CJK 连续段切成二字片段，拉丁词整词保留；纯语法/功能片段丢弃。
      * 匹配口径为子串包含，宁宽勿窄——正例不应被分词差异误杀。
      */
-    private static Set<String> keywords(String text) {
+    static Set<String> keywords(String text) {
         Set<String> subjects = new LinkedHashSet<>();
         if (text == null || text.isBlank()) {
             return subjects;

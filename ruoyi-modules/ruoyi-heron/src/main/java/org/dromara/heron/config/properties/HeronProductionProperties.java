@@ -53,6 +53,14 @@ public class HeronProductionProperties {
     /** edge-tts 语速，形如 +12%；资讯口播默认略快，同样的稿子能省下约一成时长。 */
     private String voiceRate = "+12%";
 
+    /**
+     * 创意产线默认音轨：{@code voiceover} 逐句口播（讲解稿先行、画面贴句切）或 {@code music} 纯配乐。
+     *
+     * <p>制作单 {@code expressionHints.narrationMode} 显式值优先；开讲解模式前必须先配好配音音色，
+     * 没有音色会在导演阶段直接拒，不会静默退回无旁白。
+     */
+    private String creativeNarrationMode = "voiceover";
+
     /** 知识解释线允许与原文连续相同的最大字数；超过即判照抄，CC BY 4.0 要求「有修改」。 */
     private int knowledgeVerbatimMaxChars = 20;
 
