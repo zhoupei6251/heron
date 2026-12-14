@@ -5,6 +5,7 @@ import org.dromara.heron.article.workbench.ArticleProjectService;
 import org.dromara.heron.domain.HeronArticleProject;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.HeronProductionTask;
+import org.dromara.heron.intake.research.SourceType;
 import org.dromara.heron.persistence.mapper.HeronArticleProjectMapper;
 import org.dromara.heron.persistence.mapper.HeronProductionTaskMapper;
 import org.junit.jupiter.api.Test;
@@ -72,6 +73,31 @@ class ArticleLaunchServiceTest {
         service.create(2L, command(), 1L);
 
         verify(projectService, never()).get(anyLong(), anyLong(), eq(false));
+    }
+
+    @Test
+    void datasetCommandFreezesEvidenceKeyInsteadOfUrlAndSelector() {
+        when(projectService.lockForRun(2L, 1L, false)).thenReturn(project(2L, "DRAFT", 1L));
+        when(tasks.insert(any(HeronProductionTask.class))).thenReturn(1);
+
+        service.create(2L, command().withEvidence(SourceType.DATASET, "fx_usd_cny"), 1L);
+
+        ArgumentCaptor<HeronProductionTask> task = ArgumentCaptor.forClass(HeronProductionTask.class);
+        verify(tasks).insert(task.capture());
+        assertThat(task.getValue().getInputSnapshot())
+            .contains("\"sourceType\":\"dataset\"")
+            .contains("\"datasetId\":\"fx_usd_cny\"")
+            .doesNotContain("\"packageId\"");
+    }
+
+    @Test
+    void nonNewsCommandWithoutEvidenceKeyIsRejectedBeforeRun() {
+        when(projectService.lockForRun(2L, 1L, false)).thenReturn(project(2L, "DRAFT", 1L));
+
+        assertThatThrownBy(() -> service.create(2L, command().withEvidence(SourceType.TREND, " "), 1L))
+            .isInstanceOf(HeronBusinessException.class)
+            .hasMessageContaining("证据定位");
+        verify(tasks, never()).insert(any(HeronProductionTask.class));
     }
 
     private static ArticleLaunchService.Command command() {

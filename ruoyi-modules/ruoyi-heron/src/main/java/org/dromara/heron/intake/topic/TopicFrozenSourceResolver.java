@@ -101,6 +101,36 @@ public class TopicFrozenSourceResolver {
             .orElse(null);
     }
 
+    /**
+     * 按来源类型取第一条冻结来源。非新闻来源不抓 HTML，URL 允许为空，证据定位在 {@code sourceItemId}
+     * （数据集键 / 知识包 id）上，因此不能复用只认 URL 的 {@link #refs} 查询。
+     *
+     * @param topicId        主题 ID
+     * @param snapshotItemId 冻结快照项；为空时退回主题内该类型的全部来源
+     * @param sourceType     {@code dataset} / {@code trend} / {@code knowledge_pack}
+     * @return 来源引用；没有可追溯条目时返回 null，由启动入口给具名错误码
+     */
+    public TopicSourceRef firstOfType(long topicId, Long snapshotItemId, String sourceType) {
+        Set<String> frozenItemIds = frozenSourceItemIds(snapshotItemId);
+        List<HeronTopicSource> rows = sources.selectList(QueryBuilder.lambda(HeronTopicSource.class)
+            .eq(HeronTopicSource::getTopicId, topicId)
+            .eq(HeronTopicSource::getSourceType, sourceType)
+            .orderByDesc(HeronTopicSource::getPublishedAt)
+            .orderByDesc(HeronTopicSource::getId)
+            .last("LIMIT " + SOURCE_LIMIT).build());
+        for (HeronTopicSource row : rows) {
+            if (row.getSourceItemId() == null || row.getSourceItemId().isBlank()) {
+                continue;
+            }
+            if (!frozenItemIds.isEmpty() && !frozenItemIds.contains(row.getSourceItemId())) {
+                continue;
+            }
+            return new TopicSourceRef(row.getSourceType(), row.getSourceItemId(),
+                row.getPublisher(), row.getUrl(), sourceIdOf(row));
+        }
+        return null;
+    }
+
     private Set<String> frozenSourceItemIds(Long snapshotItemId) {
         Set<String> itemIds = new LinkedHashSet<>();
         if (snapshotItemId == null) {

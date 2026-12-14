@@ -70,6 +70,21 @@ class TopicFrozenSourceResolverTest {
         assertThat(resolver.matchesFrozenSource(1L, 5L, 0L, "https://news.example.com/a")).isFalse();
     }
 
+    @Test
+    void firstOfTypeFindsEvidenceSourceWithoutUrl() {
+        HeronTopicSource row = source(null, null);
+        row.setSourceType("dataset");
+        row.setSourceItemId("fx_usd_cny");
+        when(sources.selectList(any())).thenReturn(List.of(row));
+
+        var ref = resolver.firstOfType(1L, null, "dataset");
+
+        assertThat(ref).isNotNull();
+        assertThat(ref.sourceType()).isEqualTo("dataset");
+        assertThat(ref.sourceItemId()).isEqualTo("fx_usd_cny");
+        assertThat(resolver.firstHttps(1L, null)).isNull();
+    }
+
     private static HeronTopicSnapshotItem item(String explanation) {
         var item = new HeronTopicSnapshotItem();
         item.setId(5L);

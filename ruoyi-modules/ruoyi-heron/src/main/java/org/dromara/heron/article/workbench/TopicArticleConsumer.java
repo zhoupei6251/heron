@@ -6,6 +6,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.dromara.common.mybatis.core.query.QueryBuilder;
 import org.dromara.heron.config.properties.TopicConsumerProperties;
+import org.dromara.heron.intake.research.SourceType;
 import org.dromara.heron.article.quality.ArticleFormatProfile;
 import org.dromara.heron.article.workbench.ArticleArtifactService;
 import org.dromara.heron.domain.HeronArticleArtifact;
@@ -118,7 +119,8 @@ public class TopicArticleConsumer {
                     ? launch.launch(decision.getId(),
                         new TopicArticleLaunchService.Command(editorialTitle, source.url(),
                             source.selector(), source.sourceId(), account, imageProvider, null,
-                            null, supplements(decision, source.url(), selectors)), actor)
+                            null, SourceType.isNews(source.sourceType())
+                                ? supplements(decision, source.url(), selectors) : List.of()), actor)
                     : launch.launchShadow(decision.getId(),
                         new TopicArticleLaunchService.Command(editorialTitle, source.url(),
                             source.selector(), source.sourceId(), account, imageProvider,
@@ -180,18 +182,25 @@ public class TopicArticleConsumer {
     /**
      * 从冻结快照对齐来源引用；选择器按上游来源号匹配配置。Topic-only 来源暂无上游来源号时，
      * 选择器为空，由下游证据门禁拒绝，不在消费者里反查旧候选证据补齐。
+     *
+     * <p>非新闻来源不抓 HTML：按来源类型取证据条目，URL 与选择器都可以没有，证据定位在条目 id 上。
      */
     private SourceRef frozenSource(HeronTopicDecision decision, Map<Long, String> selectors) {
+        String sourceType = SourceType.normalize(decision.getSourceType());
+        if (!SourceType.isNews(sourceType)) {
+            TopicSourceRef ref = frozenSources.firstOfType(decision.getTopicId(), decision.getSnapshotItemId(), sourceType);
+            return ref == null ? null : new SourceRef(ref.sourceId(), ref.url(), null, sourceType);
+        }
         for (TopicSourceRef ref : frozenSources.refs(decision.getTopicId(), decision.getSnapshotItemId())) {
             if (!TopicFrozenSourceResolver.isHttps(ref.url())) continue;
             String selector = ref.sourceId() == null || selectors == null ? null : selectors.get(ref.sourceId());
             if (selector == null || selector.isBlank()) continue;
-            return new SourceRef(ref.sourceId(), ref.url(), selector);
+            return new SourceRef(ref.sourceId(), ref.url(), selector, sourceType);
         }
         return null;
     }
 
-    private record SourceRef(Long sourceId, String url, String selector) { }
+    private record SourceRef(Long sourceId, String url, String selector, String sourceType) { }
 
     /**
      * 同一冻结快照里的其他独立 HTTPS 来源作为补充研究材料（最多 2 个）。

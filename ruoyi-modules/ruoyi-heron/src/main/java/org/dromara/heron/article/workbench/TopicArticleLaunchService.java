@@ -4,6 +4,7 @@ import org.dromara.heron.intake.topic.TopicLaunchGuards;
 import org.dromara.heron.intake.topic.TopicSourceRef;
 import org.dromara.heron.intake.topic.TopicReservationService;
 import org.dromara.heron.intake.topic.TopicFrozenSourceResolver;
+import org.dromara.heron.intake.research.SourceType;
 import org.dromara.heron.intake.topic.TopicDecisionService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -84,8 +85,13 @@ public class TopicArticleLaunchService {
             return idempotent(existing);
         }
 
-        // URL 一律取冻结来源；请求只做一致性校验，不一致拒绝，不能覆盖冻结证据。
-        TopicSourceRef source = frozenSources.firstHttps(decision.getTopicId(), decision.getSnapshotItemId());
+        // 来源一律取冻结证据；请求只做一致性校验，不一致拒绝，不能覆盖冻结输入。
+        // 新闻要 HTTPS 正文 + 选择器；数据集/趋势/知识包的定位在来源条目上，不要求 URL。
+        String sourceType = SourceType.normalize(decision.getSourceType());
+        boolean news = SourceType.isNews(sourceType);
+        TopicSourceRef source = news
+            ? frozenSources.firstHttps(decision.getTopicId(), decision.getSnapshotItemId())
+            : frozenSources.firstOfType(decision.getTopicId(), decision.getSnapshotItemId(), sourceType);
         if (!shadow) {
             TopicLaunchGuards.requireConsistent("title", command == null ? null : command.title(), topic.getTitle());
         }
@@ -96,15 +102,27 @@ public class TopicArticleLaunchService {
             requestedSourceId == null ? null : String.valueOf(requestedSourceId),
             source == null || source.sourceId() == null ? null : String.valueOf(source.sourceId()));
 
-        if (source == null || !TopicFrozenSourceResolver.isHttps(source.url())) {
-            throw new HeronBusinessException(400, "topic_source_url_missing",
-                "冻结快照里没有可追溯的 HTTPS 正文来源：请先在选题来源补齐 HTTPS 链接后再启动图文");
+        if (source == null || (news && !TopicFrozenSourceResolver.isHttps(source.url()))) {
+            throw new HeronBusinessException(400,
+                news ? "topic_source_url_missing" : "topic_source_evidence_missing",
+                news
+                    ? "冻结快照里没有可追溯的 HTTPS 正文来源：请先在选题来源补齐 HTTPS 链接后再启动图文"
+                    : "冻结快照里没有 " + sourceType + " 来源条目：请先为选题补齐可追溯的证据来源后再启动图文");
+        }
+        if (source.sourceItemId() == null || source.sourceItemId().isBlank()) {
+            throw new HeronBusinessException(400, "topic_source_evidence_key_missing",
+                sourceType + " 来源条目缺少证据定位（数据集键 / 知识包 id）：" + source.sourceId());
+        }
+        if (SourceType.KNOWLEDGE_PACK.equals(sourceType)) {
+            // 知识包必须选定条目；选题层目前没有保存条目选择，宁可拒启动也不把整包当证据。
+            throw new HeronBusinessException(400, "topic_source_entries_missing",
+                "知识包选题没有条目选择记录：" + source.sourceItemId() + "；先补条目选择存储再放开这条路径");
         }
 
         // 选择器是执行参数、不是冻结证据：请求缺省时用图文槽位按来源号配置的默认值补齐；
-        // 两边都没有就给具名错误码，不能把 null 带到执行期才炸。
-        String selector = resolveSelector(command, source);
-        if (selector == null || selector.isBlank()) {
+        // 两边都没有就给具名错误码，不能把 null 带到执行期才炸。非新闻来源不抓 HTML，不需要选择器。
+        String selector = news ? resolveSelector(command, source) : null;
+        if (news && (selector == null || selector.isBlank())) {
             throw new HeronBusinessException(400, "topic_source_selector_missing",
                 "未配置该来源的正文选择器：请在图文自动线来源槽位 heron.news.auto.sources 按来源号补齐选择器后再启动图文");
         }
@@ -127,7 +145,8 @@ public class TopicArticleLaunchService {
             decision.getAccountId(), command == null ? null : command.provider(),
             command == null ? null : command.expectedSourceSha256(),
             format, formatSource,
-            command == null ? List.of() : command.supplementarySources()), actor);
+            command == null ? List.of() : command.supplementarySources())
+            .withEvidence(sourceType, source.sourceItemId()), actor);
 
         log.info("Topic 图文已启动 decisionId={} reservationId={} projectId={} runId={} shadow={} format={} formatSource={}",
             decisionId, reservation.getId(), project.getId(), receipt.runId(), shadow, format, formatSource);

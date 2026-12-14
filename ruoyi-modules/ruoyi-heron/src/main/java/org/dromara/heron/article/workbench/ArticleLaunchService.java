@@ -13,6 +13,7 @@ import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.HeronProductionTask;
 import org.dromara.heron.domain.enums.ProductionBizType;
 import org.dromara.heron.domain.enums.ProductionStatus;
+import org.dromara.heron.intake.research.SourceType;
 import org.dromara.heron.persistence.mapper.HeronArticleProjectMapper;
 import org.dromara.heron.persistence.mapper.HeronProductionTaskMapper;
 import org.springframework.stereotype.Service;
@@ -55,10 +56,8 @@ public class ArticleLaunchService {
         if ("RUNNING".equals(project.getStatus())) {
             throw new HeronBusinessException(409, "article_v3_project_busy", "图文项目已有 V3 执行在途");
         }
-        Command effective = command == null ? null : new Command(
-            command.title() == null || command.title().isBlank() ? project.getTitle() : command.title(),
-            command.url(), command.selector(), command.sourceId(), command.accountId(), command.provider(),
-            command.expectedSourceSha256(), command.formatProfile(), command.supplementarySources());
+        Command effective = command == null ? null : command.withTitle(
+            command.title() == null || command.title().isBlank() ? project.getTitle() : command.title());
         validate(effective);
         String inputJson = inputJson(projectId, project, effective, actor);
         String hash = DigestUtil.sha256Hex(inputJson);
@@ -108,8 +107,15 @@ public class ArticleLaunchService {
         node.put("kind", "article");
         node.put("projectId", projectId);
         node.put("title", command.title().strip());
-        node.put("url", command.url().strip());
-        node.put("selector", command.selector().strip());
+        // 取证按来源类型选适配器：新闻抓正文（url + selector），其余三类按证据键读既有快照或本地包。
+        node.put("sourceType", command.normalizedSourceType());
+        node.put("url", command.url() == null ? "" : command.url().strip());
+        node.put("selector", command.selector() == null ? "" : command.selector().strip());
+        if (SourceType.KNOWLEDGE_PACK.equals(command.normalizedSourceType())) {
+            node.put("packageId", command.evidenceKey().strip());
+        } else if (!SourceType.isNews(command.normalizedSourceType())) {
+            node.put("datasetId", command.evidenceKey().strip());
+        }
         node.put("sourceId", command.sourceId() == null ? 0 : command.sourceId());
         node.put("accountId", command.accountId() == null || command.accountId().isBlank()
             ? project.getAccountId() : command.accountId().strip());
@@ -147,12 +153,19 @@ public class ArticleLaunchService {
             || command.title().strip().length() > MAX_TITLE) {
             throw new HeronBusinessException(400, "article_v3_title", "标题不能为空且不超过 " + MAX_TITLE + " 字");
         }
-        if (command.url() == null || !command.url().strip().matches("https://\\S+")) {
-            throw new HeronBusinessException(400, "article_v3_url", "正文地址必须是 HTTPS");
-        }
-        if (command.selector() == null || command.selector().isBlank()
-            || command.selector().strip().length() > MAX_SELECTOR) {
-            throw new HeronBusinessException(400, "article_v3_selector", "正文选择器不能为空且不超过 " + MAX_SELECTOR + " 字符");
+        String sourceType = command.normalizedSourceType();
+        if (SourceType.isNews(sourceType)) {
+            if (command.url() == null || !command.url().strip().matches("https://\\S+")) {
+                throw new HeronBusinessException(400, "article_v3_url", "正文地址必须是 HTTPS");
+            }
+            if (command.selector() == null || command.selector().isBlank()
+                || command.selector().strip().length() > MAX_SELECTOR) {
+                throw new HeronBusinessException(400, "article_v3_selector", "正文选择器不能为空且不超过 " + MAX_SELECTOR + " 字符");
+            }
+        } else if (command.evidenceKey() == null || command.evidenceKey().isBlank()) {
+            // 数据/趋势要数据集键，知识包要包 id；没有证据定位就不建 Run，不让执行期去猜。
+            throw new HeronBusinessException(400, "article_v3_evidence_key",
+                sourceType + " 取证缺少证据定位（数据集键或知识包 id）");
         }
         String expected = command.expectedSourceSha256();
         if (expected != null && !expected.isBlank() && !expected.strip().matches("[0-9a-f]{64}")) {
@@ -186,39 +199,68 @@ public class ArticleLaunchService {
 
     /**
      * @param title     标题
-     * @param url       HTTPS 正文地址
-     * @param selector  正文 CSS 选择器
+     * @param url       HTTPS 正文地址；新闻必填，非新闻来源是引用地址，可空
+     * @param selector  正文 CSS 选择器；只有新闻需要
      * @param sourceId  来源 ID；可空
      * @param accountId 归属账号；空时用项目账号
      * @param provider  指定模型提供方；可空
      * @param expectedSourceSha256 SHADOW 对照要求同一份正文响应哈希；普通 Run 为空
      * @param formatProfile 文章格式档案；空时用默认 standard
      * @param supplementarySources 补充来源（最多 2 个）；空表示单来源
+     * @param sourceType   取证来源类型；空按 news 兼容，另见 {@link org.dromara.heron.intake.research.SourceType}
+     * @param evidenceKey  非新闻来源的证据定位：数据集键（dataset/trend）或知识包 id；新闻为空
      */
     public record Command(String title, String url, String selector, Long sourceId, String accountId, String provider,
                           String expectedSourceSha256, String formatProfile, String formatSource,
-                          List<SourceSpec> supplementarySources) {
+                          List<SourceSpec> supplementarySources, String sourceType, String evidenceKey) {
         public Command {
             supplementarySources = supplementarySources == null ? List.of() : List.copyOf(supplementarySources);
+        }
+
+        /** 归一化来源类型；空值按新闻兼容，未登记取值在这里就以具名错误码拒绝。 */
+        public String normalizedSourceType() {
+            return SourceType.normalize(sourceType);
+        }
+
+        /** 换标题，其余冻结输入原样保留。 */
+        public Command withTitle(String title) {
+            return new Command(title, url, selector, sourceId, accountId, provider, expectedSourceSha256,
+                formatProfile, formatSource, supplementarySources, sourceType, evidenceKey);
+        }
+
+        /** 补上证据类型与定位；新闻保持为空。 */
+        public Command withEvidence(String sourceType, String evidenceKey) {
+            return new Command(title, url, selector, sourceId, accountId, provider, expectedSourceSha256,
+                formatProfile, formatSource, supplementarySources, sourceType, evidenceKey);
         }
 
         /** 未指定格式与补充来源的调用方保持原签名。 */
         public Command(String title, String url, String selector, Long sourceId, String accountId, String provider,
                        String expectedSourceSha256) {
-            this(title, url, selector, sourceId, accountId, provider, expectedSourceSha256, null, null, List.of());
+            this(title, url, selector, sourceId, accountId, provider, expectedSourceSha256, null, null, List.of(),
+                null, null);
         }
 
         /** 只指定格式、仍单来源的调用方。 */
         public Command(String title, String url, String selector, Long sourceId, String accountId, String provider,
                        String expectedSourceSha256, String formatProfile) {
-            this(title, url, selector, sourceId, accountId, provider, expectedSourceSha256, formatProfile, null, List.of());
+            this(title, url, selector, sourceId, accountId, provider, expectedSourceSha256, formatProfile, null,
+                List.of(), null, null);
         }
 
         /** 未记录格式来源的调用方（手动 API）保持原签名。 */
         public Command(String title, String url, String selector, Long sourceId, String accountId, String provider,
                        String expectedSourceSha256, String formatProfile, List<SourceSpec> supplementarySources) {
             this(title, url, selector, sourceId, accountId, provider, expectedSourceSha256, formatProfile, null,
-                supplementarySources);
+                supplementarySources, null, null);
+        }
+
+        /** 带格式来源、仍为新闻取证（url + 选择器）的调用方保持原签名。 */
+        public Command(String title, String url, String selector, Long sourceId, String accountId, String provider,
+                       String expectedSourceSha256, String formatProfile, String formatSource,
+                       List<SourceSpec> supplementarySources) {
+            this(title, url, selector, sourceId, accountId, provider, expectedSourceSha256, formatProfile,
+                formatSource, supplementarySources, null, null);
         }
     }
 
