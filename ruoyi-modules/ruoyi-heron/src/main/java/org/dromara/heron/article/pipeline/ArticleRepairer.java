@@ -172,15 +172,7 @@ final class ArticleRepairer {
         ObjectNode result = applySentencePatches(candidate, patches);
         // 单段修订合法不等于整篇合法：一段能被砍到 20 字下限，几段下来正文就跌破结构闸，
         // 随后整篇因「篇幅不足」退稿。宁可放弃这次修订保持原稿，也不把稿子改到先天不合格。
-        ArticleFormatProfile format = planned.format() == null ? ArticleFormatProfile.standard() : planned.format();
-        ArticleQualityGate.Limits limits = format.limitsFor(planned.plan().path("body_target").asInt(0),
-            cardsOf(planned.plan()));
-        int before = bodyChars(original);
-        int after = bodyChars(result);
-        if (after < limits.minBody() && after < before) {
-            throw localRepairStopped("事实修订把正文从 " + before + " 字压到 " + after + " 字，低于 " + limits.minBody()
-                + " 字下限；缩到本段证据卡支持的最短表述即可，不要删掉其余已核实的句子");
-        }
+        if (breachesFloor(planned, original, result, "事实")) return new LocalRepair(original, "FACT", rejectedTargets);
         return new LocalRepair(result, "FACT", revisedTargets);
     }
 
@@ -252,8 +244,8 @@ final class ArticleRepairer {
     }
 
     /** 数字闸的局部修订只替换含无依据数字的整句。先定位，再调用；修完仍用原证据卡校验。 */
-    LocalRepair repairNumbers(JsonNode draft, NumberGateException gate, Set<RepairTarget> previousTargets,
-                                      ModelBudget budget) {
+    LocalRepair repairNumbers(JsonNode draft, PlanStage planned, NumberGateException gate,
+                                      Set<RepairTarget> previousTargets, ModelBudget budget) {
         if (!(draft instanceof ObjectNode original)) {
             throw localRepairStopped("初稿不可用于数字修订");
         }
@@ -289,7 +281,9 @@ final class ArticleRepairer {
             patches.set(i, new SentencePatch(paragraph, patch.start(), patch.end(), after));
             revisedTargets.add(new RepairTarget(paragraph, after, null));
         }
-        return new LocalRepair(applySentencePatches(original.deepCopy(), patches), "NUMBER", revisedTargets);
+        ObjectNode numbered = applySentencePatches(original.deepCopy(), patches);
+        if (breachesFloor(planned, original, numbered, "数字")) return new LocalRepair(original, "NUMBER", rejectedTargets);
+        return new LocalRepair(numbered, "NUMBER", revisedTargets);
     }
 
     /**
@@ -414,6 +408,30 @@ final class ArticleRepairer {
         return result;
     }
 
+    /**
+     * 修订是否把正文压破篇幅下限。单段修订合法不等于整篇合法：一段能被砍到 20 字下限，
+     * 几段下来正文就跌破结构闸，随后整篇因「篇幅不足」退稿。压破时放弃本轮修订、保持原稿，
+     * 让循环按原问题重判，而不是把「这一轮改短了」变成整篇终止。
+     *
+     * @param kind 修订类别，只用于日志定位
+     */
+    private boolean breachesFloor(PlanStage planned, JsonNode before, JsonNode after, String kind) {
+        int floor = floorOf(planned);
+        int from = bodyChars(before);
+        int to = bodyChars(after);
+        if (to >= floor || to >= from) return false;
+        log.info("图文{}修订会压破篇幅下限，放弃本轮修订 before={} after={} min={}", kind, from, to, floor);
+        return true;
+    }
+
+    /** 本轮允许的最小正文长度；格式不明时退回默认档案。 */
+    private static int floorOf(PlanStage planned) {
+        ArticleFormatProfile format = planned.format() == null ? ArticleFormatProfile.standard() : planned.format();
+        // 与结构闸同源：段数按卡数收窄，字数仍取 body_target 浮动带。
+        return format.limitsFor(planned.plan().path("body_target").asInt(0),
+            cardsOf(planned.plan())).minBody();
+    }
+
     /** 正文总字数（去掉段首尾空白），用于判断修订是否把整篇压到结构闸以下。 */
     static int bodyChars(JsonNode draft) {
         int total = 0;
@@ -470,6 +488,7 @@ final class ArticleRepairer {
             String after = rewriteParagraph(planned, input, budget);
             ((ObjectNode) candidate.path("paragraphs").get(paragraph - 1)).put("text", after);
         }
+        if (breachesFloor(planned, original, candidate, "审稿")) return new LocalRepair(original, "EDITORIAL", targets);
         return new LocalRepair(candidate, "EDITORIAL", targets);
     }
 

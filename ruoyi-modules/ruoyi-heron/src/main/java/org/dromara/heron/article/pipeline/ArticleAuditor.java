@@ -269,7 +269,7 @@ final class ArticleAuditor {
                 JsonNode repairCandidate = draft;
                 try {
                     if (numberGate != null) {
-                        repair = repairer.repairNumbers(draft, numberGate, previousTargets, budget);
+                        repair = repairer.repairNumbers(draft, planned, numberGate, previousTargets, budget);
                     } else if (reviewTargets != null && !reviewTargets.isEmpty() && !hasHardBlock(report)) {
                         repair = repairer.repairReviewTargets(draft, planned, reviewTargets, previousTargets, budget);
                     } else if (titleRejected) {
