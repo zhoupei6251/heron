@@ -681,7 +681,7 @@ pnpm build                                       # vite build --mode production
 | [后端仓库指令](AGENTS.md) / [CLAUDE.md](CLAUDE.md) | 后端编码规范与验证要求 |
 | [前端仓库指令](../heron-ui/AGENTS.md) / [CLAUDE.md](../heron-ui/CLAUDE.md) | 前端规范与组件约定 |
 | [产品定义](../heron-ui/PRODUCT.md) | 用户、角色、产品目的与边界 |
-| [UI 第二阶段报告](docs/2026-11-04-heron-ui-phase2-report.md) | 「静默工业」方向与改造结论 |
+| UI 第二阶段报告（已删除） | 「静默工业」方向与改造结论 |
 | 运行时契约 md | `ruoyi-modules/ruoyi-heron/src/main/resources/heron/`、`prompt/`、`director/` 下的写稿与渲染契约 |
 
 历史实现设计（生产底座、状态机）已归档：[实现设计](docs/plans/done/2026-11-03-heron-implementation-design.md)、[双线需求](docs/plans/done/2026-11-02-heron-two-line-requirements.md)。

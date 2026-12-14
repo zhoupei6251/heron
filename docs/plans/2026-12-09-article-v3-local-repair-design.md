@@ -28,8 +28,8 @@
 
 ## 3. 对现有链路的改动边界
 
-- 在 [ArticleAutoContent 的审核循环](../../ruoyi-modules/ruoyi-heron/src/main/java/org/dromara/heron/content/article/ArticleAutoContent.java:258)复用 [现有审稿协议](../../ruoyi-modules/ruoyi-heron/src/main/resources/prompt/toutiao-article/editorial-review.md:30)和结构检查。只有 `article-v3/2` 审核调用走新行为；不整理或删除旧入口，不新建 DAG 节点、表、HTTP 入口或审稿服务。
-- [视觉候选复用](../../ruoyi-modules/ruoyi-heron/src/main/java/org/dromara/heron/content/article/ArticleV3StageService.java:451)按同次审核内的实际搜索输入判断：图源、段号及规范化检索词相同，就沿用冻结候选；不能因候选不够而悄悄换词、换图或放宽授权。候选复用不等于跳过选图、图注或版权检查。
+- 在 [ArticleAutoContent 的审核循环](../../ruoyi-modules/ruoyi-heron/src/main/java/org/dromara/heron/article/pipeline/ArticleAutoContent.java#L258)复用 [现有审稿协议](../../ruoyi-modules/ruoyi-heron/src/main/resources/prompt/toutiao-article/editorial-review-core.md#L30)和结构检查。只有 `article-v3/2` 审核调用走新行为；不整理或删除旧入口，不新建 DAG 节点、表、HTTP 入口或审稿服务。
+- [视觉候选复用](../../ruoyi-modules/ruoyi-heron/src/main/java/org/dromara/heron/article/pipeline/ArticleStageService.java#L451)按同次审核内的实际搜索输入判断：图源、段号及规范化检索词相同，就沿用冻结候选；不能因候选不够而悄悄换词、换图或放宽授权。候选复用不等于跳过选图、图注或版权检查。
 - 使 `quality.audit` 的缓存身份包含新版修订语义，旧审核缓存不能命中新策略。沿用现有日志、阶段回执和质量报告：记录轮次、命中段号、修改前后稿件 SHA、是否重搜和停止原因；失败继续用现有节点失败通道，不新增待审状态机。生产日志不输出整稿、原文或密钥。
 - 不调整自动发布的独立身份要求，不用作者自审替代事实复核，不引入白名单之外的模型。此次设计不处理发布账号、线上切流或部署。
 
@@ -39,7 +39,7 @@
 
 1. **回归用例：** 用该失败句及短证据摘录复现。断言只改第三段的指定句、其余字段和段落不变、图片搜索不重新执行；输出必须再次进入审核而不是直接被当作通过。另测原句多处命中、错段、证据找不到、补丁重叠、有编辑硬问题但无定位、无变化、复审仍失败、结构与字数闸拒绝。确保失败有稳定原因、最多五轮、不能产出可发布回执。
 2. **同输入对照：** 取首批 10–20 条冻结样本（含原本能过的样本、事实夸大/数字偏差、标题与正文衔接薄弱、证据不足）。固定语料、策划、初稿、模型、图源和审核阈值；对比「现有整稿修订 3 轮」与「局部修订 5 轮」。优先做本地重放和单测；实跑评测只使用现有模型白名单，不触达发布。
-3. **区分产出与质量：** 第一层按所有样本算事实闸、冻结包产出数、实际耗时和模型调用数，失败样本也计入。第二层只对两边都有正式版本的样本复用 [现有盲评](../../ruoyi-modules/ruoyi-heron/src/main/java/org/dromara/heron/content/article/application/ArticleEvalService.java:33)，独立评标题兑现、段落衔接和事实保真；不为失败样本伪造版本。小样本报告原始计数、中位数和最慢样本，不宣称生产时限。
+3. **区分产出与质量：** 第一层按所有样本算事实闸、冻结包产出数、实际耗时和模型调用数，失败样本也计入。第二层只对两边都有正式版本的样本复用 [现有盲评](../../ruoyi-modules/ruoyi-heron/src/main/java/org/dromara/heron/article/workbench/ArticleEvalService.java#L33)，独立评标题兑现、段落衔接和事实保真；不为失败样本伪造版本。小样本报告原始计数、中位数和最慢样本，不宣称生产时限。
 4. **进入下一步的条件：** 固定回归样本没有硬闸漏放，纯文本修订不触发重搜；对照样本中事实保真没有退化，至少有原先被局部问题挡住的稿得到改善，已能通过的样本无新增阻断，编辑盲评无明显退化。只有实测仍有能够定位、仍在收敛的残余问题，才另外对照第 4–5 轮的增益与耗时，不把 5 轮改成默认。
 
 ## 5. 实现状态（2026-12-09，仅离线）

@@ -1,7 +1,7 @@
 # NewsNow 热榜平台可用性与 heron 接入方案
 
 - 日期：2026-11-20
-- 关联文档：[TrendRadar 接入分析](./trendradar-analysis.md)
+- 关联文档：[TrendRadar 接入分析](./heron-trendradar-analysis.md)
 - 本轮范围：**只出方案，不写业务代码**
 - 信息口径：平台可用性为 2026-11-20 当天实测（`newsnow.busiyi.world`）；heron 触点为当前仓库代码
 

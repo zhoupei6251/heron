@@ -26,20 +26,20 @@
 | 平台登录账号 | `account.json` + Playwright profile | 一个文件只能表达一个平台账号 |
 | 发布绑定 | 不存在 | 无法表达“这个账号发头条和百家号” |
 
-`platforms_json` 看起来像多平台，但只在提示词里使用（[ArticleAutoContent.java:1258](../../ruoyi-modules/ruoyi-heron/src/main/java/org/dromara/heron/content/article/ArticleAutoContent.java:1258)），发布链路不读它。
+`platforms_json` 看起来像多平台，但只在提示词里使用（[ArticleAutoContent.java:1258](../../ruoyi-modules/ruoyi-heron/src/main/java/org/dromara/heron/article/pipeline/ArticleAutoContent.java#L1258)），发布链路不读它。
 
 ### 1.2 单平台/单账号的硬编码点
 
 | 位置 | 现状 |
 | --- | --- |
-| [ArticlePublishProperties.java:17](../../ruoyi-modules/ruoyi-heron/src/main/java/org/dromara/heron/config/properties/ArticlePublishProperties.java:17) | `browserProfileConfig` 是单个 `Path`；`allowedAccounts` 是 `Set`，但只有一个 profile |
-| [ArticleAutoProperties.java:28](../../ruoyi-modules/ruoyi-heron/src/main/java/org/dromara/heron/config/properties/ArticleAutoProperties.java:28) | 自动线也只有一个 `browserProfileConfig` |
-| [ArticlePublishTransport.java:87](../../ruoyi-modules/ruoyi-heron/src/main/java/org/dromara/heron/content/publish/toutiao/ArticlePublishTransport.java:87) | 所有发布都启动同一个 `publish.mjs`，传同一个 profile 路径 |
-| [ToutiaoArticleWorker.java:28](../../ruoyi-modules/ruoyi-heron/src/main/java/org/dromara/heron/content/article/ToutiaoArticleWorker.java:28) | 自动线把 `data/tools/toutiao/publish.mjs` 写死 |
-| [publish.mjs:5](../../data/tools/toutiao/publish.mjs:5) | `CONSOLE = 'https://mp.toutiao.com'`；`officialLink` 只认 `www.toutiao.com/article/<id>` |
-| [ToutiaoArticleContract.java:17](../../ruoyi-modules/ruoyi-heron/src/main/java/org/dromara/heron/api/contract/ToutiaoArticleContract.java:17) | 标题 30 字、正文 1000–3000 字、正文图 4–8 张写死在 Java |
-| [V20261203170000004__article_automatic_run.sql:31](../../ruoyi-admin/src/main/resources/db/migration/V20261203170000004__article_automatic_run.sql:31) | `uk_article_auto_slot (slot_time)` 全局唯一，两个账号同一分钟会撞 |
-| [V20261204181000000__article_v2_platform.sql:311](../../ruoyi-admin/src/main/resources/db/migration/V20261204181000000__article_v2_platform.sql:311) | `uk_article_publication_external (account_id, external_id)` 没有平台维度 |
+| [ArticlePublishProperties.java:17](../../ruoyi-modules/ruoyi-heron/src/main/java/org/dromara/heron/config/properties/ArticlePublishProperties.java#L17) | `browserProfileConfig` 是单个 `Path`；`allowedAccounts` 是 `Set`，但只有一个 profile |
+| [ArticleAutoProperties.java:28](../../ruoyi-modules/ruoyi-heron/src/main/java/org/dromara/heron/config/properties/ArticleAutoProperties.java#L28) | 自动线也只有一个 `browserProfileConfig` |
+| ArticlePublishTransport.java:87（已删除） | 所有发布都启动同一个 `publish.mjs`，传同一个 profile 路径 |
+| ToutiaoArticleWorker.java:28（已删除） | 自动线把 `data/tools/toutiao/publish.mjs` 写死 |
+| [publish.mjs:5](../../data/tools/toutiao/publish.mjs#L5) | `CONSOLE = 'https://mp.toutiao.com'`；`officialLink` 只认 `www.toutiao.com/article/<id>` |
+| [ToutiaoArticleContract.java:17](../../ruoyi-modules/ruoyi-heron/src/main/java/org/dromara/heron/api/contract/ToutiaoArticleContract.java#L17) | 标题 30 字、正文 1000–3000 字、正文图 4–8 张写死在 Java |
+| [V20261203170000004__article_automatic_run.sql:31](../../ruoyi-admin/src/main/resources/db/migration/V20261203170000004__article_automatic_run.sql#L31) | `uk_article_auto_slot (slot_time)` 全局唯一，两个账号同一分钟会撞 |
+| [V20261204181000000__article_v2_platform.sql:311](../../ruoyi-admin/src/main/resources/db/migration/V20261204181000000__article_v2_platform.sql#L311) | `uk_article_publication_external (account_id, external_id)` 没有平台维度 |
 
 结论：现在加第二个账号或第二个平台，不是加配置，是改代码和唯一键。
 
