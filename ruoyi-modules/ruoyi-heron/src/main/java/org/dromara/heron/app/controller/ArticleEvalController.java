@@ -3,7 +3,7 @@ package org.dromara.heron.app.controller;
 import cn.dev33.satoken.annotation.SaCheckPermission;
 import lombok.RequiredArgsConstructor;
 import org.dromara.common.core.domain.R;
-import org.dromara.heron.content.article.application.ArticleEvalService;
+import org.dromara.heron.article.workbench.ArticleEvalService;
 import org.dromara.heron.domain.HeronArticleEvalCase;
 import org.dromara.heron.domain.HeronArticleEvalResult;
 import org.dromara.heron.kernel.support.HeronAccessService;

@@ -16,7 +16,7 @@ import org.dromara.heron.domain.vo.ArticleWorkVo;
 import org.dromara.heron.persistence.mapper.HeronArticleVersionMapper;
 import org.dromara.heron.persistence.mapper.HeronArticleWorkMapper;
 import org.dromara.heron.persistence.mapper.HeronNewsCandidateMapper;
-import org.dromara.heron.studio.production.ArticleWorkServiceImpl;
+import org.dromara.heron.article.workbench.ArticleWorkServiceImpl;
 import org.dromara.heron.kernel.support.HeronAccessService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;

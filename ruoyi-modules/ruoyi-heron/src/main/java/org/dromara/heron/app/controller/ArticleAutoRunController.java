@@ -15,7 +15,7 @@ import org.dromara.common.mybatis.core.page.PageQuery;
 import org.dromara.common.satoken.utils.LoginHelper;
 import org.dromara.common.web.core.BaseController;
 import org.dromara.heron.domain.vo.ArticleAutoRunVo;
-import org.dromara.heron.content.article.ArticleAutoRunner;
+import org.dromara.heron.article.pipeline.ArticleAutoRunner;
 import org.dromara.heron.kernel.support.HeronAccessService;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;

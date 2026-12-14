@@ -5,7 +5,7 @@ import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.enums.ProductionBizType;
 import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.api.contract.NewsArticleBody;
-import org.dromara.heron.content.article.NewsModelScriptAuthor;
+import org.dromara.heron.video.script.NewsModelScriptAuthor;
 import org.dromara.heron.kernel.support.OpenAiModelClient;
 import org.dromara.heron.api.contract.NewsScriptContract;
 import org.dromara.heron.content.source.NewsSourceFetcher;

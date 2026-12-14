@@ -18,7 +18,7 @@ import org.dromara.heron.domain.vo.ArticleV2AuditVo;
 import org.dromara.heron.domain.vo.ArticleVersionVo;
 import org.dromara.heron.domain.vo.ArticleWorkVo;
 import org.dromara.heron.api.IArticleWorkService;
-import org.dromara.heron.content.article.v2.ArticleV2AuditService;
+import org.dromara.heron.article.claim.ArticleV2AuditService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;

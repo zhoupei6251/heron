@@ -11,7 +11,7 @@ import org.dromara.common.core.domain.R;
 import org.dromara.common.log.annotation.Log;
 import org.dromara.common.log.enums.BusinessType;
 import org.dromara.common.mybatis.core.page.PageQuery;
-import org.dromara.heron.content.article.ArticleV3RunService;
+import org.dromara.heron.article.pipeline.ArticleV3RunService;
 import org.dromara.heron.content.topic.TopicCandidate;
 import org.dromara.heron.content.topic.TopicArticleLaunchService;
 import org.dromara.heron.content.topic.TopicDecisionService;

@@ -1,8 +1,8 @@
 package org.dromara.heron.content.topic;
 
 import org.dromara.heron.config.properties.ArticleAutoProperties;
-import org.dromara.heron.content.article.ArticleV3RunService;
-import org.dromara.heron.content.article.application.ArticleProjectService;
+import org.dromara.heron.article.pipeline.ArticleV3RunService;
+import org.dromara.heron.article.workbench.ArticleProjectService;
 import org.dromara.heron.domain.HeronArticleProject;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.HeronProductionTask;

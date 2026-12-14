@@ -1,0 +1,449 @@
+package org.dromara.heron.article.pipeline;
+
+import tools.jackson.databind.JsonNode;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * 图文爆款质量闸：把“能发”与“有人愿意看”分开度量。
+ *
+ * <p>编辑模型给主观分，本类给可复现的结构分；两边都过线才算通过。这里不判断事实真伪，
+ * 事实由 {@link ArticleAutoContent} 的逐段引文核验负责。</p>
+ */
+final class ArticleQualityGate {
+    /** 结构闸规则版本；阈值或正则变化时递增，防止阶段缓存复用旧审核结论。 */
+    static final String VERSION = "article-quality-gate/2026-12-11";
+    static final int THRESHOLD = 78;
+    static final int MAX_AI_SMELL = 3;
+    static final int MIN_TITLE = 18;
+    static final int MAX_TITLE = 30;
+    static final int MIN_PARAGRAPHS = 18;
+    static final int MAX_PARAGRAPHS = 30;
+    static final int MIN_BODY = 2200;
+    static final int MAX_BODY = 3000;
+    /**
+     * 平台段落契约：头条爆款正文段长中位数约 50 字、P90 约 107 字，
+     * 140-320 字的长段在手机上会被折叠成一大块，读者扫读时抓不住要点。
+     */
+    static final int MIN_PARAGRAPH = 30;
+    static final int MAX_PARAGRAPH = 200;
+    /** 首段目标上限；样本首段中位数约 53 字，120 字已给足信息量。 */
+    static final int LEAD_MAX = 120;
+    /** 平台配图节奏：爆款样本配图中位数 9，4-8 张覆盖长篇与短篇。 */
+    static final int MIN_IMAGE_PARAGRAPHS = 4;
+    static final int MAX_IMAGE_PARAGRAPHS = 8;
+    /** 「前两段出现具体的人」放宽到前四段：短段结构下前两段往往只有一两句话。 */
+    static final int EARLY_STAKE_PARAGRAPHS = 4;
+
+    private static final List<String> CLICKBAIT = List.of(
+        "震惊", "重磅", "炸裂", "必看", "紧急", "出大事", "速看", "疯传", "刷屏", "不转不是");
+    private static final List<Pattern> AI_SLOP = List.of(
+        Pattern.compile("在当今"),
+        Pattern.compile("随着[^。！？\\n]{0,24}(发展|进步|普及|到来|推进)"),
+        Pattern.compile("值得注意的是"),
+        Pattern.compile("总的来说"),
+        Pattern.compile("综上所述"),
+        Pattern.compile("不难发现"),
+        Pattern.compile("众所周知"),
+        Pattern.compile("不得不说"),
+        Pattern.compile("让我们一起"),
+        Pattern.compile("本文将"),
+        Pattern.compile("我们可以看到"),
+        Pattern.compile("赋能"),
+        Pattern.compile("闭环"),
+        Pattern.compile("抓手"),
+        Pattern.compile("颠覆"),
+        Pattern.compile("革命性"),
+        Pattern.compile("前所未有"),
+        Pattern.compile("完美地"),
+        Pattern.compile("极大地"),
+        Pattern.compile("深刻地"),
+        // 假对比和伪深度是中文 AI 文案最容易被认出的两种腔调。
+        Pattern.compile("不是[^。！？\\n]{1,40}而是"),
+        Pattern.compile("你以为[^。！？\\n]{0,30}其实"),
+        Pattern.compile("这意味着什么"),
+        Pattern.compile("更深一层"),
+        Pattern.compile("归根结底"),
+        Pattern.compile("说到底"),
+        Pattern.compile("家人们"),
+        Pattern.compile("懂的都懂"),
+        // 读者看不到“原文”：这类编辑内部用语泄漏到正文，是最典型的生产线 AI 味。
+        Pattern.compile("原文"));
+
+    /** Pattern 自身没有稳定 hashCode，缓存指纹必须用正则文本，不能跨 JVM 漂移。 */
+    private static final String AI_SLOP_FINGERPRINT = String.join("\u0000",
+        AI_SLOP.stream().map(Pattern::pattern).toList());
+
+    static final Set<String> STOP_BIGRAMS = Set.of(
+        "这个", "那个", "什么", "怎么", "为何", "如何", "一个", "一种", "已经", "可以", "没有",
+        "不是", "就是", "还是", "以及", "因为", "所以", "但是", "如果", "我们", "他们", "你们");
+
+    private static final Pattern NUMBER = Pattern.compile("\\d+(?:\\.\\d+)?(?:%|％)?");
+    private static final Pattern LATIN = Pattern.compile("[A-Za-z][A-Za-z0-9.+\\-]{2,}");
+
+    /** 结构闸指纹：阈值、点击诱饵词和 AI 腔正则都进入阶段缓存键。 */
+    static String fingerprint() {
+        return fingerprint(Limits.defaults(), ArticleFormatProfile.GatePolicy.standard());
+    }
+
+    /** 格式档案会改段数、字数与闸门策略，指纹必须跟着变，否则缓存会复用旧格式的审核结论。 */
+    static String fingerprint(Limits limits) {
+        return fingerprint(limits, ArticleFormatProfile.GatePolicy.standard());
+    }
+
+    static String fingerprint(Limits limits, ArticleFormatProfile.GatePolicy policy) {
+        return VERSION + ":" + policy.threshold() + ":" + policy.maxAiSmell() + ":" + MIN_TITLE + "-" + MAX_TITLE
+            + ":" + limits.minParagraphs() + "-" + limits.maxParagraphs()
+            + ":" + limits.minBody() + "-" + limits.maxBody()
+            + ":" + MIN_PARAGRAPH + "-" + MAX_PARAGRAPH
+            + ":" + MIN_IMAGE_PARAGRAPHS + "-" + MAX_IMAGE_PARAGRAPHS + ":" + EARLY_STAKE_PARAGRAPHS
+            + ":" + policy.hook() + "," + policy.clarity() + "," + policy.specificity() + ","
+            + policy.insight() + "," + policy.emotional() + "," + policy.readability() + ","
+            + policy.platform() + "," + policy.earlyStake()
+            + ":" + CLICKBAIT.hashCode() + ":" + AI_SLOP_FINGERPRINT.hashCode();
+    }
+
+    /** 结构闸区间；默认档案等于历史常量，其他格式只改段数与正文长度。 */
+    record Limits(int minParagraphs, int maxParagraphs, int minBody, int maxBody) {
+        static Limits defaults() {
+            return new Limits(MIN_PARAGRAPHS, MAX_PARAGRAPHS, MIN_BODY, MAX_BODY);
+        }
+    }
+
+    Report evaluate(JsonNode article, JsonNode plan, String source, JsonNode review, String candidateTitle) {
+        return evaluate(article, plan, source, review, candidateTitle, Limits.defaults(),
+            ArticleFormatProfile.GatePolicy.standard());
+    }
+
+    Report evaluate(JsonNode article, JsonNode plan, String source, JsonNode review, String candidateTitle,
+                    Limits limits) {
+        return evaluate(article, plan, source, review, candidateTitle, limits,
+            ArticleFormatProfile.GatePolicy.standard());
+    }
+
+    Report evaluate(JsonNode article, JsonNode plan, String source, JsonNode review, String candidateTitle,
+                    Limits limits, ArticleFormatProfile.GatePolicy policy) {
+        List<Check> checks = new ArrayList<>();
+        List<String> hard = new ArrayList<>();
+
+        String title = text(article.path("title"));
+        int titleLength = codePoints(title);
+        boolean titleLengthHard = titleLength < 12 || titleLength > MAX_TITLE;
+        checks.add(new Check("title_length", 10, titleLength >= MIN_TITLE && titleLength <= MAX_TITLE ? 1
+            : titleLength >= 16 && titleLength <= 32 ? 0.5 : 0, titleLengthHard,
+            "标题 " + titleLength + " 字，目标 " + MIN_TITLE + "-" + MAX_TITLE + " 字"));
+        if (titleLengthHard) hard.add("标题长度不在可发布范围");
+
+        String hit = CLICKBAIT.stream().filter(title::contains).findFirst().orElse("");
+        checks.add(new Check("title_no_clickbait", 8, hit.isEmpty() ? 1 : 0, !hit.isEmpty(),
+            hit.isEmpty() ? "标题无标题党词" : "标题含标题党词：" + hit));
+        if (!hit.isEmpty()) hard.add("标题含标题党词");
+
+        var paragraphs = article.path("paragraphs");
+        int count = paragraphs.size();
+        boolean countHard = count < limits.minParagraphs() || count > limits.maxParagraphs();
+        checks.add(new Check("paragraph_count", 8, countHard ? 0 : 1, countHard,
+            "正文 " + count + " 段，目标 " + limits.minParagraphs() + "-" + limits.maxParagraphs() + " 段"));
+        if (countHard) hard.add("正文段数不在 " + limits.minParagraphs() + "-" + limits.maxParagraphs() + " 段");
+
+        int bodyLength = 0;
+        int inRange = 0;
+        int leadLength = 0;
+        for (int i = 0; i < count; i++) {
+            String text = text(paragraphs.get(i).path("text"));
+            int length = codePoints(text);
+            if (i == 0) leadLength = length;
+            bodyLength += length;
+            if (length >= MIN_PARAGRAPH && length <= MAX_PARAGRAPH) inRange++;
+        }
+        double paragraphValue = count == 0 ? 0 : (double) inRange / count;
+        boolean paragraphHard = count > 0 && inRange == 0;
+        checks.add(new Check("paragraph_length", 8, paragraphValue, paragraphHard,
+            "段长合规 " + inRange + "/" + count + "，目标 " + MIN_PARAGRAPH + "-" + MAX_PARAGRAPH + " 字"));
+        if (paragraphHard) hard.add("没有一段落在合规段长区间");
+
+        boolean bodyHard = bodyLength < limits.minBody() || bodyLength > limits.maxBody();
+        checks.add(new Check("body_length", 8, bodyHard ? 0 : 1, bodyHard,
+            "正文 " + bodyLength + " 字，要求 " + limits.minBody() + "-" + limits.maxBody() + " 字"));
+        if (bodyHard) hard.add("正文不在 " + limits.minBody() + "-" + limits.maxBody() + " 字");
+
+        // 头条爆款首段中位数约 53 字；首段超过 120 字就失去“一条开头换点进来”的作用。
+        checks.add(new Check("lead_length", 7, leadLength <= LEAD_MAX ? 1 : leadLength <= LEAD_MAX + 40 ? 0.6 : 0,
+            leadLength > MAX_PARAGRAPH, "首段 " + leadLength + " 字，目标不超过 " + LEAD_MAX + " 字"));
+
+        String body = body(article);
+        boolean readerStake = body.contains("你") || body.contains("您");
+        checks.add(new Check("reader_stake", 5, readerStake ? 1 : 0, false,
+            readerStake ? "正文写到了读者自己的处境" : "正文没有一处写到读者自己（你/您），利害关系没有落到人身上"));
+        String head = "";
+        for (int i = 0; i < Math.min(EARLY_STAKE_PARAGRAPHS, count); i++) {
+            head += text(paragraphs.get(i).path("text"));
+        }
+        boolean earlyStake = List.of("你", "您", "车主", "用户", "司机", "读者", "乘客", "家长")
+            .stream().anyMatch(head::contains);
+        checks.add(new Check("early_stake", policy.earlyStake(), earlyStake ? 1 : 0, false,
+            earlyStake ? "前四段写到了具体的人" : "前四段没有具体的人，读者利害出现太晚"));
+        List<Integer> sentences = sentenceLengths(body);
+        double avg = sentences.stream().mapToInt(Integer::intValue).average().orElse(0);
+        int max = sentences.stream().mapToInt(Integer::intValue).max().orElse(0);
+        double sentenceValue = avg <= 30 && max <= 55 ? 1 : avg <= 34 && max <= 65 ? 0.6 : 0;
+        checks.add(new Check("sentence_length", 8, sentenceValue, false,
+            "平均句长 " + Math.round(avg) + " 字，最长 " + max + " 字"));
+
+        int numbers = count(NUMBER, body);
+        checks.add(new Check("concrete_numbers", 10, Math.min(1, numbers / 4.0), numbers < 2,
+            "正文含 " + numbers + " 处数字/比例"));
+
+        int slop = aiSlop(body);
+        double slopValue = Math.max(0, 1 - slop / 5.0);
+        checks.add(new Check("ai_slop", 10, slopValue, slop > MAX_AI_SMELL,
+            "AI 腔/空话命中 " + slop + " 处"));
+
+        String lead = count == 0 ? "" : text(paragraphs.get(0).path("text"));
+        boolean opening = hasOpeningSignal(lead);
+        checks.add(new Check("opening_signal", 8, opening ? 1 : 0, false,
+            opening ? "首段有具体信息或反差" : "首段缺少数字、反差或具体主体"));
+
+        String ending = count == 0 ? "" : text(paragraphs.get(count - 1).path("text"));
+        boolean payoff = ending.contains("？") || ending.contains("?")
+            || List.of("可以", "建议", "不妨", "意味着", "接下来", "对", "值得", "如果").stream().anyMatch(ending::contains);
+        checks.add(new Check("ending_payoff", 6, payoff ? 1 : 0.5, false,
+            payoff ? "结尾有收束或下一步" : "结尾缺少收束或可执行提醒"));
+
+        int overlap = titleBodyOverlap(title, body);
+        checks.add(new Check("title_body_overlap", 7, Math.min(1, overlap / 3.0), false,
+            "标题关键词在正文出现 " + overlap + " 个"));
+
+        int imageParagraphs = 0;
+        int firstImage = 999;
+        int lastImage = -99;
+        int maxGap = 0;
+        for (int i = 0; i < count; i++) {
+            var image = paragraphs.get(i).path("image");
+            if (image.isObject() && image.has("asset_id")) {
+                imageParagraphs++;
+                if (i + 1 < firstImage) firstImage = i + 1;
+                if (lastImage > 0) maxGap = Math.max(maxGap, (i + 1) - lastImage);
+                lastImage = i + 1;
+            }
+        }
+        boolean imageRange = imageParagraphs >= MIN_IMAGE_PARAGRAPHS && imageParagraphs <= MAX_IMAGE_PARAGRAPHS;
+        double imageValue = imageRange ? 1 : imageParagraphs == MIN_IMAGE_PARAGRAPHS - 1 ? 0.5 : 0;
+        // 多段短段结构下，首图位置和图片间隔都会按段数放大，阈值不能写死。
+        int allowedGap = Math.max(3, count / 3);
+        if (imageRange && firstImage > 4) imageValue -= 0.3;
+        if (imageRange && maxGap > allowedGap) imageValue -= 0.3;
+        checks.add(new Check("image_rhythm", 6, Math.max(0, imageValue), !imageRange,
+            "配图 " + imageParagraphs + " 处，首图第 " + (firstImage == 999 ? "-" : firstImage) + " 段，最大间隔 " + maxGap));
+        if (!imageRange) hard.add("配图意图不是 " + MIN_IMAGE_PARAGRAPHS + "-" + MAX_IMAGE_PARAGRAPHS + " 处");
+
+        boolean repeated = repeatedPhrase(body);
+        checks.add(new Check("repetition", 5, repeated ? 0 : 1, false,
+            repeated ? "正文有重复的 16 字片段" : "正文无明显重复片段"));
+
+        int quoteCount = review.path("paragraph_quotes").isArray() ? review.path("paragraph_quotes").size() : 0;
+        int cardCount = plan.path("evidence_cards").isArray() ? plan.path("evidence_cards").size() : 0;
+        // 逐段引文与逐卡引文都合法：短段结构下一张卡可能展开多段。
+        boolean quoteShape = !review.path("title_quote").asString("").isBlank()
+            && (quoteCount == count || (cardCount > 0 && quoteCount == cardCount));
+        checks.add(new Check("quote_shape", 8, quoteShape ? 1 : 0, !quoteShape,
+            quoteShape ? "逐段引文齐全" : "逐段引文缺失或数量不匹配"));
+        if (!quoteShape) hard.add("事实核验引文结构不完整");
+
+        double totalWeight = checks.stream().mapToInt(Check::weight).sum();
+        double weighted = checks.stream().mapToDouble(c -> c.weight() * c.value()).sum();
+        int deterministic = (int) Math.round(weighted / totalWeight * 100);
+
+        JsonNode quality = review.path("quality");
+        int hook = score(quality, "hook");
+        int clarity = score(quality, "clarity");
+        int specificity = score(quality, "specificity");
+        int insight = score(quality, "insight");
+        int emotional = score(quality, "emotional_pull");
+        int readability = score(quality, "readability");
+        int platform = score(quality, "platform_fit");
+        int aiSmell = score(quality, "ai_smell");
+        int editorialRaw = hook * policy.hook() + clarity * policy.clarity() + specificity * policy.specificity()
+            + insight * policy.insight() + emotional * policy.emotional() + readability * policy.readability()
+            + platform * policy.platform();
+        // AI 味由 >4 的硬闸兜底，不再在编辑分里重复扣分，避免同一问题双重惩罚。
+        int editorial = Math.max(0, Math.min(100, editorialRaw / 10));
+
+        List<String> mustFix = new ArrayList<>();
+        List<String> advisory = new ArrayList<>();
+        var fixes = quality.path("must_fix");
+        if (fixes.isArray()) {
+            for (var fix : fixes) {
+                String value = fix.isString() ? fix.asString() : fix.toString();
+                if (value.isBlank()) continue;
+                if (!blockingFix(value)) {
+                    advisory.add(value.length() > 160 ? value.substring(0, 160) : value);
+                    continue;
+                }
+                mustFix.add(value.length() > 160 ? value.substring(0, 160) : value);
+                if (mustFix.size() >= 5) break;
+            }
+        }
+        if (!quality.isObject() || quality.size() == 0) mustFix.add("缺少编辑质量评分，无法判断是否值得发");
+        // 编辑给出的“只改一句”升级建议不阻断发布，但进入修复提示，失败时供定向修复使用。
+        String upgrade = quality.path("one_line_upgrade").asString("").strip();
+        if (!upgrade.isBlank()) advisory.add(upgrade.length() > 160 ? upgrade.substring(0, 160) : upgrade);
+
+        List<String> hints = new ArrayList<>();
+        for (Check check : checks) {
+            // 权重为 0 的检查属于别的格式的风格要求，不能进入修复提示逼本格式凑风格。
+            if (check.weight() > 0 && check.value() < 0.6) hints.add(check.detail());
+        }
+        for (String item : mustFix) if (!hints.contains(item)) hints.add(item);
+        for (String item : advisory) if (!hints.contains(item)) hints.add(item);
+        if (hints.size() > 6) hints = new ArrayList<>(hints.subList(0, 6));
+
+        boolean factPass = review.path("pass").asBoolean(false);
+        boolean pass = hard.isEmpty() && mustFix.isEmpty()
+            && deterministic >= policy.threshold() && editorial >= policy.threshold()
+            && aiSmell <= policy.maxAiSmell() && factPass;
+        String grade = (deterministic + editorial) / 2 >= 85 ? "A" : (deterministic + editorial) / 2 >= 75 ? "B" : "C";
+        int combined = (int) Math.round((deterministic + editorial) / 2.0);
+        String summary = "综合 " + combined + "（结构 " + deterministic + " / 编辑 " + editorial + "），"
+            + (pass ? "过线" : "未过线") + (factPass ? "" : "，事实未过");
+
+        Map<String, Integer> dimensions = new LinkedHashMap<>();
+        dimensions.put("hook", hook);
+        dimensions.put("clarity", clarity);
+        dimensions.put("specificity", specificity);
+        dimensions.put("insight", insight);
+        dimensions.put("emotional_pull", emotional);
+        dimensions.put("readability", readability);
+        dimensions.put("platform_fit", platform);
+        dimensions.put("ai_smell", aiSmell);
+
+        return new Report(deterministic, editorial, combined, grade, pass && factPass,
+            List.copyOf(checks), List.copyOf(hard), List.copyOf(mustFix), List.copyOf(hints),
+            dimensions, summary);
+    }
+
+    private static boolean hasOpeningSignal(String lead) {
+        String head = lead.length() > 100 ? lead.substring(0, 100) : lead;
+        return NUMBER.matcher(head).find() || LATIN.matcher(head).find()
+            || List.of("但", "却", "反而", "不是", "而是", "然而", "结果", "直到", "仅", "只",
+                "到了", "发现", "排到", "显示", "停在", "占", "卡在", "等了").stream().anyMatch(head::contains)
+            || head.contains("“");
+    }
+
+    private static int aiSlop(String body) {
+        int count = 0;
+        for (Pattern pattern : AI_SLOP) {
+            Matcher matcher = pattern.matcher(body);
+            while (matcher.find()) count++;
+        }
+        return count;
+    }
+
+    private static int titleBodyOverlap(String title, String body) {
+        Set<String> bigrams = new LinkedHashSet<>();
+        String clean = title.replaceAll("[^\\p{IsHan}A-Za-z0-9]", "");
+        for (int i = 0; i + 1 < clean.length(); i++) {
+            String gram = clean.substring(i, i + 2);
+            if (!STOP_BIGRAMS.contains(gram)) bigrams.add(gram);
+        }
+        int hits = 0;
+        for (String gram : bigrams) if (body.contains(gram)) hits++;
+        return hits;
+    }
+
+    private static boolean repeatedPhrase(String body) {
+        String clean = body.replaceAll("\\s+", "");
+        Set<String> seen = new LinkedHashSet<>();
+        for (int i = 0; i + 16 <= clean.length(); i++) {
+            String window = clean.substring(i, i + 16);
+            if (!seen.add(window)) return true;
+        }
+        return false;
+    }
+
+    /** 句长分布；修订侧用同一份切分判断哪些段落需要拆短句。 */
+    static List<Integer> sentenceLengths(String body) {
+        List<Integer> lengths = new ArrayList<>();
+        for (String part : body.split("[。！？!?；;]")) {
+            String value = part.trim();
+            if (!value.isEmpty()) lengths.add(codePoints(value));
+        }
+        return lengths;
+    }
+
+    private static int count(Pattern pattern, String text) {
+        Matcher matcher = pattern.matcher(text);
+        int count = 0;
+        while (matcher.find()) count++;
+        return count;
+    }
+
+    private static int score(JsonNode quality, String field) {
+        int value = quality.path(field).asInt(-1);
+        return value < 0 ? 0 : Math.min(10, value);
+    }
+
+    private static String body(JsonNode article) {
+        StringBuilder body = new StringBuilder();
+        for (var paragraph : article.path("paragraphs")) body.append(text(paragraph.path("text"))).append('\n');
+        return body.toString();
+    }
+
+    private static String text(JsonNode node) {
+        return node == null || node.isNull() ? "" : node.asString("");
+    }
+
+    static int codePoints(String value) {
+        return value == null ? 0 : value.codePointCount(0, value.length());
+    }
+
+    static String normalize(String value) {
+        return value == null ? "" : value.replace('\u00a0', ' ').replaceAll("\\s+", " ").trim();
+    }
+
+    /** 原文与模型引文只比较文字；HTML 抽取产生的空格、换行不构成事实差异。 */
+    static boolean containsQuote(String source, String quote) {
+        return normalizeForMatch(source).contains(normalizeForMatch(quote));
+    }
+
+    /** 引文可以是一段连续原文，也可以由多句各自可核验的原文组成；逐句仍须逐字有据。 */
+    static boolean supportsQuote(String source, String quote) {
+        if (containsQuote(source, quote)) return true;
+        int checked = 0;
+        for (String part : quote.split("[。！？!?；;]")) {
+            String sentence = part.trim();
+            if (sentence.length() < 6) continue;
+            if (!containsQuote(source, sentence)) return false;
+            checked++;
+        }
+        return checked > 0;
+    }
+
+    /**
+     * 只有会改变事实判断、可能造成误导或平台风险的条目才阻断发布。
+     * 断句、重复、补一句背景之类的润色建议进入 repairHints，不阻断。
+     */
+    private static boolean blockingFix(String value) {
+        return List.of("原文没有", "无依据", "与原文不符", "事实错误", "编造", "不实",
+                "数字错误", "日期错误", "引文", "无法在原文", "写宽", "全称判断").stream()
+            .anyMatch(value::contains);
+    }
+
+    private static String normalizeForMatch(String value) {
+        return value == null ? "" : value.replace('\u00a0', ' ').replaceAll("\\s+", "");
+    }
+
+    record Check(String id, int weight, double value, boolean hard, String detail) { }
+
+    record Report(int deterministicScore, int editorialScore, int combinedScore, String grade, boolean pass,
+                  List<Check> checks, List<String> hardViolations, List<String> mustFix,
+                  List<String> repairHints, Map<String, Integer> dimensions, String summary) { }
+}

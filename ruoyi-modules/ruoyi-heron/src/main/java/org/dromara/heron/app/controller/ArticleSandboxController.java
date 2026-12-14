@@ -16,7 +16,7 @@ import org.dromara.common.redis.annotation.RepeatSubmit;
 import org.dromara.common.web.core.BaseController;
 import org.dromara.heron.domain.bo.ArticleSandboxSubmitBo;
 import org.dromara.heron.domain.vo.ArticleSandboxAttemptVo;
-import org.dromara.heron.content.article.ArticleSandboxService;
+import org.dromara.heron.article.pipeline.ArticleSandboxService;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;

@@ -3,7 +3,7 @@ package org.dromara.heron.content.topic;
 import org.dromara.heron.api.IRunTaskService;
 import org.dromara.heron.api.contract.NewsArticleBody;
 import org.dromara.heron.config.properties.HeronProductionProperties;
-import org.dromara.heron.content.article.NewsModelScriptAuthor;
+import org.dromara.heron.video.script.NewsModelScriptAuthor;
 import org.dromara.heron.content.source.NewsSourceFetcher;
 import org.dromara.heron.domain.EditorialSelection;
 import org.dromara.heron.domain.HeronNewsCandidate;

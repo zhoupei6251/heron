@@ -1,7 +1,7 @@
 package org.dromara.heron.studio.production;
 
 import lombok.extern.slf4j.Slf4j;
-import org.dromara.heron.content.article.ArticleV3StageService;
+import org.dromara.heron.article.pipeline.ArticleV3StageService;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.HeronRunTask;
 import org.dromara.heron.domain.bo.ProductionFailureBo;

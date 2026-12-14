@@ -1,7 +1,7 @@
 package org.dromara.heron.content.topic;
 
 import org.dromara.heron.config.properties.TopicConsumerProperties;
-import org.dromara.heron.content.article.application.ArticleArtifactService;
+import org.dromara.heron.article.workbench.ArticleArtifactService;
 import org.dromara.heron.domain.HeronTopic;
 import org.dromara.heron.domain.HeronTopicDecision;
 import org.dromara.heron.persistence.mapper.HeronArticleArtifactMapper;

@@ -1,6 +1,6 @@
 package org.dromara.heron.integration;
 
-import org.dromara.heron.content.article.v2.EvidenceSnapshotFactory;
+import org.dromara.heron.article.claim.EvidenceSnapshotFactory;
 import org.dromara.heron.content.research.ArticleResearchBrief;
 import org.dromara.heron.domain.CreativeContracts;
 import org.dromara.heron.domain.HeronBusinessException;
@@ -113,7 +113,7 @@ class PromptGoldenContractTest {
             "creative/shot-acceptance.md")) {
             assertFalse(resource(path).isBlank(), path);
         }
-        for (String id : org.dromara.heron.content.article.ArticleFormatProfile.ids()) {
+        for (String id : org.dromara.heron.article.pipeline.ArticleFormatProfile.ids()) {
             assertFalse(resource("toutiao-article/rubrics/" + id + ".md").isBlank(), "缺少 rubric：" + id);
         }
         String storyboard = resource("creative/storyboard.md");
