@@ -42,6 +42,8 @@ public class ArticleLaunchService {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final int MAX_TITLE = 300;
     private static final int MAX_SELECTOR = 300;
+    /** 人工启动未指定图源时的默认链，与档案默认值一致。 */
+    static final String DEFAULT_PROVIDER = "pixabay,openverse";
 
     private final HeronProductionTaskMapper tasks;
     private final HeronArticleProjectMapper projects;
@@ -123,7 +125,9 @@ public class ArticleLaunchService {
         }
         node.put("accountId", command.accountId() == null || command.accountId().isBlank()
             ? project.getAccountId() : command.accountId().strip());
-        node.put("provider", command.provider());
+        // 人工启动没指定图源时走档案的默认链，不把空串带到执行期才炸。
+        node.put("provider", command.provider() == null || command.provider().isBlank()
+            ? DEFAULT_PROVIDER : command.provider().strip());
         node.put("expectedSourceSha256", command.expectedSourceSha256() == null
             ? "" : command.expectedSourceSha256().strip());
         // 格式在 Run 创建时冻结；后续档案改版不改写已入队的稿子。

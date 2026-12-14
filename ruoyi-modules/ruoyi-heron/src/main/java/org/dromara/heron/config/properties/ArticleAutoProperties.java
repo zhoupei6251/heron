@@ -15,9 +15,9 @@ public class ArticleAutoProperties {
     private String cron = "-";
     private String account;
     private long ownerId;
-    private String imageProvider = "openverse";
+    private String imageProvider = "pixabay";
     /** 主图源无候选或瞬时上游失败时按 query 回退的图源；空表示不兜底。 */
-    private String imageProviderFallback = "";
+    private String imageProviderFallback = "openverse";
     /** 显式准入来源 ID -> 原站正文选择器；新闻源本身也须处于启用且允许自动的状态。 */
     private Map<Long, String> sources = Map.of();
     /** 真实发布是第二道开关，并须逐源开通、通过灰度和确认平台许可。 */

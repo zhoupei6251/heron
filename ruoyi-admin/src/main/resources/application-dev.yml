@@ -389,6 +389,9 @@ heron:
     # 头条图文自动线在 heron.news.auto；本文件未覆盖时用属性默认值（cron=- 即不跑）。
     auto:
       enabled: false
+      # 与生产一致：Pixabay 优先，用不了再走 openverse；显式写出便于开发时对照
+      image-provider: pixabay
+      image-provider-fallback: openverse
     collection:
       # 泛资讯源白名单（时政不进）；本机开发与 N3 闭环验收用这两家实测可达的 RSS
       enabled: true

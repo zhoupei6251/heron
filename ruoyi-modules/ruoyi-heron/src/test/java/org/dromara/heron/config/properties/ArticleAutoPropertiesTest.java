@@ -10,7 +10,8 @@ class ArticleAutoPropertiesTest {
     @Test
     void buildsProviderChainFromPrimaryAndFallback() {
         var properties = new ArticleAutoProperties();
-        assertEquals("openverse", properties.imageProviderChain());
+        // 默认即生产/开发一致的链：Pixabay 优先，用不了再走 openverse。
+        assertEquals("pixabay,openverse", properties.imageProviderChain());
 
         properties.setImageProvider("pixabay");
         properties.setImageProviderFallback("openverse");
