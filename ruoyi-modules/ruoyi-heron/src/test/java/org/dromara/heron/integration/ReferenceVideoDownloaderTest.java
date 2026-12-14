@@ -2,8 +2,8 @@ package org.dromara.heron.integration;
 
 import org.dromara.heron.config.properties.HeronNewsProperties;
 import org.dromara.heron.domain.HeronBusinessException;
-import org.dromara.heron.studio.media.ReferenceVideoDownloader;
-import org.dromara.heron.studio.media.ReferenceVideoTransport;
+import org.dromara.heron.video.media.ReferenceVideoDownloader;
+import org.dromara.heron.video.media.ReferenceVideoTransport;
 import org.dromara.heron.content.source.NewsTransport;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

@@ -1,6 +1,6 @@
 package org.dromara.heron.integration;
 
-import org.dromara.heron.studio.media.AudioLoudness;
+import org.dromara.heron.video.media.AudioLoudness;
 import org.dromara.heron.api.contract.NewsNarrationTiming;
 import org.dromara.heron.studio.production.NewsProductionPipeline;
 import org.junit.jupiter.api.Tag;

@@ -75,9 +75,9 @@ class NewsAutoTickTest extends NewsMysqlTestSupport {
             org.mockito.Mockito.mock(org.dromara.heron.content.research.EditorialDecisionService.class),
             org.mockito.Mockito.mock(org.dromara.heron.studio.production.NewsProductionDomain.class),
             org.mockito.Mockito.mock(org.dromara.heron.content.research.EditorialLineEditor.class),
-            org.mockito.Mockito.mock(org.dromara.heron.content.dataset.DatasetRouter.class),
+            org.mockito.Mockito.mock(org.dromara.heron.video.evidence.dataset.DatasetRouter.class),
             org.mockito.Mockito.mock(org.dromara.heron.content.research.StrategyReferenceService.class),
-            org.mockito.Mockito.mock(org.dromara.heron.content.knowledge.KnowledgeCandidateCollector.class),
+            org.mockito.Mockito.mock(org.dromara.heron.video.evidence.knowledge.KnowledgeCandidateCollector.class),
             org.mockito.Mockito.mock(org.dromara.heron.studio.production.StoryRewriter.class),
             clock);
     }

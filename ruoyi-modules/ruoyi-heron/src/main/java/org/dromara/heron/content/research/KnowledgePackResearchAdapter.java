@@ -3,7 +3,7 @@ package org.dromara.heron.content.research;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.dromara.heron.config.properties.HeronProductionProperties;
-import org.dromara.heron.content.knowledge.KnowledgePack;
+import org.dromara.heron.video.evidence.knowledge.KnowledgePack;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;

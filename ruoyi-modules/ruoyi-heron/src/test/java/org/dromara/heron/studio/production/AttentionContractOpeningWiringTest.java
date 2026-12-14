@@ -12,7 +12,7 @@ import org.dromara.heron.domain.vo.ProductionProcessVo;
 import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.domain.enums.ProductionBizType;
 import org.dromara.heron.kernel.observability.RunMetrics;
-import org.dromara.heron.studio.quality.QualityReviewer;
+import org.dromara.heron.video.quality.QualityReviewer;
 import org.dromara.heron.kernel.support.ProductionProcessService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;

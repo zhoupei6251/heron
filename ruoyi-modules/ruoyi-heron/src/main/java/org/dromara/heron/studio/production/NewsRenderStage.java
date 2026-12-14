@@ -1,8 +1,8 @@
 package org.dromara.heron.studio.production;
 
-import org.dromara.heron.studio.media.SubtitleBurn;
+import org.dromara.heron.video.media.SubtitleBurn;
 import lombok.extern.slf4j.Slf4j;
-import org.dromara.heron.studio.quality.VideoSignalCheck;
+import org.dromara.heron.video.quality.VideoSignalCheck;
 import org.dromara.heron.api.contract.ProductionGate;
 import org.dromara.heron.config.properties.HeronProductionProperties;
 import org.dromara.heron.domain.HeronBusinessException;

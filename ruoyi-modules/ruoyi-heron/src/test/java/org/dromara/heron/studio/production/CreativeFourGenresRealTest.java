@@ -6,8 +6,8 @@ import org.dromara.heron.config.properties.HeronProductionProperties;
 import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.domain.enums.ProductionBizType;
 import org.dromara.heron.persistence.mapper.HeronUsageRecordMapper;
-import org.dromara.heron.studio.media.BgmCatalog;
-import org.dromara.heron.studio.media.SubtitleBurn;
+import org.dromara.heron.video.media.BgmCatalog;
+import org.dromara.heron.video.media.SubtitleBurn;
 import org.dromara.heron.kernel.support.ProductionArtifactService;
 import org.dromara.heron.kernel.support.ProductionProcessService;
 import org.dromara.heron.kernel.support.ProductionUsageService;
@@ -105,7 +105,7 @@ class CreativeFourGenresRealTest {
         var render = new NewsRenderStage(processes, properties, artifacts);
         var audio = new NewsAudioStage(processes, properties);
         var agent = new ShotDirectorAgent(modelProvider(base, model, key), usage);
-        org.dromara.heron.studio.quality.QualityReviewer reviewer;
+        org.dromara.heron.video.quality.QualityReviewer reviewer;
         // jev 仲裁：HERON_REAL_JEV=1 时给真审片接上 typesafe/jev 独立裁决（未设则旁路）。
         java.util.function.Supplier<org.springframework.beans.factory.ObjectProvider<io.agentscope.extensions.judge.jev.JevClient>>
             jevProvider = () -> "1".equals(System.getenv("HERON_REAL_JEV"))
@@ -123,7 +123,7 @@ class CreativeFourGenresRealTest {
                 }
                 : null;
         if (vision.isBlank()) {
-            reviewer = mock(org.dromara.heron.studio.quality.QualityReviewer.class);
+            reviewer = mock(org.dromara.heron.video.quality.QualityReviewer.class);
             when(reviewer.reviewCreativeFrames(any(), anyString(), anyString(), any(Path.class)))
                 .thenReturn("""
                     {"verdict":"PASS","dimensions":{"visualEvent":85,"composition":85,"continuity":85,"pacing":85},
@@ -131,11 +131,11 @@ class CreativeFourGenresRealTest {
                     """);
         } else {
             // 配置了视觉模型就用真审片；未配置才退化为固定裁决，并在验收输出里标注。
-            reviewer = new org.dromara.heron.studio.quality.QualityReviewer(client);
+            reviewer = new org.dromara.heron.video.quality.QualityReviewer(client);
         }
         if (jevProvider.get() != null) {
             // 反射注入 jev Provider：仅验收用；生产路径由 Spring 自动装配。
-            java.lang.reflect.Field field = org.dromara.heron.studio.quality.QualityReviewer.class.getDeclaredField("jevClient");
+            java.lang.reflect.Field field = org.dromara.heron.video.quality.QualityReviewer.class.getDeclaredField("jevClient");
             field.setAccessible(true);
             field.set(reviewer, jevProvider.get());
             System.out.println("JEV_ARBITRATION=on provider=typesafe/jev");
@@ -194,7 +194,7 @@ class CreativeFourGenresRealTest {
             var profile = new ProfileRegistry(properties).load(ProductionBizType.knowledge_explainer, "knowledge",
                 ProfileRegistry.voice("default"));
             var composition = DirectorPipeline.prepare(work, profile);
-            var subtitles = org.dromara.heron.studio.media.SubtitleBurn.prepare(work, composition,
+            var subtitles = org.dromara.heron.video.media.SubtitleBurn.prepare(work, composition,
                 CreativeTimeline.vtt(plan.storyboard().body()));
             // 正式流水线在 produce 前会写旁白或静音音轨；验收测试也要先放这条，否则组合根引用 narration.mp3 会缺文件。
             render.writeSilentAudio(run, work, composition.resolve("narration.mp3"),
@@ -228,7 +228,7 @@ class CreativeFourGenresRealTest {
             double seconds = render.probeDuration(run, finalFile);
             assertTrue(seconds >= 60 && seconds <= 90, genre.name() + " 成片时长不在 60–90 秒：" + seconds);
             assertTrue(render.aigcMetadataGate(run, finalFile).passed());
-            var signal = org.dromara.heron.studio.quality.VideoSignalCheck.run(processes, run,
+            var signal = org.dromara.heron.video.quality.VideoSignalCheck.run(processes, run,
                 work, "final.mp4", seconds);
             assertTrue(signal.black().isEmpty(), genre.name() + " 存在黑场");
             assertTrue(produced.scenes().size() >= 2, genre.name() + " 镜头数过少");

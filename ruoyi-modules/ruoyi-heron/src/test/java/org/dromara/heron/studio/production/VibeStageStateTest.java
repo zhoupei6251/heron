@@ -2,8 +2,8 @@ package org.dromara.heron.studio.production;
 
 import org.dromara.heron.domain.CreativeContracts;
 import org.dromara.heron.api.contract.ProductionGate;
-import org.dromara.heron.studio.media.BgmCatalog;
-import org.dromara.heron.studio.media.SubtitleBurn;
+import org.dromara.heron.video.media.BgmCatalog;
+import org.dromara.heron.video.media.SubtitleBurn;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 

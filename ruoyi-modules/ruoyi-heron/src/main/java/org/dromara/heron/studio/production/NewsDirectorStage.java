@@ -1,7 +1,7 @@
 package org.dromara.heron.studio.production;
 
 import lombok.extern.slf4j.Slf4j;
-import org.dromara.heron.content.dataset.DatasetVisualFocus;
+import org.dromara.heron.video.evidence.dataset.DatasetVisualFocus;
 import org.dromara.heron.kernel.support.ModelJson;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;

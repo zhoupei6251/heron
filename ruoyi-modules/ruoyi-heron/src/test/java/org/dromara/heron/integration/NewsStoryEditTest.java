@@ -12,7 +12,7 @@ import org.dromara.heron.domain.bo.ProductionSubmitBo;
 import org.dromara.heron.persistence.mapper.HeronNewsWorkMapper;
 import org.dromara.heron.persistence.mapper.HeronVideoVersionMapper;
 import org.dromara.heron.api.IProductionService;
-import org.dromara.heron.content.dataset.DatasetFetchService;
+import org.dromara.heron.video.evidence.dataset.DatasetFetchService;
 import org.dromara.heron.studio.production.NewsAutoService;
 import org.dromara.heron.studio.production.NewsProductionDomain;
 import org.dromara.heron.studio.production.NewsWorkServiceImpl;

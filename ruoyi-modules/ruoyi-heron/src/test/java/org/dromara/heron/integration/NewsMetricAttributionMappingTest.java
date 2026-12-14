@@ -8,7 +8,7 @@ import org.dromara.heron.domain.HeronNewsWork;
 import org.dromara.heron.domain.enums.ProductionBizType;
 import org.dromara.heron.domain.bo.ProductionSubmitBo;
 import org.dromara.heron.persistence.mapper.HeronNewsMetricMapper;
-import org.dromara.heron.content.dataset.DatasetSignal;
+import org.dromara.heron.video.evidence.dataset.DatasetSignal;
 import org.dromara.heron.studio.production.NewsProductionDomain;
 import org.dromara.heron.content.research.DataOpportunityService;
 import org.dromara.heron.content.research.EditorialDecisionService;

@@ -7,7 +7,7 @@ import org.dromara.heron.config.properties.HeronProductionProperties;
 import org.dromara.heron.domain.bo.ProductionProcessBo;
 import org.dromara.heron.domain.vo.ProductionProcessVo;
 import org.dromara.heron.domain.vo.ProductionRunVo;
-import org.dromara.heron.studio.quality.QualityReviewer;
+import org.dromara.heron.video.quality.QualityReviewer;
 import org.dromara.heron.kernel.support.ProductionArtifactService;
 import org.dromara.heron.kernel.support.ProductionProcessService;
 import tools.jackson.databind.JsonNode;

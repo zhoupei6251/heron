@@ -1,7 +1,7 @@
 package org.dromara.heron.integration;
 
-import org.dromara.heron.content.dataset.DatasetVisualFocus;
-import org.dromara.heron.studio.quality.QualityCriteria;
+import org.dromara.heron.video.evidence.dataset.DatasetVisualFocus;
+import org.dromara.heron.video.quality.QualityCriteria;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;

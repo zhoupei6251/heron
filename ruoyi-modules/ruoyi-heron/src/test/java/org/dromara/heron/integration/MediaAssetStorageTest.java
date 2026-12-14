@@ -7,7 +7,7 @@ import org.dromara.common.oss.model.PutObjectResult;
 import org.dromara.heron.config.properties.HeronProductionProperties;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.MediaAsset;
-import org.dromara.heron.studio.media.MediaAssetStorage;
+import org.dromara.heron.video.media.MediaAssetStorage;
 import org.dromara.heron.support.MediaAssetTestSupport;
 import org.dromara.system.api.OssService;
 import org.dromara.system.api.domain.OssDTO;

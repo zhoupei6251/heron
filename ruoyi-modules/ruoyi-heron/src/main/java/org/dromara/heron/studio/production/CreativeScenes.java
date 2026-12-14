@@ -8,10 +8,10 @@ import org.dromara.heron.content.research.agentscope.toolkit.ShotRenderTools;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.kernel.observability.RunMetrics;
-import org.dromara.heron.studio.media.SubtitleBurn;
-import org.dromara.heron.studio.quality.QualityReviewer;
-import org.dromara.heron.studio.quality.RepairClassification;
-import org.dromara.heron.studio.quality.VideoSignalCheck;
+import org.dromara.heron.video.media.SubtitleBurn;
+import org.dromara.heron.video.quality.QualityReviewer;
+import org.dromara.heron.video.quality.RepairClassification;
+import org.dromara.heron.video.quality.VideoSignalCheck;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 

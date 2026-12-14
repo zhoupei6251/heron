@@ -2,8 +2,8 @@ package org.dromara.heron.studio.production;
 
 import org.dromara.heron.domain.CreativeContracts.HookPlan;
 import org.dromara.heron.domain.CreativeContracts.ShotPlan;
-import org.dromara.heron.studio.media.CoverBrief;
-import org.dromara.heron.studio.quality.RepairClassification;
+import org.dromara.heron.video.media.CoverBrief;
+import org.dromara.heron.video.quality.RepairClassification;
 
 import java.util.ArrayList;
 import java.util.LinkedHashSet;

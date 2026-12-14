@@ -2,7 +2,7 @@ package org.dromara.heron.integration;
 
 import org.dromara.heron.config.properties.HeronNewsProperties;
 import org.dromara.heron.domain.HeronBusinessException;
-import org.dromara.heron.studio.media.SubtitleBurn;
+import org.dromara.heron.video.media.SubtitleBurn;
 import org.dromara.heron.api.contract.NewsNarrationTiming;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

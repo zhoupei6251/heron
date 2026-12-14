@@ -2,8 +2,8 @@ package org.dromara.heron.integration;
 
 import com.sun.net.httpserver.HttpServer;
 import org.dromara.heron.config.properties.HeronNewsProperties;
-import org.dromara.heron.studio.media.ApacheReferenceVideoTransport;
-import org.dromara.heron.studio.media.ReferenceVideoTransport;
+import org.dromara.heron.video.media.ApacheReferenceVideoTransport;
+import org.dromara.heron.video.media.ReferenceVideoTransport;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 

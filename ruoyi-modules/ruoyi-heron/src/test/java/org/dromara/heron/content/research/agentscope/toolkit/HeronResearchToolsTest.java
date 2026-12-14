@@ -12,7 +12,7 @@ import org.dromara.heron.domain.HeronVideoVersion;
 import org.dromara.heron.persistence.mapper.HeronDataOpportunityMapper;
 import org.dromara.heron.persistence.mapper.HeronDataSourceMapper;
 import org.dromara.heron.persistence.mapper.HeronVideoVersionMapper;
-import org.dromara.heron.content.dataset.DatasetFetchService;
+import org.dromara.heron.video.evidence.dataset.DatasetFetchService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;

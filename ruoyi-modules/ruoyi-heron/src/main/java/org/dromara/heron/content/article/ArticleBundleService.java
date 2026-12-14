@@ -7,7 +7,7 @@ import org.commonmark.parser.Parser;
 import org.commonmark.renderer.html.HtmlRenderer;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.api.contract.ToutiaoArticleContract;
-import org.dromara.heron.studio.media.MediaAssetStorage;
+import org.dromara.heron.video.media.MediaAssetStorage;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;

@@ -10,7 +10,7 @@ import org.dromara.heron.persistence.mapper.HeronAgentToolCallMapper;
 import org.dromara.heron.persistence.mapper.HeronDataOpportunityMapper;
 import org.dromara.heron.persistence.mapper.HeronDataSourceMapper;
 import org.dromara.heron.persistence.mapper.HeronVideoVersionMapper;
-import org.dromara.heron.content.dataset.DatasetFetchService;
+import org.dromara.heron.video.evidence.dataset.DatasetFetchService;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.math.BigDecimal;

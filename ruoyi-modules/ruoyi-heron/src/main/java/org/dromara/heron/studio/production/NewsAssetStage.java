@@ -6,7 +6,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.dromara.heron.domain.bo.MediaAssetSelectionBo;
 import org.dromara.heron.domain.vo.MediaAssetGateVo;
 import org.dromara.heron.domain.vo.MediaAssetSelectionVo;
-import org.dromara.heron.studio.media.MediaAssetStorage;
+import org.dromara.heron.video.media.MediaAssetStorage;
 import org.dromara.heron.api.IMediaAssetService;
 import org.dromara.heron.content.source.NewsSourceFetcher;
 import tools.jackson.databind.JsonNode;

@@ -2,8 +2,8 @@ package org.dromara.heron.studio.production;
 
 import lombok.extern.slf4j.Slf4j;
 import org.dromara.heron.domain.vo.ProductionRunVo;
-import org.dromara.heron.studio.quality.QualityCriteria;
-import org.dromara.heron.studio.quality.QualityReviewer;
+import org.dromara.heron.video.quality.QualityCriteria;
+import org.dromara.heron.video.quality.QualityReviewer;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 

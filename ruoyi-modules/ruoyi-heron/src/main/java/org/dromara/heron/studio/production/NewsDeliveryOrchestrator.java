@@ -15,14 +15,14 @@ import org.dromara.heron.domain.enums.ProductionBizType;
 import org.dromara.heron.api.ProductionStageReporter;
 import org.dromara.heron.api.contract.NewsNarrationTiming;
 import org.dromara.heron.api.contract.ProductionGate;
-import org.dromara.heron.content.dataset.DatasetPlaceholders;
-import org.dromara.heron.content.knowledge.KnowledgePack;
-import org.dromara.heron.studio.media.BgmCatalog;
-import org.dromara.heron.studio.media.CoverBrief;
-import org.dromara.heron.studio.media.NewsCover;
-import org.dromara.heron.studio.media.SoundCueMixer;
-import org.dromara.heron.studio.media.SubtitleBurn;
-import org.dromara.heron.studio.quality.RetentionCliff;
+import org.dromara.heron.video.evidence.dataset.DatasetPlaceholders;
+import org.dromara.heron.video.evidence.knowledge.KnowledgePack;
+import org.dromara.heron.video.media.BgmCatalog;
+import org.dromara.heron.video.media.CoverBrief;
+import org.dromara.heron.video.media.NewsCover;
+import org.dromara.heron.video.media.SoundCueMixer;
+import org.dromara.heron.video.media.SubtitleBurn;
+import org.dromara.heron.video.quality.RetentionCliff;
 import org.dromara.heron.content.research.ContentProfileWriter;
 import org.dromara.heron.kernel.support.ProductionArtifactService;
 import org.dromara.heron.kernel.support.ProductionProcessService;
@@ -212,10 +212,10 @@ public final class NewsDeliveryOrchestrator {
     }
 
     /** 分镜镜头窗，供画面信号闸把冻结段映射回镜头。 */
-    static List<org.dromara.heron.studio.quality.VideoSignalCheck.ShotWindow> shotWindows(
+    static List<org.dromara.heron.video.quality.VideoSignalCheck.ShotWindow> shotWindows(
             CreativeDirector.Plan plan) {
         return plan.storyboard().body().shots().stream()
-            .map(shot -> new org.dromara.heron.studio.quality.VideoSignalCheck.ShotWindow(
+            .map(shot -> new org.dromara.heron.video.quality.VideoSignalCheck.ShotWindow(
                 shot.shotId(), shot.startMs(), shot.endMs()))
             .toList();
     }

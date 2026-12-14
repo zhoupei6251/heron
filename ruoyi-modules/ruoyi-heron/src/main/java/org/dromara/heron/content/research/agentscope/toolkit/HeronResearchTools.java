@@ -15,8 +15,8 @@ import org.dromara.heron.persistence.mapper.HeronDataOpportunityMapper;
 import org.dromara.heron.persistence.mapper.HeronDataSourceMapper;
 import org.dromara.heron.persistence.mapper.HeronNewsMetricMapper;
 import org.dromara.heron.persistence.mapper.HeronVideoVersionMapper;
-import org.dromara.heron.content.dataset.DatasetFetchService;
-import org.dromara.heron.content.dataset.DatasetSignal;
+import org.dromara.heron.video.evidence.dataset.DatasetFetchService;
+import org.dromara.heron.video.evidence.dataset.DatasetSignal;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 

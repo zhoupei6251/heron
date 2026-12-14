@@ -2,8 +2,8 @@ package org.dromara.heron.content.research;
 
 import org.dromara.heron.api.contract.NewsArticleBody;
 import org.dromara.heron.config.properties.HeronProductionProperties;
-import org.dromara.heron.content.dataset.DatasetAdapter;
-import org.dromara.heron.content.dataset.DatasetFetchService;
+import org.dromara.heron.video.evidence.dataset.DatasetAdapter;
+import org.dromara.heron.video.evidence.dataset.DatasetFetchService;
 import org.dromara.heron.config.properties.HeronCrawl4aiProperties;
 import org.dromara.heron.config.properties.HeronFirecrawlProperties;
 import org.dromara.heron.content.source.ArticleResearchBodyFetcher;

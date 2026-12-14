@@ -2,7 +2,7 @@ package org.dromara.heron.studio.production;
 
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.api.contract.NewsNarrationTiming.Span;
-import org.dromara.heron.content.knowledge.KnowledgePack;
+import org.dromara.heron.video.evidence.knowledge.KnowledgePack;
 import tools.jackson.databind.JsonNode;
 
 import java.util.ArrayList;

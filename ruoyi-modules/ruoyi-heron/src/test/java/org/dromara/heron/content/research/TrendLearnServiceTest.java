@@ -2,7 +2,7 @@ package org.dromara.heron.content.research;
 
 import org.dromara.heron.domain.HeronTrendVideo;
 import org.dromara.heron.domain.enums.TrendLearnState;
-import org.dromara.heron.content.trend.TrendLearnService;
+import org.dromara.heron.video.evidence.trend.TrendLearnService;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;

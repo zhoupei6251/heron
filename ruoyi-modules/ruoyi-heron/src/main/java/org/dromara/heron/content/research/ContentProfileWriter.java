@@ -1,6 +1,6 @@
 package org.dromara.heron.content.research;
 
-import org.dromara.heron.content.dataset.DatasetTitleAuthor;
+import org.dromara.heron.video.evidence.dataset.DatasetTitleAuthor;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.JsonNodeFactory;

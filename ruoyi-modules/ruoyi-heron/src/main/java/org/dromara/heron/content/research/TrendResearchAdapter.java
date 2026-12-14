@@ -2,9 +2,9 @@ package org.dromara.heron.content.research;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.dromara.heron.content.dataset.DatasetAdapter;
-import org.dromara.heron.content.dataset.DatasetFetchService;
-import org.dromara.heron.content.trend.TrendAnalysis;
+import org.dromara.heron.video.evidence.dataset.DatasetAdapter;
+import org.dromara.heron.video.evidence.dataset.DatasetFetchService;
+import org.dromara.heron.video.evidence.trend.TrendAnalysis;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;

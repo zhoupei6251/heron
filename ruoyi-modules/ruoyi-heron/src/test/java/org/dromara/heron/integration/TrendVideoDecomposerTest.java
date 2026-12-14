@@ -2,8 +2,8 @@ package org.dromara.heron.integration;
 
 import org.dromara.heron.config.properties.HeronNewsProperties;
 import org.dromara.heron.domain.HeronBusinessException;
-import org.dromara.heron.content.trend.TrendLearnStorage;
-import org.dromara.heron.content.trend.TrendVideoDecomposer;
+import org.dromara.heron.video.evidence.trend.TrendLearnStorage;
+import org.dromara.heron.video.evidence.trend.TrendVideoDecomposer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 

@@ -1,7 +1,7 @@
 package org.dromara.heron.content.research;
 
-import org.dromara.heron.content.dataset.DatasetAdapter;
-import org.dromara.heron.content.dataset.DatasetFetchService;
+import org.dromara.heron.video.evidence.dataset.DatasetAdapter;
+import org.dromara.heron.video.evidence.dataset.DatasetFetchService;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;

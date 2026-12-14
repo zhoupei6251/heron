@@ -5,8 +5,8 @@ import org.dromara.heron.domain.CreativeContracts.HookPlan;
 import org.dromara.heron.domain.CreativeContracts.HookPlan.HookScore;
 import org.dromara.heron.domain.CreativeContracts.ShotPlan;
 import org.dromara.heron.domain.CreativeContracts.VisualAction;
-import org.dromara.heron.studio.media.CoverBrief;
-import org.dromara.heron.studio.quality.RepairClassification;
+import org.dromara.heron.video.media.CoverBrief;
+import org.dromara.heron.video.quality.RepairClassification;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;

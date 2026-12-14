@@ -7,9 +7,9 @@ import org.dromara.heron.domain.enums.ProductionBizType;
 import org.dromara.heron.domain.vo.ProductionResultVo;
 import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.api.NewsScriptAuthor;
-import org.dromara.heron.content.dataset.DatasetScriptAuthor;
-import org.dromara.heron.content.knowledge.KnowledgeScriptAuthor;
-import org.dromara.heron.content.trend.TrendAnalysis;
+import org.dromara.heron.video.evidence.dataset.DatasetScriptAuthor;
+import org.dromara.heron.video.evidence.knowledge.KnowledgeScriptAuthor;
+import org.dromara.heron.video.evidence.trend.TrendAnalysis;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 

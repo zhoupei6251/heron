@@ -3,7 +3,7 @@ package org.dromara.heron.integration;
 import org.dromara.heron.config.properties.HeronNewsProperties;
 import org.dromara.heron.domain.HeronTrendHotword;
 import org.dromara.heron.domain.HeronTrendVideo;
-import org.dromara.heron.content.trend.TrendCollectService;
+import org.dromara.heron.video.evidence.trend.TrendCollectService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
