@@ -347,7 +347,10 @@ public class ArticleImageSources {
             if (response.status() != 200) {
                 // 403 且非 JSON 通常是 Cloudflare 挑战页：浏览器能过，API 客户端过不了，按 key 被风控归因。
                 String hint = response.status() == 403 ? "（Cloudflare 挑战页：该 key 被风控，浏览器能打开不代表 API 客户端能过）" : "";
-                throw upstream("图源 " + host + " 返回 HTTP " + response.status() + hint + "，未跟随重定向");
+                String message = "图源 " + host + " 返回 HTTP " + response.status() + hint + "，未跟随重定向";
+                // 429 保留原状态码：调用方据此退避后再试，而不是在限流窗口里立刻重打。
+                if (response.status() == 429) throw new HeronBusinessException(429, "article_image_upstream", message);
+                throw upstream(message);
             }
             if (response.contentEncoding() != null && !"identity".equalsIgnoreCase(response.contentEncoding())) {
                 throw upstream("图源 " + host + " 返回未支持的响应编码");

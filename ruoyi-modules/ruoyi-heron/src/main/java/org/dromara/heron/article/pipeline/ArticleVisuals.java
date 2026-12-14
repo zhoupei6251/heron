@@ -1,5 +1,6 @@
 package org.dromara.heron.article.pipeline;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -390,13 +391,31 @@ final class ArticleVisuals {
         throw denied("article_auto_image_missing", "配图闸：第 " + paragraph + " 段候选图均无法读取或与已选图重复");
     }
 
-    /** 图源瞬时失败再试一次；许可、身份等确定性拒绝不重试。 */
+    /**
+     * 图源限流后的退避。传输层不回传响应头，拿不到 Retry-After，按固定间隔退避；
+     * 包内可见只为单测置零，运行时不改。
+     */
+    Duration throttleBackoff = Duration.ofSeconds(5);
+
+    /** 图源瞬时失败再试一次；限流（429）先退避再试。许可、身份等确定性拒绝不重试。 */
     ArticleImageSources.VerifiedImage loadWithRetry(ArticleImageSources.Candidate candidate) {
         try {
             return images.load(candidate.provider(), candidate.id());
         } catch (HeronBusinessException e) {
             if (!"article_image_upstream".equals(e.getCode())) throw e;
-            log.info("图源瞬时失败，重试一次 provider={} id={}", candidate.provider(), candidate.id());
+            if (e.getStatus() == 429) {
+                // 0.5 秒内重打只会延长限流窗口：Wikimedia 系主机一个候选要连发三次请求。
+                log.info("图源限流，退避 {} 毫秒后重试一次 provider={} id={}", throttleBackoff.toMillis(),
+                    candidate.provider(), candidate.id());
+                try {
+                    Thread.sleep(throttleBackoff);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw e;
+                }
+            } else {
+                log.info("图源瞬时失败，重试一次 provider={} id={}", candidate.provider(), candidate.id());
+            }
             return images.load(candidate.provider(), candidate.id());
         }
     }
