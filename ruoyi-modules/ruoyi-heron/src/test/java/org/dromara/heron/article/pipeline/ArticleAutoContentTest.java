@@ -145,6 +145,23 @@ class ArticleAutoContentTest {
         assertEquals(0, ArticlePlanner.deltaCard(JSON.createObjectNode().put("card", "第2张")));
     }
 
+    /** 修复回显请求体时不能当成策划案：连续两轮拿不到案就具名退稿，而不是报「字段全空」。 */
+    @Test
+    void planRepairThatEchoesTheRequestIsRejectedByName() {
+        var invalid = plan();
+        invalid.remove("title_candidates");
+        when(llm.modelName()).thenReturn(ArticleAutoContent.MODEL);
+        when(llm.chatWithoutUsage(anyString(), anyString(), eq(ArticleAutoContent.MODEL), nullable(Duration.class)))
+            .thenReturn(invalid.toString(), "{\"body\":\"x\",\"brief\":{},\"issues\":[]}",
+                "{\"body\":\"x\",\"brief\":{},\"issues\":[]}");
+
+        var error = assertThrows(HeronBusinessException.class,
+            () -> content.planStage("同步功能开始开放", SOURCE, null, null, null, null));
+
+        assertEquals("article_auto_plan_repair_empty", error.getCode());
+        assertTrue(error.getMessage().contains("未返回策划案"));
+    }
+
     /** 修复稿回填的 card 不作依据：只取 text，段卡仍按原文绑定，否则一处回填偏差就整篇退稿。 */
     @Test
     void draftRepairKeepsTheFrozenCardWhenTheRepairEchoesAnotherCard() {

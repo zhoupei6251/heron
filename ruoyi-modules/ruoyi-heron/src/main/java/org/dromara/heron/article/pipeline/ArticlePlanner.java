@@ -102,6 +102,7 @@ final class ArticlePlanner {
     /** 策划案只修可修的引文/标题问题；题材不被看好时直接退稿，不硬拗。 */
     JsonNode ensurePlan(JsonNode plan, String source, ArticleFormatProfile format, AccountProfileSnapshot profile) {
         String repairSystem = formatAware(profile == null ? PLAN_REPAIR_SYSTEM : profileAware(PLAN_REPAIR_SYSTEM, profile), format);
+        int unusableRepairs = 0;
         for (int round = 0; ; round++) {
             try {
                 validatePlan(plan, source, format);
@@ -114,6 +115,17 @@ final class ArticlePlanner {
                 log.info("图文策划未过，进入定向修复：{}", e.getMessage());
                 JsonNode repaired = model.call(repairSystem, JSON.writeValueAsString(Map.of(
                     "body", source, "brief", plan, "issues", issues)));
+                dump("plan-repair-" + round, repaired);
+                // 修复必须回一份策划案。模型偶尔把请求体原样回显（body/brief/issues），
+                // 若直接采用，下一轮只会报「字段全空」，真正原因被掩盖；连续两轮拿不到案就具名退稿。
+                if (!isPlan(repaired)) {
+                    log.warn("图文策划修复未返回策划案 round={}", round);
+                    if (++unusableRepairs >= 2) {
+                        throw new HeronBusinessException(409, "article_auto_plan_repair_empty",
+                            "策划修复连续 " + unusableRepairs + " 轮未返回策划案；拒因：" + String.join("；", issues));
+                    }
+                    continue;
+                }
                 // 修复只许改被点名的问题：已经通过选题闸的 category / 潜力分被模型顺手改掉，
                 // 会从选题闸直接退稿，而这一轮本该只修标题或证据卡。
                 if (repaired instanceof ObjectNode object) {
@@ -125,9 +137,15 @@ final class ArticlePlanner {
                     }
                 }
                 plan = repaired;
-                dump("plan-repair-" + round, plan);
             }
         }
+    }
+
+    /** 修复返回的必须仍是策划案：有证据卡与骨架，而不是请求体回显或半截 JSON。 */
+    static boolean isPlan(JsonNode node) {
+        return node != null && node.isObject()
+            && node.path("evidence_cards").isArray() && !node.path("evidence_cards").isEmpty()
+            && !node.path("skeleton").asString("").isBlank();
     }
 
     /** 模型上下文窗口策略；只影响提示词，不影响 Claim 和审计用的完整正文。 */
