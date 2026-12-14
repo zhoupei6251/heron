@@ -208,9 +208,11 @@ public class OpenAiModelClient {
             .POST(HttpRequest.BodyPublishers.ofString(payload(model, systemPrompt, userPrompt, null), StandardCharsets.UTF_8))
             .build();
         try {
-            HttpResponse<String> result = http.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            HttpResponse<String> result = sendWithRetry(request, model);
             if (result.statusCode() / 100 != 2) {
-                log.warn("无台账模型调用返回非 2xx model={} status={}", model, result.statusCode());
+                // 网关的 400 分不清是上下文超长、内容被拒还是参数不支持；带回一段响应体才查得下去。
+                log.warn("无台账模型调用返回非 2xx model={} status={} body={}", model, result.statusCode(),
+                    abbreviate(result.body(), 400));
                 throw new HeronBusinessException(503, FAILURE, "模型返回 HTTP " + result.statusCode());
             }
             JsonNode message = JSON.readTree(result.body()).path("choices").path(0).path("message").path("content");
@@ -293,6 +295,7 @@ public class OpenAiModelClient {
         return value == null || value.isBlank() ? null : value.trim();
     }
 
+    private static final long RETRY_BACKOFF_MS = 3000L;
     private static final String USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
         + "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
@@ -324,4 +327,25 @@ public class OpenAiModelClient {
     private static String trimSlash(String baseUrl) {
         return baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
     }
+
+    /** 日志里的响应体只留开头一段，避免整段 HTML 错误页淹没日志。 */
+    private static String abbreviate(String value, int max) {
+        if (value == null) return "";
+        String oneLine = value.replaceAll("\\s+", " ").strip();
+        return oneLine.length() <= max ? oneLine : oneLine.substring(0, max) + "…";
+    }
+
+    /** 上游 429/5xx 与连接异常退避后再试一次；400 这类内容错误不重试，重发只会同样失败。 */
+    private HttpResponse<String> sendWithRetry(HttpRequest request, String model) throws java.io.IOException, InterruptedException {
+        HttpResponse<String> first = http.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        if (!retryable(first.statusCode())) return first;
+        log.info("模型调用上游瞬断，退避后重试一次 model={} status={}", model, first.statusCode());
+        Thread.sleep(RETRY_BACKOFF_MS);
+        return http.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+    }
+
+    private static boolean retryable(int status) {
+        return status == 429 || status >= 500;
+    }
+
 }
