@@ -1,7 +1,7 @@
-package org.dromara.heron.studio.production;
+package org.dromara.heron.kernel.execution;
 
 import org.dromara.heron.config.properties.HeronProductionWorkerProperties;
-import org.dromara.heron.studio.production.ProductionWorkerExecutor.WorkerRole;
+import org.dromara.heron.kernel.execution.ProductionWorkerExecutor.WorkerRole;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 

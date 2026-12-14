@@ -1,7 +1,6 @@
-package org.dromara.heron.studio.production;
+package org.dromara.heron.kernel.execution;
 
 import lombok.extern.slf4j.Slf4j;
-import org.dromara.heron.article.pipeline.ArticleV3StageService;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.HeronRunTask;
 import org.dromara.heron.domain.bo.ProductionFailureBo;
@@ -10,6 +9,7 @@ import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.domain.enums.ProductionBizType;
 import org.dromara.heron.api.IProductionExecutionService;
 import org.dromara.heron.api.IProductionPipeline;
+import org.dromara.heron.api.IProductionStageExecutor;
 import org.dromara.heron.api.IRunTaskService;
 import org.dromara.heron.kernel.run.ProductionRecoveryService;
 import org.dromara.heron.kernel.run.RunCompletionService;
@@ -19,8 +19,6 @@ import org.dromara.heron.kernel.schedule.HeronScheduleRegistry;
 import org.dromara.heron.kernel.artifact.ProductionArtifactService;
 import org.dromara.heron.kernel.support.ProductionProcessService;
 import org.dromara.heron.kernel.support.ProductionUsageService;
-import org.dromara.heron.video.pipeline.NewsProductionPipeline;
-import org.dromara.heron.video.pipeline.VibeStageOrchestrator;
 import org.springframework.context.ApplicationContext;
 
 import jakarta.annotation.PostConstruct;
@@ -49,6 +47,7 @@ public class DagRunWorker {
         tools.jackson.databind.json.JsonMapper.builder().build();
 
     private final ApplicationContext pipelines;
+    private final StageExecutorRegistry stageExecutors;
     private final IProductionExecutionService execution;
     private final ProductionProcessService processes;
     private final ProductionRecoveryService recovery;
@@ -66,6 +65,7 @@ public class DagRunWorker {
     private final String workerId = UUID.randomUUID().toString();
 
     public DagRunWorker(ApplicationContext pipelines,
+                        StageExecutorRegistry stageExecutors,
                         IProductionExecutionService execution,
                         ProductionProcessService processes,
                         ProductionRecoveryService recovery,
@@ -76,11 +76,12 @@ public class DagRunWorker {
                         RunFailureService failure,
                         StageOutputCache stageCache,
                         HeronScheduleRegistry schedule) {
-        this(pipelines, execution, processes, recovery, usage, artifacts, runTasks,
+        this(pipelines, stageExecutors, execution, processes, recovery, usage, artifacts, runTasks,
             completion, failure, stageCache, schedule, ProductionWorkerExecutor.defaultPlatform());
     }
 
     public DagRunWorker(ApplicationContext pipelines,
+                        StageExecutorRegistry stageExecutors,
                         IProductionExecutionService execution,
                         ProductionProcessService processes,
                         ProductionRecoveryService recovery,
@@ -93,6 +94,7 @@ public class DagRunWorker {
                         HeronScheduleRegistry schedule,
                         ProductionWorkerExecutor workerExecutor) {
         this.pipelines = pipelines;
+        this.stageExecutors = stageExecutors;
         this.execution = execution;
         this.processes = processes;
         this.recovery = recovery;
@@ -225,8 +227,9 @@ public class DagRunWorker {
             while (task != null) {
                 String nodeKey = task.getNodeKey();
                 boolean legacy = "run.pipeline".equals(nodeKey);
-                ProductionResultVo result = legacy ? pipeline.execute(run) : stage(run, task, priorState);
-                if (legacy || VibeStageOrchestrator.FINALIZE.equals(nodeKey) || runTasks.isTerminal(task.getId())) {
+                IProductionStageExecutor executor = legacy ? null : stageExecutor(run, task);
+                ProductionResultVo result = legacy ? pipeline.execute(run) : stage(executor, run, task, priorState);
+                if (legacy || executor.finalizesRun(nodeKey) || runTasks.isTerminal(task.getId())) {
                     // 终结前停掉节点心跳，避免 succeeded 清掉 lease 后被误判为执行权失效。
                     current.set(null);
                     applied = completion.complete(run, task, result);
@@ -318,16 +321,19 @@ public class DagRunWorker {
         }
     }
 
-    /** 阶段执行：视频走持有服务实例的 videoDelivery，图文走自己的三节点执行器。 */
-    private ProductionResultVo stage(ProductionRunVo run, HeronRunTask task, String priorStateJson) {
+    /** 按业务类型选阶段执行器；内核不认识具体的线，各线以 {@link IProductionStageExecutor} 接入。 */
+    private IProductionStageExecutor stageExecutor(ProductionRunVo run, HeronRunTask task) {
+        return stageExecutors.find(run.bizType())
+            .orElseThrow(() -> new HeronBusinessException(503, "pipeline_unavailable",
+                "阶段执行器未就绪：" + task.getNodeKey()));
+    }
+
+    /** 阶段执行：输入口径由执行器声明（单上游 State 或直接上游映射）。 */
+    private ProductionResultVo stage(IProductionStageExecutor executor, ProductionRunVo run, HeronRunTask task,
+                                     String priorStateJson) {
+        String input = executor.needsUpstreamMap() ? runTasks.inputsJson(task.getId()) : priorStateJson;
         try {
-            if (run.bizType() == ProductionBizType.article_v3) {
-                // 图文节点需要“直接上游键→输出”的完整映射，不能把单上游状态压成一个 State。
-                return pipelines.getBean(ArticleV3StageService.class)
-                    .executeStage(run, task.getNodeKey(), runTasks.inputsJson(task.getId()));
-            }
-            return pipelines.getBean("videoDelivery", NewsProductionPipeline.class)
-                .executeStage(run, task.getNodeKey(), priorStateJson);
+            return executor.executeStage(run, task.getNodeKey(), input);
         } catch (org.springframework.beans.BeansException e) {
             throw new HeronBusinessException(503, "pipeline_unavailable", "阶段执行器未就绪：" + task.getNodeKey(), e);
         }

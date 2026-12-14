@@ -12,7 +12,7 @@ import org.dromara.heron.kernel.support.ProductionProcessService;
 import org.dromara.heron.kernel.run.ProductionRecoveryService;
 import org.dromara.heron.kernel.schedule.HeronScheduleProperties;
 import org.dromara.heron.kernel.schedule.HeronScheduleRegistry;
-import org.dromara.heron.studio.production.ProductionRunner;
+import org.dromara.heron.kernel.execution.ProductionRunner;
 import org.dromara.heron.kernel.support.ProductionUsageService;
 import org.dromara.heron.support.HeronMysqlTestSupport;
 import org.dromara.heron.support.TestProductionPipeline;

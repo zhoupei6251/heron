@@ -6,7 +6,7 @@ import org.springframework.core.env.Environment;
 import org.springframework.core.type.AnnotatedTypeMetadata;
 
 /**
- * {@link org.dromara.heron.studio.production.DagRunWorker} 装配条件。
+ * {@link org.dromara.heron.kernel.execution.DagRunWorker} 装配条件。
  *
  * <p>口径与 {@link org.dromara.heron.config.properties.HeronProductionProperties#isDagEnabled()}
  * 一致：

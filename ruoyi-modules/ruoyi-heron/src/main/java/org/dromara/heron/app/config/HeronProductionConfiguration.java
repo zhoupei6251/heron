@@ -26,12 +26,12 @@ import org.dromara.heron.kernel.artifact.ProductionArtifactService;
 import org.dromara.heron.kernel.support.ProductionProcessService;
 import org.dromara.heron.kernel.run.ProductionRecoveryService;
 import org.dromara.heron.kernel.schedule.HeronScheduleRegistry;
-import org.dromara.heron.studio.production.ProductionRunner;
-import org.dromara.heron.studio.production.ProductionWorkerExecutor;
-import org.dromara.heron.studio.production.DagRunWorker;
+import org.dromara.heron.kernel.execution.ProductionRunner;
+import org.dromara.heron.kernel.execution.ProductionWorkerExecutor;
+import org.dromara.heron.kernel.execution.DagRunWorker;
 import org.dromara.heron.api.IRunTaskService;
 import org.dromara.heron.persistence.mapper.HeronProductionTaskMapper;
-import org.dromara.heron.studio.production.ProductionExecutorStatusReporter;
+import org.dromara.heron.kernel.execution.ProductionExecutorStatusReporter;
 import org.dromara.heron.video.pipeline.ReferenceCardService;
 import org.dromara.heron.kernel.support.ProductionUsageService;
 import org.dromara.heron.video.quality.QualityReviewer;
@@ -160,9 +160,17 @@ public class HeronProductionConfiguration {
             properties.isDagEnabled(), workerExecutor);
     }
 
+    /** 阶段执行器路由表；不随 DAG 开关条件化，执行器重叠在任何部署下都启动失败。 */
+    @Bean
+    public org.dromara.heron.kernel.execution.StageExecutorRegistry stageExecutorRegistry(
+        org.springframework.beans.factory.ObjectProvider<org.dromara.heron.api.IProductionStageExecutor> executors) {
+        return new org.dromara.heron.kernel.execution.StageExecutorRegistry(executors.orderedStream().toList());
+    }
+
     @Bean
     @Conditional(DagWorkerEnabledCondition.class)
     public DagRunWorker dagRunWorker(ApplicationContext pipelines,
+                                     org.dromara.heron.kernel.execution.StageExecutorRegistry stageExecutors,
                                      IProductionExecutionService execution,
                                      ProductionProcessService processes,
                                      ProductionRecoveryService recovery,
@@ -174,7 +182,7 @@ public class HeronProductionConfiguration {
                                      org.dromara.heron.kernel.run.StageOutputCache stageCache,
                                      HeronScheduleRegistry schedule,
                                      ProductionWorkerExecutor workerExecutor) {
-        return new DagRunWorker(pipelines, execution, processes, recovery, usage, artifacts, runTasks,
+        return new DagRunWorker(pipelines, stageExecutors, execution, processes, recovery, usage, artifacts, runTasks,
             completion, failure, stageCache, schedule, workerExecutor);
     }
 }
