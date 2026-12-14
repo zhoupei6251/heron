@@ -12,7 +12,7 @@ import org.dromara.heron.video.media.NewsCover;
 import org.dromara.heron.video.media.SubtitleBurn;
 import org.dromara.heron.api.contract.NewsNarrationTiming;
 import org.dromara.heron.studio.production.NewsProductionPipeline;
-import org.dromara.heron.kernel.support.ProductionArtifactService;
+import org.dromara.heron.kernel.artifact.ProductionArtifactService;
 import org.dromara.heron.kernel.support.ProductionProcessService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;

@@ -24,7 +24,7 @@ import org.dromara.heron.video.media.SoundCueMixer;
 import org.dromara.heron.video.media.SubtitleBurn;
 import org.dromara.heron.video.quality.RetentionCliff;
 import org.dromara.heron.content.research.ContentProfileWriter;
-import org.dromara.heron.kernel.support.ProductionArtifactService;
+import org.dromara.heron.kernel.artifact.ProductionArtifactService;
 import org.dromara.heron.kernel.support.ProductionProcessService;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;

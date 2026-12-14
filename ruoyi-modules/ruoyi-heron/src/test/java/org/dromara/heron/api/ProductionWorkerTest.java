@@ -7,7 +7,7 @@ import org.dromara.heron.domain.enums.ProductionBizType;
 import org.dromara.heron.domain.bo.ProductionSubmitBo;
 import org.dromara.heron.domain.vo.ProductionArtifactVo;
 import org.dromara.heron.domain.vo.ProductionResultVo;
-import org.dromara.heron.kernel.support.ProductionArtifactService;
+import org.dromara.heron.kernel.artifact.ProductionArtifactService;
 import org.dromara.heron.kernel.support.ProductionProcessService;
 import org.dromara.heron.kernel.run.ProductionRecoveryService;
 import org.dromara.heron.kernel.schedule.HeronScheduleProperties;

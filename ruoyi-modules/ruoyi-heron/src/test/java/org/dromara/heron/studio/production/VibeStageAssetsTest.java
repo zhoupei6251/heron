@@ -1,6 +1,7 @@
 package org.dromara.heron.studio.production;
 
 import org.dromara.heron.domain.HeronBusinessException;
+import org.dromara.heron.kernel.artifact.BoundAsset;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import tools.jackson.databind.json.JsonMapper;

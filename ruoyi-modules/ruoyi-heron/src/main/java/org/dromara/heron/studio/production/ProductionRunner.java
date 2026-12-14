@@ -3,7 +3,7 @@ package org.dromara.heron.studio.production;
 import org.dromara.heron.kernel.support.ProductionProcessService;
 import org.dromara.heron.kernel.run.ProductionRecoveryService;
 import org.dromara.heron.kernel.schedule.HeronScheduleRegistry;
-import org.dromara.heron.kernel.support.ProductionArtifactService;
+import org.dromara.heron.kernel.artifact.ProductionArtifactService;
 import org.dromara.heron.kernel.support.ProductionUsageService;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;

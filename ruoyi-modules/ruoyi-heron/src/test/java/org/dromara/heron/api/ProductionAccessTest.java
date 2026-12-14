@@ -13,7 +13,7 @@ import org.dromara.heron.domain.bo.ProductionSubmitBo;
 import org.dromara.heron.domain.vo.ProductionReceiptVo;
 import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.kernel.support.HeronAccessService;
-import org.dromara.heron.kernel.support.ProductionArtifactService;
+import org.dromara.heron.kernel.artifact.ProductionArtifactService;
 import org.dromara.heron.studio.production.ProductionCapabilityService;
 import org.dromara.heron.support.HeronMysqlTestSupport;
 import org.junit.jupiter.api.BeforeEach;

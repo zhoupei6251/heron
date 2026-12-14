@@ -21,8 +21,8 @@ import org.dromara.heron.content.source.NewsSourceFetcher;
 import org.dromara.heron.content.research.EditorialReviewer;
 import org.dromara.heron.studio.production.FrozenContextService;
 import org.dromara.heron.studio.production.NewsProductionPipeline;
-import org.dromara.heron.studio.production.ProductionArtifactCleanupRunner;
-import org.dromara.heron.kernel.support.ProductionArtifactService;
+import org.dromara.heron.kernel.artifact.ProductionArtifactCleanupRunner;
+import org.dromara.heron.kernel.artifact.ProductionArtifactService;
 import org.dromara.heron.kernel.support.ProductionProcessService;
 import org.dromara.heron.kernel.run.ProductionRecoveryService;
 import org.dromara.heron.kernel.schedule.HeronScheduleRegistry;
@@ -99,7 +99,7 @@ public class HeronProductionConfiguration {
                                                          org.dromara.heron.studio.production.TreatmentDirector treatmentDirector,
                                                          org.dromara.heron.studio.production.BeatAnalysis beatAnalysis,
                                                          ReferenceCardService referenceCards,
-                                                         org.dromara.heron.studio.production.RunAssetResolver runAssetResolver) {
+                                                         org.dromara.heron.kernel.artifact.RunAssetResolver runAssetResolver) {
         NewsProductionPipeline pipeline = new NewsProductionPipeline(author, knowledgeAuthor, processes, artifacts,
             properties, execution::beginStage, datasetRouter, datasetFetch, datasetAuthor, reviewer, qualityReviewer,
             newsSourceFetcher, frozenContexts, mediaAssets, newsProperties, repairAgent, shotDirector, treatmentDirector,

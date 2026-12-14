@@ -1,7 +1,7 @@
 package org.dromara.heron.integration;
 
-import org.dromara.heron.studio.production.ProductionArtifactCleanupRunner;
-import org.dromara.heron.kernel.support.ProductionArtifactService;
+import org.dromara.heron.kernel.artifact.ProductionArtifactCleanupRunner;
+import org.dromara.heron.kernel.artifact.ProductionArtifactService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 

@@ -33,7 +33,7 @@ import org.dromara.heron.persistence.mapper.HeronVideoVersionMapper;
 import org.dromara.heron.api.IPublishAdapter;
 import org.dromara.heron.studio.production.NewsProductionDomain;
 import org.dromara.heron.studio.production.NewsWorkServiceImpl;
-import org.dromara.heron.kernel.support.ProductionArtifactService;
+import org.dromara.heron.kernel.artifact.ProductionArtifactService;
 import org.dromara.heron.distribution.publish.NewsPublishAttempts;
 import org.dromara.heron.distribution.publish.YouTubePublishAdapter;
 import org.dromara.heron.kernel.support.HeronAccessService;

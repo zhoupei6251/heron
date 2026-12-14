@@ -8,7 +8,7 @@ import org.dromara.heron.domain.bo.ProductionProcessBo;
 import org.dromara.heron.domain.vo.ProductionProcessVo;
 import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.video.quality.QualityReviewer;
-import org.dromara.heron.kernel.support.ProductionArtifactService;
+import org.dromara.heron.kernel.artifact.ProductionArtifactService;
 import org.dromara.heron.kernel.support.ProductionProcessService;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;

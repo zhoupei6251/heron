@@ -13,7 +13,7 @@ import org.dromara.heron.video.evidence.knowledge.KnowledgePack;
 import org.dromara.heron.video.evidence.knowledge.KnowledgeScriptAuthor;
 import org.dromara.heron.studio.production.FrozenContextService;
 import org.dromara.heron.studio.production.NewsProductionPipeline;
-import org.dromara.heron.kernel.support.ProductionArtifactService;
+import org.dromara.heron.kernel.artifact.ProductionArtifactService;
 import org.dromara.heron.kernel.support.ProductionProcessService;
 import org.dromara.heron.content.research.EditorialReviewer;
 import org.dromara.heron.content.source.NewsSourceFetcher;

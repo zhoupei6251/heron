@@ -16,7 +16,7 @@ import org.dromara.heron.kernel.run.RunCompletionService;
 import org.dromara.heron.kernel.run.RunFailureService;
 import org.dromara.heron.kernel.run.StageOutputCache;
 import org.dromara.heron.kernel.schedule.HeronScheduleRegistry;
-import org.dromara.heron.kernel.support.ProductionArtifactService;
+import org.dromara.heron.kernel.artifact.ProductionArtifactService;
 import org.dromara.heron.kernel.support.ProductionProcessService;
 import org.dromara.heron.kernel.support.ProductionUsageService;
 import org.springframework.context.ApplicationContext;

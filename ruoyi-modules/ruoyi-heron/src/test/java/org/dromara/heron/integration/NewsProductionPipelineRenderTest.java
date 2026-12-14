@@ -10,7 +10,7 @@ import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.api.NewsScriptAuthor;
 import org.dromara.heron.studio.production.FrozenContextService;
 import org.dromara.heron.studio.production.NewsProductionPipeline;
-import org.dromara.heron.kernel.support.ProductionArtifactService;
+import org.dromara.heron.kernel.artifact.ProductionArtifactService;
 import org.dromara.heron.kernel.support.ProductionProcessService;
 import org.dromara.heron.content.research.EditorialReviewer;
 import org.dromara.heron.content.source.NewsSourceFetcher;

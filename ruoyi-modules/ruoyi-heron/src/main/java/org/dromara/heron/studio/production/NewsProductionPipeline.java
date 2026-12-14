@@ -4,7 +4,7 @@ import org.dromara.heron.api.contract.NewsNarrationTiming;
 import org.dromara.heron.api.contract.ProductionGate;
 import org.dromara.heron.video.media.ImageChecks;
 import org.dromara.heron.kernel.support.ProductionProcessService;
-import org.dromara.heron.kernel.support.ProductionArtifactService;
+import org.dromara.heron.kernel.artifact.ProductionArtifactService;
 import cn.hutool.crypto.digest.DigestUtil;
 import cn.hutool.core.util.EscapeUtil;
 import org.dromara.heron.content.research.agentscope.agent.DirectorRepairAgent;
@@ -55,6 +55,7 @@ import org.dromara.heron.video.quality.VideoSignalCheck;
 import org.dromara.heron.content.research.ContentProfileWriter;
 import org.dromara.heron.content.research.EditorialReviewer;
 import org.dromara.heron.content.source.NewsSourceFetcher;
+import org.dromara.heron.kernel.artifact.RunAssetResolver;
 import org.dromara.heron.kernel.support.ModelJson;
 import tools.jackson.databind.JsonNode;
 

@@ -1,4 +1,4 @@
-package org.dromara.heron.studio.production;
+package org.dromara.heron.kernel.artifact;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;

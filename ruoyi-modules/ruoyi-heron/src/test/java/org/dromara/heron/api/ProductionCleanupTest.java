@@ -7,7 +7,7 @@ import org.dromara.heron.domain.bo.ProductionFailureBo;
 import org.dromara.heron.domain.bo.ProductionSubmitBo;
 import org.dromara.heron.domain.vo.ProductionReceiptVo;
 import org.dromara.heron.domain.vo.ProductionRunVo;
-import org.dromara.heron.studio.production.ProductionCleanupService;
+import org.dromara.heron.kernel.artifact.ProductionCleanupService;
 import org.dromara.heron.support.HeronMysqlTestSupport;
 import org.dromara.heron.support.MutableClock;
 import org.junit.jupiter.api.BeforeEach;

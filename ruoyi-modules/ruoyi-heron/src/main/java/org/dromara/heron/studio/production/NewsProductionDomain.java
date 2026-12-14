@@ -1,7 +1,7 @@
 package org.dromara.heron.studio.production;
 
 import org.dromara.heron.api.contract.VisualMode;
-import org.dromara.heron.kernel.support.ProductionArtifactService;
+import org.dromara.heron.kernel.artifact.ProductionArtifactService;
 import cn.hutool.core.util.IdUtil;
 import cn.hutool.crypto.digest.DigestUtil;
 import lombok.RequiredArgsConstructor;

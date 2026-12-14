@@ -1,6 +1,6 @@
-package org.dromara.heron.kernel.support;
+package org.dromara.heron.kernel.artifact;
 
-import org.dromara.heron.kernel.support.ProductionArtifactService;
+import org.dromara.heron.kernel.artifact.ProductionArtifactService;
 import lombok.extern.slf4j.Slf4j;
 import org.dromara.common.oss.client.OssClient;
 import org.dromara.common.oss.exception.S3StorageException;

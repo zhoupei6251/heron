@@ -1,4 +1,4 @@
-package org.dromara.heron.studio.production;
+package org.dromara.heron.kernel.artifact;
 
 import org.dromara.heron.domain.HeronAsset;
 import org.dromara.heron.domain.HeronAssetVersion;

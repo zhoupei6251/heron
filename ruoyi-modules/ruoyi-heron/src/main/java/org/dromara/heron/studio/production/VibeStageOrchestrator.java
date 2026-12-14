@@ -18,6 +18,8 @@ import org.dromara.heron.video.media.SoundCue;
 import org.dromara.heron.video.media.SoundCueMixer;
 import org.dromara.heron.video.media.SubtitleBurn;
 import org.dromara.heron.content.research.ContentProfileWriter;
+import org.dromara.heron.kernel.artifact.BoundAsset;
+import org.dromara.heron.kernel.artifact.RunAssetResolver;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;

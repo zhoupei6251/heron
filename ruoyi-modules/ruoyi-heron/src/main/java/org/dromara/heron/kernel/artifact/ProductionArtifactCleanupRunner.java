@@ -1,7 +1,6 @@
-package org.dromara.heron.studio.production;
+package org.dromara.heron.kernel.artifact;
 
 import org.dromara.heron.kernel.schedule.HeronScheduleRegistry;
-import org.dromara.heron.kernel.support.ProductionArtifactService;
 import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
 

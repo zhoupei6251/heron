@@ -14,7 +14,7 @@ import org.dromara.heron.domain.vo.ProductionStepVo;
 import org.dromara.heron.domain.vo.ProductionTaskVo;
 import org.dromara.heron.api.IProductionService;
 import org.dromara.heron.kernel.support.HeronAccessService;
-import org.dromara.heron.kernel.support.ProductionArtifactService;
+import org.dromara.heron.kernel.artifact.ProductionArtifactService;
 import org.dromara.heron.studio.production.ProductionCapabilityService;
 import org.springframework.core.io.InputStreamResource;
 import org.springframework.http.ContentDisposition;

@@ -8,7 +8,7 @@ import org.dromara.heron.video.media.SoundCue;
 import org.dromara.heron.video.media.SoundCueMixer;
 import org.dromara.heron.api.contract.NewsNarrationTiming;
 import org.dromara.heron.studio.production.NewsProductionPipeline;
-import org.dromara.heron.kernel.support.ProductionArtifactService;
+import org.dromara.heron.kernel.artifact.ProductionArtifactService;
 import org.dromara.heron.kernel.support.ProductionProcessService;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
