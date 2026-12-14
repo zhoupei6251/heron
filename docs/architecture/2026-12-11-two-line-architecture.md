@@ -177,7 +177,7 @@ src/views/heron/
 - `src/api/heron/*` 按后端 `@RequestMapping` 一一对应，HTTP 路径不改，所以 **api 目录本轮不动**。
 - 菜单的 `component` 存在 `sys_menu` 表里，移动 views 必须配一条 Flyway 迁移更新 `sys_menu.component`，与前端移动同一批上线。
 - 目录名沿用 plus-ui 的 camelCase（`referenceCard`），不混用 kebab-case。
-- 前端仓库根目录的 `__heron-reference-card-preview.*`、`.vitest/` 是未跟踪的临时件，确认后删除或加入 `.gitignore`。
+- 前端仓库根目录的临时件已处理（2026-12-14）：`__heron-reference-card-preview.*` 已删除，`.vitest/` 已加入 `.gitignore`。
 
 ## 7. 两条线的成果与闸（各自能独立产出好结果）
 
@@ -209,12 +209,12 @@ src/views/heron/
 > 执行状态（2026-12-14，P0–P5 集成分支 `refactor/two-line-p1`）：§3.1 规则已在 `PackageBoundaryTest` 全部启用、**无豁免**；模块 `mvn test` **1785** 通过 / 0 失败 / 8 跳过；`mvn -pl ruoyi-admin -am package -DskipTests` **通过**。
 >
 > - **P2（已完成）**：内核调度、线间依赖清零、契约下沉见上版记录；`IProductionStageExecutor` + legacy `IProductionPipeline` 双入口保留。
-> - **P1 收尾**：34 个 `@RestController` 迁入 `app.controller.{article,video,intake,distribution,ops}`，URL / `@PreAuthorize` / `@Log` 与基线三清单 diff 一致；ArchUnit 控制器互斥规则 +2。
+> - **P1 收尾**：34 个 `@RestController` 迁入 `app.controller.{article,video,intake,distribution,ops}`，URL / `@SaCheckPermission` / `@Log` 与基线三清单 diff 一致；ArchUnit 控制器互斥规则 +2。
 > - **P3 拆超大类**：`ArticleAutoContent` 2369→415（`ArticlePlanner`/`Drafter`/`Auditor`/`Repairer`/`Visuals`/`Prompts`/`ModelCall`）；`ArticleStageService` 1142→116（`ArticleStageNodes`/`Support`/`Freeze`）；视频侧 `VideoProduction*`、`VibeStageOrchestrator`、`CreativeContracts`→`domain.creative.*`、`VideoAutoService`/`VideoWorkServiceImpl`/`RunTaskServiceImpl` 已按阶段拆分。**扫描** `ruoyi-heron/src/main/java` 无单类 &gt;800 行（门面与子阶段类均 ≤800）。
 > - **P4 前端**：`heron-ui` 分支 `dev` 已合并 `refactor/two-line-p4`（`video/`、`intake/`、`shared/` 目录重组；`studio.vue` 拆面板）；Flyway `V20261214035439190__heron_menu_component_by_line.sql` 已入后端主线（**需与前端同批上线**）。
 > - **P5 文档**：`docs/plans` 归档 + `docs/plans/README.md`、`script/check-markdown-links.py`；`CLAUDE.md` / `CODE_WIKI.md` 已更新。**遗留**：全仓 Markdown 仍有约 140 处断裂链（`docs/plans` / `docs/architecture` 目录内为 0）。
-> - **待用户拍板（P4）**：`__heron-reference-card-preview.*` 是否删除或改 import；菜单 `asset/template/index`、`proto/index` 补页或清菜单；上线顺序（菜单 component + views）。
-> - **未在本轮改名**：`content` 包名仍为 `content`（路线图 §3 的 `intake` 仅前端目录与控制器子包体现）；`News*`→`Video*` 类批量改名未单独开阶段。
+> - **P4 已定（2026-12-14，用户确认）**：① 参考卡预览夹具删除（未入库、无引用）。② `asset/template`（菜单 2080–2081）与 `proto`（2100–2110）不补页：两组菜单与角色授权已由 `V20261126070733088`、`V20261125051922644` 删除，无需新迁移；`V20261214035439190` 末尾「留给后续确认」的注释已过时，但迁移已入主线，为免校验和不一致不改其内容；`script/sql/heron/004-menu.sql` 是基线历史脚本，不改。③ 上线顺序：前端 dist 与 `ruoyi-admin`（启动时执行 `V20261214035439190`）在同一窗口发布，先前端后后端；发布后重新登录刷新路由，抽测原 `news/*` 入口（视频工作台、选题、来源、参考卡）；回滚时两端一起回退。
+> - **未在本轮改名**：`content`→`intake` 已在 P1 完成；视频线实现类已改 `Video*`。仍沿用 `News` 名的：`api` 接口 `INewsWorkService`、`NewsScriptAuthor`（§4 第 2、4 条的 `IVideo*` 改名未做），以及 `domain.bo` / `domain.vo` 的 `News*`，后者与实体、Mapper 一起按 §4 第 5 条另立项。
 
 ## 9. 参考
 
