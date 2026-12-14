@@ -23,3 +23,45 @@ spring:
 --- # 覆盖 dev 的本地 JWT 兜底；生产必须由部署注入 SA_TOKEN_JWT_SECRET
 sa-token:
   jwt-secret-key: ${SA_TOKEN_JWT_SECRET:}
+
+--- # 头条文章线：北京时间 11:00、17:00 各一个槽位；真实发布另由独立开关控制
+heron:
+  article:
+    quality:
+      publish-gate-mode: ENFORCE
+  news:
+    auto:
+      enabled: ${HERON_TOUTIAO_AUTO_ENABLED:false}
+      cron: "0 0 11,17 * * *"
+      account: toutiao
+      owner-id: 1761100000000000001
+      image-provider: openverse
+      sources:
+        2119000000000000002: ".article-body" # 少数派
+        2119000000000000011: "article.js-article" # 爱范儿
+      live-enabled: ${HERON_TOUTIAO_AUTO_LIVE_ENABLED:false}
+      live-sources: [2119000000000000002, 2119000000000000011]
+  publish:
+    toutiao:
+      enabled: ${HERON_PUBLISH_ENABLED:true}
+      live-enabled: ${HERON_TOUTIAO_MANUAL_LIVE_ENABLED:false}
+      allowed-accounts: [toutiao]
+      browser-profile-config: /var/lib/toutiao/account.json
+      # 租约 TTL 至少覆盖一次 worker 超时（默认 240 秒）+ 60 秒
+      lease-ttl-seconds: 300
+      # P2：资格以 DB 为准；首次启动只登记 DRAFT，必须人工审批 + bootstrap + 激活
+      account-registry-enabled: ${HERON_PUBLISH_ACCOUNT_REGISTRY_ENABLED:true}
+      require-approval: ${HERON_PUBLISH_REQUIRE_APPROVAL:true}
+      # P3：点击前有限退避；点击后 UNKNOWN 不重试
+      max-attempts: 3
+      retry-base-minutes: 10
+      retry-max-minutes: 120
+      retry-jitter-seconds: 120
+      # 登录态超过 24 小时未验证就拒绝启动浏览器；成功发布本身会刷新它
+      session-verify-interval-minutes: 1440
+      paused-after-need-reauth-minutes: 1440
+      # 每 5 分钟最多一条，避免整点连续点发布
+      dispatch-batch-size: 1
+      dispatch-cron: "0 */5 * * * *"
+      auto-enqueue-jitter-minutes: 10
+      bootstrap-timeout-seconds: 600

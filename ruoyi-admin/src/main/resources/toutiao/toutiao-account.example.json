@@ -1,0 +1,30 @@
+{
+  "account": "toutiao",
+  "approved": false,
+  "takedownVerified": false,
+  "authorizationRef": "",
+  "expectedIdentity": "",
+  "profileDir": "profile",
+  "editorUrl": "",
+  "manageUrl": "",
+  "publishedStatus": "已发布",
+  "submittedStatuses": ["审核中", "待审核"],
+  "selectors": {
+    "identity": "",
+    "challenge": "",
+    "title": "",
+    "editor": "",
+    "inlineFile": "",
+    "coverFile": "",
+    "coverReady": "",
+    "originalDeclaration": "",
+    "adPlacement": "",
+    "submit": "",
+    "accepted": "",
+    "resultsReady": "",
+    "row": "",
+    "rowTitle": "",
+    "rowStatus": "",
+    "rowLink": ""
+  }
+}

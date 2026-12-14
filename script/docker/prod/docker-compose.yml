@@ -113,38 +113,42 @@ services:
       # JWT 签名密钥，必填：泄露了就能伪造任意用户的登录令牌。
       # 多实例必须用同一个值，否则跨实例的令牌互相不认。
       SA_TOKEN_JWT_SECRET: ${SA_TOKEN_JWT_SECRET:?请通过环境变量或 --env-file 指定 SA_TOKEN_JWT_SECRET}
+      HERON_TOUTIAO_AUTO_ENABLED: ${HERON_TOUTIAO_AUTO_ENABLED:-false}
+      HERON_TOUTIAO_AUTO_LIVE_ENABLED: ${HERON_TOUTIAO_AUTO_LIVE_ENABLED:-false}
+      HERON_TOUTIAO_MANUAL_LIVE_ENABLED: ${HERON_TOUTIAO_MANUAL_LIVE_ENABLED:-false}
+      HERON_JEV_API_KEY: ${HERON_JEV_API_KEY:-}
     volumes:
-      # 配置文件
       - /docker/server1/logs/:/heron/server/logs/
+      - /docker/server1/toutiao:/var/lib/toutiao
       # skywalking 探针
 #      - /docker/skywalking/agent/:/heron/skywalking/agent
     privileged: true
     network_mode: "host"
 
-  heron-server2:
-    image: heron-server:6.1.0
-    container_name: heron-server2
-    environment:
-      # 时区上海
-      TZ: Asia/Shanghai
-      HERON_PASSWORD: ${HERON_PASSWORD:?请通过环境变量或 --env-file 指定 HERON_PASSWORD}
-      SERVER_PORT: 8086
-      SNAIL_JOB_PORT: 28081
-      SNAIL_AI_PORT: 38081
-      # 与 server1 同一个密钥，否则跨实例的令牌互相不认
-      SA_TOKEN_JWT_SECRET: ${SA_TOKEN_JWT_SECRET:?请通过环境变量或 --env-file 指定 SA_TOKEN_JWT_SECRET}
-      # 显式钉住生产 profile：不钉的话 server2 会读 application-dev.yml 的开发兜底密钥，
-      # 那份值写在仓库里，等于对外环境用着公开的签名密钥。
-      SPRING_PROFILES_ACTIVE: prod
-      # 与 server1 同一个 Redis 库，否则两个实例各写各的缓存
-      SPRING_DATA_REDIS_DATABASE: 1
-    volumes:
-      # 配置文件
-      - /docker/server2/logs/:/heron/server/logs/
-      # skywalking 探针
-#      - /docker/skywalking/agent/:/heron/skywalking/agent
-    privileged: true
-    network_mode: "host"
+#  heron-server2:
+#    image: heron-server:6.1.0
+#    container_name: heron-server2
+#    environment:
+#      # 时区上海
+#      TZ: Asia/Shanghai
+#      HERON_PASSWORD: ${HERON_PASSWORD:?请通过环境变量或 --env-file 指定 HERON_PASSWORD}
+#      SERVER_PORT: 8086
+#      SNAIL_JOB_PORT: 28081
+#      SNAIL_AI_PORT: 38081
+#      # 与 server1 同一个密钥，否则跨实例的令牌互相不认
+#      SA_TOKEN_JWT_SECRET: ${SA_TOKEN_JWT_SECRET:?请通过环境变量或 --env-file 指定 SA_TOKEN_JWT_SECRET}
+#      # 显式钉住生产 profile：不钉的话 server2 会读 application-dev.yml 的开发兜底密钥，
+#      # 那份值写在仓库里，等于对外环境用着公开的签名密钥。
+#      SPRING_PROFILES_ACTIVE: prod
+#      # 与 server1 同一个 Redis 库，否则两个实例各写各的缓存
+#      SPRING_DATA_REDIS_DATABASE: 1
+#    volumes:
+#      # 配置文件
+#      - /docker/server2/logs/:/heron/server/logs/
+#      # skywalking 探针
+##      - /docker/skywalking/agent/:/heron/skywalking/agent
+#    privileged: true
+#    network_mode: "host"
 
   ruoyi-monitor-admin:
     image: ruoyi/ruoyi-monitor-admin:6.1.0
