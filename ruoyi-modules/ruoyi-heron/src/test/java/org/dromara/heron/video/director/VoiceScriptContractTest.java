@@ -10,6 +10,7 @@ import org.dromara.heron.domain.creative.StoryBeat;
 import org.dromara.heron.domain.creative.VoiceLine;
 import org.dromara.heron.domain.creative.VoiceScript;
 import org.dromara.heron.domain.HeronBusinessException;
+import org.dromara.heron.video.quality.OpeningCheck;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -68,7 +69,8 @@ class VoiceScriptContractTest {
         lines.set(0, new VoiceLine("l1", "大家好，今天我们来聊一聊排队。", "b1", List.of(), null));
         var error = assertThrows(HeronBusinessException.class,
             () -> VoiceScriptContract.validate(KNOWLEDGE, BRIEF, new VoiceScript(lines)));
-        assertEquals(VoiceScriptContract.CODE_EMPTY_OPENING, error.getCode());
+        assertEquals(OpeningCheck.GATE_FILLER, error.getCode());
+        assertTrue(error.getMessage().contains("VoiceScript.l1｜闸：hook_opening_filler｜原文：「大家好」"), error.getMessage());
     }
 
     @Test

@@ -49,6 +49,20 @@
 - 让相同母题在不同景别、尺度或位置中变化，别连续用同一画面换字。结尾留住刚得到的结果或可辨的母题呼应，不为收场把已解释的关系归零。
 - 关键接触恰在切点就用 `cut`，别让转场盖过揭示。
 
+## 画面演出句意，不贴字
+
+字幕（讲解模式下是这一镜窗口里的旁白）说什么，主体就做什么；字幕已经写着的话，画面不再用大字重复。示例仅示范句型，事实只能来自证据；
+`kind`（article=文稿证据、data_board=数据证据、trend=趋势证据、knowledge_explainer=知识包证据）只说明证据从哪来，不规定画法，表达方式按关系选。本节与上文硬约束冲突时以上文为准。
+
+- **数字 → 对比可视化**：数字一出现就给同屏参照，用共享标尺、层缝或「并排比」演出差多少；不用滚动读数（见下文 `count_reaches_target`）。
+- **趋势 → 动线**：上升、下降、拐点用路径、生长或位移演，方向与字幕说的变化一致；拐点落在说出拐点的那句窗口里。
+- **结论 → 强调镜头**：不换新主体，对已有主体推近或停住，把结论挂在它的关键部位上，用「停住：」保住结果。
+
+正反例（虚构题材，只示范判断）：
+- 好（数字）：字幕「同一段路，B 线比 A 线长出一大截」→ visualMethod「并排比」，composition「主体：两根路程柱，左半 A、右半 B 各占约一半画面，高约占画面高六成，底端贴同一基线」，actions「两柱从基线同时升起 → 左柱先停在顶端虚线 → 右柱越过虚线，超出段亮起」。
+- 好（结论）：字幕「问题出在这个接口」→ cameraMove「推近上一镜已出现的接口」，actions 末条「停住：接口与旁边的标签同屏保持」。
+- 反例：字幕「两条线差了一大截」→ composition「画面中央大字：差了一大截」，actions「文字淡入、轻微放大」。——主体缺席、伪动作，「只上字」又不在首镜，会被契约退回。
+
 ## 输出
 
 只输出 JSON 数组：各镜头含 shotId（s1 等独立标识）、startMs、endMs、narrativePurpose、evidenceRefs（Fact.id）、storyBeatRefs（StoryBeat.id）、caption、composition、actions（每项 timeMs/description/beatAnchorRef，可无 beatAnchorRef）、cameraMove、transitionOut、soundCues（每项 timeMs/assetRef）、recipeRefs、assetRefs、world、motifRefs（字符串数组，可为空）、visualMethod（画法名）。每个镜头以上字段必须给全，缺一个整片退回。

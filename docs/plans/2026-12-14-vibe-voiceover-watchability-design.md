@@ -79,7 +79,7 @@ opening / scene / final（音频准备复用 VoiceTrack，不再二次合成）
 | 检查 | 错误码 | 失败分类 |
 | --- | --- | --- |
 | 8–28 句；每句 4–40 字，无控制字符 | `voice_script_shape` | NARRATIVE |
-| 第一句不得以「大家好 / 你知道吗 / 今天我们 / 哈喽」开头 | `voice_script_empty_opening` | NARRATIVE |
+| 开场机检（规则只在 `video/quality/OpeningCheck` 维护，由本契约调用）：第一句非空、≤ 14 可念字、无寒暄套话、至少一个钩子要素（数字 / 反常识 / 对比 / 提问且下一句留悬念；点名仅在 `hookPlan.type = identity_callout` 时算） | `hook_opening_empty` / `hook_opening_too_long` / `hook_opening_filler` / `hook_opening_no_hook`（取代 `voice_script_empty_opening`） | NARRATIVE |
 | 第一句与 `hookPlan.hookText` 主体相交、数字一致 | `voice_script_hook_mismatch` | NARRATIVE |
 | 年份、百分数、小数必须出现在冻结知识里（复用字幕数值闸） | `voice_script_unfrozen_claim` | EVIDENCE |
 | `beatRef` 可解析，且每个叙事拍至少一句 | `voice_script_beat_uncovered` | NARRATIVE |

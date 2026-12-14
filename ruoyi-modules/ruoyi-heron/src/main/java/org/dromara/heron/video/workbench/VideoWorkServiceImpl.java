@@ -91,7 +91,7 @@ public class VideoWorkServiceImpl implements IVideoWorkService {
         this.support = new VideoWorkSupport(candidateMapper, workMapper, versionMapper, laneMapper, taskMapper, access,
             domain, artifacts, publishAttempts, clocks, news);
         this.candidates = new VideoWorkCandidates(candidateMapper, workMapper, access, support);
-        this.drafting = new VideoWorkProduction(workMapper, versionMapper, access, production, domain, datasets, support);
+        this.drafting = new VideoWorkProduction(workMapper, candidateMapper, versionMapper, access, production, domain, datasets, support);
         this.versions = new VideoWorkVersions(workMapper, versionMapper, access, domain, support);
         this.publishing = new VideoWorkPublishing(candidateMapper, workMapper, versionMapper, access, domain, inventorySync,
             artifacts, publishAdapter, publish, publishAttempts, support, versions);

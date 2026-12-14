@@ -12,6 +12,7 @@ import org.dromara.common.json.utils.JsonUtils;
 import org.dromara.common.mybatis.core.page.PageQuery;
 import org.dromara.common.mybatis.core.query.QueryBuilder;
 import org.dromara.common.satoken.utils.LoginHelper;
+import org.dromara.heron.domain.EditorialOverride;
 import org.dromara.heron.domain.EditorialSelection;
 import org.dromara.heron.domain.HeronAccessException;
 import org.dromara.heron.domain.HeronBusinessException;
@@ -20,6 +21,7 @@ import org.dromara.heron.domain.HeronNewsWork;
 import org.dromara.heron.domain.HeronProductionContext;
 import org.dromara.heron.domain.HeronProductionTask;
 import org.dromara.heron.domain.HeronVideoProject;
+import org.dromara.heron.domain.HeronVideoVersion;
 import org.dromara.heron.domain.bo.ProductionSubmitBo;
 import org.dromara.heron.domain.bo.VideoProjectBo;
 import org.dromara.heron.domain.bo.VideoProjectQueryBo;
@@ -46,6 +48,7 @@ import org.dromara.heron.kernel.support.HeronAccessService;
 import org.dromara.heron.kernel.support.NewsDedup;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.JsonNode;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -183,9 +186,20 @@ public class VideoProjectServiceImpl implements IVideoProjectService {
         String requestKey = StringUtils.isBlank(bo.getRequestKey())
             ? "project-run:" + projectId + ":" + IdUtil.fastSimpleUUID()
             : bo.getRequestKey();
-        // 手工项目默认按文稿证据（article）提交；creativeEngine 开启时由 admissionLane 转入 vibe_video 执行队列。
+        // 与作品页手工生成同闸：按当前版本冻结快照的 kind 选证据来源并沿用冻结策划结论；无快照时按文稿证据（article）提交。
+        // creativeEngine 开启时由 admissionLane 转入 vibe_video 执行队列。
+        HeronNewsCandidate candidate = work.getCandidateId() == null
+            ? null : candidates.selectById(work.getCandidateId());
+        HeronVideoVersion current = work.getCurrentVersionId() == null
+            ? null : versions.selectById(work.getCurrentVersionId());
+        JsonNode snapshot = current == null
+            ? VideoWorkSupport.JSON.createObjectNode()
+            : VideoWorkSupport.JSON.readTree(current.getInputSnapshot());
+        ProductionBizType source = ProductionBizType.fromKind(snapshot.path("kind").asString(""));
+        GenerationEntryGates.requireManualGenerate(snapshot, source, candidate);
+        EditorialOverride override = GenerationEntryGates.frozenSelectionOverride(snapshot);
         ProductionReceiptVo receipt = production.submit(new ProductionSubmitBo(
-            ProductionBizType.news_explainer, workId, requestKey, work.getRevision()));
+            source, workId, requestKey, work.getRevision(), null, null, override));
         HeronProductionTask task = tasks.selectById(receipt.taskId());
         if (task == null) {
             throw new IllegalStateException("生产任务创建后不可见：" + receipt.taskId());

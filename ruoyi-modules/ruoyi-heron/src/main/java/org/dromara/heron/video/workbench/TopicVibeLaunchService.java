@@ -17,6 +17,7 @@ import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.HeronNewsCandidate;
 import org.dromara.heron.domain.HeronProductionTask;
 import org.dromara.heron.domain.HeronTopic;
+import org.dromara.heron.domain.HeronTopicSource;
 import org.dromara.heron.domain.HeronTopicDecision;
 import org.dromara.heron.domain.HeronTopicReservation;
 import org.dromara.heron.domain.HeronVideoProject;
@@ -25,10 +26,12 @@ import org.dromara.heron.domain.enums.VideoProjectOrigin;
 import org.dromara.heron.domain.enums.VideoProjectStatus;
 import org.dromara.heron.domain.vo.VideoWorkVo;
 import org.dromara.heron.domain.vo.ProductionReceiptVo;
+import org.dromara.heron.intake.research.ArticleResearchPackage;
 import org.dromara.heron.kernel.support.NewsDedup;
 import org.dromara.heron.persistence.mapper.HeronNewsCandidateMapper;
 import org.dromara.heron.persistence.mapper.HeronProductionTaskMapper;
 import org.dromara.heron.persistence.mapper.HeronTopicMapper;
+import org.dromara.heron.persistence.mapper.HeronTopicSourceMapper;
 import org.dromara.heron.persistence.mapper.HeronVideoProjectMapper;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -65,6 +68,7 @@ public class TopicVibeLaunchService {
     private final VideoWorkServiceImpl newsWork;
     private final IRunTaskService runTasks;
     private final TopicFrozenSourceResolver frozenSources;
+    private final HeronTopicSourceMapper topicSources;
 
     @Transactional(rollbackFor = Exception.class)
     public Launch launch(long decisionId, Command command, long actor) {
@@ -86,6 +90,8 @@ public class TopicVibeLaunchService {
         HeronTopicReservation reservation = reservations.claimDecision(decisionId, actor);
 
         TopicSourceRef source = frozenSources.firstHttps(decision.getTopicId(), decision.getSnapshotItemId());
+        requireFetchedBody(decision.getTopicId(), source);
+
         TopicLaunchGuards.requireConsistent("title", command == null ? null : command.title(), topic.getTitle());
         TopicLaunchGuards.requireConsistent("url", command == null ? null : command.url(),
             source == null ? null : source.url());
@@ -202,6 +208,21 @@ public class TopicVibeLaunchService {
             "冻结快照里没有可定位正文的证据条目：请先在选题来源补齐来源条目 ID 或正文链接");
     }
 
+    /** 生成入口闸：冻结来源的正文没抓完（bodyStatus 不是 FETCHED）就拒绝启动，不让标题占位静默开拍。 */
+    private void requireFetchedBody(long topicId, TopicSourceRef source) {
+        String itemId = source == null || source.sourceItemId() == null ? "" : source.sourceItemId().strip();
+        HeronTopicSource row = itemId.isEmpty() ? null : topicSources.selectOne(QueryBuilder.lambda(HeronTopicSource.class)
+            .eq(HeronTopicSource::getTopicId, topicId)
+            .eq(HeronTopicSource::getSourceItemId, itemId).build());
+        if (row != null && ArticleResearchPackage.BODY_FETCHED.equals(row.getBodyStatus())) {
+            return;
+        }
+        throw new HeronBusinessException(409, "topic_vibe_evidence_body_pending",
+            "选题 " + topicId + " 的来源条目「" + (itemId.isEmpty() ? "未登记" : itemId) + "」正文状态为 "
+                + (row == null ? "缺失" : row.getBodyStatus()) + "，须为 FETCHED：先补抓正文再启动 Vibe");
+    }
+
+    /** 走到这里已过 {@link #requireFetchedBody}：正文可按 sourceItemId 取到，所以不是 topicOnly 占位。 */
     private String evidenceJson(String title, TopicSourceRef source, LocalDateTime now) {
         Map<String, Object> item = new LinkedHashMap<>();
         item.put("title", title);
@@ -212,7 +233,7 @@ public class TopicVibeLaunchService {
         item.put("sourceItemId", source == null ? null : source.sourceItemId());
         item.put("fetchedAt", now.toString());
         item.put("manual", false);
-        item.put("topicOnly", true);
+        item.put("topicOnly", false);
         return JSON.writeValueAsString(Map.of(
             "items", List.of(item),
             "evidenceTruncated", false));

@@ -13,6 +13,7 @@ import org.dromara.heron.domain.EditorialSelection;
 import org.dromara.heron.domain.HeronNewsCandidate;
 import org.dromara.heron.domain.HeronProductionTask;
 import org.dromara.heron.domain.HeronTopic;
+import org.dromara.heron.domain.HeronTopicSource;
 import org.dromara.heron.domain.HeronTopicDecision;
 import org.dromara.heron.domain.HeronTopicReservation;
 import org.dromara.heron.domain.HeronVideoProject;
@@ -24,6 +25,7 @@ import org.dromara.heron.kernel.support.OpenAiModelClient;
 import org.dromara.heron.persistence.mapper.HeronNewsCandidateMapper;
 import org.dromara.heron.persistence.mapper.HeronProductionTaskMapper;
 import org.dromara.heron.persistence.mapper.HeronTopicMapper;
+import org.dromara.heron.persistence.mapper.HeronTopicSourceMapper;
 import org.dromara.heron.persistence.mapper.HeronVideoProjectMapper;
 import org.dromara.heron.video.pipeline.FrozenArticleService;
 import org.junit.jupiter.api.BeforeEach;
@@ -66,6 +68,7 @@ class TopicVibeLaunchServiceTest {
     private VideoWorkServiceImpl newsWork;
     private IRunTaskService runTasks;
     private TopicFrozenSourceResolver frozenSources;
+    private HeronTopicSourceMapper topicSources;
 
     @BeforeEach
     void setUp() {
@@ -79,11 +82,12 @@ class TopicVibeLaunchServiceTest {
         newsWork = mock(VideoWorkServiceImpl.class);
         runTasks = mock(IRunTaskService.class);
         frozenSources = mock(TopicFrozenSourceResolver.class);
+        topicSources = mock(HeronTopicSourceMapper.class);
     }
 
     private TopicVibeLaunchService service() {
         return new TopicVibeLaunchService(decisions, reservations, topics, candidates, tasks,
-            videoProjects, productions, newsWork, runTasks, frozenSources);
+            videoProjects, productions, newsWork, runTasks, frozenSources, topicSources);
     }
 
     private static HeronTopicDecision decision(String line, String routeKey) {
@@ -114,6 +118,9 @@ class TopicVibeLaunchServiceTest {
         reservation.setDecisionId(1001L);
         reservation.setStatus("ACTIVE");
         when(reservations.claimDecision(1001L, 1L)).thenReturn(reservation);
+        HeronTopicSource fetched = new HeronTopicSource();
+        fetched.setBodyStatus("FETCHED");
+        when(topicSources.selectOne(any())).thenReturn(fetched);
         when(frozenSources.firstHttps(2001L, 4001L))
             .thenReturn(new TopicSourceRef("NEWS", "src-1", "发布方", "https://example.com/a", 7001L));
         when(videoProjects.selectOne(any())).thenReturn(existing);

@@ -9,6 +9,7 @@ import org.dromara.heron.domain.creative.StoryBeat;
 import org.dromara.heron.domain.creative.VoiceLine;
 import org.dromara.heron.domain.creative.VoiceScript;
 import org.dromara.heron.domain.HeronBusinessException;
+import org.dromara.heron.video.quality.OpeningCheck;
 
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -26,7 +27,6 @@ import java.util.stream.Collectors;
 public final class VoiceScriptContract {
 
     public static final String CODE_SHAPE = "voice_script_shape";
-    public static final String CODE_EMPTY_OPENING = "voice_script_empty_opening";
     public static final String CODE_HOOK_MISMATCH = "voice_script_hook_mismatch";
     public static final String CODE_UNFROZEN_CLAIM = "voice_script_unfrozen_claim";
     public static final String CODE_BEAT_UNCOVERED = "voice_script_beat_uncovered";
@@ -42,10 +42,7 @@ public final class VoiceScriptContract {
     public static final int MAX_TOTAL_CHARS = 460;
     public static final int MAX_PAUSE_MS = 1200;
 
-    /** 空转开场：去掉它们之后第一句仍要成立。 */
-    static final List<String> EMPTY_OPENINGS = List.of("大家好", "你知道吗", "今天我们", "今天来", "哈喽", "嗨");
     private static final Pattern ID = Pattern.compile("[A-Za-z0-9][A-Za-z0-9_-]{0,31}");
-    private static final Pattern LEADING_NOISE = Pattern.compile("^[\\s\\p{Punct}，。！？、“”‘’…—]+");
 
     private VoiceScriptContract() {
     }
@@ -100,9 +97,8 @@ public final class VoiceScriptContract {
     }
 
     private static void validateOpening(HookPlan hook, List<VoiceLine> lines) {
-        String first = LEADING_NOISE.matcher(lines.getFirst().text().strip()).replaceFirst("");
-        require(EMPTY_OPENINGS.stream().noneMatch(first::startsWith), CODE_EMPTY_OPENING,
-            "VoiceScript." + lines.getFirst().id() + ": 第一句不能用问候或「你知道吗」空转开场，直接说钩子");
+        // 开场规则只在 OpeningCheck 维护（非空 / 字数 / 套话 / 钩子要素），这里只负责按契约顺序调用。
+        OpeningCheck.require(lines, hook);
         if (hook == null || hook.hookText() == null || hook.hookText().isBlank()) {
             return;
         }

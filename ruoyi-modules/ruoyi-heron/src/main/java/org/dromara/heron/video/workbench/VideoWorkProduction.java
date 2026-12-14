@@ -15,6 +15,7 @@ import org.dromara.heron.video.evidence.dataset.DatasetFetchService;
 import org.dromara.heron.video.evidence.dataset.DatasetStoryContract;
 import org.dromara.heron.video.evidence.dataset.DatasetWindowContract;
 import org.dromara.heron.video.pipeline.VideoProductionDomain;
+import org.dromara.heron.persistence.mapper.HeronNewsCandidateMapper;
 import org.dromara.heron.persistence.mapper.HeronNewsWorkMapper;
 import org.dromara.heron.persistence.mapper.HeronVideoVersionMapper;
 import org.dromara.heron.kernel.support.HeronAccessService;
@@ -34,6 +35,7 @@ import static org.dromara.heron.video.workbench.VideoWorkSupport.text;
 /** 稿件保存、提交生产与策划结论：自 {@link VideoWorkServiceImpl} 原样拆出，事务由门面注解开启。 */
 final class VideoWorkProduction {
     private final HeronNewsWorkMapper workMapper;
+    private final HeronNewsCandidateMapper candidateMapper;
     private final HeronVideoVersionMapper versionMapper;
     private final HeronAccessService access;
     private final IProductionService production;
@@ -42,10 +44,12 @@ final class VideoWorkProduction {
     private final DatasetFetchService datasets;
     private final VideoWorkSupport support;
 
-    VideoWorkProduction(HeronNewsWorkMapper workMapper, HeronVideoVersionMapper versionMapper,
+    VideoWorkProduction(HeronNewsWorkMapper workMapper, HeronNewsCandidateMapper candidateMapper,
+                        HeronVideoVersionMapper versionMapper,
                         HeronAccessService access, IProductionService production, VideoProductionDomain domain,
                         DatasetFetchService datasets, VideoWorkSupport support) {
         this.workMapper = workMapper;
+        this.candidateMapper = candidateMapper;
         this.versionMapper = versionMapper;
         this.access = access;
         this.production = production;
@@ -77,16 +81,14 @@ final class VideoWorkProduction {
     ProductionReceiptVo generate(long workId, VideoGenerateBo bo) {
         support.requireWork(workId, "generate");
         if (bo == null || bo.expectedRevision() == null || bo.requestKey() == null || !bo.requestKey().matches("[a-zA-Z0-9._:-]{1,64}")) throw invalid("生成请求不合法");
-        HeronVideoVersion version = currentVersionOf(workMapper.selectById(workId));
+        HeronNewsWork work = workMapper.selectById(workId);
+        HeronVideoVersion version = currentVersionOf(work);
         JsonNode snapshot = version == null ? JSON.createObjectNode() : JSON.readTree(version.getInputSnapshot());
         var source = ProductionBizType.fromKind(snapshot.path("kind").asString(""));
-        EditorialOverride override = null;
-        if (source != ProductionBizType.news_explainer && snapshot.path("selection").isObject()) {
-            Map<String, Object> editorial = snapshot.path("editorial").isObject()
-                ? new LinkedHashMap<>(JSON.convertValue(snapshot.path("editorial"), Map.class)) : new LinkedHashMap<>();
-            editorial.remove("qualityRepair");
-            override = new EditorialOverride(JSON.convertValue(snapshot.path("selection"), Map.class), editorial);
-        }
+        HeronNewsCandidate candidate = work == null || work.getCandidateId() == null
+            ? null : candidateMapper.selectById(work.getCandidateId());
+        GenerationEntryGates.requireManualGenerate(snapshot, source, candidate);
+        EditorialOverride override = GenerationEntryGates.frozenSelectionOverride(snapshot);
         return production.submit(new ProductionSubmitBo(source, workId, bo.requestKey(), bo.expectedRevision(), null, null, override));
     }
 
@@ -109,6 +111,8 @@ final class VideoWorkProduction {
         HeronNewsWork work = workMapper.selectById(workId);
         if (work == null) throw new HeronAccessException();
         if (requestKey == null || !requestKey.matches("[a-zA-Z0-9._:-]{1,64}")) throw invalid("生成请求不合法");
+        HeronNewsCandidate candidate = candidateFor(work, selection);
+        GenerationEntryGates.requireAutoGenerate(selection, candidate);
         return production.submit(new ProductionSubmitBo(
             ProductionBizType.fromKind(VideoProductionDomain.kindOf(selection)), workId, requestKey,
             work.getRevision(), decision, selection, null, topic));
@@ -231,5 +235,10 @@ final class VideoWorkProduction {
     HeronVideoVersion currentVersionOf(HeronNewsWork work) {
         Long versionId = work == null ? null : work.getCurrentVersionId();
         return versionId == null ? null : versionMapper.selectById(versionId);
+    }
+
+    private HeronNewsCandidate candidateFor(HeronNewsWork work, EditorialSelection selection) {
+        Long id = selection != null && selection.candidateId() != null ? selection.candidateId() : work.getCandidateId();
+        return id == null ? null : candidateMapper.selectById(id);
     }
 }

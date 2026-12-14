@@ -15,6 +15,16 @@
 5. **校时间**：action 从引用的 `timeMs` 开始，`durationMs` ≥100，`timeMs + durationMs` ≤ 镜头 `endMs`；`amount` 1–100。分镜没声明停住时，最后一个主体动作的结束时刻不早于镜头 `endMs` 前 1.2 秒（验收单 A4）。
 6. **接返工**：有 feedback 时只改被点名的实体、动作时刻、幅度或构图；组件、母题画法、连接方式、比例不变。
 
+## 把句意编成动作
+
+分镜里「演出」的那件事要落成实体的变化，不落成字。示例仅示范句型，事实只能来自冻结分镜与证据；本节与上文或后文规则冲突时以规则为准。
+
+- 数字对比：左右并排两个同形实体、同一 tone 与 material，用 GROW 按证据倍率定 amount（换算见后文 GROW 规则）；部分与整体用 PROPORTION 的 SET / PART_GROW。不用 PULSE、FADE 或标签换字冒充量变。
+- 趋势：ROUTE 配 DRAW 画出动线，PARTICLES 配 FLOW 显出流向，时间推进用 TIMELINE 的 ADVANCE；方向与分镜 actions 写的变化方向一致。
+- 结论：camera PUSH 推近被作用的主体，或让主体做完最后一个状态变化后保持；不为结论新增只装字的实体。
+- 正例：分镜 action「比例条从〈a〉段填到〈b〉段」→ 一个 PROPORTION 实体，segments 取总段数、filled 取〈a〉，一条 PART_GROW，amount 按增加段数占总段数的比例换算；段缝数得出来，观众直接数出变化。
+- 反例：同一 action 编成两张文字卡 FADE 进场、右卡 SHIFT_Y 上移——用位移冒充量变，被作用的只是标签卡，主体不达标，会退回镜头导演。
+
 ## 输出
 
 只返回 JSON 数组，每项含 `shotId` 和 `scene`。
