@@ -35,7 +35,7 @@ import java.util.Set;
 @Slf4j
 @Service
 @RequiredArgsConstructor
-public class ArticleV3RunService {
+public class ArticleLaunchService {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final int MAX_TITLE = 300;

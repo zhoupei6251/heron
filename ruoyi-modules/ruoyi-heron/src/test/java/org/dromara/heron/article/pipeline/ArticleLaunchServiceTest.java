@@ -26,13 +26,13 @@ import static org.mockito.Mockito.when;
  * <p>真正的行锁互斥由 MySQL 保证；这里验证启动服务确实走加锁入口，并在锁后读取到
  * RUNNING 时拒绝创建第二条 Run。真实数据库并发用例见 README 的验收清单。
  */
-class ArticleV3RunServiceTest {
+class ArticleLaunchServiceTest {
 
     private final HeronProductionTaskMapper tasks = mock(HeronProductionTaskMapper.class);
     private final HeronArticleProjectMapper projects = mock(HeronArticleProjectMapper.class);
     private final ArticleProjectService projectService = mock(ArticleProjectService.class);
     private final IRunTaskService runTasks = mock(IRunTaskService.class);
-    private final ArticleV3RunService service = new ArticleV3RunService(tasks, projects, projectService, runTasks);
+    private final ArticleLaunchService service = new ArticleLaunchService(tasks, projects, projectService, runTasks);
 
     @Test
     void runningProjectIsRejectedAfterLockWithoutCreatingRun() {
@@ -74,8 +74,8 @@ class ArticleV3RunServiceTest {
         verify(projectService, never()).get(anyLong(), anyLong(), eq(false));
     }
 
-    private static ArticleV3RunService.Command command() {
-        return new ArticleV3RunService.Command("同一标题", "https://example.com/a", "article .body",
+    private static ArticleLaunchService.Command command() {
+        return new ArticleLaunchService.Command("同一标题", "https://example.com/a", "article .body",
             3L, "fixture", null, null);
     }
 

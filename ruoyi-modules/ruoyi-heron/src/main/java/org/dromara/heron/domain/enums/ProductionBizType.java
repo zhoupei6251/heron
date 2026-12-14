@@ -99,7 +99,7 @@ public enum ProductionBizType {
             case trend_insight -> "trendInsightPipeline";
             case knowledge_explainer -> "knowledgeExplainerPipeline";
             case vibe_video -> "vibeVideoPipeline";
-            case article_v3 -> "articleV3Pipeline";
+            case article_v3 -> "articlePipeline";
             case music_video -> null;
         };
     }

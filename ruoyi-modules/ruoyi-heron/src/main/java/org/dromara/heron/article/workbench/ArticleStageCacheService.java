@@ -4,7 +4,7 @@ import cn.hutool.core.util.IdUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.dromara.common.mybatis.core.query.QueryBuilder;
-import org.dromara.heron.config.properties.ArticleV3Properties;
+import org.dromara.heron.config.properties.ArticlePipelineProperties;
 import org.dromara.heron.domain.HeronArticleStageCache;
 import org.dromara.heron.persistence.mapper.HeronArticleStageCacheMapper;
 import org.springframework.dao.DuplicateKeyException;
@@ -27,7 +27,7 @@ import java.util.Optional;
 public class ArticleStageCacheService {
 
     private final HeronArticleStageCacheMapper caches;
-    private final ArticleV3Properties policy;
+    private final ArticlePipelineProperties policy;
 
     public Optional<Hit> find(long projectId, String stageKey, String inputHash, String configHash) {
         if (!policy.isStageCacheEnabled()) {

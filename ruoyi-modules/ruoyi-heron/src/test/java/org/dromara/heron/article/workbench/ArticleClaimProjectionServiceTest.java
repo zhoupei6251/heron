@@ -1,7 +1,7 @@
 package org.dromara.heron.article.workbench;
 
 import org.dromara.heron.article.claim.ArticlePlan;
-import org.dromara.heron.article.claim.ArticleV2Compiler;
+import org.dromara.heron.article.claim.ArticleClaimCompiler;
 import org.dromara.heron.domain.HeronArticleArtifact;
 import org.dromara.heron.domain.HeronArticleProject;
 import org.dromara.heron.domain.HeronArticleRun;
@@ -28,7 +28,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
-class ArticleV2ProjectionServiceTest {
+class ArticleClaimProjectionServiceTest {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final String SOURCE = """
@@ -58,7 +58,7 @@ class ArticleV2ProjectionServiceTest {
     @Mock
     private HeronArticleVersionMapper versions;
     @InjectMocks
-    private ArticleV2ProjectionService projection;
+    private ArticleClaimProjectionService projection;
 
     @Test
     void projectsAnAutoDraftIntoProjectRunEvidenceVisualsAndReviews() {
@@ -90,7 +90,7 @@ class ArticleV2ProjectionServiceTest {
         tools.jackson.databind.node.ArrayNode paragraphs = article.putArray("paragraphs");
         paragraphs.addObject().put("text", "12 月 8 日开放第一批，设置页出现“桌面同步”开关就说明账号已覆盖。");
         paragraphs.addObject().put("text", "第二批开放取决于网络情况，官方没有给出固定日期，没有开关时继续等待。");
-        var compiled = new ArticleV2Compiler().compile("https://example.test/news", SOURCE, article,
+        var compiled = new ArticleClaimCompiler().compile("https://example.test/news", SOURCE, article,
             JSON.createObjectNode().put("category", "technology").put("hook_fact", "2026 年 12 月 8 日，桌面同步开始向第一批用户开放"));
         var document = compiled.document();
 
@@ -130,7 +130,7 @@ class ArticleV2ProjectionServiceTest {
         when(runs.create(eq(projectId), eq("SCHEDULED"), anyString(), eq(actor))).thenReturn(run);
         ObjectNode article = JSON.createObjectNode().put("title", "短标题").put("cover_asset_id", "1");
         article.putArray("paragraphs").addObject().put("text", "短正文");
-        var compiled = new ArticleV2Compiler().compile("https://example.test/news", SOURCE, article, JSON.createObjectNode());
+        var compiled = new ArticleClaimCompiler().compile("https://example.test/news", SOURCE, article, JSON.createObjectNode());
 
         projection.project(workId, versionId, "fixture", "短标题", compiled.document(), JSON.createObjectNode(), compiled, false, actor);
 
@@ -139,7 +139,7 @@ class ArticleV2ProjectionServiceTest {
 
     @Test
     void emptyDocumentOrCompilationIsRejectedBeforeAnyWrite() {
-        var service = new ArticleV2ProjectionService(projects, runs, evidence, visuals, reviews, artifacts, voices, versions);
+        var service = new ArticleClaimProjectionService(projects, runs, evidence, visuals, reviews, artifacts, voices, versions);
         org.junit.jupiter.api.Assertions.assertThrows(org.dromara.heron.domain.HeronBusinessException.class,
             () -> service.project(1, 2, "fixture", "标题", null, null, null, true, 3));
         verify(projects, times(0)).create(anyString(), anyString(), any(), any(), anyLong(), anyLong());

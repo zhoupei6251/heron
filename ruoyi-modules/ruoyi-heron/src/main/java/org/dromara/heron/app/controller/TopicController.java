@@ -11,7 +11,7 @@ import org.dromara.common.core.domain.R;
 import org.dromara.common.log.annotation.Log;
 import org.dromara.common.log.enums.BusinessType;
 import org.dromara.common.mybatis.core.page.PageQuery;
-import org.dromara.heron.article.pipeline.ArticleV3RunService;
+import org.dromara.heron.article.pipeline.ArticleLaunchService;
 import org.dromara.heron.intake.topic.TopicCandidate;
 import org.dromara.heron.article.workbench.TopicArticleLaunchService;
 import org.dromara.heron.intake.topic.TopicDecisionService;
@@ -126,7 +126,7 @@ public class TopicController {
             input == null ? null : input.accountId(), input == null ? null : input.provider(), null,
             input == null ? null : input.formatProfile(),
             input == null ? List.of() : input.supplementarySources().stream()
-                .map(source -> new ArticleV3RunService.SourceSpec(source.url(), source.selector(),
+                .map(source -> new ArticleLaunchService.SourceSpec(source.url(), source.selector(),
                     source.sourceId(), source.publisher())).toList()),
             access.requireActor()));
     }

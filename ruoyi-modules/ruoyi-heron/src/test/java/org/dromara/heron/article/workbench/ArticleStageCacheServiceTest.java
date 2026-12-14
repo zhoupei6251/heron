@@ -1,6 +1,6 @@
 package org.dromara.heron.article.workbench;
 
-import org.dromara.heron.config.properties.ArticleV3Properties;
+import org.dromara.heron.config.properties.ArticlePipelineProperties;
 import org.dromara.heron.domain.HeronArticleStageCache;
 import org.dromara.heron.persistence.mapper.HeronArticleStageCacheMapper;
 import org.junit.jupiter.api.Test;
@@ -21,7 +21,7 @@ class ArticleStageCacheServiceTest {
         row.setArtifactId(9L);
         row.setOutputJson("{\"planArtifactId\":9}");
         when(mapper.selectOne(any())).thenReturn(row);
-        var service = new ArticleStageCacheService(mapper, new ArticleV3Properties());
+        var service = new ArticleStageCacheService(mapper, new ArticlePipelineProperties());
 
         var hit = service.find(1L, "editorial.plan", "a".repeat(64), "b".repeat(64));
         assertThat(hit).isPresent();
@@ -32,7 +32,7 @@ class ArticleStageCacheServiceTest {
     @Test
     void disabledCacheNeverReadsOrWrites() {
         var mapper = mock(HeronArticleStageCacheMapper.class);
-        var policy = new ArticleV3Properties();
+        var policy = new ArticlePipelineProperties();
         policy.setStageCacheEnabled(false);
         var service = new ArticleStageCacheService(mapper, policy);
 
@@ -49,7 +49,7 @@ class ArticleStageCacheServiceTest {
         existing.setOutputJson("{\"existing\":true}");
         when(mapper.insert(any(HeronArticleStageCache.class))).thenThrow(new DuplicateKeyException("uk"));
         when(mapper.selectOne(any())).thenReturn(existing);
-        var service = new ArticleStageCacheService(mapper, new ArticleV3Properties());
+        var service = new ArticleStageCacheService(mapper, new ArticlePipelineProperties());
 
         var hit = service.put(1L, "draft.compose", "a".repeat(64), "b".repeat(64), 9L, "{}", 1L);
         assertThat(hit.artifactId()).isEqualTo(7L);

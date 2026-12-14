@@ -5,7 +5,7 @@ import cn.hutool.crypto.digest.DigestUtil;
 import lombok.RequiredArgsConstructor;
 import org.dromara.common.mybatis.core.query.QueryBuilder;
 import org.dromara.heron.article.claim.ArticleClaim;
-import org.dromara.heron.article.claim.ArticleV2Compiler;
+import org.dromara.heron.article.claim.ArticleClaimCompiler;
 import org.dromara.heron.article.claim.EvidenceSnapshot;
 import org.dromara.heron.article.claim.EvidenceSnapshotFactory;
 import org.dromara.heron.domain.HeronArticleClaim;
@@ -40,7 +40,7 @@ public class ArticleEvidenceService {
 
     @Transactional(rollbackFor = Exception.class)
     public HeronArticleEvidenceSnapshot record(long projectId, long versionId, long actor,
-                                               ArticleV2Compiler.Compiled compiled) {
+                                               ArticleClaimCompiler.Compiled compiled) {
         if (compiled == null) return null;
         EvidenceSnapshot snapshot = compiled.snapshot();
         String normalizedHash = DigestUtil.sha256Hex(snapshot.normalizedText().getBytes(StandardCharsets.UTF_8));
@@ -160,7 +160,7 @@ public class ArticleEvidenceService {
         return views;
     }
 
-    private void recordClaims(long versionId, ArticleV2Compiler.Compiled compiled,
+    private void recordClaims(long versionId, ArticleClaimCompiler.Compiled compiled,
                               Map<String, HeronArticleEvidenceSegment> segmentsById, long actor, LocalDateTime now) {
         for (ArticleClaim claim : compiled.ledger().claims()) {
             HeronArticleClaim row = new HeronArticleClaim();

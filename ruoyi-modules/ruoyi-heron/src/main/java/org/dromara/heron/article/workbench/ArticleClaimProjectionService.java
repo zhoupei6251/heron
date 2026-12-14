@@ -6,7 +6,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.dromara.heron.article.claim.ArticleDocument;
 import org.dromara.heron.article.claim.ArticlePlan;
-import org.dromara.heron.article.claim.ArticleV2Compiler;
+import org.dromara.heron.article.claim.ArticleClaimCompiler;
 import org.dromara.heron.domain.HeronArticleArtifact;
 import org.dromara.heron.domain.HeronArticleProject;
 import org.dromara.heron.domain.HeronArticleRun;
@@ -31,7 +31,7 @@ import java.time.ZoneOffset;
 @Slf4j
 @Service
 @RequiredArgsConstructor
-public class ArticleV2ProjectionService {
+public class ArticleClaimProjectionService {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private final ArticleProjectService projects;
@@ -46,7 +46,7 @@ public class ArticleV2ProjectionService {
     @Transactional(rollbackFor = Exception.class)
     public HeronArticleProject project(long workId, long versionId, String accountId, String title,
                                        ArticleDocument document, JsonNode legacyPlan,
-                                       ArticleV2Compiler.Compiled compiled, boolean editorialPass, long actor) {
+                                       ArticleClaimCompiler.Compiled compiled, boolean editorialPass, long actor) {
         if (document == null || compiled == null) {
             throw new HeronBusinessException(409, "article_v2_projection", "缺少 V2 文档或编译结果");
         }

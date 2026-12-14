@@ -1,7 +1,7 @@
 package org.dromara.heron.kernel.run;
 
 import org.dromara.heron.api.contract.RunNodeSpec;
-import org.dromara.heron.config.properties.ArticleV3Properties;
+import org.dromara.heron.config.properties.ArticlePipelineProperties;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.junit.jupiter.api.Test;
 
@@ -13,7 +13,7 @@ class ArticleRunPlanProviderTest {
 
     @Test
     void newRunsUseSixStageGraph() {
-        var provider = new ArticleRunPlanProvider(new ArticleV3Properties());
+        var provider = new ArticleRunPlanProvider(new ArticlePipelineProperties());
         var plan = provider.plan(new RunPlanningContext(1L, 2L, "article_v3", null, "{}", "hash"));
 
         assertThat(plan.graphVersion()).isEqualTo("article-v3/2");
@@ -28,7 +28,7 @@ class ArticleRunPlanProviderTest {
 
     @Test
     void existingV1RunKeepsThreeNodeGraph() {
-        var provider = new ArticleRunPlanProvider(new ArticleV3Properties());
+        var provider = new ArticleRunPlanProvider(new ArticlePipelineProperties());
         var plan = provider.plan(new RunPlanningContext(1L, 2L, "article_v3", "article-v3/1", "{}", "hash"));
 
         assertThat(plan.graphVersion()).isEqualTo("article-v3/1");
@@ -38,7 +38,7 @@ class ArticleRunPlanProviderTest {
 
     @Test
     void deploymentCanRollbackOnlyNewRuns() {
-        var properties = new ArticleV3Properties();
+        var properties = new ArticlePipelineProperties();
         properties.setGraphVersion("article-v3/1");
         var provider = new ArticleRunPlanProvider(properties);
 
@@ -50,7 +50,7 @@ class ArticleRunPlanProviderTest {
 
     @Test
     void unknownGraphVersionIsRejected() {
-        var provider = new ArticleRunPlanProvider(new ArticleV3Properties());
+        var provider = new ArticleRunPlanProvider(new ArticlePipelineProperties());
         assertThatThrownBy(() -> provider.plan(new RunPlanningContext(1L, 2L, "article_v3",
             "article-v3/9", "{}", "hash")))
             .isInstanceOf(HeronBusinessException.class)
@@ -59,7 +59,7 @@ class ArticleRunPlanProviderTest {
 
     @Test
     void unknownConfiguredGraphVersionFailsFast() {
-        var properties = new ArticleV3Properties();
+        var properties = new ArticlePipelineProperties();
         properties.setGraphVersion("article-v3/two");
         var provider = new ArticleRunPlanProvider(properties);
 

@@ -4,8 +4,8 @@ import org.dromara.heron.config.properties.ArticleMetricProperties;
 import org.dromara.heron.config.properties.ArticlePublishProperties;
 import org.dromara.heron.config.properties.ArticleQualityProperties;
 import org.dromara.heron.config.properties.ArticleRunProperties;
-import org.dromara.heron.config.properties.ArticleV2Properties;
-import org.dromara.heron.config.properties.ArticleV3Properties;
+import org.dromara.heron.config.properties.ArticleClaimProperties;
+import org.dromara.heron.config.properties.ArticlePipelineProperties;
 import org.dromara.heron.config.properties.ArticleVisualProperties;
 import org.dromara.heron.config.properties.TopicEngineProperties;
 import org.dromara.heron.config.properties.TopicConsumerProperties;
@@ -17,13 +17,13 @@ import org.springframework.context.annotation.Configuration;
 @EnableConfigurationProperties({
     TopicEngineProperties.class,
     TopicConsumerProperties.class,
-    ArticleV2Properties.class,
-    ArticleV3Properties.class,
+    ArticleClaimProperties.class,
+    ArticlePipelineProperties.class,
     ArticleRunProperties.class,
     ArticleVisualProperties.class,
     ArticlePublishProperties.class,
     ArticleQualityProperties.class,
     ArticleMetricProperties.class
 })
-public class HeronArticleV2Configuration {
+public class HeronArticleClaimConfiguration {
 }

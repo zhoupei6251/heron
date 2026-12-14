@@ -17,16 +17,16 @@ import java.time.ZoneOffset;
  * <p>写入发生在稿件版本落库的同一事务里，避免出现“有版本、无证据”的半截记录。
  */
 @Service
-public class ArticleV2AuditService {
+public class ArticleClaimAuditService {
 
     private final HeronArticleV2AuditMapper audits;
 
-    public ArticleV2AuditService(HeronArticleV2AuditMapper audits) {
+    public ArticleClaimAuditService(HeronArticleV2AuditMapper audits) {
         this.audits = audits;
     }
 
     @Transactional
-    public void record(long workId, long versionId, long actor, ArticleV2Compiler.Compiled compiled) {
+    public void record(long workId, long versionId, long actor, ArticleClaimCompiler.Compiled compiled) {
         if (compiled == null) return;
         HeronArticleV2Audit existing = audits.selectOne(QueryBuilder.lambda(HeronArticleV2Audit.class)
             .eq(HeronArticleV2Audit::getVersionId, versionId).build());
@@ -38,7 +38,7 @@ public class ArticleV2AuditService {
         row.setId(IdUtil.getSnowflakeNextId());
         row.setWorkId(workId);
         row.setVersionId(versionId);
-        row.setSchemaVersion(ArticleV2Compiler.REPORT_SCHEMA);
+        row.setSchemaVersion(ArticleClaimCompiler.REPORT_SCHEMA);
         row.setSnapshotId(compiled.snapshot().snapshotId());
         row.setStatus(compiled.pass() ? "PASS" : "FAIL");
         row.setSourceUrl(compiled.snapshot().sourceUrl());

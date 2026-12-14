@@ -18,7 +18,7 @@ import org.dromara.heron.domain.vo.ArticleV2AuditVo;
 import org.dromara.heron.domain.vo.ArticleVersionVo;
 import org.dromara.heron.domain.vo.ArticleWorkVo;
 import org.dromara.heron.api.IArticleWorkService;
-import org.dromara.heron.article.claim.ArticleV2AuditService;
+import org.dromara.heron.article.claim.ArticleClaimAuditService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
@@ -33,7 +33,7 @@ public class ArticleWorkController extends BaseController {
     private final IArticleWorkService articles;
     /** 旧单测只构造工作单服务；V2 审计接口在无 Bean 时返回空结果。 */
     @Autowired(required = false)
-    private ArticleV2AuditService v2Audits;
+    private ArticleClaimAuditService v2Audits;
 
     /** 从热点候选建单，重复提交返回同一工作单。 */
     @SaCheckPermission("heron:articleWork:add")

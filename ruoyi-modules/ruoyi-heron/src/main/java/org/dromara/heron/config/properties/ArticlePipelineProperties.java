@@ -10,7 +10,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  */
 @Data
 @ConfigurationProperties(prefix = "heron.article.v3")
-public class ArticleV3Properties {
+public class ArticlePipelineProperties {
 
     /** 新 Run 使用的图版本：article-v3/2（六阶段）或 article-v3/1（三节点过渡图）。 */
     private String graphVersion = "article-v3/2";

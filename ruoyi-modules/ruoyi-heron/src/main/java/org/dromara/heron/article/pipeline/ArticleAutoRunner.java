@@ -7,10 +7,10 @@ import org.dromara.common.core.domain.PageResult;
 import org.dromara.common.mybatis.core.page.PageQuery;
 import org.dromara.common.mybatis.core.query.QueryBuilder;
 import org.dromara.heron.config.properties.ArticleAutoProperties;
-import org.dromara.heron.config.properties.ArticleV2Properties;
+import org.dromara.heron.config.properties.ArticleClaimProperties;
 import org.dromara.heron.article.workbench.ArticlePublishAdmissionService;
-import org.dromara.heron.article.workbench.ArticleV2ProjectionService;
-import org.dromara.heron.article.claim.ArticleV2AuditService;
+import org.dromara.heron.article.workbench.ArticleClaimProjectionService;
+import org.dromara.heron.article.claim.ArticleClaimAuditService;
 import org.dromara.heron.article.publish.PublishLeaseService;
 import org.dromara.heron.article.publish.account.PublishSessionService;
 import org.dromara.heron.article.publish.toutiao.ArticlePublishService;
@@ -78,10 +78,10 @@ public class ArticleAutoRunner {
     private String autoCron = "-";
     /** 旧构造签名保留给单元测试；Spring 运行时注入 V2 审计服务。 */
     @Autowired(required = false)
-    private ArticleV2AuditService v2Audits;
+    private ArticleClaimAuditService v2Audits;
     /** Spring 运行时把自动槽位投影到 V2 项目、Run、证据、视觉与审稿；单测不注入。 */
     @Autowired(required = false)
-    private ArticleV2ProjectionService v2Projects;
+    private ArticleClaimProjectionService v2Projects;
     /** TOPIC 模式的可选消费者；LEGACY 单测不注入，保持旧路径可独立验证。 */
     @Autowired(required = false)
     private TopicArticleConsumer topicConsumer;

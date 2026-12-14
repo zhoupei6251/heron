@@ -40,7 +40,7 @@ public class ArticleProductionDomain implements IProductionDomain {
 
     @Override
     public ProductionReservationVo reserve(ProductionSubmitBo command, long actorId, long taskId) {
-        // V3 的输入在 ArticleV3RunService 创建任务时冻结；通用提交不掌握 V3 的 source/provider 契约。
+        // V3 的输入在 ArticleLaunchService 创建任务时冻结；通用提交不掌握 V3 的 source/provider 契约。
         throw new HeronBusinessException(409, "article_v3_dedicated_submit_required",
             "图文 V3 只能通过 ArticleProjectController 的 v3-runs 入口启动");
     }
@@ -54,7 +54,7 @@ public class ArticleProductionDomain implements IProductionDomain {
             throw new HeronBusinessException(409, "article_v3_completion_conflict",
                 "图文项目的最新版本与执行任务不一致");
         }
-        // 版本、证据、审稿和冻结包已在 ArticleV3StageService 的同一事务中完成；
+        // 版本、证据、审稿和冻结包已在 ArticleStageService 的同一事务中完成；
         // 这里只做归属校验，不重复写版本，避免两套完成语义互相覆盖。
         log.info("图文 V3 执行完成 projectId={} taskId={} versionId={}",
             project.getId(), task.getId(), task.getVersionId());

@@ -11,7 +11,7 @@ import org.dromara.common.mybatis.core.query.QueryBuilder;
 import org.dromara.heron.config.properties.ArticleAutoProperties;
 import org.dromara.heron.article.pipeline.ArticleFormatProfile;
 import org.dromara.heron.article.pipeline.ArticleFormatSelector;
-import org.dromara.heron.article.pipeline.ArticleV3RunService;
+import org.dromara.heron.article.pipeline.ArticleLaunchService;
 import org.dromara.heron.article.workbench.ArticleProjectService;
 import org.dromara.heron.domain.HeronArticleProject;
 import org.dromara.heron.domain.HeronBusinessException;
@@ -45,7 +45,7 @@ public class TopicArticleLaunchService {
     private final TopicReservationService reservations;
     private final HeronTopicMapper topics;
     private final ArticleProjectService projects;
-    private final ArticleV3RunService runs;
+    private final ArticleLaunchService runs;
     private final HeronArticleProjectMapper articleProjects;
     private final HeronProductionTaskMapper productions;
     private final TopicFrozenSourceResolver frozenSources;
@@ -123,7 +123,7 @@ public class TopicArticleLaunchService {
             : shadow ? ArticleFormatProfile.DEFAULT_ID
             : ArticleFormatSelector.select(editorialTitle, topic.getCategory(), decision.getAngle());
         String formatSource = explicitFormat ? "explicit" : shadow ? "shadow" : "selector";
-        var receipt = runs.create(project.getId(), new ArticleV3RunService.Command(
+        var receipt = runs.create(project.getId(), new ArticleLaunchService.Command(
             editorialTitle, source.url(), selector, source.sourceId(),
             decision.getAccountId(), command == null ? null : command.provider(),
             command == null ? null : command.expectedSourceSha256(),
@@ -165,7 +165,7 @@ public class TopicArticleLaunchService {
      */
     public record Command(String title, String url, String selector, Long sourceId,
                           String accountId, String provider, String expectedSourceSha256,
-                          String formatProfile, List<ArticleV3RunService.SourceSpec> supplementarySources) {
+                          String formatProfile, List<ArticleLaunchService.SourceSpec> supplementarySources) {
         public Command {
             supplementarySources = supplementarySources == null ? List.of() : List.copyOf(supplementarySources);
         }

@@ -123,7 +123,7 @@ public class ProductionRunner {
     public boolean poll(ProductionBizType type) {
         // DAG 开启后，vibe_video 与 article_v3 都由 DagRunWorker 按阶段图领取；
         // 这里必须同时跳过 article_v3，否则两个 Worker 会抢同一条 Run，
-        // 旧 ArticleV3Pipeline 会用一次整链执行覆盖阶段账本。
+        // 旧 ArticlePipeline 会用一次整链执行覆盖阶段账本。
         if (dagEnabled && (type == ProductionBizType.vibe_video || type == ProductionBizType.article_v3)) {
             return false;
         }

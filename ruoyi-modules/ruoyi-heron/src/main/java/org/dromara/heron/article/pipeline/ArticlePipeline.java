@@ -15,19 +15,19 @@ import java.util.List;
  * <p>正式执行走 DAG Worker 的六阶段执行；本 Bean 只保留整条执行的兜底能力，
  * 便于测试和“一次性重跑”场景，不参与正常任务推进。
  */
-@Component("articleV3Pipeline")
+@Component("articlePipeline")
 @RequiredArgsConstructor
-public class ArticleV3Pipeline implements IProductionPipeline {
+public class ArticlePipeline implements IProductionPipeline {
 
     private static final List<String> NODES = List.of(
-        ArticleV3StageService.NODE_RESEARCH,
-        ArticleV3StageService.NODE_PLAN,
-        ArticleV3StageService.NODE_DRAFT,
-        ArticleV3StageService.NODE_VISUAL,
-        ArticleV3StageService.NODE_AUDIT,
-        ArticleV3StageService.NODE_FREEZE);
+        ArticleStageService.NODE_RESEARCH,
+        ArticleStageService.NODE_PLAN,
+        ArticleStageService.NODE_DRAFT,
+        ArticleStageService.NODE_VISUAL,
+        ArticleStageService.NODE_AUDIT,
+        ArticleStageService.NODE_FREEZE);
 
-    private final ArticleV3StageService stages;
+    private final ArticleStageService stages;
 
     @Override
     public ProductionResultVo execute(ProductionRunVo run) {

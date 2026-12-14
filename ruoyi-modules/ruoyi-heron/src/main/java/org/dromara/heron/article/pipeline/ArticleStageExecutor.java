@@ -15,9 +15,9 @@ import org.springframework.stereotype.Component;
 @Component
 public class ArticleStageExecutor implements IProductionStageExecutor {
 
-    private final ObjectProvider<ArticleV3StageService> stages;
+    private final ObjectProvider<ArticleStageService> stages;
 
-    public ArticleStageExecutor(ObjectProvider<ArticleV3StageService> stages) {
+    public ArticleStageExecutor(ObjectProvider<ArticleStageService> stages) {
         this.stages = stages;
     }
 

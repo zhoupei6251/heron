@@ -2,7 +2,7 @@ package org.dromara.heron.kernel.execution;
 
 import org.dromara.heron.api.IProductionStageExecutor;
 import org.dromara.heron.article.pipeline.ArticleStageExecutor;
-import org.dromara.heron.article.pipeline.ArticleV3StageService;
+import org.dromara.heron.article.pipeline.ArticleStageService;
 import org.dromara.heron.domain.enums.ProductionBizType;
 import org.dromara.heron.domain.vo.ProductionResultVo;
 import org.dromara.heron.domain.vo.ProductionRunVo;
@@ -108,5 +108,5 @@ class StageExecutorRegistryTest {
 
     /** 编译期锚点：确认测试引用的委托目标类型存在。 */
     @SuppressWarnings("unused")
-    private static final Class<?>[] DELEGATES = {ArticleV3StageService.class, VideoProductionPipeline.class};
+    private static final Class<?>[] DELEGATES = {ArticleStageService.class, VideoProductionPipeline.class};
 }

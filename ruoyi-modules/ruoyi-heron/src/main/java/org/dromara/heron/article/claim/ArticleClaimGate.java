@@ -14,7 +14,7 @@ import java.util.regex.Pattern;
  *
  * <p>门禁只输出可复现的检查结果；编辑质量分、传播预测和人工判断不在这里冒充事实。
  */
-public final class ArticleV2Gate {
+public final class ArticleClaimGate {
 
     private static final List<String> CLICKBAIT = List.of(
         "震惊", "重磅", "炸裂", "必看", "紧急", "出大事", "速看", "疯传", "刷屏", "不转不是");

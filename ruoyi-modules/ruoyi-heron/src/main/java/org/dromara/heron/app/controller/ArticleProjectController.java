@@ -12,7 +12,7 @@ import org.dromara.common.log.annotation.Log;
 import org.dromara.common.log.enums.BusinessType;
 import org.dromara.common.mybatis.core.page.PageQuery;
 import org.dromara.common.satoken.utils.LoginHelper;
-import org.dromara.heron.article.pipeline.ArticleV3RunService;
+import org.dromara.heron.article.pipeline.ArticleLaunchService;
 import org.dromara.heron.article.workbench.ArticleProjectService;
 import org.dromara.heron.article.workbench.ArticleRunService;
 import org.dromara.heron.intake.topic.TopicReservationService;
@@ -38,7 +38,7 @@ public class ArticleProjectController {
 
     private final ArticleProjectService projects;
     private final ArticleRunService runs;
-    private final ArticleV3RunService v3Runs;
+    private final ArticleLaunchService v3Runs;
     private final TopicReservationService reservations;
     private final IProductionService productionService;
     private final HeronAccessService access;
@@ -104,13 +104,13 @@ public class ArticleProjectController {
     @PostMapping("/projects/{id}/v3-runs")
     @SaCheckPermission("heron:articleProject:generate")
     @Log(title = "图文 V3 Run 创建", businessType = BusinessType.INSERT)
-    public R<ArticleV3RunService.Receipt> createV3Run(@PathVariable long id,
+    public R<ArticleLaunchService.Receipt> createV3Run(@PathVariable long id,
                                                       @Valid @RequestBody V3RunCreate input) {
         long actor = access.requireActor();
-        return R.ok(v3Runs.create(id, new ArticleV3RunService.Command(input.title(), input.url(),
+        return R.ok(v3Runs.create(id, new ArticleLaunchService.Command(input.title(), input.url(),
             input.selector(), input.sourceId(), input.accountId(), input.provider(), null,
             input.formatProfile(), input.supplementarySources().stream()
-                .map(source -> new ArticleV3RunService.SourceSpec(source.url(), source.selector(),
+                .map(source -> new ArticleLaunchService.SourceSpec(source.url(), source.selector(),
                     source.sourceId(), source.publisher())).toList()), actor));
     }
 

@@ -1,7 +1,7 @@
 package org.dromara.heron.article.pipeline;
 
 import org.dromara.heron.api.contract.NewsArticleBody;
-import org.dromara.heron.article.claim.ArticleV2Compiler;
+import org.dromara.heron.article.claim.ArticleClaimCompiler;
 import org.dromara.heron.intake.profile.AccountProfileService;
 import org.dromara.heron.domain.AccountProfileSnapshot;
 import org.dromara.heron.domain.HeronBusinessException;
@@ -243,10 +243,10 @@ class ArticleAutoContentTest {
             org.dromara.heron.article.claim.ArticleClaim.unsupported("c3", "p2", "BLOCK_COVERAGE", "覆盖不足", "NORMAL", "覆盖"),
             org.dromara.heron.article.claim.ArticleClaim.supported("c4", "p1", "NUMBER", "12", "NORMAL", List.of())),
             List.of(), 1, 3, 1, 8);
-        var gate = new org.dromara.heron.article.claim.ArticleV2Gate.Report(false, List.of("x"), List.of(), 1, 3, 1, 8);
-        var compiled = new ArticleV2Compiler.Compiled(document, snapshot, ledger, gate);
+        var gate = new org.dromara.heron.article.claim.ArticleClaimGate.Report(false, List.of("x"), List.of(), 1, 3, 1, 8);
+        var compiled = new ArticleClaimCompiler.Compiled(document, snapshot, ledger, gate);
 
-        var method = ArticleAutoContent.class.getDeclaredMethod("v2RepairTargets", ArticleV2Compiler.Compiled.class);
+        var method = ArticleAutoContent.class.getDeclaredMethod("v2RepairTargets", ArticleClaimCompiler.Compiled.class);
         method.setAccessible(true);
         @SuppressWarnings("unchecked")
         var targets = (List<Object>) method.invoke(null, compiled);

@@ -2,7 +2,7 @@ package org.dromara.heron.kernel.run;
 
 import org.dromara.heron.api.contract.RunPlan;
 import org.dromara.heron.api.contract.RunNodeSpec;
-import org.dromara.heron.config.properties.ArticleV3Properties;
+import org.dromara.heron.config.properties.ArticlePipelineProperties;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.enums.ProductionBizType;
 import org.springframework.stereotype.Component;
@@ -65,9 +65,9 @@ public class ArticleRunPlanProvider implements RunPlanProvider {
             List.of(NODE_AUDIT), "冻结版本", "创建正式版本、审稿记录、视觉槽位与交付包")
     );
 
-    private final ArticleV3Properties policy;
+    private final ArticlePipelineProperties policy;
 
-    public ArticleRunPlanProvider(ArticleV3Properties policy) {
+    public ArticleRunPlanProvider(ArticlePipelineProperties policy) {
         this.policy = policy;
     }
 

@@ -9,11 +9,11 @@ import org.dromara.heron.intake.research.ArticleResearchPackage;
 import org.dromara.heron.intake.research.EvidenceItem;
 import org.dromara.heron.intake.research.SourceType;
 import org.dromara.heron.api.contract.ToutiaoArticleContract;
-import org.dromara.heron.config.properties.ArticleV2Properties;
+import org.dromara.heron.config.properties.ArticleClaimProperties;
 import org.dromara.heron.article.workbench.ArticleVoiceService;
 import org.dromara.heron.article.claim.ArticleClaim;
-import org.dromara.heron.article.claim.ArticleV2Compiler;
-import org.dromara.heron.article.claim.ArticleV2Gate;
+import org.dromara.heron.article.claim.ArticleClaimCompiler;
+import org.dromara.heron.article.claim.ArticleClaimGate;
 import org.dromara.heron.article.claim.NumericTokens;
 import org.dromara.heron.intake.profile.AccountProfileService;
 import org.dromara.heron.intake.source.ArticleResearchBodyFetcher;
@@ -119,10 +119,10 @@ class ArticleAutoContent {
     private final ArticleImageSources images;
     private final int repairRounds;
     private final ArticleQualityGate quality = new ArticleQualityGate();
-    private final ArticleV2Compiler compiler = new ArticleV2Compiler();
+    private final ArticleClaimCompiler compiler = new ArticleClaimCompiler();
     /** 单测直接 new 时没有 Spring 配置，按默认窗口运行。 */
     @Autowired(required = false)
-    private ArticleV2Properties v2Policy;
+    private ArticleClaimProperties v2Policy;
     /** 账号文风只在配置了 ACTIVE 版本时注入提示词；单测不注入。 */
     @Autowired(required = false)
     private ArticleVoiceService voiceProfiles;
@@ -286,7 +286,7 @@ class ArticleAutoContent {
         DraftResult result = null;
         JsonNode review = null;
         ArticleQualityGate.Report report = null;
-        ArticleV2Compiler.Compiled compiled = null;
+        ArticleClaimCompiler.Compiled compiled = null;
         String failureCode = "article_auto_quality";
         ArrayNode localRepairs = frozenSources == null ? null : JSON.createArrayNode();
         // 一轮「审核 → 局部修订 → 复审」约 3-4 分钟；15 分钟只够 4 轮，常在最后一段修订时被截断。
@@ -746,7 +746,7 @@ class ArticleAutoContent {
     }
 
     /** 把 V2 无据 Claim 按块号映射成单段修复目标；块级覆盖 Claim 属于覆盖指标，不驱动改写。 */
-    private static List<ReviewTarget> v2RepairTargets(ArticleV2Compiler.Compiled compiled) {
+    private static List<ReviewTarget> v2RepairTargets(ArticleClaimCompiler.Compiled compiled) {
         if (compiled == null || compiled.pass() || compiled.ledger() == null) return List.of();
         var targets = new ArrayList<ReviewTarget>();
         for (ArticleClaim claim : compiled.ledger().claims()) {
@@ -1047,7 +1047,7 @@ class ArticleAutoContent {
     }
 
     private record Refined(JsonNode draft, JsonNode review, DraftResult result,
-                           ArticleQualityGate.Report report, ArticleV2Compiler.Compiled compiled) { }
+                           ArticleQualityGate.Report report, ArticleClaimCompiler.Compiled compiled) { }
 
     private static void recordLocalRepair(ArrayNode trace, int round, String beforeSha, LocalRepair repair) {
         String afterSha = DigestUtil.sha256Hex(repair.draft().toString());
@@ -1373,19 +1373,19 @@ class ArticleAutoContent {
         return measured + "已在 " + format.minBody() + "–" + format.maxBody() + " 字区间。";
     }
 
-    private ArticleV2Gate.Options v2Options(ArticleFormatProfile format) {
+    private ArticleClaimGate.Options v2Options(ArticleFormatProfile format) {
         ArticleFormatProfile effective = format == null ? ArticleFormatProfile.standard() : format;
         if (v2Policy == null) {
-            return new ArticleV2Gate.Options(effective.minBody(), effective.maxBody(), 18, 30, 350,
+            return new ArticleClaimGate.Options(effective.minBody(), effective.maxBody(), 18, 30, 350,
                 effective.minParagraphs(), effective.maxParagraphs());
         }
         if (effective.isDefault()) {
-            return new ArticleV2Gate.Options(v2Policy.getMinBodyChars(), v2Policy.getMaxBodyChars(),
+            return new ArticleClaimGate.Options(v2Policy.getMinBodyChars(), v2Policy.getMaxBodyChars(),
                 v2Policy.getMinTitleChars(), v2Policy.getMaxTitleChars(), v2Policy.getMinSourceChars(),
                 effective.minParagraphs(), effective.maxParagraphs());
         }
         // 格式档案决定编辑契约；标题与来源下限仍沿用部署配置。
-        return new ArticleV2Gate.Options(effective.minBody(), effective.maxBody(),
+        return new ArticleClaimGate.Options(effective.minBody(), effective.maxBody(),
             v2Policy.getMinTitleChars(), v2Policy.getMaxTitleChars(), v2Policy.getMinSourceChars(),
             effective.minParagraphs(), effective.maxParagraphs());
     }
@@ -2160,7 +2160,7 @@ class ArticleAutoContent {
 
     private static ObjectNode qualityReport(ObjectNode article, JsonNode plan, JsonNode review,
                                             ArticleQualityGate.Report report, NewsArticleBody evidence,
-                                            String candidateTitle, ArticleV2Compiler.Compiled compiled) {
+                                            String candidateTitle, ArticleClaimCompiler.Compiled compiled) {
         var node = JSON.createObjectNode();
         node.put("schema", "heron-article-quality/1");
         node.put("generated_at", Instant.now().toString());
@@ -2349,7 +2349,7 @@ class ArticleAutoContent {
     private record Pick(ArticleBundleService.Selection selection, String rightsStatus) { }
 
     record Result(ObjectNode article, Map<String, ArticleBundleService.Selection> picks, String reviewQuote,
-                  ObjectNode qualityReport, ArticleV2Compiler.Compiled v2) {
+                  ObjectNode qualityReport, ArticleClaimCompiler.Compiled v2) {
         /** 本实现每次请求都显式使用 MODEL，没有静默 fallback。 */
         String authorIdentity() {
             return "model:" + MODEL;

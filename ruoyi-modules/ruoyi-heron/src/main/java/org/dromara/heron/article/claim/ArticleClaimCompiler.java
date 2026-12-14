@@ -13,7 +13,7 @@ import java.nio.charset.StandardCharsets;
  *
  * <p>编译过程不调用模型，可重复执行；模型生成的内容只作为输入，不能影响证据和门禁本身。
  */
-public final class ArticleV2Compiler {
+public final class ArticleClaimCompiler {
 
     public static final String REPORT_SCHEMA = "heron-article-v2-report/2";
     /** 编译/审计规则版本；阶段缓存凭据的一部分。 */
@@ -21,27 +21,27 @@ public final class ArticleV2Compiler {
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     public Compiled compile(String sourceUrl, String sourceText, JsonNode legacyArticle, JsonNode plan) {
-        return compile(sourceUrl, sourceText, legacyArticle, plan, ArticleV2Gate.Options.defaults());
+        return compile(sourceUrl, sourceText, legacyArticle, plan, ArticleClaimGate.Options.defaults());
     }
 
     public Compiled compile(String sourceUrl, String sourceText, JsonNode legacyArticle, JsonNode plan,
-                            ArticleV2Gate.Options options) {
+                            ArticleClaimGate.Options options) {
         ArticleDocument document = ArticleDocument.fromLegacy(legacyArticle);
         EvidenceSnapshot snapshot = EvidenceSnapshotFactory.create(sourceUrl, sourceText);
         ClaimLedger ledger = ClaimExtractor.extract(document, snapshot);
-        ArticleV2Gate.Report gate = new ArticleV2Gate().evaluate(document, snapshot, ledger, plan, options);
+        ArticleClaimGate.Report gate = new ArticleClaimGate().evaluate(document, snapshot, ledger, plan, options);
         return new Compiled(document, snapshot, ledger, gate);
     }
 
     public record Compiled(ArticleDocument document, EvidenceSnapshot snapshot,
-                           ClaimLedger ledger, ArticleV2Gate.Report gate) {
+                           ClaimLedger ledger, ArticleClaimGate.Report gate) {
 
         /** 从持久化的 document/snapshot/claims/audit 还原，不重新调用模型。 */
         public static Compiled restore(ArticleDocument document, tools.jackson.databind.JsonNode snapshotJson,
                                        tools.jackson.databind.JsonNode claimsJson,
                                        tools.jackson.databind.JsonNode auditJson) {
             return new Compiled(document, EvidenceSnapshot.fromJson(snapshotJson),
-                ClaimLedger.fromJson(claimsJson), ArticleV2Gate.Report.fromJson(auditJson));
+                ClaimLedger.fromJson(claimsJson), ArticleClaimGate.Report.fromJson(auditJson));
         }
 
         public boolean pass() {
@@ -107,7 +107,7 @@ public final class ArticleV2Compiler {
             root.put("totalBodyBlocks", ledger.totalBodyBlocks());
             root.put("summary", gate.summary());
             ArrayNode checks = root.putArray("checks");
-            for (ArticleV2Gate.Check check : gate.checks()) {
+            for (ArticleClaimGate.Check check : gate.checks()) {
                 checks.addObject().put("id", check.id()).put("pass", check.pass()).put("detail", check.detail());
             }
             ArrayNode issues = root.putArray("issues");
@@ -131,7 +131,7 @@ public final class ArticleV2Compiler {
             root.set("document", JSON.valueToTree(document));
             root.set("claims", claimsJson());
             ArrayNode checks = root.putArray("checks");
-            for (ArticleV2Gate.Check check : gate.checks()) {
+            for (ArticleClaimGate.Check check : gate.checks()) {
                 checks.addObject().put("id", check.id()).put("pass", check.pass()).put("detail", check.detail());
             }
             ArrayNode issues = root.putArray("issues");

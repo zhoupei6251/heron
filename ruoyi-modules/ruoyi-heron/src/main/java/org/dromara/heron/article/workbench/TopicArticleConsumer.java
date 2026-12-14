@@ -7,7 +7,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.dromara.common.mybatis.core.query.QueryBuilder;
 import org.dromara.heron.config.properties.TopicConsumerProperties;
 import org.dromara.heron.article.pipeline.ArticleFormatProfile;
-import org.dromara.heron.article.pipeline.ArticleV3RunService;
+import org.dromara.heron.article.pipeline.ArticleLaunchService;
 import org.dromara.heron.article.workbench.ArticleArtifactService;
 import org.dromara.heron.domain.HeronArticleArtifact;
 import org.dromara.heron.domain.HeronArticleVersion;
@@ -200,10 +200,10 @@ public class TopicArticleConsumer {
      * <p>只取配置了正文选择器的来源；没有选择器就无法稳定抽正文，宁可少一个来源，
      * 也不把导航栏当“第二份证据”。转载/同 URL 去重，独立发布方数量由语料层按发布方统计。
      */
-    private List<ArticleV3RunService.SourceSpec> supplements(HeronTopicDecision decision, String primaryUrl,
+    private List<ArticleLaunchService.SourceSpec> supplements(HeronTopicDecision decision, String primaryUrl,
                                                              Map<Long, String> selectors) {
         if (selectors == null || selectors.isEmpty()) return List.of();
-        List<ArticleV3RunService.SourceSpec> extras = new ArrayList<>();
+        List<ArticleLaunchService.SourceSpec> extras = new ArrayList<>();
         Set<String> urls = new HashSet<>();
         urls.add(primaryUrl);
         for (TopicSourceRef ref : frozenSources.refs(decision.getTopicId(), decision.getSnapshotItemId())) {
@@ -212,7 +212,7 @@ public class TopicArticleConsumer {
             String selector = selectors.get(ref.sourceId());
             if (selector == null || selector.isBlank()) continue;
             if (!urls.add(ref.url())) continue;
-            extras.add(new ArticleV3RunService.SourceSpec(ref.url(), selector, ref.sourceId(), ref.publisher()));
+            extras.add(new ArticleLaunchService.SourceSpec(ref.url(), selector, ref.sourceId(), ref.publisher()));
         }
         return List.copyOf(extras);
     }

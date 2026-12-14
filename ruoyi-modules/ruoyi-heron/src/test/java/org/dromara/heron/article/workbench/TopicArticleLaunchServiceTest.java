@@ -5,7 +5,7 @@ import org.dromara.heron.intake.topic.TopicReservationService;
 import org.dromara.heron.intake.topic.TopicFrozenSourceResolver;
 import org.dromara.heron.intake.topic.TopicDecisionService;
 import org.dromara.heron.config.properties.ArticleAutoProperties;
-import org.dromara.heron.article.pipeline.ArticleV3RunService;
+import org.dromara.heron.article.pipeline.ArticleLaunchService;
 import org.dromara.heron.article.workbench.ArticleProjectService;
 import org.dromara.heron.domain.HeronArticleProject;
 import org.dromara.heron.domain.HeronBusinessException;
@@ -45,7 +45,7 @@ class TopicArticleLaunchServiceTest {
     private TopicReservationService reservations;
     private HeronTopicMapper topics;
     private ArticleProjectService projects;
-    private ArticleV3RunService runs;
+    private ArticleLaunchService runs;
     private HeronArticleProjectMapper articleProjects;
     private HeronProductionTaskMapper productions;
     private TopicFrozenSourceResolver frozenSources;
@@ -57,7 +57,7 @@ class TopicArticleLaunchServiceTest {
         reservations = mock(TopicReservationService.class);
         topics = mock(HeronTopicMapper.class);
         projects = mock(ArticleProjectService.class);
-        runs = mock(ArticleV3RunService.class);
+        runs = mock(ArticleLaunchService.class);
         articleProjects = mock(HeronArticleProjectMapper.class);
         productions = mock(HeronProductionTaskMapper.class);
         frozenSources = mock(TopicFrozenSourceResolver.class);
@@ -101,8 +101,8 @@ class TopicArticleLaunchServiceTest {
         when(articleProjects.selectOne(any())).thenReturn(existing);
         when(projects.create(any(), any(), any(), any(), any(), any(), anyLong()))
             .thenReturn(project(6001L));
-        when(runs.create(eq(6001L), any(ArticleV3RunService.Command.class), eq(1L)))
-            .thenReturn(new ArticleV3RunService.Receipt(7001L, null, 6001L, "queued"));
+        when(runs.create(eq(6001L), any(ArticleLaunchService.Command.class), eq(1L)))
+            .thenReturn(new ArticleLaunchService.Receipt(7001L, null, 6001L, "queued"));
         HeronProductionTask task = new HeronProductionTask();
         task.setId(7001L);
         when(productions.selectByProject(6001L)).thenReturn(List.of(task));
@@ -213,10 +213,10 @@ class TopicArticleLaunchServiceTest {
 
         assertFalse(launch.reused());
         assertEquals(6001L, launch.projectId());
-        ArgumentCaptor<ArticleV3RunService.Command> runCommand =
-            ArgumentCaptor.forClass(ArticleV3RunService.Command.class);
+        ArgumentCaptor<ArticleLaunchService.Command> runCommand =
+            ArgumentCaptor.forClass(ArticleLaunchService.Command.class);
         verify(runs).create(eq(6001L), runCommand.capture(), eq(1L));
-        ArticleV3RunService.Command input = runCommand.getValue();
+        ArticleLaunchService.Command input = runCommand.getValue();
         assertEquals("冻结标题", input.title());
         assertEquals("https://example.com/a", input.url());
         assertEquals(7001L, input.sourceId());
@@ -261,10 +261,10 @@ class TopicArticleLaunchServiceTest {
         TopicArticleLaunchService.Launch launch = service().launch(1001L, null, 1L);
 
         assertEquals(6001L, launch.projectId());
-        ArgumentCaptor<ArticleV3RunService.Command> runCommand =
-            ArgumentCaptor.forClass(ArticleV3RunService.Command.class);
+        ArgumentCaptor<ArticleLaunchService.Command> runCommand =
+            ArgumentCaptor.forClass(ArticleLaunchService.Command.class);
         verify(runs).create(eq(6001L), runCommand.capture(), eq(1L));
-        ArticleV3RunService.Command input = runCommand.getValue();
+        ArticleLaunchService.Command input = runCommand.getValue();
         assertEquals("https://example.com/a", input.url());
         assertEquals("article .article-content", input.selector());
     }
@@ -280,8 +280,8 @@ class TopicArticleLaunchServiceTest {
             null, null, "main .article", null, "tech", null, null);
         service().launch(1001L, command, 1L);
 
-        ArgumentCaptor<ArticleV3RunService.Command> runCommand =
-            ArgumentCaptor.forClass(ArticleV3RunService.Command.class);
+        ArgumentCaptor<ArticleLaunchService.Command> runCommand =
+            ArgumentCaptor.forClass(ArticleLaunchService.Command.class);
         verify(runs).create(eq(6001L), runCommand.capture(), eq(1L));
         assertEquals("main .article", runCommand.getValue().selector());
     }

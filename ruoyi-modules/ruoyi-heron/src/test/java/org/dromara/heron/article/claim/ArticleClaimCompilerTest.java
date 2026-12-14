@@ -8,11 +8,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-class ArticleV2CompilerTest {
+class ArticleClaimCompilerTest {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
-    private static final ArticleV2Gate.Options LEGACY_SHAPE =
-        new ArticleV2Gate.Options(800, 1500, 12, 32, 350, 6, 9);
+    private static final ArticleClaimGate.Options LEGACY_SHAPE =
+        new ArticleClaimGate.Options(800, 1500, 12, 32, 350, 6, 9);
     private static final String SOURCE = """
         2026 年 12 月 8 日，桌面同步开始向第一批用户开放。用户在设置页看到“桌面同步”开关，就说明这一批已经覆盖到当前账号。
         第二批开放时间取决于网络情况，官方没有给出固定日期。设置页没有开关时，继续等待即可，不需要重装程序。
@@ -64,7 +64,7 @@ class ArticleV2CompilerTest {
         for (String skeleton : new String[]{"热点解读", "对比拆解", "清单指南", "痛点解法",
             "反差悬念", "机制解释", "冲突推进", "判断分析"}) {
             var plan = validPlan().put("skeleton", skeleton);
-            var compiled = new ArticleV2Compiler().compile("https://example.test/news", SOURCE, validArticle(), plan, LEGACY_SHAPE);
+            var compiled = new ArticleClaimCompiler().compile("https://example.test/news", SOURCE, validArticle(), plan, LEGACY_SHAPE);
             assertTrue(compiled.gate().issues().stream().noneMatch(issue -> issue.startsWith("叙事骨架")),
                 skeleton + " -> " + compiled.gate().issues());
         }
@@ -81,7 +81,7 @@ class ArticleV2CompilerTest {
             ((ObjectNode) paragraphs.get(count - 1)).putObject("image")
                 .put("asset_id", Integer.toString(count + 1)).put("caption", "桌面同步设置页示意");
             if (count >= 7) {
-                var compiled = new ArticleV2Compiler().compile("https://example.test/news", SOURCE, article, validPlan(), LEGACY_SHAPE);
+                var compiled = new ArticleClaimCompiler().compile("https://example.test/news", SOURCE, article, validPlan(), LEGACY_SHAPE);
                 var check = compiled.gate().checks().stream()
                     .filter(item -> "inline_visuals".equals(item.id())).findFirst().orElseThrow();
                 assertEquals(count <= 8, check.pass(), check::detail);
@@ -94,21 +94,21 @@ class ArticleV2CompilerTest {
         ObjectNode article = validArticle();
         ((ObjectNode) article.path("paragraphs").path(1))
             .put("text", article.path("paragraphs").path(1).path("text").asString() + "全程只要 450 天。");
-        var compiled = new ArticleV2Compiler().compile("https://example.test/news", SOURCE, article, validPlan(), LEGACY_SHAPE);
+        var compiled = new ArticleClaimCompiler().compile("https://example.test/news", SOURCE, article, validPlan(), LEGACY_SHAPE);
         assertFalse(compiled.pass());
         assertTrue(compiled.gate().issues().stream().anyMatch(issue -> issue.contains("450")));
     }
 
     @Test
     void defaultGateRequiresLongFormEvenWhenClaimsAreSupported() {
-        var compiled = new ArticleV2Compiler().compile("https://example.test/news", SOURCE, validArticle(), validPlan());
+        var compiled = new ArticleClaimCompiler().compile("https://example.test/news", SOURCE, validArticle(), validPlan());
         assertFalse(compiled.pass());
         assertTrue(compiled.gate().issues().stream().anyMatch(issue -> issue.contains("2200")));
     }
 
     @Test
     void supportedArticlePassesDeterministicGate() {
-        var compiled = new ArticleV2Compiler().compile("https://example.test/news", SOURCE, validArticle(), validPlan(), LEGACY_SHAPE);
+        var compiled = new ArticleClaimCompiler().compile("https://example.test/news", SOURCE, validArticle(), validPlan(), LEGACY_SHAPE);
         assertTrue(compiled.pass(), () -> String.join("；", compiled.gate().issues()));
         assertTrue(compiled.ledger().supportedClaims() > 0);
         // 覆盖率是风险指标而非放行条件；有效文章允许部分段落覆盖不足，但不能因此产生无证据事实 Claim。
@@ -120,7 +120,7 @@ class ArticleV2CompilerTest {
 
     @Test
     void fakeContrastAndSelfAnswerAreCountedAsSlop() {
-        var compiled = new ArticleV2Compiler().compile("https://example.test/news", SOURCE,
+        var compiled = new ArticleClaimCompiler().compile("https://example.test/news", SOURCE,
             articleWith("这不是技术问题，而是排期问题。这不是网络问题，而是账号问题。"
                 + "这意味着什么？意味着没有人为入口负责。业内人士的说法也一样。研究表明，用户会反复刷新设置页。"),
             validPlan(), LEGACY_SHAPE);
@@ -133,11 +133,11 @@ class ArticleV2CompilerTest {
     @Test
     void endingQuestionMustCloseTheArticleWhenPlanProvidesOne() {
         ObjectNode plan = validPlan().put("ending_question", "你的设置页现在有桌面同步开关吗");
-        var missing = new ArticleV2Compiler().compile("https://example.test/news", SOURCE, validArticle(), plan, LEGACY_SHAPE);
+        var missing = new ArticleClaimCompiler().compile("https://example.test/news", SOURCE, validArticle(), plan, LEGACY_SHAPE);
         assertFalse(missing.gate().checks().stream()
             .filter(check -> "ending_question".equals(check.id())).findFirst().orElseThrow().pass());
 
-        var bound = new ArticleV2Compiler().compile("https://example.test/news", SOURCE,
+        var bound = new ArticleClaimCompiler().compile("https://example.test/news", SOURCE,
             articleWith("看到开关的人可以先在一台设备上打开，再确认另一台能看到同一条修改。你的设置页现在有桌面同步开关吗？"),
             plan, LEGACY_SHAPE);
         assertTrue(bound.gate().checks().stream()

@@ -13,7 +13,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-class ArticleV2AuditServiceTest {
+class ArticleClaimAuditServiceTest {
 
     @Test
     void recordsSnapshotClaimsAndGateReportInOneRow() {
@@ -23,10 +23,10 @@ class ArticleV2AuditServiceTest {
             .put("title", "一篇没有证据的文章")
             .put("cover_asset_id", "1");
         article.putArray("paragraphs").addObject().put("text", "这里只有一句没有原文依据的评论。");
-        var compiled = new ArticleV2Compiler().compile("https://example.test/news",
+        var compiled = new ArticleClaimCompiler().compile("https://example.test/news",
             "这是一段和正文无关的原文，只用于证明 Claim 必须能定位到具体段落。", article, null);
 
-        new ArticleV2AuditService(mapper).record(10L, 20L, 30L, compiled);
+        new ArticleClaimAuditService(mapper).record(10L, 20L, 30L, compiled);
 
         ArgumentCaptor<HeronArticleV2Audit> captor = ArgumentCaptor.forClass(HeronArticleV2Audit.class);
         verify(mapper).insert(captor.capture());

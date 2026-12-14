@@ -7,8 +7,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.dromara.common.mybatis.core.query.QueryBuilder;
 import org.dromara.heron.api.contract.NewsArticleBody;
 import org.dromara.heron.config.properties.ArticleQualityProperties;
-import org.dromara.heron.config.properties.ArticleV2Properties;
-import org.dromara.heron.config.properties.ArticleV3Properties;
+import org.dromara.heron.config.properties.ArticleClaimProperties;
+import org.dromara.heron.config.properties.ArticlePipelineProperties;
 import org.dromara.heron.article.workbench.ArticleArtifactService;
 import org.dromara.heron.article.workbench.ArticleEvidenceService;
 import org.dromara.heron.article.workbench.ArticleProjectService;
@@ -18,8 +18,8 @@ import org.dromara.heron.article.workbench.ArticleStageCacheService;
 import org.dromara.heron.article.workbench.ArticleVisualService;
 import org.dromara.heron.article.claim.ArticleDocument;
 import org.dromara.heron.article.claim.ArticlePlan;
-import org.dromara.heron.article.claim.ArticleV2AuditService;
-import org.dromara.heron.article.claim.ArticleV2Compiler;
+import org.dromara.heron.article.claim.ArticleClaimAuditService;
+import org.dromara.heron.article.claim.ArticleClaimCompiler;
 import org.dromara.heron.intake.profile.AccountProfileService;
 import org.dromara.heron.intake.research.ArticleResearchPackage;
 import org.dromara.heron.intake.research.ResearchFetchService;
@@ -74,7 +74,7 @@ import java.util.Optional;
 @Slf4j
 @Service
 @RequiredArgsConstructor
-public class ArticleV3StageService {
+public class ArticleStageService {
 
     public static final String NODE_RESEARCH = "research.fetch";
     public static final String NODE_GENERATE = "content.generate";
@@ -98,7 +98,7 @@ public class ArticleV3StageService {
     private final ArticleReviewService reviews;
     private final ArticleQualityReviewService qualityReview;
     private final ArticleProjectService projects;
-    private final ArticleV2AuditService audits;
+    private final ArticleClaimAuditService audits;
     private final HeronArticleWorkMapper works;
     private final HeronArticleVersionMapper versions;
     private final HeronArticleProjectMapper projectMapper;
@@ -106,9 +106,9 @@ public class ArticleV3StageService {
     private final PlatformTransactionManager transactionManager;
     private final AccountProfileService accountProfiles;
     private final ArticleStageCacheService stageCache;
-    private final ArticleV3Properties v3Policy;
+    private final ArticlePipelineProperties v3Policy;
     private final ArticleQualityProperties qualityPolicy;
-    private final ArticleV2Properties v2Policy;
+    private final ArticleClaimProperties v2Policy;
     private final HeronTopicReservationMapper reservations;
     private final TopicFrozenSourceResolver frozenSources;
 
@@ -421,7 +421,7 @@ public class ArticleV3StageService {
             ArticleAutoContent.MODEL, ArticleAutoContent.MODEL_PARAMS_VERSION,
             String.valueOf(content.repairRounds()),
             ArticleQualityGate.fingerprint(format.limits(), format.gate()),
-            ArticleV2Compiler.VERSION, value(qualityPolicy.getReviewerModel()),
+            ArticleClaimCompiler.VERSION, value(qualityPolicy.getReviewerModel()),
             value(qualityPolicy.getSemanticPromptVersion()), String.valueOf(qualityPolicy.getSemanticBatchSize()),
             String.valueOf(qualityPolicy.getSemanticBatchAttempts()),
             String.valueOf(qualityPolicy.getMaxSemanticClaims()), value(qualityPolicy.getPublishGateMode()),
@@ -435,7 +435,7 @@ public class ArticleV3StageService {
         // 独立复核失败时保留可重放的同 Run 内容检查点，但它不是完整审核结果。
         var checkpoint = stageCache.find(projectId, AUDIT_CHECKPOINT, inputHash, configHash);
         ObjectNode out;
-        ArticleV2Compiler.Compiled compiled;
+        ArticleClaimCompiler.Compiled compiled;
         if (checkpoint.isPresent()) {
             out = (ObjectNode) readObject(checkpoint.get().outputJson(), "内容质审检查点不可读");
             JsonNode document = readArtifactJson(out.path("documentArtifactId").asLong(), "成稿");
@@ -446,7 +446,7 @@ public class ArticleV3StageService {
                 || !sha(audit.toString()).equals(out.path("auditSha256").asString(""))) {
                 throw new HeronBusinessException(409, "article_v3_audit_checkpoint_hash", "内容质审检查点：成稿、证据或 Claim 审计指纹不一致");
             }
-            compiled = ArticleV2Compiler.Compiled.restore(ArticleDocument.fromLegacy(document), snapshot, audit.path("claims"), audit);
+            compiled = ArticleClaimCompiler.Compiled.restore(ArticleDocument.fromLegacy(document), snapshot, audit.path("claims"), audit);
         } else {
             var checked = auditContent(run, input);
             out = checked.output();
@@ -488,7 +488,7 @@ public class ArticleV3StageService {
         return result(json);
     }
 
-    private record AuditContent(ObjectNode output, ArticleV2Compiler.Compiled compiled) { }
+    private record AuditContent(ObjectNode output, ArticleClaimCompiler.Compiled compiled) { }
 
     /** 完成作者侧审核和编译，留下与独立复核结果分离的内容检查点。 */
     private AuditContent auditContent(ProductionRunVo run, JsonNode input) {
@@ -721,7 +721,7 @@ public class ArticleV3StageService {
         JsonNode semantic = semanticArtifactId > 0 ? readArtifactJson(semanticArtifactId, "独立复核")
             : JSON.createObjectNode().put("available", false).put("reason", "semantic_artifact_missing");
         ArticleDocument document = ArticleDocument.fromLegacy(article);
-        ArticleV2Compiler.Compiled compiled = ArticleV2Compiler.Compiled.restore(document, snapshotJson,
+        ArticleClaimCompiler.Compiled compiled = ArticleClaimCompiler.Compiled.restore(document, snapshotJson,
             auditJson.path("claims"), auditJson);
         String contentSha = sha(article.toString());
 
