@@ -145,6 +145,29 @@ class ArticleAutoContentTest {
         assertEquals(0, ArticlePlanner.deltaCard(JSON.createObjectNode().put("card", "第2张")));
     }
 
+    /** 结构修复整篇重写后，段里的数字只属于另一张卡时改绑那张卡；对不上就不动，交给数字闸。 */
+    @Test
+    void rebindsCardWhenNumbersBelongToAnotherCard() {
+        var plan = JSON.createObjectNode();
+        var cards = plan.putArray("evidence_cards");
+        cards.addObject().put("claim", "额度提高").put("quote", "新套餐额度提升到原来的三倍，按天重置。");
+        cards.addObject().put("claim", "持续模式").put("quote", "每道题最多给 24 小时，得分从 67.3% 提升到 78.5%。");
+
+        var draft = JSON.createObjectNode();
+        var paragraphs = draft.putArray("paragraphs");
+        paragraphs.addObject().put("card", 1).put("text", "套餐额度是三倍，按天重置。");
+        // 误绑在卡 1 上，但数字只出现在卡 2。
+        paragraphs.addObject().put("card", 1).put("text", "每道题最多给 24 小时，得分从 67.3% 提升到 78.5%。");
+        // 两张卡都撑不住的数字保持原绑，交给闸。
+        paragraphs.addObject().put("card", 1).put("text", "某处出现了 9999 这个原文没有的数字。");
+
+        ArticleDrafter.rebindCardsByNumbers(draft, plan);
+
+        assertEquals(1, paragraphs.get(0).path("card").asInt());
+        assertEquals(2, paragraphs.get(1).path("card").asInt());
+        assertEquals(1, paragraphs.get(2).path("card").asInt());
+    }
+
     /** 修复回显请求体时不能当成策划案：连续两轮拿不到案就具名退稿，而不是报「字段全空」。 */
     @Test
     void planRepairThatEchoesTheRequestIsRejectedByName() {

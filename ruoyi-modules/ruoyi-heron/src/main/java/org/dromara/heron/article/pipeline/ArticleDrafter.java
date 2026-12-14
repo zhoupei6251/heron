@@ -14,6 +14,7 @@ import org.dromara.heron.article.quality.ArticleQualityGate;
 import org.dromara.heron.article.workbench.ArticleVoiceService;
 import org.dromara.heron.domain.HeronBusinessException;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 import org.dromara.heron.article.pipeline.ArticleAutoContent.PlanStage;
 import org.dromara.heron.article.pipeline.ArticleModelCall.ModelBudget;
@@ -127,6 +128,7 @@ final class ArticleDrafter {
                     draft = candidate;
                 } else if (parts.isArray() && !parts.isEmpty()) {
                     // 模型整篇重写（段数变了）或不是段落问题时，按整稿修复处理：下一轮由同一组结构闸重新判定。
+                    rebindCardsByNumbers(proposed, planned.plan());
                     draft = proposed;
                 }
                 // 修复没给出可用稿件时保持原稿：下一轮按原问题重判，不把一段无关 JSON 当成稿件。
@@ -139,6 +141,36 @@ final class ArticleDrafter {
     static int cardsOf(JsonNode plan) {
         JsonNode cards = plan == null ? null : plan.path("evidence_cards");
         return cards != null && cards.isArray() ? cards.size() : 0;
+    }
+
+    /**
+     * 整篇重写常把一段的数字搬到另一张卡的段里（例：卡 6 的「24 小时」写进卡 8 的段）。
+     * 数字全部能在另一张卡的引文里找到时，把这一段改绑那张卡；找不到就保持原样，交给数字闸拒。
+     *
+     * <p>只动 {@code card}，不改正文、不新增事实；卡号仍须落在冻结卡范围内。
+     */
+    static void rebindCardsByNumbers(JsonNode draft, JsonNode plan) {
+        JsonNode cards = plan.path("evidence_cards");
+        if (!cards.isArray() || !(draft.path("paragraphs") instanceof ArrayNode paragraphs)) return;
+        int count = cards.size();
+        for (JsonNode part : paragraphs) {
+            if (!(part instanceof ObjectNode paragraph)) continue;
+            String text = paragraph.path("text").asString("");
+            int bound = paragraph.path("card").asInt(0);
+            if (bound < 1 || bound > count) continue;
+            var unsupported = NumericTokens.unsupported(
+                text, cards.get(bound - 1).path("quote").asString(""));
+            if (unsupported.isEmpty()) continue;
+            for (int i = 0; i < count; i++) {
+                if (i == bound - 1) continue;
+                var quote = cards.get(i).path("quote").asString("");
+                if (NumericTokens.unsupported(text, quote).isEmpty()) {
+                    log.info("图文结构修复后按数字回填卡号 from={} to={}", bound, i + 1);
+                    paragraph.put("card", i + 1);
+                    break;
+                }
+            }
+        }
     }
 
     static String shapeRule(ArticleFormatProfile format, JsonNode plan) {
