@@ -1,7 +1,7 @@
 # Heron Phase 0 基线报告（新版任务书）
 
 **执行日期：** 2026-11-13
-**对应任务书：** `docs/plans/plan.md`（新版：数据驱动的自动化短视频生产平台）
+**对应任务书：** `docs/plans/obsolete/plan.md`（新版：数据驱动的自动化短视频生产平台）
 **阶段约束：** 本报告不修改任何业务代码、数据库结构、生产配置或任务执行逻辑。
 
 ---
@@ -21,7 +21,7 @@
 
 | 类别 | 文件 | 说明 |
 |---|---|---|
-| 任务书 | `docs/plans/plan.md`（新增） | 本次换上的新版任务书 |
+| 任务书 | `docs/plans/obsolete/plan.md`（新增） | 本次换上的新版任务书 |
 | **上一版任务书的 Phase 1 成果（未提交）** | `NewsProductionPipeline` / `NewsScriptContract` / `NewsModelScriptAuthor` / `NewsTemplatePicker` / `NewsProductionDomain` / `news-explainer/script-contract.md` + 5 个测试文件 | 场景契约统一与渲染阻塞修复，默认组 258 项已验证通过 |
 | 与本任务无关的本地改动 | `ruoyi-admin/src/main/resources/application-prod.yml` | 数据源 URL 指向本地库，Phase 0 前即存在 |
 

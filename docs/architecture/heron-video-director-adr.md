@@ -145,8 +145,8 @@ Heron 是全自动产线（1 条/天，无本地独显），不是人工交互�
 - **发布**：业务规格 §3.10 不动——产物先进草稿池人工验收，自动模式灰度另议。
 - **配套文档**：
   - 契约与 Profile schema：`docs/plans/2026-11-26-video-director-contracts.md`
-  - 拆除与改造清单：`docs/plans/2026-11-26-video-director-demolition.md`
-  - 垂直切片任务书：`docs/plans/2026-11-26-video-director-slice.md`
+  - 拆除与改造清单：`docs/plans/done/2026-11-26-video-director-demolition.md`
+  - 垂直切片任务书：`docs/plans/done/2026-11-26-video-director-slice.md`
 
 ### 8.1 渲染器白名单与三维投影
 

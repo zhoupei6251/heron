@@ -1,7 +1,7 @@
 # Heron Phase 0 基线报告
 
 **执行日期：** 2026-11-13
-**对应任务书：** `docs/plans/plan.md`
+**对应任务书：** `docs/plans/obsolete/plan.md`
 **阶段约束：** Phase 0 不修改任何业务代码。本报告只记录实测事实。
 
 ---
@@ -22,7 +22,7 @@
 | 状态 | 文件 | 内容 |
 |---|---|---|
 | `M` | `ruoyi-admin/src/main/resources/application-prod.yml` | 数据源 URL 由 `localhost_prod:3306/heron` 改为 `localhost:3306/heron_prod` |
-| `??` | `docs/plans/plan.md` | 本任务书 |
+| `??` | `docs/plans/obsolete/plan.md` | 本任务书 |
 
 该改动属于本地数据库连接配置，与本次改造无关。**Phase 1 起所有改动都不得包含这两项。**
 

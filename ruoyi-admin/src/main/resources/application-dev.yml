@@ -331,7 +331,7 @@ justauth:
       client-secret: 1f7d08**********5b7**********29e
       redirect-uri: ${justauth.address}/social-callback?source=gitea
 
---- # Heron 本机开发覆盖（Windows 直跑渲染，见 docs/plans/2026-11-03-heron-implementation-design.md §4）
+--- # Heron 本机开发覆盖（Windows 直跑渲染，见 docs/plans/done/2026-11-03-heron-implementation-design.md §4）
 heron:
   network:
     # 出网代理只作用于 proxy-hosts 里的精确域名，其余域名保持直连；空值表示全部直连。
@@ -353,7 +353,7 @@ heron:
       article-shadow-account-allowlist: []
       vibe-shadow-account-allowlist: []
   jev:
-    # SHADOW 对照开关：只记差异，不进任何分支（见 docs/plans/2026-11-23-jev-assembly-design.md）。
+    # SHADOW 对照开关：只记差异，不进任何分支（见 docs/plans/done/2026-11-23-jev-assembly-design.md）。
     # 打开后缺 key 会在启动时直接报 jev_not_configured，不会静默降级。
     enabled: true
     base-url: ${HERON_REAL_MODEL_BASE:https://api.commandcode.ai/provider/v1}

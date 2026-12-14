@@ -104,7 +104,7 @@ git diff --stat -- _upstream/
 ## 相关文档
 
 - [heron-agentscope-compatibility.md](../../architecture/heron-agentscope-compatibility.md)：Heron 与 AgentScope 的适配结论
-- [docs/plans/jev.md](../../plans/jev.md)：JEV 架构评审提示词（与本目录的参考文档用途不同）
+- [docs/plans/obsolete/jev.md](../../plans/obsolete/jev.md)：JEV 架构评审提示词（与本目录的参考文档用途不同）
 - [../hyperframes/](../hyperframes/README.md)：视频渲染用的 HyperFrames 参考文档
 
 ## 注意

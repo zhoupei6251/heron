@@ -100,4 +100,4 @@
 
 - [ ] 按上表优先级逐个读源码，每读一个补一段"能抄什么/不能抄什么"，别只留链接
 - [x] hyperframes 与 lemo-opuscar 最先读：前者已在用，后者和模板族同构（hyperframes 已在用；lemo-opuscar 结论：风格=提示词+代码的组织方式已被 ADR 吸收为配方卡思路，风格箱本体不搬——heron 场景长在模板里）
-- [x] 读 video-talkcraft 的配方卡 schema 与 anything2explainer 的链路，产出 heron `data/recipes/*.json` 的字段设计初稿 → `docs/plans/2026-11-26-visual-recipe-field-design.md`（含词汇真源盘点、字段 schema、首批约 30 张卡的建工路径）
+- [x] 读 video-talkcraft 的配方卡 schema 与 anything2explainer 的链路，产出 heron `data/recipes/*.json` 的字段设计初稿 → `docs/plans/obsolete/2026-11-26-visual-recipe-field-design.md`（含词汇真源盘点、字段 schema、首批约 30 张卡的建工路径）

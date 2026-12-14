@@ -2,7 +2,7 @@
 
 **日期：** 2026-11-13（2026-11-16 补入 Phase 6~8 进度）
 **阶段：** Phase 0~5 已完成，Phase 6~8 部分落地——进度与未做项见 §八各阶段标题下的引用块
-**上游：** `docs/plans/plan.md` §16、`heron-agent-architecture-review.md`、`heron-agentscope-compatibility.md`
+**上游：** `docs/plans/obsolete/plan.md` §16、`heron-agent-architecture-review.md`、`heron-agentscope-compatibility.md`
 
 > **授权状态：** 本文档描述 Phase 1~8，按阶段逐段批准后实施。截至 2026-11-16，各阶段的实际进度以 §八各阶段标题下的进度注为准，未完成项在对应进度注里单独列出。
 

@@ -300,7 +300,7 @@ new AgentRunFilesystemSpec()
 
 ## Heron 现状
 
-- `AgentRuntimeConfig` 显式调了 `.disableFilesystemTools()` 与 `.disableShellTool()`，也没有 `.workspace(...)` 或 `.filesystem(...)`：**文件系统这块整体关闭**，agent 只能调 `HeronResearchTools` 里那几个显式注册的工具——这是刻意的安全边界（类注释写明对应 `docs/plans/plan.md` §6.3）。
+- `AgentRuntimeConfig` 显式调了 `.disableFilesystemTools()` 与 `.disableShellTool()`，也没有 `.workspace(...)` 或 `.filesystem(...)`：**文件系统这块整体关闭**，agent 只能调 `HeronResearchTools` 里那几个显式注册的工具——这是刻意的安全边界（类注释写明对应 `docs/plans/obsolete/plan.md` §6.3）。
 - 如果将来要让 agent 读写文件（例如把研究结果落到临时目录再整理），入口组合是：`.workspace(path)` + 去掉 `disableFilesystemTools()`，模式用默认的本机 `ROOTED`（单租户自部署最省事）；**不要**用 `LocalFsMode.UNRESTRICTED`。
 - Heron 的单租户自部署意味着 `IsolationScope` 基本无意义（没有多用户共享需求）；但若引入沙箱，注意分布式 `stateStore` 是硬约束（见 [context-and-agent-state.md](context-and-agent-state.md)）。
 - `.namespaceBoundary` 那条升级提示与 Heron 无关（Heron 没开文件系统），但如果以后把 `data/` 下的渲染产物暴露给文件工具，要记得 `ROOTED` 下只有 `workspace` + `project` + `additionalRoots` 可达，`data/` 需要 `addRoot`。
