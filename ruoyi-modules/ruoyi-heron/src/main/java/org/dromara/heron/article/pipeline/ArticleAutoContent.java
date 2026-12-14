@@ -23,6 +23,7 @@ import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -106,22 +107,39 @@ class ArticleAutoContent {
         this.repairRounds = Math.max(0, Math.min(5, repairRounds));
     }
 
-    /** 以研究包为唯一写作输入：非新闻来源在证据闸落地前明确拒绝，不套新闻提示词。 */
+    /** 以研究包为唯一写作输入：新闻走原站正文，数据集/趋势/知识包走写作证据闸。 */
     Result generate(String title, ArticleResearchPackage pkg, String bodySelector, String provider) {
         return generate(title, pkg, bodySelector, provider, null);
     }
 
-    /** 自动槽位带上账号；数据集/趋势/知识包在对应专属证据闸落地前直接退稿，不生成正文。 */
+    /**
+     * 自动槽位带上账号。非新闻来源先过 {@link ArticleEvidenceText} 渲染成整句证据，证据不全直接退稿；
+     * 之后与新闻同一条策划 → 初稿 → 视觉 → 审核链路，引文闸与数字闸一条不少。
+     */
     Result generate(String title, ArticleResearchPackage pkg, String bodySelector, String provider, String account) {
         if (pkg == null) throw denied("article_auto_package", "研究包为空");
         if (!SourceType.isNews(pkg.sourceType())) {
-            throw denied("article_auto_source_unsupported:" + pkg.sourceType(),
-                "该来源类型的正文写作证据闸尚未落地，不套用新闻提示词: " + pkg.sourceType());
+            return generate(title, ArticleEvidenceText.render(pkg), pkg.fetchedAt(), provider, account,
+                ArticleFormatProfile.standard());
         }
         if (!pkg.newsBodyReadable()) {
             throw denied("article_auto_body_unreadable", "新闻正文不可读: " + pkg.bodyStatus());
         }
         return generate(title, toLegacyBody(pkg), bodySelector, provider, account);
+    }
+
+    /**
+     * 非新闻证据写作：证据文本是策划 body、Claim 编译与修复定位的唯一事实源，研究简报只指路。
+     * 走六阶段同一组方法，审核使用冻结证据做定向修复。
+     */
+    Result generate(String title, ArticleEvidenceText.Rendered evidence, LocalDateTime fetchedAt, String provider,
+                    String account, ArticleFormatProfile format) {
+        AccountProfileSnapshot profile = resolveFrozenProfile(account);
+        PlanStage planned = planStage(title, evidence.text(), evidence.brief(), account, profile, format);
+        NewsArticleBody body = evidence.body(fetchedAt);
+        JsonNode draft = draftStage(title, body, planned);
+        var offers = visualStage(draft, provider);
+        return auditStage(title, body, planned, draft, offers, provider, List.of(evidence.text()));
     }
 
     /**

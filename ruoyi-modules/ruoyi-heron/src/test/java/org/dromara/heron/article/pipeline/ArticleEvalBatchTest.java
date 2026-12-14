@@ -7,11 +7,16 @@ import org.dromara.heron.article.quality.ArticleFormatSelector;
 import org.dromara.heron.article.quality.ArticleQualityGate;
 import org.dromara.heron.config.properties.HeronNewsProperties;
 import org.dromara.heron.domain.HeronBusinessException;
+import org.dromara.heron.intake.research.ArticleResearchPackage;
+import org.dromara.heron.intake.research.ResearchRef;
 import org.dromara.heron.intake.research.SourceType;
 import org.dromara.heron.intake.source.ApacheNewsTransport;
 import org.dromara.heron.intake.source.NewsSourceFetcher;
 import org.dromara.heron.kernel.support.OpenAiModelClient;
 import org.dromara.heron.kernel.support.ProductionUsageService;
+import org.dromara.heron.video.evidence.dataset.DatasetFacts;
+import org.dromara.heron.video.evidence.dataset.DatasetSnapshot;
+import org.dromara.heron.video.evidence.trend.TrendAnalysis;
 import org.dromara.system.api.ConfigService;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.env.Environment;
@@ -21,12 +26,15 @@ import tools.jackson.databind.json.JsonMapper;
 import java.io.InputStream;
 import java.io.PrintWriter;
 import java.io.StringWriter;
+import java.math.BigDecimal;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.SecureRandom;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -38,6 +46,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -58,8 +67,12 @@ import static org.mockito.Mockito.when;
  * {@code .cases=清单文件}。用法与评审口径见 {@code src/test/resources/article-eval/README.md}。</p>
  *
  * <p>每题结果分四类：{@code pass} / {@code below_bar}（跑完但未过线）/ {@code rejected}（业务闸具名拒绝）/
- * {@code blocked}（来源类型尚无写作证据闸，待 P1）。都是基线数据，不算失败；
+ * {@code blocked}（来源类型尚无写作证据闸）。都是基线数据，不算失败；
  * 只有非业务异常记为 {@code error}，全部写完产物后让本测试失败。</p>
+ *
+ * <p>四类来源都走同一套阶段方法：新闻取原站正文，数据集/趋势/知识包把冻结证据组装成研究包，
+ * 经 {@link ArticleEvidenceText} 渲染后进入同一条链路；{@code frozenEvidenceRendersForEveryNonNewsCase}
+ * 离线校验 12 道非新闻题的证据都能过闸，不需要出网。</p>
  */
 class ArticleEvalBatchTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -121,29 +134,46 @@ class ArticleEvalBatchTest {
         assertTrue(errors.isEmpty(), "以下选题因非业务异常失败，原因见 cases/<id>/error.txt：" + errors);
     }
 
+    /** 离线校验：12 道非新闻题的冻结证据都能过写作证据闸，出整句证据文本与研究简报。 */
+    @Test
+    void frozenEvidenceRendersForEveryNonNewsCase() throws Exception {
+        int rendered = 0;
+        for (EvalCase c : loadCases(null)) {
+            if (SourceType.isNews(c.sourceType())) continue;
+            var text = ArticleEvidenceText.render(evalPackage(evidence(c)));
+            assertFalse(text.text().isBlank(), c.id() + " 证据文本为空");
+            assertTrue(text.text().contains("https://"), c.id() + " 证据文本没有来源地址");
+            assertFalse(text.brief().isBlank(), c.id() + " 研究简报为空");
+            rendered++;
+        }
+        assertEquals(12, rendered, "非新闻题应为 12 道");
+    }
+
     private static Row runCase(EvalCase c, ArticleAutoContent content, ArticleImageSources images,
                                NewsSourceFetcher fetcher, Path casesDir) throws Exception {
         boolean explicit = c.format() != null;
         String formatId = explicit ? c.format() : ArticleFormatSelector.select(c.title(), c.category(), c.angle());
         String formatSource = explicit ? "explicit" : "selector";
-        if (!SourceType.isNews(c.sourceType())) {
-            // 与 ArticleAutoContent 研究包入口的拒绝口径一致：非新闻来源的写作证据闸尚未落地（P1）。
-            return Row.unscored(c, formatId, formatSource, "blocked",
-                "article_auto_source_unsupported:" + c.sourceType(), 0);
-        }
         Path dir = casesDir.resolve(c.id());
         Files.createDirectories(dir);
         long started = System.nanoTime();
         try {
             ArticleFormatProfile format = ArticleFormatProfile.resolve(formatId);
-            NewsArticleBody body = fetcher.fetchArticle(URI.create(c.url()), true,
-                ArticleAutoRunner.ARTICLE_MAX_HTML_CODE_POINTS);
-            String source = content.source(body, c.selector());
-            ArticleAutoContent.PlanStage planned = content.planStage(c.title(), source, null, null, null, format);
-            JsonNode draft = content.draftStage(c.title(), body, planned);
-            var offers = content.visualStage(draft, PROVIDER);
-            ArticleAutoContent.Result result = content.auditStage(c.title(), body, planned, draft, offers,
-                PROVIDER, List.of(source));
+            ArticleAutoContent.Result result;
+            if (SourceType.isNews(c.sourceType())) {
+                NewsArticleBody body = fetcher.fetchArticle(URI.create(c.url()), true,
+                    ArticleAutoRunner.ARTICLE_MAX_HTML_CODE_POINTS);
+                String source = content.source(body, c.selector());
+                ArticleAutoContent.PlanStage planned = content.planStage(c.title(), source, null, null, null, format);
+                JsonNode draft = content.draftStage(c.title(), body, planned);
+                var offers = content.visualStage(draft, PROVIDER);
+                result = content.auditStage(c.title(), body, planned, draft, offers, PROVIDER, List.of(source));
+            } else {
+                // 非新闻走写作证据闸：冻结证据先渲染成整句证据文本，再进同一条策划→审核链路。
+                ArticleResearchPackage pkg = evalPackage(evidence(c));
+                result = content.generate(c.title(), ArticleEvidenceText.render(pkg), pkg.fetchedAt(),
+                    PROVIDER, null, format);
+            }
 
             byte[] zip = new ArticleBundleService(images).build(result.article(), result.picks(), result.qualityReport());
             Files.write(dir.resolve("article.zip"), zip);
@@ -173,6 +203,70 @@ class ArticleEvalBatchTest {
             Files.writeString(dir.resolve("error.txt"), trace.toString(), StandardCharsets.UTF_8);
             return Row.unscored(c, formatId, formatSource, "error", e.getClass().getSimpleName(), seconds(started));
         }
+    }
+
+    /** 非新闻选题的冻结证据文件，按选题清单里的相对路径从测试资源读取。 */
+    private static JsonNode evidence(EvalCase c) throws Exception {
+        try (InputStream in = ArticleEvalBatchTest.class.getResourceAsStream("/article-eval/" + c.evidence())) {
+            assertNotNull(in, "缺少冻结证据 " + c.evidence());
+            return JSON.readTree(in.readAllBytes());
+        }
+    }
+
+    /** 冻结证据 → 研究包：数据集用生产同一组装入口组 dataset/1，趋势判定由 TrendAnalysis 算，不手写结论。 */
+    private static ArticleResearchPackage evalPackage(JsonNode fixture) throws Exception {
+        String title = fixture.path("title").asString("");
+        LocalDateTime at = LocalDateTime.ofInstant(Instant.parse(fixture.path("retrievedAt").asString("")),
+            ZoneOffset.UTC);
+        String type = fixture.path("sourceType").asString("");
+        if (SourceType.KNOWLEDGE_PACK.equals(type)) {
+            List<ArticleResearchPackage.KnowledgeEntry> entries = new ArrayList<>();
+            for (JsonNode e : fixture.path("entries")) {
+                entries.add(new ArticleResearchPackage.KnowledgeEntry(e.path("entryId").asString(""),
+                    e.path("version").asString(""), e.path("citationUrl").asString(""),
+                    e.path("title").asString(""), e.path("plain").asString(""), false));
+            }
+            List<String> ids = entries.stream().map(ArticleResearchPackage.KnowledgeEntry::entryId).toList();
+            String version = entries.isEmpty() ? "" : entries.getFirst().version();
+            return ArticleResearchPackage.knowledge(
+                ResearchRef.knowledgePack(fixture.path("packageId").asString(""), version, ids), title, entries,
+                List.of(), at);
+        }
+        JsonNode spec = fixture.path("spec");
+        String key = spec.path("sourceKey").asString("");
+        String window = spec.path("cadence").asString("");
+        JsonNode snapshot = snapshot(fixture);
+        if (SourceType.TREND.equals(type)) {
+            JsonNode trend = TrendAnalysis.analyze(snapshot);
+            var entry = new ArticleResearchPackage.TrendEntry(key, window, trend.path("points").asInt(),
+                trend.path("verdict").asString(""), spec.path("metricKey").asString(""), spec.path("unit").asString(""),
+                trend.toString());
+            return ArticleResearchPackage.trend(ResearchRef.trend(key, window), title, entry, List.of(), at);
+        }
+        var data = new ArticleResearchPackage.DataEntry(key, fixture.path("retrievedAt").asString(""), window,
+            spec.path("unit").asString(""), spec.path("metricKey").asString(""),
+            snapshot.path("data_sha256").asString(""), "", snapshot.toString());
+        return ArticleResearchPackage.dataset(ResearchRef.dataset(key, window), title, data, List.of(), at);
+    }
+
+    /** 评测冻结文件 → dataset/1：契约字段、facts 与哈希都走生产组装入口，测试不另造一份口径。 */
+    private static JsonNode snapshot(JsonNode fixture) throws Exception {
+        JsonNode spec = fixture.path("spec");
+        List<String> columns = new ArrayList<>();
+        spec.path("columns").forEach(c -> columns.add(c.asString("")));
+        List<DatasetFacts.Row> rows = new ArrayList<>();
+        for (JsonNode row : fixture.path("rows")) {
+            List<Object> cells = new ArrayList<>();
+            for (JsonNode cell : row) {
+                cells.add(cell.isNumber() ? new BigDecimal(cell.asString()) : cell.asString(""));
+            }
+            rows.add(new DatasetFacts.Row(cells));
+        }
+        var built = new DatasetSnapshot.Spec(spec.path("sourceKey").asString(""), spec.path("sourceName").asString(""),
+            spec.path("sourceUrl").asString(""), spec.path("metricKey").asString(""),
+            spec.path("metricLabel").asString(""), spec.path("unit").asString(""), spec.path("precision").asInt(0),
+            spec.path("cadence").asString(""), spec.path("shape").asString(""), columns);
+        return JSON.readTree(DatasetSnapshot.build(built, rows, Instant.parse(fixture.path("retrievedAt").asString(""))));
     }
 
     private static void writeScores(Path out, List<Row> rows) throws Exception {

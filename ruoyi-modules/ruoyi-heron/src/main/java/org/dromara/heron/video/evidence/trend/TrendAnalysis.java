@@ -164,10 +164,12 @@ public final class TrendAnalysis {
         primary.put("role", "primary");
         primary.put("source_key", dataset.path("source_key").asString(""));
         primary.put("source_name", dataset.path("source_name").asString(""));
+        primary.put("source_url", dataset.path("source_url").asString(""));
         primary.put("data_sha256", dataset.path("data_sha256").asString(""));
         primary.put("points", series(dataset).size());
-        primary.put("from", dataset.path("time_range").path("from").asString(""));
-        primary.put("to", dataset.path("time_range").path("to").asString(""));
+        // dataset/1 的区间字段是 start/end（DatasetSnapshot#timeRange），此前按 from/to 读一直为空
+        primary.put("from", dataset.path("time_range").path("start").asString(""));
+        primary.put("to", dataset.path("time_range").path("end").asString(""));
         evidence.add(primary);
         List<String> disagreements = new ArrayList<>();
         String corroboration = others == null || others.isEmpty() ? "single_source" : "consistent";
@@ -183,8 +185,9 @@ public final class TrendAnalysis {
             item.put("source_name", other.path("source_name").asString(""));
             item.put("data_sha256", other.path("data_sha256").asString(""));
             item.put("points", points.size());
-            item.put("from", other.path("time_range").path("from").asString(""));
-            item.put("to", other.path("time_range").path("to").asString(""));
+            item.put("source_url", other.path("source_url").asString(""));
+            item.put("from", other.path("time_range").path("start").asString(""));
+            item.put("to", other.path("time_range").path("end").asString(""));
             evidence.add(item);
             if (points.size() < MIN_POINTS) {
                 corroboration = "divergent";

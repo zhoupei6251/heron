@@ -39,27 +39,24 @@ class ArticleAutoContentResearchPackageTest {
             "金价趋势", trend, List.of(), FIXED);
     }
 
-    private static ArticleResearchPackage knowledgePackage() {
-        ArticleResearchPackage.KnowledgeEntry entry = new ArticleResearchPackage.KnowledgeEntry(
-            "e1", "abc123", "https://example.org/e1", "条目", "说人话正文", false);
-        return ArticleResearchPackage.knowledge(
-            ResearchRef.knowledgePack("writing-book", "abc123", List.of("e1")),
-            "知识条目", List.of(entry), List.of(), FIXED);
-    }
-
+    /** 非新闻来源改走写作证据闸：证据不合契约时仍在调用模型前具名拒绝，不套新闻提示词。 */
     @Test
-    void nonNewsSourcesAreRejectedBeforeCallingModel() {
+    void nonNewsEvidenceGatesRejectBeforeCallingModel() {
         HeronBusinessException dataset = assertThrows(HeronBusinessException.class,
             () -> content.generate("题", datasetPackage(), "article", "pexels"));
-        assertEquals("article_auto_source_unsupported:dataset", dataset.getCode());
+        assertEquals("article_evidence_dataset:contract", dataset.getCode());
 
         HeronBusinessException trend = assertThrows(HeronBusinessException.class,
             () -> content.generate("题", trendPackage(), "article", "pexels"));
-        assertEquals("article_auto_source_unsupported:trend", trend.getCode());
+        assertEquals("article_evidence_trend:contract", trend.getCode());
 
+        ArticleResearchPackage expired = ArticleResearchPackage.knowledge(
+            ResearchRef.knowledgePack("writing-book", "abc123", List.of("e1")), "知识条目",
+            List.of(new ArticleResearchPackage.KnowledgeEntry("e1", "abc123", "https://example.org/e1",
+                "条目", "说人话正文", true)), List.of(), FIXED);
         HeronBusinessException knowledge = assertThrows(HeronBusinessException.class,
-            () -> content.generate("题", knowledgePackage(), "article", "pexels"));
-        assertEquals("article_auto_source_unsupported:knowledge_pack", knowledge.getCode());
+            () -> content.generate("题", expired, "article", "pexels"));
+        assertEquals("article_evidence_knowledge_pack:expired", knowledge.getCode());
 
         verifyNoInteractions(llm);
     }
