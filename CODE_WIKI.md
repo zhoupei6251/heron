@@ -1,6 +1,6 @@
 # CODE_WIKI — Heron
 
-> 一句话：Heron 是单租户内容生产系统，当前只有新闻视频一条业务线（下分文稿解说、数据看板、趋势洞察、知识解释四条子线，音乐视频线仅占位），后端是 RuoYi-Vue-Plus 6.1.0 的一个业务模块，前端是 plus-ui 的一个分支。
+> 一句话：Heron 是单租户内容生产系统；后端 `ruoyi-heron` 按两条业务线组织——**article** 热点图文线、**video** Vibe 知识视频线（对外一条产品线，多种证据来源 `kind`），共用 **intake** / **kernel** / **distribution**；基座 RuoYi-Vue-Plus 6.1.0，前端 plus-ui 分支。
 >
 > 本文件回答**代码怎么组织、每块干什么、怎么跑起来、改哪里**。业务规则、角色权限细节、契约字段、阶段背景**不在这里重写**，见文末「文档索引」。
 >
@@ -38,8 +38,8 @@ D:\zhoupei\
 │   ├── ruoyi-extend\      # 扩展服务：monitor-admin、snailjob-server、snailai-server
 │   ├── ruoyi-modules\     # 业务模块：system/job/gen/demo/workflow/ai/heron
 │   ├── script\            # sql / docker / bin 部署脚本
-│   ├── data\              # 运行时数据根（模板、字体、音频、工作区、样例）
-│   └── docs\design\       # UI 阶段性报告
+│   ├── data\              # 运行时数据（creative-knowledge、字体、音频、工具、profile 等）
+│   └── docs\              # architecture / plans / prompt-engineering / reference / reports 等
 ├── heron-ui\              # 前端仓库（独立 Git）：plus-ui 分支
 │   └── src\
 │       ├── api\heron\     # Heron 接口封装
@@ -100,7 +100,7 @@ flowchart LR
 
 ### 2.2 一次请求怎么走
 
-前端请求 → `nginx /prod-api/` → `heron-server` → `ruoyi-admin` 内嵌容器（`context-path=/`，端口 8080）→ Sa-Token 鉴权 → `org.dromara.heron.controller.*` → `service` 接口 → `service.impl` → MyBatis-Plus Mapper → MySQL。
+前端请求 → `nginx /prod-api/` → `heron-server` → `ruoyi-admin` 内嵌容器（`context-path=/`，端口 8080）→ Sa-Token 鉴权 → `org.dromara.heron.app.controller.*` → 各线 `pipeline` / `workbench` / `kernel` 编排 → `persistence` Mapper → MySQL。
 
 前端路由**不是静态的**：登录后调 `/getRouters` 拿后端菜单树，再 `router.addRoute` 动态挂载（见 7.2）。
 
@@ -152,44 +152,59 @@ ruoyi-heron
 
 ```text
 org.dromara.heron
-├── config\        HeronNewsConfiguration / HeronNewsProperties
-│                  HeronProductionConfiguration / HeronProductionProperties
-├── controller\    9 个 Controller + HeronExceptionHandler
-├── domain\        实体（HeronXxx）、枚举（ProductionBizType/ProductionStatus/HeronAutoSlot…）
-│   ├── bo\        入参对象
-│   └── vo\        出参对象
-├── mapper\        14 个 MyBatis-Plus Mapper（纯注解/接口，无 XML）
-└── service\       16 个接口 + 扩展点
-    └── impl\      64 个实现（含流水线、适配器、外部进程封装）
+├── api\              跨线服务接口、生产扩展点（domain / pipeline / publish）、contract 契约类型
+│   └── contract\
+├── app\
+│   ├── config\       Spring 装配、Properties、按开关条件注册 Bean
+│   └── controller\   HTTP 入口（约 34 个 Controller + 全局异常处理）
+├── article\          热点图文线：claim / image / pipeline / publish / quality / workbench
+├── video\            Vibe 知识视频线：auto / director / evidence / media / pipeline / quality / script / workbench
+├── intake\           共用采集与选题：source / topic / profile / research / strategy
+├── kernel\           共用执行内核：execution / run / schedule / artifact / observability / support
+├── distribution\     发布出口、库存与发布编排
+├── persistence\
+│   └── mapper\       MyBatis-Plus Mapper；复杂 SQL 见 resources/mapper/heron/*.xml
+├── domain\           表实体、bo\、vo\、enums\
+└── config\
+    └── properties\   类型安全配置属性
 ```
 
-规模参考：`178` 个主代码 Java 文件（另有 `56` 个测试类）、`9` 个 Controller（含 1 个全局异常处理器）、`16` 个接口、`64` 个 `service/impl` 实现。没有 `resources/mapper/*.xml`，查询靠 MyBatis-Plus Lambda 与 Mapper 接口。
+规模参考：约 `752` 个 `src/main/java` 文件、`320` 个测试类、`34` 个 Controller。惯例查询用 `QueryBuilder` / Lambda；实体与表名前缀 `heron_*`。
 
 ### 4.2 分层规则
 
-- Controller 只做参数校验、权限注解、调用 service 接口；不写业务分支。
-- `service` 放接口与扩展点，`service.impl` 放实现；跨业务的编排类也放在 impl 下（如 `NewsAutoService`）。
-- 实体与表一一对应，表名统一 `heron_*`；基座字段（`create_by/create_time/update_by/update_time`）继承 `BaseEntity`。
-- 权限统一走 `HeronAccessService`（`requireActor/requireObject/requirePermission/requireAnyPermission`）与 `@SaCheckPermission`。
+- Controller 只做参数校验、权限注解、调用各线 workbench / `api` 接口；不写业务分支。
+- 业务实现按线在 `article.*`、`video.*`、`intake.*`、`kernel.*`、`distribution.*` 组织；跨线契约在 `api` 与 `api.contract`。
+- 实体与表一一对应，集中在 `domain`（`bo` / `vo` / `enums`）；基座字段继承 `BaseEntity`。
+- 持久化仅在 `persistence.mapper`；不出现独立 `service.impl` 顶层包（历史文档若仍写 `controller\` + `service\`，以本结构为准）。
+- 权限走 `@SaCheckPermission` 与项目内访问封装（与业务规格一致）。
 
-### 4.3 Controller 一览
+### 4.3 Controller 按域概览
 
-| Controller | 路由前缀 | 主要动作 |
+全部在 `app.controller`，路由前缀均为 `/heron/…`（另有少量类级 `@RequestMapping` 拼接子路径）。按业务域归纳：
+
+| 域 | 路由前缀（代表） | 职责 |
 | --- | --- | --- |
-| `HeronAutoController` | `/heron/auto` | `status` / `run` / `pause` / `resume` |
-| `HeronHealthController` | `/heron/health` | `overview` 今日候选/任务/失败/用量 |
-| `NewsSourceController` | `/heron/newsSource` | `list` / `{id}` / 新增 / `{id}/fetch` |
-| `NewsCandidateController` | `/heron/newsCandidate` | `list` / `{id}` / `manual` / `{id}/claim` |
-| `NewsWorkController` | `/heron/newsWork` | `list` / `{id}` / `{id}/generate` / `versions` / `review` / `confirm` / `publish` / `publish-url` / `preview` / `download` |
-| `NewsMetricController` | `/heron/metrics` | 保存/查询某版本指标 |
-| `ProductionController` | `/heron/production` | `list` / `capabilities` / `{taskId}` / `cancel` / `evidence` |
-| `HeronExceptionHandler` | — | 把 `HeronBusinessException` 映射为带 code 的 JSON |
+| **video / news** | `newsSource`、`newsCandidate`、`newsWork`、`metrics`、`production`、`auto`、`health` | Vibe 线来源、候选、稿件版本、生产任务、指标、自动调度、健康概览 |
+| **video 扩展** | `projects`、`trend`、`referenceCard`、`research`、`decision`、`editorial`、`strategy` | 项目、趋势片、参考卡、调研任务、决策链、编审、策略反馈 |
+| **article** | `article`、`articleWork`、`articleAuto/runs` | 热点图文项目、稿件与版本、自动跑数 |
+| **intake / 资产** | `topics`、`dataSource`、`dataOpportunity`、`mediaAsset` | 选题、数据源注册、数据机会、媒体资产 |
+| **distribution / 运维** | `publish/inventory` | 发布库存与绑定 |
+| **共用** | `ArtifactController`、`AssetController`、`ContentDecisionController`、`RunTaskController` 等 | 产物目录、资产、内容决策、运行任务等横切入口 |
+
+精确路径与权限串以源码 `@RequestMapping` / `@SaCheckPermission` 为准；菜单与 `component` 重组见 P3/P4 迁移与 `docs/plans/README.md`。
 
 ---
 
 ## 5. 关键类与主链路
 
-先记住一个底层事实：**四条视频子线共用同一套「生产执行底座」**，靠冻结快照的 `kind` 分产物与闸门，枚举 `ProductionBizType` 只负责分 lane、worker 位与权限。
+- **共用执行**：`kernel.execution`（任务 claim、阶段、产物）、`kernel.run`（运行计划/DAG）、`app.config` 中的生产与线别开关装配；扩展点接口在 `api`（`IProductionService`、`IProductionPipeline`、`IProductionDomain`、`IPublishAdapter` 等）。
+- **Vibe 视频线**：`video.pipeline` 编排渲染与闸门；`video.director` / `video.script` / `video.evidence` 承担导演、脚本与证据（含 `kind=data_board` 数据集分支）；工作台在 `video.workbench`；HTTP 仍以 `news*` / `production` 等前缀暴露（表名与历史 API 未改名）。
+- **热点图文线**：`article.pipeline` / `article.claim` / `article.workbench`；头条与配图、发布相关在 `article.publish` / `article.image`。
+- **intake**：`intake.source` / `topic` / `research` / `strategy` 服务采集、选题与调研入口。
+- **distribution**：`distribution.publish` 实现 `IPublishAdapter` 与发布库存。
+
+业务步骤、闸门字段与验收口径见 [业务规格](docs/plans/2026-10-29-heron-business-spec.md) 与 [plans 索引](docs/plans/README.md)；本节不展开类级调用表。
 
 ### 5.0 统一生产执行底座
 
@@ -211,7 +226,7 @@ flowchart TD
 
 | 组件 | 类 | 说明 |
 | --- | --- | --- |
-| 业务类型 | `ProductionBizType` | 五条线：`news_explainer`/`data_board`/`trend_insight`/`knowledge_explainer`（共用新闻流水线，靠冻结快照 `kind` 分支）+ `music_video`（仅占位），不接受任意字符串 |
+| 业务类型 | `ProductionBizType`（`domain.enums`） | 视频侧证据来源 `news_explainer`/`data_board`/`trend_insight`/`knowledge_explainer`（共用视频流水线，靠冻结快照 `kind` 分支）+ 执行队列 `vibe_video`；另可 `article_v3`（图文共享队列）与 `music_video`（仅占位）；不接受任意字符串 |
 | 容量锁 | `HeronProductionLane` + `HeronProductionLaneMapper.lockByType` | 每条线一行，行锁即并发闸 |
 | 提交与查询 | `IProductionService` / `ProductionServiceImpl` | 按 `bizType` 取 domain Bean；任务不存在或线未初始化直接报错 |
 | 执行状态机 | `IProductionExecutionService` / `ProductionExecutionServiceImpl` | `claim/heartbeat/beginStage/checkpoint/succeed/fail/finishCancellation/requeueRecovered`；状态 `queued→running→succeeded/failed/cancelled`（`cancelling` 为过渡态） |
@@ -223,95 +238,68 @@ flowchart TD
 | 通知/用量 | `ProductionNotificationService`、`ProductionUsageService` | SSE 通知；模型调用与 Token 记账 |
 | 运行身份 | `ProductionRuntimeIdentityService` | 子进程运行身份 |
 
-**Bean 名是硬约定**（改名字会导致 503 `production_capability_missing`）：
+上表类分布在 `kernel.execution`（提交、状态机、worker、通知）、`kernel.support`（外部进程、模型客户端）、`kernel.artifact`（产物）、`kernel.run`（恢复）与 `api`（扩展点接口），P1 已从扁平 `service` / `service.impl` 迁入这些包。
 
-| 扩展点 | 接口 | 实现 | Bean 名 |
-| --- | --- | --- | --- |
-| 新闻领域 | `IProductionDomain` + `IProductionObjectScope` | `NewsProductionDomain` | `newsProductionDomain` |
-| 新闻流水线 | `IProductionPipeline` | `NewsProductionPipeline` | `newsProductionPipeline` |
+**扩展点 Bean 是硬约定**（名字不对会让提交返回 `production_capability_missing`）：
 
-Bean 名由 `ProductionBizType.domainBean()` / `pipelineBean()` 给出，四处硬编码已收敛到枚举：
+- `api.IProductionDomain` + `api.IProductionObjectScope`：按线提供容量锁与业务对象；
+- `api.IProductionPipeline`：按 `bizType` 选实现（视频线为 `video.pipeline.DirectorPipeline` 等）；
+- `ProductionBizType.domainBean()` / `pipelineBean()` 是唯一的名字来源，不要在调用点重新硬编码；
+- 开关未开时接口不 404，而是提交/执行时返回「生产线不可用」。**先查开关，再查代码。**
 
-- 四条视频线都返回 `newsProductionDomain` / `newsProductionPipeline`
-- `music_video` 返回 `null`：worker 跳过不轮询，提交时按 `production_capability_missing` 拒绝
-
-流水线 Bean 由 `HeronProductionConfiguration` 按开关条件注册：
-
-- `heron.vibe.pipeline-enabled=true` → `newsProductionPipeline`
-- `heron.production.worker-enabled=true` → 执行线程启动
-
-开关没开，接口不会 404，而是提交/执行时返回「生产线不可用」。**先查开关，再查代码**。
-
-### 5.1 新闻线
+### 5.1 视频/新闻线的取材与成稿
 
 ```mermaid
 flowchart LR
-  SRC[("heron_news_source")] -->|"fetch / collectDue"| FETCH["NewsSourceFetcher<br/>NewsTransport / ApacheNewsTransport"]
-  FETCH --> COLL["NewsCandidateCollector<br/>NewsDedup"]
+  SRC[("heron_news_source")] -->|"fetch / collectDue"| FETCH["intake.research<br/>NewsSourceFetcher"]
+  FETCH --> COLL["intake.research<br/>NewsCandidateCollector"]
   COLL --> CAND[("heron_news_candidate")]
-  CAND -->|"screen"| SCR["NewsCandidateScreener"]
   CAND -->|"claim"| WORK[("heron_news_work")]
   WORK -->|"generate"| TASK[("heron_production_task")]
-  TASK --> PIPE["NewsProductionPipeline<br/>script → voice → render → finalize"]
+  TASK --> PIPE["video.pipeline<br/>script → voice → render → finalize"]
   PIPE --> VER[("heron_video_version")]
   VER -->|"review / confirm"| CONF[确认]
-  CONF -->|"publish"| PUB["IPublishAdapter"]
+  CONF -->|"publish"| PUB["distribution.publish<br/>IPublishAdapter"]
   VER --> MET[("heron_news_metric")]
 ```
 
-| 环节 | 关键类 |
+| 环节 | 位置（包） |
 | --- | --- |
-| 来源维护 | `NewsSourceServiceImpl`、`NewsSourceFetcher`、`NewsTransport` / `ApacheNewsTransport` |
-| 定时采集 | `NewsSourceRunner`（受 `heron.news.collection.enabled` 控制，`collectDue` 扫描到期来源） |
-| 抓取安全 | `NewsUrlPolicy`、`NewsAddressPolicy`、配置白名单 `heron.news.collection.allowed-hosts` |
-| 候选入库 | `NewsCandidateCollector`、`NewsDedup`、`NewsFeedItem`、`NewsArticleBody` |
-| 候选筛选 | `NewsCandidateScreener` |
-| 稿件与版本 | `NewsWorkServiceImpl`、`NewsProductionDomain`、`NewsTemplatePicker` |
-| 稿件生成 | `NewsScriptAuthor` → `NewsModelScriptAuthor`（唯一实现）、`NewsScriptContract` 校验 |
-| 渲染流水线 | `NewsProductionPipeline`（阶段：`script` 5% → `voice` 25% → `render` 45% → `finalize` 85%） |
-| 模型调用 | `OpenAiModelClient`（配置见 8.2；失败先记账再抛） |
-| 发布 | `IPublishAdapter`（见 5.5）、`HeronPublishProperties.adapter` |
-| 指标 | `INewsMetricService` / `NewsMetricServiceImpl` |
+| 来源维护、定时采集、抓取安全 | `intake.research` / `intake.source`；开关 `heron.news.collection.enabled` 与白名单 `allowed-hosts` |
+| 候选入库与筛选 | `intake.research`；去重在 `kernel.support` |
+| 稿件与版本 | `video.workbench`（`INewsWorkService` 实现）；领域对象在 `domain` |
+| 稿件生成与契约校验 | `video.script` + `api.contract.NewsScriptContract` |
+| 渲染流水线 | `video.pipeline`；阶段进度写 `heron_task_step` |
+| 模型调用 | `kernel.support.OpenAiModelClient`（配置见 8.3） |
+| 发布 | `distribution.publish`（见 5.5） |
+| 指标 | `intake.research`（`INewsMetricService`） |
 
-`NewsWorkServiceImpl` 是新闻线的**聚合点**，注入：4 个 Mapper、`HeronAccessService`、`IProductionService`、`NewsProductionDomain`、`ProductionArtifactService`、`IPublishAdapter`、`NewsTemplatePicker`。改新闻流程先看它。
+改视频线流程先看 `video.workbench` 与 `video.pipeline`；历史类名（如 `NewsWorkServiceImpl`、`NewsProductionPipeline`）在 P1/P2 改名或迁包，以当前源码为准。
 
 ### 5.3 自动调度
 
-| 组件 | 类 | 说明 |
+| 组件 | 位置 | 说明 |
 | --- | --- | --- |
-| 入口 | `HeronAutoController` | `status/run/pause/resume`，暂停位在 Redis |
-| 调度器 | `NewsAutoRunner`（Vibe 线） | 按 `heron.vibe.auto.slots` 的 cron 列表触发；`heron.vibe.auto.enabled` 才装配 |
-| 业务编排 | `NewsAutoService`（Vibe 线） | 选源 → 筛候选 → 建 work → 调 `NewsWorkServiceImpl.generate` → 可选自动确认 |
-| 暂停位 | `AutoPauseStore` / `RedisAutoPauseStore` | Redis 持久化，重启不丢 |
-| 日槽 | `HeronAutoSlot`、`HeronAutoSlotMapper` | 每天最多几条由 slots 数量决定 |
+| 入口 | `app.controller`（auto） | `status/run/pause/resume`，暂停位在 Redis |
+| 调度器 | `video.auto` | 按 `heron.vibe.auto.slots` 的 cron 列表触发；`heron.vibe.auto.enabled` 才装配 |
+| 业务编排 | `video.auto` | 选源 → 筛候选 → 建 work → 生成 → 可选自动确认 |
+| 暂停位 | `api.AutoPauseStore` 及其实现 | Redis 持久化，重启不丢 |
+| 日槽 | `domain`（AutoSlot 实体与 Mapper） | 每天最多几条由 slots 数量决定 |
 
-`heron.vibe.auto.slots` 为空 = 不自动产出；`heron.vibe.auto.confirm-enabled` 控制生成后是否自动确认；`heron.vibe.auto.actor-id` 是自动动作的操作人。
+`heron.vibe.auto.slots` 为空 = 不自动产出；`confirm-enabled` 控制生成后是否自动确认；`actor-id` 是自动动作的操作人。
 
 ### 5.4 数据看板（dataset）
 
-新闻流水线里 `kind=data_board` 的输入走数据集分支，**不是独立业务线**。
-
-| 组件 | 类 | 说明 |
-| --- | --- | --- |
-| 选源 | `DatasetRouter` | 根据输入语意向模型要 `source_key`，并写 `heron_dataset_usage` |
-| 取数 | `DatasetFetchService` | 构造器里手工注册全部适配器，`sourceKey → adapter` 建不可变 Map |
-| 适配器接口 | `DatasetAdapter` | 方法 `sourceKey()` + 取数；新增源必须唯一 `sourceKey` |
-| 契约 | `DatasetContract`、`DatasetScriptContract` | 行数、时间范围、单位、占位符校验 |
-| 脚本生成 | `DatasetScriptAuthor` | 把数据集转成渲染脚本 |
-| 一致性 | `DatasetSnapshot`、`DatasetFacts`、`DatasetPlaceholders`、`DatasetHttp` | 快照/事实/占位符重算，闸门在 `NewsProductionPipeline` 的 `data` gate |
-| 注册表 | `heron_data_source` | `source_key / category / endpoint / enabled` |
-| 用量 | `heron_dataset_usage` | 哪个版本用了哪个源 |
-
-已注册适配器（15 个类，部分类承载多个 sourceKey）：`SinaFuturesDatasetAdapter`（黄金/原油）、`EastmoneyIndexAdapter`、`EastmoneyCpiAdapter`、`FrankfurterAdapter`、`MetNoAdapter`、`UsgsEarthquakeAdapter`、`WikimediaTopAdapter`、`HackerNewsAdapter`、`GithubTrendingAdapter`、`HuggingFaceAdapter`、`JikanTopAdapter`、`CheapSharkAdapter`、`WorldBankRankingAdapter`、`StackExchangeAdapter`、`DevToAdapter`。
+视频流水线里 `kind=data_board` 的输入走数据集分支，**不是独立业务线**。实现集中在 `video.evidence.dataset`：选源（`DatasetRouter`）、取数（`DatasetFetchService` + `DatasetAdapter` 实现）、契约校验、脚本生成、快照一致性；注册表 `heron_data_source`，用量表 `heron_dataset_usage`。新增数据源只需实现唯一 `sourceKey` 的适配器并在取数服务注册，`sourceKey` 重复会在启动时直接抛异常。
 
 ### 5.5 发布出口
 
 | 实现 | 触发条件 | 行为 |
 | --- | --- | --- |
-| `SandboxPublishAdapter` | `heron.publish.adapter` 缺省或 `sandbox` | 回执 URL 用 `sandbox://` 前缀，明确表示「未上抖音」 |
-| `DouyinCliPublishAdapter` | `heron.publish.adapter=douyin-cli` | 调 `sau` 命令（浏览器自动化），不碰开放平台凭据；**命令不回传作品链接**，`workUrl` 留空，界面显示「已提交，待补链接」 |
+| `distribution.publish.SandboxPublishAdapter` | `heron.publish.adapter` 缺省或 `sandbox` | 回执 URL 用 `sandbox://` 前缀，明确表示「未上抖音」 |
+| `distribution.publish.DouyinCliPublishAdapter` | `heron.publish.adapter=douyin-cli` | 调 `sau` 命令（浏览器自动化），不碰开放平台凭据；**命令不回传作品链接**，`workUrl` 留空，界面显示「已提交，待补链接」 |
 
-两个实现互斥注册（`@ConditionalOnProperty`），任何时刻容器里只有一个 `IPublishAdapter`。
+两个实现互斥注册（`@ConditionalOnProperty`），任何时刻容器里只有一个 `IPublishAdapter`；发布库存与绑定在 `distribution` 同包。
 
 ---
 
@@ -362,22 +350,18 @@ ruoyi-admin
 
 ```text
 heron-ui/src
-├── api\heron\
-│   ├── auto\          auto/index.ts
-│   ├── health\        health/index.ts + types.ts
-│   ├── metrics\       metrics/index.ts
-│   ├── newsCandidate\ index.ts + types.ts
-│   ├── newsSource\    index.ts + types.ts
-│   ├── newsWork\      index.ts + types.ts
-│   ├── production\    index.ts + types.ts
+├── api\heron\      按域分包：article / video 相关（work/decision/editorial/production/project/review/referenceCard/…）、
+│                  intake 相关（topic/source/research/…）、assetLibrary / publish / execution / health
 ├── views\heron\
-│   ├── news\source\    来源管理
-│   ├── news\candidate\ 候选池
-│   ├── news\work\      稿件/版本/审片/发布（最重的页面）
-│   ├── production\     生产任务列表与证据
-├── router\            仅静态基础路由
+│   ├── article\   图文线工作台、评审与发布
+│   ├── video\     Vibe 线：work / decision / editorial / production / project / review / referenceCard
+│   ├── intake\    radar / research / source / topic
+│   ├── asset\     dataset / library / media
+│   ├── publish\  发布库存与绑定
+│   ├── analytics\、shared\
+├── router\        仅静态基础路由
 ├── store\modules\permission.ts   动态路由生成
-├── permission.ts      路由守卫
+├── permission.ts  路由守卫
 └── utils\request.ts   axios 实例
 ```
 
@@ -396,18 +380,20 @@ heron-ui/src
 
 ### 7.3 页面 → API → 后端
 
-| 页面 | 使用的 API | 后端 Controller |
+| 页面（`views/heron/…`） | 使用的 API | 后端域 |
 | --- | --- | --- |
-| `views/heron/news/topic` | `api/heron/newsCandidate` | `NewsCandidateController` |
-| `views/heron/news/source` | `api/heron/newsSource` | `NewsSourceController` |
-| `views/heron/news/work` | `api/heron/newsWork` + `production` + `metrics` | `NewsWorkController` + `ProductionController` + `NewsMetricController` |
-| `views/heron/editorial` | `api/heron/editorial` | `EditorialController` |
-| `views/heron/review` | `api/heron/newsWork` | `NewsWorkController` |
-| `views/heron/publish` | `api/heron/newsWork` | `NewsWorkController` |
-| `views/heron/asset/dataset` | `api/heron/dataSource` | `DataSourceController` |
-| `views/heron/asset/template` | `api/heron/template` | `TemplateController` |
-| `views/heron/production` | `api/heron/production` | `ProductionController` |
-| （无独立页面） | `api/heron/auto`、`api/heron/health` | `HeronAutoController`、`HeronHealthController` |
+| `video/work`、`video/review` | `api/heron/newsWork` + `production` + `metrics` | 稿件版本、生产任务、指标 |
+| `video/decision`、`video/editorial` | `api/heron/decision`、`editorial` | 决策链、编审 |
+| `video/production` | `api/heron/production` + `execution` | 生产任务与执行 |
+| `video/project`、`video/referenceCard` | `api/heron/project`、`referenceCard` | 项目、参考卡 |
+| `intake/topic`、`intake/source` | `api/heron/topic`、`newsSource`、`newsCandidate` | 选题、来源、候选池 |
+| `intake/radar`、`intake/research` | `api/heron/research` | 热榜与调研任务 |
+| `article/work`、`article/studio`、`article/eval`、`article/publish` | `api/heron/article*` | 热点图文工作台、工作室、评测、发布 |
+| `asset/dataset`、`asset/library`、`asset/media` | `api/heron/dataSource`、`assetLibrary`、`mediaAsset` | 数据源、资产库、媒体 |
+| `publish` | `api/heron/publish` | 发布库存 |
+| （无独立页面） | `api/heron/auto`、`health` | 自动调度、健康概览 |
+
+页面目录在 P4 已按 `video/` / `intake/` / `article/` 重组，旧 `views/heron/news/*` 路径不再存在；`sys_menu.component` 已同步。
 
 ---
 
@@ -433,7 +419,7 @@ profile 由 Maven 过滤 `@profiles.active@` 决定。
 | `heron.production.python/node/ffmpeg/ffprobe` | `python3/node/ffmpeg/ffprobe` | 外部命令 |
 | `heron.production.hyperframes` | `null` | 新闻渲染入口 `.mjs` |
 | `heron.production.guard-enabled` | `true` | 监护脚本，仅 Linux 生效；Windows 开发机必须设 `false` |
-| `heron.production.news-template` | `./data/templates` | 新闻 composition 模板根（每套带 `LOCK.json`） |
+| `heron.production.news-template` | `./data/templates` | 渲染模板根（每套带 `LOCK.json`）；配置键名保留历史 `news-` 前缀，现由 `video.pipeline` / `video.script` 读取 |
 | `heron.production.oss-config-key` | `null` | 指向 `sys_oss_config.config_key`；空 = 本地产物盘 |
 | `heron.news.auto.enabled` | `false` | **头条图文自动线装配开关** |
 | `heron.news.auto.cron` | `-` | 头条图文自动线 cron；空/`-` 不跑 |
@@ -604,10 +590,11 @@ Redis 私密配置：`script/docker/dev/redis/conf/redis-local.conf` 写 `requir
 
 | 脚本 | 用途 | 注意 |
 | --- | --- | --- |
-| `script/sql/ry_vue.sql` | 若依基座建表与初始数据 | 导入空库 `heron` |
+| `script/sql/ry_vue.sql` | 若依基座建表与初始数据 | 手工导入空库 `heron`（一次性基线） |
+| `ruoyi-admin/src/main/resources/db/migration/V*.sql` | **Heron schema 变更主路径** | Flyway 启动时按版本号执行未应用脚本，记录写 `flyway_schema_history`；新增变更写新文件，不改已应用文件（校验和不匹配会拒绝启动） |
 | `script/sql/ry_workflow.sql` | 工作流 | 按需 |
 | `script/sql/ry_ai.sql`、`ry_job.sql` | AI / 定时任务 | 按需 |
-| `script/sql/heron/001~015-*.sql` | Heron 业务表、菜单种子、模型配置占位、数据源注册 | **文件头明写「幂等迁移由 E2 在授权环境执行，本文件不在现有 heron 库直接运行」**；不要在现有库直接跑 |
+| `script/sql/heron/001~048-*.sql` | 手工迁移时代的历史脚本（业务表、菜单种子、模型配置占位、数据源注册） | **只作查阅**；已作为 Flyway 基线跳过，不要在现有库重跑 |
 | `script/sql/update/` | 基座版本升级 | 按版本顺序 |
 
 Heron 业务表（12 张）：
@@ -633,14 +620,14 @@ heron_news_metric       heron_data_source       heron_dataset_usage
 
 | 改动 | 必动文件 | 容易漏的地方 |
 | --- | --- | --- |
-| 给业务表加字段 | `domain/HeronXxx.java`、`domain/bo`、`domain/vo`、`script/sql/heron/` 新迁移 | 前端 `api/heron/*/types.ts`；Mapper 若用 Lambda 不用改 |
-| 新增一个后端接口 | `controller/XxxController.java`、`service/IXxxService.java`、`service/impl/XxxServiceImpl.java` | `@SaCheckPermission` 权限串；菜单 SQL 里的按钮权限 |
+| 给业务表加字段 | `domain/HeronXxx.java`、`domain/bo`、`domain/vo`、新建 `ruoyi-admin/src/main/resources/db/migration/V*__*.sql` | 前端 `api/heron/*/types.ts`；Mapper 若用 Lambda 不用改 |
+| 新增一个后端接口 | `app/controller/XxxController.java`，service/impl 放进所属线包（`article.*` / `video.*` / `intake.*` / `kernel.*` / `distribution.*`） | `@SaCheckPermission` 权限串；菜单 SQL 里的按钮权限 |
 | 新增新闻来源 | 无需写代码：`heron_news_source` 数据 + `heron.news.collection.allowed-hosts` 加主机名 | `heron.news.collection.enabled=true` 才会装配定时采集 |
-| 新增数据源适配器 | 实现 `DatasetAdapter`（唯一 `sourceKey`）；在 `DatasetFetchService` 构造器注册；`008/010~015-data-source*.sql` 加注册行 | `sourceKey` 重复会在启动时 `toUnmodifiableMap` 直接抛异常 |
-| 新增发布出口 | 实现 `IPublishAdapter`，加 `@ConditionalOnProperty(prefix="heron.news", name="publish-adapter", havingValue="<新值>")` | 配置里同时只能命中一个实现 |
-| 新增业务线 | `ProductionBizType` 加枚举、`heron_production_lane` 加行、写 `IProductionDomain` + `IProductionPipeline` 实现并在 `HeronProductionConfiguration` 注册 Bean | Bean 名硬约定；`ProductionRunner.pipeline()`、`ProductionServiceImpl.domain()`、`ProductionExecutionServiceImpl.domain()` 三处选择逻辑也要加分支 |
+| 新增数据源适配器 | 实现 `DatasetAdapter`（唯一 `sourceKey`，位于 `video.evidence.dataset`）；在 `DatasetFetchService` 构造器注册一个实例；新数据源行用新 `db/migration` 迁移写入 | `sourceKey` 重复会在启动时 `toUnmodifiableMap` 直接抛异常 |
+| 新增发布出口 | 实现 `IPublishAdapter`（`distribution.publish`），加 `@ConditionalOnProperty(prefix="heron.publish", name="adapter", havingValue="<新值>")` | 配置里同时只能命中一个实现 |
+| 新增业务线 | `ProductionBizType` 加枚举（`domain.enums`）、`heron_production_lane` 加行（新迁移）、写 `IProductionDomain` + `IProductionPipeline` 实现（放对应线包）并在 `app.config.HeronProductionConfiguration` 注册 Bean | Bean 名硬约定；选线逻辑散在 `ProductionRunner`、`DagRunWorker`、`ProductionServiceImpl`、`ProductionExecutionServiceImpl` 四处，都要加分支 |
 | 新增前端页面 | `views/heron/<页面>/index.vue`、`api/heron/<域>/index.ts` + `types.ts`、菜单 SQL | 不写菜单 SQL 页面进不去（动态路由） |
-| 调整流水线阶段 | 对应 `*ProductionPipeline` 的 `beginStage` 调用与百分比 | 阶段名会进 `heron_task_step`，前端进度依赖它 |
+| 调整流水线阶段 | 视频线阶段在 `video.pipeline`（`VibeStageOrchestrator` 调 `beginStage` 与百分比）；文章线在 `article.pipeline` | 阶段名会进 `heron_task_step`，前端进度依赖它 |
 | 打开某条线 | `heron-production.yml` 或部署侧环境变量里的 `*-enabled` 开关 | 开关是 Bean 装配条件，改了要重启，不是热生效 |
 | 换模型 | `sys_config` 三键（优先）或 `HERON_MODEL_*` 环境变量 | `base-url` 不含 `/chat/completions` |
 
@@ -661,7 +648,7 @@ heron_news_metric       heron_data_source       heron_dataset_usage
 ./mvnw -pl ruoyi-modules/ruoyi-heron test -Dheron.test.excludedGroups=
 ```
 
-测试覆盖重点：流水线阶段与闸门（`NewsProductionPipelineTest`、`NewsProductionPipelineRenderTest`）、数据集契约与适配器（`Dataset*Test`）、发布出口（`DouyinCliPublishAdapterTest`）、模型客户端（`ModelClientTest`）、菜单与表结构（`HeronMenuSeedTest`、`ProductionSchemaTest`）。
+测试覆盖重点：流水线阶段与闸门（`VideoProductionPipelineTest`、`DirectorPipelineTest`、`NewsProductionPipelineRenderTest`、`NewsProductionPipelineSoundIntegrationTest`、`DataBoardPipelineRenderTest`，标了 `render` 需渲染环境）、数据集契约与适配器（`Dataset*Test`）、发布出口（`DouyinCliPublishAdapterTest`）、模型客户端（`ModelClientTest`）、菜单与表结构（`HeronMenuSeedTest`、`ProductionSchemaTest`）。测试类里仍大量保留 `News*` 前缀（历史命名），对应的是当前视频线包。
 
 ### 11.2 前端
 
@@ -686,15 +673,18 @@ pnpm build                                       # vite build --mode production
 
 | 文档 | 内容 |
 | --- | --- |
+| [**docs/plans/README.md**](docs/plans/README.md) | **plans 唯一的现行入口**：按 9 个主题列出主入口与补充文档；`done/` 为已完成历史，`obsolete/` 为已作废 |
 | [业务规格](docs/plans/2026-10-29-heron-business-spec.md) | 角色、业务流程、验收口径（**业务规则的唯一来源**） |
-| [双线需求](docs/plans/2026-11-02-heron-two-line-requirements.md) | 历史需求（原型线部分已作废，见 [原型线删除设计](docs/plans/2026-11-25-prototype-line-removal-design.md)） |
-| [实现设计](docs/plans/2026-11-03-heron-implementation-design.md) | 生产底座、状态机、并发与恢复设计 |
+| [单线业务设计](docs/plans/2026-12-02-vibe-single-line-business-design.md) / [术语对齐](docs/plans/2026-12-02-vibe-terminology-and-model-alignment.md) | Vibe 单线与 kind/sourceType 术语 |
+| [两线架构](docs/architecture/2026-12-11-two-line-architecture.md) | article / video 两线与共用 intake / kernel / distribution |
 | [Dataset 契约](docs/plans/2026-11-10-dataset-contract.md) | 数据看板契约与产物格式 |
 | [后端仓库指令](AGENTS.md) / [CLAUDE.md](CLAUDE.md) | 后端编码规范与验证要求 |
 | [前端仓库指令](../heron-ui/AGENTS.md) / [CLAUDE.md](../heron-ui/CLAUDE.md) | 前端规范与组件约定 |
 | [产品定义](../heron-ui/PRODUCT.md) | 用户、角色、产品目的与边界 |
-| [UI 第二阶段报告](../docs/design/2026-11-04-heron-ui-phase2-report.md) | 「静默工业」方向与改造结论 |
-| 运行时契约 md | `ruoyi-modules/ruoyi-heron/src/main/resources/heron/*.md`（新闻与数据集脚本契约、选材提示词、写作风格、dataset 路由） |
+| [UI 第二阶段报告](docs/2026-11-04-heron-ui-phase2-report.md) | 「静默工业」方向与改造结论 |
+| 运行时契约 md | `ruoyi-modules/ruoyi-heron/src/main/resources/heron/`、`prompt/`、`director/` 下的写稿与渲染契约 |
+
+历史实现设计（生产底座、状态机）已归档：[实现设计](docs/plans/done/2026-11-03-heron-implementation-design.md)、[双线需求](docs/plans/done/2026-11-02-heron-two-line-requirements.md)。
 
 ---
 

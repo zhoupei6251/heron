@@ -1,6 +1,6 @@
 # 视频视觉表现升级 · 实施报告
 
-> 2026-11-17。对应需求 `docs/plans/plan_impl.md`。设计依据 `docs/plans/2026-11-17-video-visual-upgrade-design.md`。
+> 2026-11-17。对应需求 `docs/plans/obsolete/plan_impl.md`。设计依据 `docs/plans/obsolete/2026-11-17-video-visual-upgrade-design.md`。
 > 本文只写**这一轮实际做了什么、验证到什么程度、哪些没做**。没验证的不会写成已验证。
 
 ## 1. 改造前架构分析

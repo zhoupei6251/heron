@@ -1,7 +1,7 @@
 # 画面信号闸：黑场拦、冻结只记
 
 > 口径来源：`docs/2026-11-20-storyboard-and-visual-signal-report.md` §六.2 第 3 条
-> 「冻结帧先收一个月量再定阈值」；`docs/plans/2026-11-23-remaining-work.md` 第 2 条欠账。
+> 「冻结帧先收一个月量再定阈值」；`docs/plans/done/2026-11-23-remaining-work.md` 第 2 条欠账。
 
 ## 问题
 

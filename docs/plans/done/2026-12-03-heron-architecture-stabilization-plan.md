@@ -4,8 +4,8 @@
 > 日期：2026-12-03
 > 基线：`1484b5685`（2026-12-03 14:32 +0800）；工作树 163 项未提交改动，执行前先确认归属
 > 范围：`heron/` 后端、`heron-ui/` 前端、`data/tools/` 验收工具
-> 依据：[Agent 架构审查](../architecture/heron-agent-architecture-review.md)、[创意引擎基线](../architecture/creative-engine-baseline.md)、[Golden 成片基准](../architecture/golden-video-benchmark.md)、[Project / Run / Task 实施计划](2026-12-03-project-run-task-implementation-plan.md) 及当前源码
-> 包结构：2026-12-03 已完成按域迁移，当前目录规则见 [Heron 包结构与依赖规则](../architecture/2026-12-03-package-structure.md)；本文附录中的 `service/impl/...` 路径是迁移前基线，阅读代码时按新包名换算。
+> 依据：[Agent 架构审查](../../architecture/heron-agent-architecture-review.md)、[创意引擎基线](../../architecture/creative-engine-baseline.md)、[Golden 成片基准](../../architecture/golden-video-benchmark.md)、[Project / Run / Task 实施计划](../2026-12-03-project-run-task-implementation-plan.md) 及当前源码
+> 包结构：2026-12-03 已完成按域迁移，当前目录规则见 [Heron 包结构与依赖规则](../../architecture/2026-12-03-package-structure.md)；本文附录中的 `service/impl/...` 路径是迁移前基线，阅读代码时按新包名换算。
 
 ---
 

@@ -2,7 +2,7 @@
 
 **日期：** 2026-11-13
 **阶段：** Phase 0（只读核实，未引入任何依赖、未改任何代码）
-**上游：** `docs/plans/plan.md` §3.1「正式实施前必须核实当前 AgentScope Java 2.0 的实际版本、API、依赖兼容性和 HarnessAgent 能力」
+**上游：** `docs/plans/obsolete/plan.md` §3.1「正式实施前必须核实当前 AgentScope Java 2.0 的实际版本、API、依赖兼容性和 HarnessAgent 能力」
 
 ---
 

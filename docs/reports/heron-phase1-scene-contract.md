@@ -1,7 +1,7 @@
 # Heron Phase 1 实施报告：统一视频场景契约
 
 **执行日期：** 2026-11-13
-**对应任务书：** `docs/plans/plan.md` 第五节
+**对应任务书：** `docs/plans/obsolete/plan.md` 第五节
 **前置报告：** `docs/reports/heron-phase0-baseline.md`
 **基线：** 后端 `dev` `dd3a06a4b3b8…`，前端 `dev` `1deb386b0fd7…`（本次未改前端）
 

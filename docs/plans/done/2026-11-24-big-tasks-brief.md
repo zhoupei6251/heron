@@ -1,7 +1,7 @@
 # Heron 剩余大任务清单（2026-11-24 按代码与库核实）
 
 > 给「另一个 agent 接手」用的需求草案。每条都标了现状证据位置，接手的人不用先猜哪些已经做了。
-> 与 `docs/plans/2026-11-23-remaining-work.md` 是两份：那份记零散欠账，这份只记**够大、值得单独立项**的。
+> 与 `docs/plans/done/2026-11-23-remaining-work.md` 是两份：那份记零散欠账，这份只记**够大、值得单独立项**的。
 
 ## 判断口径
 
@@ -159,7 +159,7 @@
 
 - 只有 1 套 3D 模板：`data/templates/news-data-3d-9x16`（声明 globe）。
 - `data/templates/_gen/behaviors/globe.js:13` 只认 `dataset.shape === "geo"`——也就是说 3D 只能画地球，别的空间形式全画不了。
-- `docs/plans/2026-11-23-data-visual-mode-3d-design.md` §6 已提出要第二套（terrain / 剖面 / 柱阵），但没定做哪种。
+- `docs/plans/obsolete/2026-11-23-data-visual-mode-3d-design.md` §6 已提出要第二套（terrain / 剖面 / 柱阵），但没定做哪种。
 
 ### 要做什么
 
@@ -222,7 +222,7 @@ T1 与 T2 可以并行，互不依赖。T3、T4 完全独立。T5 依赖前面�
 
 ## 不要做（设计上的决定，不是欠账）
 
-- 案例拆解栏目不单独建第五条生产线（`docs/plans/reference_github_4.md:399`）。
+- 案例拆解栏目不单独建第五条生产线（`docs/plans/obsolete/reference_github_4.md:399`）。
 - 多租户、套餐、配额、计费、自助注册、第二套 RBAC（`CLAUDE.md` 边界）。
 - 「一个全局开关就全线直发」（`CLAUDE.md` 边界）。
 - 原片画面再创作（见 T1 边界）。

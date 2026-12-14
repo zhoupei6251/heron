@@ -2,7 +2,7 @@
 
 > 基线：`heron` 仓 `dev` @ `9a1fac7e5`。分支从 `dev` 切 `feat/frozen-context-p1`。
 > 范围：**只改内存里的候选池与决策链**。不新增数据库表、不改列类型、不碰 Render / FFmpeg / HyperFrames / MinIO。
-> 前置：Phase 0 基线见 `docs/plans/2026-11-12-frozen-context-phase0-baseline.md`。
+> 前置：Phase 0 基线见 `docs/plans/done/2026-11-12-frozen-context-phase0-baseline.md`。
 > 执行纪律：每个任务先写/改测试（红）→ 最小实现（绿）→ 提交。未跑 mysql/render 组的结论不得写成「已验证」。
 
 ## 0. 一句话目标
@@ -231,7 +231,7 @@ cd D:\zhoupei\heron\heron
 ## 7. 交付物
 
 1. 分支 `feat/frozen-context-p1`，一个 commit 一件事（T1-T10 至少 4 个 commit：池与摘要 / 选源分离 / fallback 追踪 / 门禁收紧）。
-2. 实施完毕后补 `docs/plans/2026-11-12-frozen-context-phase1-report.md`：改了哪些文件、新增哪些用例、跑过什么命令、哪些组未运行。
+2. 实施完毕后补 `docs/plans/done/2026-11-12-frozen-context-phase1-report.md`：改了哪些文件、新增哪些用例、跑过什么命令、哪些组未运行。
 3. 不 push、不合并，除非另行确认。
 
 ## 8. 风险与回滚

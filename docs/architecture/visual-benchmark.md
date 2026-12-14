@@ -1,7 +1,7 @@
 # 视觉验收基准
 
 状态：2026-12-01 立。测量脚本：`data/tools/benchmark/measure.mjs`（自检 `measure.test.mjs`）。
-关联：[情绪曲线与分工](../plans/2026-12-01-visual-ceiling-split-design.md)、
+关联：[情绪曲线与分工](../plans/obsolete/2026-12-01-visual-ceiling-split-design.md)、
 [色彩世界与审片](../plans/2026-11-30-creative-world-and-review-design.md)。
 
 这份文档只回答一个问题：**一条成片“达标”是什么意思，哪些能用机器量，哪些必须问人或审片。**

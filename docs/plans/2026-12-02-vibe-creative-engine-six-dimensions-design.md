@@ -15,7 +15,7 @@ gpt_3.md 提出六维创作模型（证据来源 × 叙事语法 × 口播模式
 | ⑤ 镜头技法 | `RecipeCard` + `recipeRefs` + 声明式场景 + heron-kit | 🔶 本轮升级为目录式 Recipe |
 | ⑥ 输出规格 | `VideoSpec` 只有宽高/fps，非导演可组合维度 | ❌ 本轮补 |
 
-另有 Golden 成片基准（gpt_3 Phase 0）未建立。Reference Intelligence 已有独立计划（[vibe-video-reference-learning-plan](2026-12-02-vibe-video-reference-learning-plan.md)），不并入本轮。
+另有 Golden 成片基准（gpt_3 Phase 0）未建立。Reference Intelligence 已有独立计划（[vibe-video-reference-learning-plan](done/2026-12-02-vibe-video-reference-learning-plan.md)），不并入本轮。
 
 **事实修正**：gpt_3 假设 heron 是横屏、竖屏是「后置项」；实际 `VideoSpec.VERTICAL_NO_VOICE` = 1080×1920，`CreativeTimeline` 模板写死竖屏。本轮后置的是**横屏 16:9**。
 

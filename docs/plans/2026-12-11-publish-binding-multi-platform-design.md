@@ -574,6 +574,6 @@ WHERE NOT EXISTS (
 
 - [热点图文线：自动产出与头条出口](2026-12-03-hot-article-auto-toutiao-operations.md)
 - [图文 V3 局部修订设计](2026-12-09-article-v3-local-repair-design.md)
-- [图文图源：Pixabay 主源 + Openverse 按 query 兜底](2026-12-10-article-image-pixabay-fallback-design.md)
+- [图文图源：Pixabay 主源 + Openverse 按 query 兜底](done/2026-12-10-article-image-pixabay-fallback-design.md)
 - 现有发布链路：`ArticlePublishTransport`、`ToutiaoArticleWorker`、`data/tools/toutiao/publish.mjs`
 - 现有账本：`V20261203170000004__article_automatic_run.sql`、`V20261204181000000__article_v2_platform.sql`

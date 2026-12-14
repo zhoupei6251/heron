@@ -1,6 +1,6 @@
 # creative-knowledge · 镜头创作知识底座与弹药库
 
-> 2026-11-26 由模板产线拆除迁移（拆除清单 `docs/plans/2026-11-26-video-director-demolition.md` C 类）。
+> 2026-11-26 由模板产线拆除迁移（拆除清单 `docs/plans/done/2026-11-26-video-director-demolition.md` C 类）。
 > 定位：**知识与参照资产，不是可直接渲染的模板**。导演系统（ADR
 > `docs/architecture/heron-video-director-adr.md` §七）按阶段过滤注入 prompt；
 > 镜头创作 Agent 从这里取参照，生成代码必须适配 VisualDesignProfile 令牌，不许自带皮肤。

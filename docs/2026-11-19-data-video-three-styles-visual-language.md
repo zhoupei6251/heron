@@ -513,7 +513,7 @@ if (!manifestMatched || !fontMatched || !templateMatched) {
 
 | 文档 | 关系 |
 |---|---|
-| `docs/plans/2026-11-17-video-visual-upgrade-design.md` | 模板生成器的总体设计（本文是其上的"风格差异"专项） |
+| `docs/plans/obsolete/2026-11-17-video-visual-upgrade-design.md` | 模板生成器的总体设计（本文是其上的"风格差异"专项） |
 | `docs/video-visual-upgrade-report.md` | 生成器落地实施报告 |
 | `docs/plans/2026-11-19-data-board-story-plan.md` | 叙事类型（story/1）设计，本文 §3 的映射输入来自它 |
 | `docs/plans/2026-11-10-dataset-contract.md` | `dataset/1` 契约：`shape` / `facts` 的定义 |

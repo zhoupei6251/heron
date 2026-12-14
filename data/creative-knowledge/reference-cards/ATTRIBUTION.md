@@ -1,7 +1,7 @@
 # 参考配方库（reference-cards）来源与授权
 
 > 2026-11-26 收录。这里是**参考母本**，不是可直接渲染的模板——采纳路径见
-> `docs/plans/2026-11-26-visual-recipe-field-design.md` §四建工路径。
+> `docs/plans/obsolete/2026-11-26-visual-recipe-field-design.md` §四建工路径。
 
 ## 目录一览
 
@@ -17,7 +17,7 @@
 ## hyperframes-registry 子目录内容
 
 blocks（整景，自画布尺寸）与 components（片段，继承宿主尺寸——**heron 竖屏优先看 components**，
-见 `docs/plans/2026-11-17-video-visual-upgrade-design.md` §4.6 的既定结论）：
+见 `docs/plans/obsolete/2026-11-17-video-visual-upgrade-design.md` §4.6 的既定结论）：
 
 - **数据类**：bar-chart-race、data-chart、chart-story、mk-line-graph、mk-progress-stat、
   animated-bar-chart、decline-chart、conic-progress-ring、count-up、number-wheel、world-map、us-map、spain-map

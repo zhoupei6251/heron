@@ -2,7 +2,7 @@
 
 **日期：** 2026-11-13
 **阶段：** Phase 0 —— 只盘点、不改造（未修改任何业务代码、未改库结构、未动配置）
-**依据：** `docs/plans/plan.md` §16 Phase 0
+**依据：** `docs/plans/obsolete/plan.md` §16 Phase 0
 **配套：** `heron-agentscope-compatibility.md`（技术底座核实）、`heron-agent-implementation-plan.md`（后续实施）
 
 ---

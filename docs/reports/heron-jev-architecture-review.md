@@ -32,7 +32,7 @@
 
 `ruoyi-modules/ruoyi-heron/pom.xml`：`agentscope-harness`、`agentscope-extensions-model-openai`、
 `agentscope-extensions-mysql` 均 2.0.4；**无任何 JEV 依赖**，本地仓库也无 JEV 构件。
-`docs/plans/plan.md` 无 JEV 章节——JEV 是新提案，不是已批准设计的一部分。
+`docs/plans/obsolete/plan.md` 无 JEV 章节——JEV 是新提案，不是已批准设计的一部分。
 
 | 能力 | 2.0.4 发布件 | dev 文档 |
 |---|---|---|
@@ -263,4 +263,4 @@ ERROR/INCONCLUSIVE/超时/预算耗尽不得默认 PASS——以上全部成立�
   （AgentRuntimeConfig / ResearchAgentFactory / AgentscopeResearchAgent / HeronResearchTools）
 - 业务闸：`NewsAutoService` / `EditorialDecisionService` / `StrategyReferenceService` /
   `NewsProductionPipeline`
-- 设计口径：`docs/plans/plan.md` §6.3（安全边界）、§12（L2/L3）
+- 设计口径：`docs/plans/obsolete/plan.md` §6.3（安全边界）、§12（L2/L3）

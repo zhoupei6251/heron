@@ -1,7 +1,7 @@
 # 视觉能力架构：声明真实化、参考卡契约与三种投影
 
 > 2026-12-04 · 状态：设计稿，未实现
-> 承接 [2026-12-01 视觉上限三件事](2026-12-01-visual-ceiling-split-design.md)、[2026-12-03 组件库扩容](2026-12-03-vibe-component-library-design.md)、[2026-12-03 回落治理](2026-12-03-vibe-observability-and-fallback-design.md)
+> 承接 [2026-12-01 视觉上限三件事](obsolete/2026-12-01-visual-ceiling-split-design.md)、[2026-12-03 组件库扩容](2026-12-03-vibe-component-library-design.md)、[2026-12-03 回落治理](2026-12-03-vibe-observability-and-fallback-design.md)
 > 本文承接并取代 `2026-12-04-runtime-truth-and-card-contract.md`（原稿只覆盖 A、B 两块）
 
 ## 0. 六块总览

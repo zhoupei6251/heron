@@ -177,7 +177,7 @@ record OpportunityScore(
 
 ### 阶段 3 · 反馈回流（不重复立项）
 
-已有三任务单 C2（`docs/plans/2026-11-25-video-line-three-tasks.md`）在做「表现回流」。
+已有三任务单 C2（`docs/plans/done/2026-11-25-video-line-three-tasks.md`）在做「表现回流」。
 本阶段**只做一件事**：把 C2 产出的偏好接进 `OpportunityScorer` 的**一维权重**，
 不做第二套推荐。硬约束沿用 C2 原文：不到 `L4` 或样本不稳时**不许影响分数**，
 只加权不拉黑。

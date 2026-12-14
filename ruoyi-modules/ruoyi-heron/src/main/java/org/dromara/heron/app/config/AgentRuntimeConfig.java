@@ -35,7 +35,7 @@ import java.time.Duration;
  * 研究层 Agent 装配。默认关闭：不开 {@code heron.agent.enabled} 时应用行为与引入依赖前完全一致。
  *
  * <p>危险能力在 {@link ResearchAgentFactory} 建 Agent 时逐项关掉，对应
- * {@code docs/plans/plan.md} §6.3 的安全边界：shell、文件系统、联网、记忆、会话落盘、工作区、
+ * {@code docs/plans/obsolete/plan.md} §6.3 的安全边界：shell、文件系统、联网、记忆、会话落盘、工作区、
  * 子 Agent、外部工具配置。少关一项就等于给模型留了一个越权入口，所以那里逐项列出而不是依赖默认值。
  */
 @Configuration
