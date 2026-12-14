@@ -96,6 +96,17 @@ class PackageBoundaryTest {
     static final ArchRule video_subpackages_are_free_of_cycles = slices()
         .matching(ROOT + ".video.(*)..").should().beFreeOfCycles();
 
+    /** 控制器按业务线分包后，线与线之间同样不许互引。 */
+    @ArchTest
+    static final ArchRule article_controllers_do_not_depend_on_video = noClasses()
+        .that().resideInAPackage(ROOT + ".app.controller.article..")
+        .should().dependOnClassesThat().resideInAPackage(VIDEO);
+
+    @ArchTest
+    static final ArchRule video_controllers_do_not_depend_on_article = noClasses()
+        .that().resideInAPackage(ROOT + ".app.controller.video..")
+        .should().dependOnClassesThat().resideInAPackage(ARTICLE);
+
     @ArchTest
     static final ArchRule controllers_do_not_touch_mappers = noClasses()
         .that().resideInAPackage(ROOT + ".app.controller..")

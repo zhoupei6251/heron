@@ -1,8 +1,8 @@
 package org.dromara.heron.api;
 
-import org.dromara.heron.app.controller.HeronExceptionHandler;
-import org.dromara.heron.app.controller.NewsCandidateController;
-import org.dromara.heron.app.controller.NewsWorkController;
+import org.dromara.heron.app.controller.ops.HeronExceptionHandler;
+import org.dromara.heron.app.controller.intake.NewsCandidateController;
+import org.dromara.heron.app.controller.video.NewsWorkController;
 import org.dromara.heron.support.NewsMysqlTestSupport;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
