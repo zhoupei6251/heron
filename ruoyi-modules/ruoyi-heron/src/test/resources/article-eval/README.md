@@ -76,3 +76,10 @@ python script/article-eval-score.py ruoyi-modules/ruoyi-heron/target/article-eva
 ```
 
 输出每题人工均分、机器分与人工三项的 Pearson / Spearman 相关，以及过线稿与未过线稿的人工均分对比，同时写入 `<label>/summary.md`。样本少于 3 篇时相关系数记 `n/a`。
+
+模型代评只是附加列，不作结论，单独统计、不与人工混算：
+
+```bash
+python script/article-eval-model-review.py <label>   # 写 model-review.csv（两名读者角色各评一遍）
+python script/article-eval-score.py <label> --panel model   # 写 summary-model.md
+```
