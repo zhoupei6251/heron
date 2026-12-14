@@ -135,10 +135,16 @@ final class ArticleDrafter {
         }
     }
 
+    /** 冻结证据卡数量；未知返回 0，段数区间退回档案上限。 */
+    static int cardsOf(JsonNode plan) {
+        JsonNode cards = plan == null ? null : plan.path("evidence_cards");
+        return cards != null && cards.isArray() ? cards.size() : 0;
+    }
+
     static String shapeRule(ArticleFormatProfile format, JsonNode plan) {
-        var limits = format.limitsFor(plan.path("body_target").asInt(0));
-        return "标题18-30字；证据卡" + format.minCards() + "-" + format.maxCards() + "张、每卡展开一到三段；正文"
-            + format.minParagraphs() + "-" + format.maxParagraphs()
+        var limits = format.limitsFor(plan.path("body_target").asInt(0), cardsOf(plan));
+        return "标题18-30字；证据卡" + format.minCards() + "-" + format.maxCards() + "张、每卡展开一到两段（不重复本卡已说过的话）；正文"
+            + limits.minParagraphs() + "-" + limits.maxParagraphs()
             + "段、合计" + limits.minBody() + "-" + limits.maxBody() + "字；每段"
             + MIN_PARAGRAPH + "-" + MAX_PARAGRAPH + "字；首段不超过" + LEAD_MAX
             + "字；" + MIN_IMAGE_PARAGRAPHS + "-" + MAX_IMAGE_PARAGRAPHS + "个image_query；";
@@ -146,7 +152,7 @@ final class ArticleDrafter {
 
     /** 只报实测篇幅和冻结范围的差额，避免向超长段发出不能缩短的指令。 */
     static String bodyGap(JsonNode draft, ArticleFormatProfile format, JsonNode plan) {
-        var limits = format.limitsFor(plan.path("body_target").asInt(0));
+        var limits = format.limitsFor(plan.path("body_target").asInt(0), cardsOf(plan));
         int body = 0;
         for (JsonNode part : draft.path("paragraphs")) {
             body += ArticleQualityGate.codePoints(part.path("text").asString("").strip());
@@ -187,10 +193,11 @@ final class ArticleDrafter {
         }
         ArticleFormatProfile effective = format == null ? ArticleFormatProfile.standard() : format;
         var paragraphs = draft.path("paragraphs");
-        if (!paragraphs.isArray() || paragraphs.size() < effective.minParagraphs()
-            || paragraphs.size() > effective.maxParagraphs()) {
-            throw denied("article_auto_contract", "成稿结构闸：段落数应为 " + effective.minParagraphs()
-                + "–" + effective.maxParagraphs() + "（格式 " + effective.id() + "）");
+        var shapeLimits = effective.limitsFor(plan.path("body_target").asInt(0), cardsOf(plan));
+        if (!paragraphs.isArray() || paragraphs.size() < shapeLimits.minParagraphs()
+            || paragraphs.size() > shapeLimits.maxParagraphs()) {
+            throw denied("article_auto_contract", "成稿结构闸：段落数应为 " + shapeLimits.minParagraphs()
+                + "–" + shapeLimits.maxParagraphs() + "（格式 " + effective.id() + "，按证据卡数）");
         }
         var evidenceCards = plan.path("evidence_cards");
         int cards = evidenceCards.isArray() ? evidenceCards.size() : 0;
@@ -233,7 +240,7 @@ final class ArticleDrafter {
             }
         }
         if (!paragraphErrors.isEmpty()) throw new DraftParagraphException(paragraphErrors);
-        var bodyLimits = effective.limitsFor(plan.path("body_target").asInt(0));
+        var bodyLimits = effective.limitsFor(plan.path("body_target").asInt(0), cardsOf(plan));
         if (bodyLength < bodyLimits.minBody() || bodyLength > bodyLimits.maxBody()) {
             throw denied("article_auto_contract", "成稿结构闸：正文 " + bodyLength + " 字，应为 "
                 + bodyLimits.minBody() + "–" + bodyLimits.maxBody() + "（格式 " + effective.id() + "）");

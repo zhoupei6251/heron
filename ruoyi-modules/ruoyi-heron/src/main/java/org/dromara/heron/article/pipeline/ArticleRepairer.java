@@ -37,6 +37,7 @@ import static org.dromara.heron.article.pipeline.ArticleAutoContent.BLOCK_PARAGR
 import static org.dromara.heron.article.pipeline.ArticleAutoContent.MUST_FIX_PARAGRAPH;
 import static org.dromara.heron.article.pipeline.ArticleAutoContent.TITLE_FORMULAS;
 import static org.dromara.heron.article.pipeline.ArticleDrafter.paragraphTextIssues;
+import static org.dromara.heron.article.pipeline.ArticleDrafter.cardsOf;
 import static org.dromara.heron.article.pipeline.ArticleDrafter.rejectDraftShape;
 import static org.dromara.heron.article.pipeline.ArticleModelCall.JSON;
 import static org.dromara.heron.article.pipeline.ArticleModelCall.denied;
@@ -563,7 +564,7 @@ final class ArticleRepairer {
             }
             DraftResult nextResult = visuals.materialize(repair.draft(), plan, nextReview, source, offers, provider);
             var nextReport = quality.evaluate(nextResult.article(), plan, source, nextReview, title,
-                format.limitsFor(plan.path("body_target").asInt(0)), format.gate());
+                format.limitsFor(plan.path("body_target").asInt(0), cardsOf(plan)), format.gate());
             var nextCompiled = compiler.compile(evidence.url(), source, nextResult.article(), plan,
                 v2Options(format, plan));
             if (!nextReport.pass() || !nextCompiled.pass()) {

@@ -55,7 +55,7 @@ class ArticleAutoRunnerTest {
         });
         var consumer = mock(TopicArticleConsumer.class);
         when(consumer.enabled("fixture")).thenReturn(true);
-        when(consumer.dispatch("fixture", 1L, "openverse", policy.getSources()))
+        when(consumer.dispatch("fixture", 1L, policy.imageProviderChain(), policy.getSources()))
             .thenReturn(new TopicArticleConsumer.Dispatch(9L, 10L, 11L, 3L, "主题",
                 "https://example.test/story", 100L, 200L, "FULL", java.util.List.of()));
         var runner = new ArticleAutoRunner(policy, runs, mock(HeronNewsCandidateMapper.class),
@@ -74,7 +74,7 @@ class ArticleAutoRunnerTest {
         assertEquals(10L, queued.getExecutionRunId());
         assertEquals(11L, queued.getTopicReservationId());
         assertEquals(3L, queued.getSourceId());
-        verify(consumer).dispatch("fixture", 1L, "openverse", policy.getSources());
+        verify(consumer).dispatch("fixture", 1L, policy.imageProviderChain(), policy.getSources());
     }
 
     @Test
@@ -160,7 +160,7 @@ class ArticleAutoRunnerTest {
         var evidence = new NewsArticleBody("https://example.test/story", LocalDateTime.now(), "fixture", "a".repeat(64));
         when(fetcher.fetchArticle(URI.create(evidence.url()), true, ArticleAutoRunner.ARTICLE_MAX_HTML_CODE_POINTS)).thenReturn(evidence);
         var article = JsonMapper.shared().createObjectNode().put("title", "公开技术解读");
-        when(author.generate("公开技术解读", evidence, "article", "openverse", "fixture"))
+        when(author.generate("公开技术解读", evidence, "article", policy.imageProviderChain(), "fixture"))
             .thenReturn(new ArticleAutoContent.Result(article, Map.of(), "核验原文", JsonMapper.shared().createObjectNode()));
         when(assembler.build(eq(article), eq(Map.of()), any())).thenReturn(new byte[] {1, 2});
         when(publisher.submitBundle(any(), eq(article.toString()), eq(false))).thenAnswer(call -> {

@@ -142,4 +142,17 @@ class ArticleFormatProfileTest {
         quality.put("one_line_upgrade", "");
         return review;
     }
+
+    /** 段数跟着证据卡走：卡少时不逼写稿连写同一张卡，卡多时也不超过档案上限。 */
+    @Test
+    void paragraphRangeFollowsEvidenceCardCount() {
+        var standard = ArticleFormatProfile.standard();
+        var few = standard.limitsFor(1500, 4);
+        assertThat(few.minParagraphs()).isEqualTo(4);
+        assertThat(few.maxParagraphs()).isEqualTo(standard.maxParagraphs());
+        var many = standard.limitsFor(1500, 10);
+        assertThat(many.minParagraphs()).isEqualTo(10);
+        assertThat(many.maxParagraphs()).isEqualTo(standard.maxParagraphs());
+        assertThat(standard.limitsFor(1500, 0)).isEqualTo(standard.limitsFor(1500));
+    }
 }

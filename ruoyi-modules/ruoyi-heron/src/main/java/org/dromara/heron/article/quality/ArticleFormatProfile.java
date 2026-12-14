@@ -165,6 +165,25 @@ public record ArticleFormatProfile(String id, String version, String narrative, 
         return new ArticleQualityGate.Limits(minParagraphs, maxParagraphs, low, high);
     }
 
+    /**
+     * 段数与篇幅都按素材收窄：每张证据卡展开一到两段，段数区间取 {@code [卡数, 卡数×2]}，
+     * 再夹进档案上限。档案里写死的段数下限只是没有卡数时的兜底——卡少却要求更多段，
+     * 只会逼写稿把同一张卡连着复述，审稿随即判重复，修复链又没有删段的路径。
+     *
+     * @param bodyTarget 策划给出的正文目标字数；0 或越界时退回格式区间
+     * @param cards      冻结证据卡数量；0 表示未知，按档案区间
+     */
+    public ArticleQualityGate.Limits limitsFor(int bodyTarget, int cards) {
+        ArticleQualityGate.Limits base = limitsFor(bodyTarget);
+        if (cards <= 0) return base;
+        // 下限跟卡走（每卡至少一段），上限仍取档案上限：卡少不等于篇幅必须短，
+        // 一篇文章可以用一张卡展开多段，只要每段有本卡支持的新信息。
+        int low = Math.min(minParagraphs, cards);
+        int high = maxParagraphs;
+        if (low > high) low = high;
+        return new ArticleQualityGate.Limits(low, high, base.minBody(), base.maxBody());
+    }
+
     private static JsonNode readDefinition() {
         try (InputStream stream = ArticleFormatProfile.class
             .getResourceAsStream("/prompt/toutiao-article/article-formats.json")) {

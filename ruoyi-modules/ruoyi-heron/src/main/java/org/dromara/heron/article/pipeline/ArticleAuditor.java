@@ -32,6 +32,7 @@ import org.dromara.heron.article.pipeline.ArticleDrafter.DraftParagraphException
 import org.dromara.heron.article.pipeline.ArticleModelCall.ModelBudget;
 import static org.dromara.heron.article.pipeline.ArticleAutoContent.MODEL;
 import static org.dromara.heron.article.pipeline.ArticleDrafter.bodyGap;
+import static org.dromara.heron.article.pipeline.ArticleDrafter.cardsOf;
 import static org.dromara.heron.article.pipeline.ArticleDrafter.rejectDraftShape;
 import static org.dromara.heron.article.pipeline.ArticleModelCall.JSON;
 import static org.dromara.heron.article.pipeline.ArticleModelCall.denied;
@@ -175,7 +176,7 @@ final class ArticleAuditor {
                     try {
                         result = visuals.materialize(draft, plan, review, source, offers, provider);
                         report = quality.evaluate(result.article(), plan, source, review, title,
-                            format.limitsFor(plan.path("body_target").asInt(0)), format.gate());
+                            format.limitsFor(plan.path("body_target").asInt(0), cardsOf(plan)), format.gate());
                         compiled = compiler.compile(evidence.url(), source, result.article(), plan,
                             v2Options(format, plan));
                         if (report.pass() && compiled.pass()) break;
