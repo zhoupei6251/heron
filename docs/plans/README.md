@@ -25,6 +25,7 @@
 **主入口**
 
 - [`2026-12-03-hot-article-toutiao-line-design.md`](2026-12-03-hot-article-toutiao-line-design.md) —— 热点图文线的完整设计：取材 → 质量闸 → 冻结稿件包 → 头条出口。
+- [`2026-12-14-article-line-reader-value-plan.md`](2026-12-14-article-line-reader-value-plan.md) —— 改造计划：从「合规能发」到「读者愿意读完」（P0 评测基线 → 入口 → 篇幅 → 信息增量 → 质量分校准 → 闭环 → 信息图）；计划，未开工。
 
 **补充**
 
