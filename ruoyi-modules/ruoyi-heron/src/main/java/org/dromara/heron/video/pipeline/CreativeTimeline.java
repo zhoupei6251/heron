@@ -59,7 +59,23 @@ final class CreativeTimeline {
     }
 
     static String vtt(Storyboard board) {
+        return vtt(board, null);
+    }
+
+    /**
+     * 字幕轨：讲解模式按句出字，一条 cue 就是一句台词，语音结束即消失（句后停顿不留字幕）；
+     * 无旁白时退回按镜出字。
+     */
+    static String vtt(Storyboard board, VoiceTrack voice) {
         StringBuilder result = new StringBuilder("WEBVTT\n");
+        if (voice != null) {
+            for (VoiceTrack.Line line : voice.lines()) {
+                result.append('\n').append(VideoCompositionStage.vttTime(line.startMs() / 1000.0)).append(" --> ")
+                    .append(VideoCompositionStage.vttTime(line.speechEndMs() / 1000.0)).append('\n')
+                    .append(line.text()).append('\n');
+            }
+            return result.toString();
+        }
         for (ShotPlan shot : board.shots()) {
             result.append('\n').append(VideoCompositionStage.vttTime(shot.startMs() / 1000.0)).append(" --> ")
                 .append(VideoCompositionStage.vttTime(shot.endMs() / 1000.0)).append('\n').append(shot.caption()).append('\n');

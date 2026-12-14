@@ -2,6 +2,9 @@ package org.dromara.heron.video.pipeline;
 
 import org.dromara.heron.kernel.support.ProductionProcessService;
 import org.dromara.heron.domain.creative.Storyboard;
+import org.dromara.heron.domain.creative.VoiceLine;
+import org.dromara.heron.domain.creative.VoiceScript;
+import org.dromara.heron.domain.creative.VoiceTrack;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.video.media.VideoNarrationTiming;
@@ -23,8 +26,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.function.ToDoubleFunction;
 
 /** 音频渲染与混音滤镜：不持有流水线状态，只读配置与进程服务。 */
 @lombok.extern.slf4j.Slf4j
@@ -394,6 +399,100 @@ public final class VideoAudioStage {
         }
     }
 
+
+    /** 逐句配音的中间文件目录（相对工作目录）。 */
+    static final String VOICE_LINES_DIR = "voice-lines";
+
+    /** 创意产线默认音轨模式，供编排阶段决定要不要先出讲解稿。 */
+    String defaultNarrationMode() {
+        return properties.getCreativeNarrationMode();
+    }
+
+    /**
+     * 讲解模式的配音：逐句合成、逐句实测，再按句后停顿拼成一整轨。
+     *
+     * <p>逐句而不是整段：画面每一镜都贴着句子切，需要每句真实的开口与收口时刻。整段配音再按字数
+     * 比例拆时窗，切点必然和声音差半拍，观众看到的就是「画面和台词对不上」。
+     *
+     * @param probe 实测音频时长（秒）
+     * @return 实测音轨；末句之后另留尾镜，成片时长见 {@link VoiceTrack#durationMs()}
+     */
+    VoiceTrack speakTrack(ProductionRunVo run, Path work, VoiceScript script, String voiceKey,
+                          ToDoubleFunction<Path> probe) {
+        if (voiceKey == null || voiceKey.isBlank()) {
+            throw new HeronBusinessException(503, "news_assets_unconfigured", "讲解模式没有锁定配音音色");
+        }
+        Path lines = work.resolve(VOICE_LINES_DIR);
+        try {
+            Files.createDirectories(lines);
+        } catch (IOException e) {
+            throw new HeronBusinessException(503, "news_audio_failed", "无法创建逐句配音目录：" + lines, e);
+        }
+        String rate = properties.getVoiceRate();
+        List<Integer> speech = new ArrayList<>();
+        for (int i = 0; i < script.lines().size(); i++) {
+            VoiceLine line = script.lines().get(i);
+            String name = "l" + (i + 1);
+            write(lines.resolve(name + ".txt"), line.text());
+            List<String> args = new ArrayList<>(List.of("-m", "edge_tts", "-f", VOICE_LINES_DIR + "/" + name + ".txt",
+                "-v", voiceKey, "--no-progress", "--write-media", VOICE_LINES_DIR + "/" + name + ".mp3"));
+            if (rate != null && !rate.isBlank()) {
+                args.add(2, "--rate=" + rate);
+            }
+            ProductionProcessVo result = processes.run(run, new ProductionProcessBo("python", args, work, VOICE_TIMEOUT));
+            if (result.exitCode() != 0) {
+                throw new HeronBusinessException(503, "news_audio_failed",
+                    "逐句配音失败（" + line.id() + "）：" + safeTail(result.stderr()));
+            }
+            speech.add((int) Math.round(probe.applyAsDouble(lines.resolve(name + ".mp3")) * 1000));
+        }
+        VoiceTrack track = VoiceTrack.layout(voiceKey, rate, VOICE_FILE, script.lines(), speech);
+        concatTrack(run, work, track, probe);
+        log.info("逐句配音完成 version={} lines={} durationMs={}", run.versionId(), track.lines().size(), track.durationMs());
+        return track;
+    }
+
+    /**
+     * 按句窗拼接：每句补齐到它自己的时窗末尾（语音 + 句后停顿），末尾再补尾镜，
+     * 让整轨与成片等长——否则成片尾段没有音轨，播放器会提前停。
+     */
+    private void concatTrack(ProductionRunVo run, Path work, VoiceTrack track, ToDoubleFunction<Path> probe) {
+        int count = track.lines().size();
+        int tailMs = track.durationMs() - track.totalMs();
+        List<String> args = new ArrayList<>(List.of("-y"));
+        for (int i = 0; i < count; i++) {
+            args.addAll(List.of("-i", VOICE_LINES_DIR + "/l" + (i + 1) + ".mp3"));
+        }
+        args.addAll(List.of("-f", "lavfi", "-t", sec(tailMs), "-i", "anullsrc=r=24000:cl=mono"));
+        StringBuilder filter = new StringBuilder();
+        for (int i = 0; i < count; i++) {
+            filter.append('[').append(i).append(":a]aresample=24000,aformat=channel_layouts=mono,apad=whole_dur=")
+                .append(sec(track.lines().get(i).endMs())).append("[a").append(i).append("];");
+        }
+        filter.append('[').append(count).append(":a]aformat=channel_layouts=mono[a").append(count).append("];");
+        for (int i = 0; i <= count; i++) {
+            filter.append("[a").append(i).append(']');
+        }
+        filter.append("concat=n=").append(count + 1).append(":v=0:a=1[out]");
+        args.addAll(List.of("-filter_complex", filter.toString(), "-map", "[out]", "-c:a", "libmp3lame", "-q:a", "4",
+            COMPOSITION_DIR + "/" + VOICE_FILE));
+        ProductionProcessVo result = processes.run(run, new ProductionProcessBo(properties.getFfmpeg(), args, work, VOICE_TIMEOUT));
+        if (result.exitCode() != 0) {
+            throw new HeronBusinessException(503, "news_audio_failed", "拼轨失败：" + safeTail(result.stderr()));
+        }
+        // 拼轨是这条链上唯一会静默错位的一步：实测整轨与逐句累加差太多，说明时窗没按预期生效。
+        Path voice = work.resolve(COMPOSITION_DIR).resolve(VOICE_FILE);
+        int actual = (int) Math.round(probe.applyAsDouble(voice) * 1000);
+        int drift = Math.abs(actual - track.durationMs());
+        if (drift > VoiceTrack.MAX_DRIFT_MS) {
+            throw new HeronBusinessException(503, "news_audio_failed",
+                "拼轨后实测 " + actual + "ms 与逐句累加 " + track.durationMs() + "ms 偏差 " + drift + "ms");
+        }
+    }
+
+    private static String sec(int milliseconds) {
+        return String.format(Locale.ROOT, "%.3f", milliseconds / 1000.0);
+    }
 
     /** 创意线的旁白例外：只合成音轨，不覆盖分镜字幕（字幕以分镜时间轴为准）。 */
     void speakLines(ProductionRunVo run, Path work, List<String> lines, String voiceKey) {

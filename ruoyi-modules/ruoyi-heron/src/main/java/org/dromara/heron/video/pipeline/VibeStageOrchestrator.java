@@ -114,6 +114,10 @@ public final class VibeStageOrchestrator {
         public JsonNode visual;
         public JsonNode music;
         public JsonNode storyboard;
+        /** 音轨模式与讲解稿、实测音轨；无旁白时为 null。 */
+        public String narrationMode;
+        public JsonNode voiceScript;
+        public JsonNode voiceTrack;
         public JsonNode bgm;
         public JsonNode boundAssets;
         public String tokens;
@@ -154,6 +158,8 @@ public final class VibeStageOrchestrator {
             fetchedArtifact = present(fetchedArtifact);
             gates = present(gates);
             direction = present(direction);
+            voiceScript = present(voiceScript);
+            voiceTrack = present(voiceTrack);
             visual = present(visual);
             openingCandidate = present(openingCandidate);
             openingScenes = present(openingScenes);

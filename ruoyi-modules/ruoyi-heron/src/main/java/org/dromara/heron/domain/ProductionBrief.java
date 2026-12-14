@@ -30,11 +30,19 @@ public record ProductionBrief(
     /**
      * 制片给导演的表达偏好。{@code hookType} 是可选的钩子类型偏好（五选一），
      * 只影响导演从哪种开场里挑，不改变事实与输出规格。
+     *
+     * <p>{@code narrationMode} 是可选的音轨表达方式（{@code voiceover} 讲解口播 / {@code music} 纯配乐），
+     * 与看板、动画同属表达方式；空表示跟随配置默认值。
      */
-    public record ExpressionHints(String preference, List<String> constraints, String hookType) {
+    public record ExpressionHints(String preference, List<String> constraints, String hookType, String narrationMode) {
         /** 兼容旧制作单：没有钩子类型偏好。 */
         public ExpressionHints(String preference, List<String> constraints) {
-            this(preference, constraints, null);
+            this(preference, constraints, null, null);
+        }
+
+        /** 兼容旧制作单：没有音轨模式偏好。 */
+        public ExpressionHints(String preference, List<String> constraints, String hookType) {
+            this(preference, constraints, hookType, null);
         }
     }
 

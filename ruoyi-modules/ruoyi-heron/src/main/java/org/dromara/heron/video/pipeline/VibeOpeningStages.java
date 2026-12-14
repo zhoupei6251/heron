@@ -108,13 +108,18 @@ final class VibeOpeningStages {
 
     private void prepareAudio(ProductionRunVo run, Path work, Path composition, State state, CreativeDirector.Plan plan) {
         var storyboard = plan.storyboard().body();
+        var voiceTrack = VibePlanningStages.voice(state);
         state.audioSeconds = plan.music().body().durationMs() / 1000.0;
-        state.vtt = CreativeTimeline.vtt(storyboard);
+        // 讲解模式的字幕跟着台词走：一条 cue 一句，语音结束即消失。
+        state.vtt = CreativeTimeline.vtt(storyboard, voiceTrack);
         state.timeline = JSON.valueToTree(CreativeTimeline.spans(storyboard));
         boolean voiceRequired = plan.direction().creative().body().voiceRequired();
         state.voiceRequired = voiceRequired;
         Path voice = composition.resolve(VOICE_FILE);
-        if (voiceRequired) {
+        if (voiceTrack != null) {
+            // 音轨已在导演阶段逐句合成并拼好；这里只按实测时长对账，不重复合成。
+            state.audioSeconds = voiceTrack.durationMs() / 1000.0;
+        } else if (voiceRequired) {
             video.audioStage().speakLines(run, work,
                 storyboard.shots().stream().map(ShotPlan::caption).toList(),
                 voiceKey(run, state));

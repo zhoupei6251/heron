@@ -5,6 +5,7 @@ import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.kernel.support.ModelJson;
 import org.dromara.heron.kernel.support.OpenAiModelClient;
+import org.dromara.heron.video.director.VoiceScriptContract;
 import lombok.extern.slf4j.Slf4j;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.JsonNode;
@@ -32,6 +33,7 @@ final class CreativeDirector {
     private static final String STORYBOARD_REPAIR = resource("/prompt/creative/storyboard-repair.md");
     private static final String SCENE_PLAN = resource("/prompt/creative/scene-plan.md");
     private static final String SCENE_RULES = resource("/prompt/creative/scene-rules.md");
+    private static final String VOICEOVER = resource("/prompt/creative/voiceover.md");
     /** 镜头验收单：分镜、声明式场景、镜头导演与审片共用，生成侧与审片看同一张单。 */
     private static final String SHOT_ACCEPTANCE = resource("/prompt/creative/shot-acceptance.md");
     /** 完整场景提示词：固定规则 + 由注册表生成的组件段落 + 镜头验收单，登记即对模型可见。 */
@@ -107,6 +109,56 @@ final class CreativeDirector {
         return new Direction(frozen, freeze("CreativeBrief", brief, modelInput(NARRATIVE, input), List.of(frozen.id())));
     }
 
+    /**
+     * 讲解模式的第一份契约：讲解稿。先冻结台词，再配音、再排画面。
+     *
+     * @param feedback 上一稿的实测时长反馈，首稿为 null
+     */
+    Artifact<VoiceScript> voiceScript(ProductionRunVo run, Direction direction, String feedback) {
+        var knowledge = direction.knowledge();
+        var creative = direction.creative();
+        Map<String, Object> payload = new java.util.LinkedHashMap<>();
+        payload.put("knowledge", knowledge.body());
+        payload.put("creative", creative.body());
+        if (feedback != null && !feedback.isBlank()) {
+            payload.put("feedback", feedback);
+        }
+        String original = JSON.writeValueAsString(payload);
+        String query = original;
+        for (int attempt = 1; attempt <= 2; attempt++) {
+            try {
+                VoiceScript script = parse("creative-voiceover", model.chat(run, "creative-voiceover", VOICEOVER, query),
+                    VoiceScript.class);
+                VoiceScriptContract.validate(knowledge.body(), creative.body(), script);
+                return freeze("VoiceScript", script, modelInput(VOICEOVER, query), List.of(creative.id()));
+            } catch (HeronBusinessException e) {
+                if (attempt == 2) {
+                    throw e;
+                }
+                log.warn("讲解稿未过校验，带错误重试一次：{}", e.getMessage());
+                query = original + "\n上一稿未过校验，必须修正：" + e.getMessage();
+            }
+        }
+        throw new HeronBusinessException(409, "creative_contract_invalid", "creative-voiceover：两次尝试都没有产出合格讲解稿");
+    }
+
+    /**
+     * 以配音实测时长重冻结叙事方案：成片长度由声音决定，而不是模型估的字数。
+     *
+     * <p>旁白开关随之打开——讲解模式的画面是给这句台词配的，不再是无旁白短片。
+     */
+    Direction retime(Direction direction, Artifact<VoiceTrack> track) {
+        CreativeBrief brief = direction.creative().body();
+        String reason = brief.voiceRequired() ? brief.narrationReason()
+            : "讲解模式：逐句口播承载叙事，画面只演句意";
+        CreativeBrief retimed = new CreativeBrief(brief.hook(), brief.misconception(), brief.revelation(),
+            brief.narrativeStrategy(), brief.visualMetaphor(), brief.endingIdea(), track.body().durationMs(),
+            brief.storyBeats(), reason, brief.storyGrammarId(), brief.outputProfileId(), brief.hookPlan());
+        log.info("叙事方案按配音实测重冻结 durationMs={}（原 {}）", track.body().durationMs(), brief.durationMs());
+        return new Direction(direction.knowledge(),
+            freeze("CreativeBrief", retimed, direction.creative().inputHash(), direction.creative().parentArtifactIds()));
+    }
+
     /** 叙事之后只生成视觉圣经；单独成阶段，便于 DAG 在视觉失败时只重跑这一节点。 */
     Artifact<VisualBible> visual(ProductionRunVo run, Direction direction, List<RecipeCard> recipes) {
         return visual(run, direction, recipes, null);
@@ -163,16 +215,32 @@ final class CreativeDirector {
     /** 分镜只消费冻结的世界设定和实测音乐，不改变它们。 */
     Artifact<Storyboard> storyboard(ProductionRunVo run, Direction direction, Artifact<VisualBible> visualArtifact,
                                     Artifact<MusicMap> musicArtifact, List<RecipeCard> recipes, List<String> assets) {
+        return storyboard(run, direction, visualArtifact, musicArtifact, recipes, assets, null);
+    }
+
+    /** 讲解模式的分镜：切点已经由配音实测锁定，只让模型决定每镜画什么。 */
+    Artifact<Storyboard> storyboard(ProductionRunVo run, Direction direction, Artifact<VisualBible> visualArtifact,
+                                    Artifact<MusicMap> musicArtifact, List<RecipeCard> recipes, List<String> assets,
+                                    VoiceTrack voice) {
         var knowledge = direction.knowledge();
         var creative = direction.creative();
         var visual = visualArtifact.body();
         var music = musicArtifact.body();
         // 分镜只能引用本片选定的那几张卡，引用面从 192 张收敛成 3–5 张。
-        String storyboardInput = JSON.writeValueAsString(Map.of("knowledge", knowledge.body(), "creative", creative.body(),
-            "visual", visual, "music", music, "recipeRefs", visual.recipeRefs(), "assetRefs", assets));
+        Map<String, Object> payload = new java.util.LinkedHashMap<>();
+        payload.put("knowledge", knowledge.body());
+        payload.put("creative", creative.body());
+        payload.put("visual", visual);
+        payload.put("music", music);
+        payload.put("recipeRefs", visual.recipeRefs());
+        payload.put("assetRefs", assets);
+        if (voice != null) {
+            payload.put("voice", voiceInput(voice));
+        }
+        String storyboardInput = JSON.writeValueAsString(payload);
         // 旁白只由导演在叙事方案里写明理由时开启；输出规格由叙事方案决定，当前只有竖屏档启用。
         OutputProfile profile = outputProfile(creative.body().outputProfileId());
-        VideoSpec spec = creative.body().voiceRequired()
+        VideoSpec spec = voice != null || creative.body().voiceRequired()
             ? new VideoSpec(profile.width(), profile.height(), profile.fps(), "VOICE", creative.body().narrationReason())
             : new VideoSpec(profile.width(), profile.height(), profile.fps(), "NO_VOICE", null);
         // 字幕阅读时间和切点卡拍是硬校验；模型第一次算错时把具体原因回灌重排一次，不整片直接报废。
@@ -189,10 +257,7 @@ final class CreativeDirector {
                     CreativePlanRepair.sanitize(shots, recipes, assets, music),
                     knowledge.body().facts().stream().map(Fact::id).toList());
                 lastShots = cleaned;
-                List<DisplayClaim> claims = CreativePlanRepair.displayClaimsForKnowledge(knowledge.body(), cleaned);
-                storyboard = new Storyboard(spec, cleaned, claims);
-                validate(knowledge.body(), creative.body(), visual, music, storyboard);
-                validateOpeningActions(storyboard);
+                storyboard = assemble(knowledge.body(), creative.body(), visual, music, spec, cleaned, voice);
                 break;
             } catch (HeronBusinessException e) {
                 if (attempt == 4) {
@@ -207,10 +272,7 @@ final class CreativeDirector {
                             repairWindow(run, lastShots, e.getMessage(), recipes, assets, music),
                             knowledge.body().facts().stream().map(Fact::id).toList());
                         if (repaired != null) {
-                            storyboard = new Storyboard(spec, repaired,
-                                CreativePlanRepair.displayClaimsForKnowledge(knowledge.body(), repaired));
-                            validate(knowledge.body(), creative.body(), visual, music, storyboard);
-                            validateOpeningActions(storyboard);
+                            storyboard = assemble(knowledge.body(), creative.body(), visual, music, spec, repaired, voice);
                             break;
                         }
                     } catch (RuntimeException retryFailure) {
@@ -232,6 +294,33 @@ final class CreativeDirector {
         }
         return freeze("Storyboard", storyboard,
             modelInput(storyboard(), input) + sceneInputs, List.of(creative.id(), visualArtifact.id(), musicArtifact.id()));
+    }
+
+    /**
+     * 组装并校验分镜。讲解模式下先把镜头贴到实测句窗：镜头起点必须是句起点，
+     * 字幕直接取该句原文，叙事拍与事实引用由覆盖到的句子推导，模型不必再抄一遍。
+     */
+    private Storyboard assemble(KnowledgeBrief knowledge, CreativeBrief brief, VisualBible visual, MusicMap music,
+                                VideoSpec spec, List<ShotPlan> shots, VoiceTrack voice) {
+        List<ShotPlan> aligned = voice == null ? shots : CreativeVoiceover.align(shots, voice, knowledge);
+        Storyboard board = new Storyboard(spec, aligned, CreativePlanRepair.displayClaimsForKnowledge(knowledge, aligned));
+        validate(knowledge, brief, visual, music, board, voice);
+        validateOpeningActions(board);
+        return board;
+    }
+
+    /** 给分镜的结构化句窗：起点已定，只让它决定每镜画什么。 */
+    private static Map<String, Object> voiceInput(VoiceTrack voice) {
+        List<Map<String, Object>> lines = voice.lines().stream()
+            .map(line -> Map.<String, Object>of("id", line.id(), "text", line.text(),
+                "startMs", line.startMs(), "speechEndMs", line.speechEndMs(), "endMs", line.endMs()))
+            .toList();
+        return Map.of(
+            "durationMs", voice.durationMs(),
+            "rule", "每个镜头的 startMs 必须等于某一句的 startMs，相邻镜头首尾相接，末镜 endMs 等于 durationMs；"
+                + "单镜至少 1500ms，一句太短就把相邻两句并进同一镜；一镜至少覆盖一整句。"
+                + "caption、storyBeatRefs、evidenceRefs 不用写，由覆盖的句子推导。",
+            "lines", lines);
     }
 
     /** 兼容旧调用：按叙事 → 视觉 → 音乐 → 分镜顺序合成一份 Plan。 */
