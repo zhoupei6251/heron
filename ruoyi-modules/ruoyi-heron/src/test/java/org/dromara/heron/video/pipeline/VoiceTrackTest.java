@@ -1,5 +1,6 @@
 package org.dromara.heron.video.pipeline;
 
+import org.dromara.heron.domain.creative.CreativeBrief;
 import org.dromara.heron.domain.creative.Evidence;
 import org.dromara.heron.domain.creative.Fact;
 import org.dromara.heron.domain.creative.KnowledgeBrief;
@@ -94,9 +95,29 @@ class VoiceTrackTest {
     void narrationModePrefersHintThenConfigAndRejectsUnknown() {
         assertEquals(NarrationMode.VOICEOVER, NarrationMode.resolve("voiceover", "music"));
         assertEquals(NarrationMode.MUSIC, NarrationMode.resolve(null, "music"));
-        assertEquals(NarrationMode.MUSIC, NarrationMode.resolve("", ""));
+        // 没人指定、配置也没锁：交给模型。
+        assertEquals(NarrationMode.AUTO, NarrationMode.resolve("", ""));
+        assertEquals(NarrationMode.AUTO, NarrationMode.resolve(null, "auto"));
+        // 制作单写 auto 不覆盖配置锁定。
+        assertEquals(NarrationMode.MUSIC, NarrationMode.resolve("auto", "music"));
         assertTrue(assertThrows(HeronBusinessException.class, () -> NarrationMode.resolve("口播", null))
-            .getMessage().contains("只能是 voiceover 或 music"));
+            .getMessage().contains("只能是 auto、voiceover 或 music"));
+    }
+
+    @Test
+    void autoModeFollowsTheNarrativeModelsChoice() {
+        CreativeBrief spoken = brief("多步因果，讲出来才跟得上");
+        CreativeBrief silent = brief(null);
+        assertEquals(NarrationMode.VOICEOVER, NarrationMode.decide(NarrationMode.AUTO, spoken));
+        assertEquals(NarrationMode.MUSIC, NarrationMode.decide(NarrationMode.AUTO, silent));
+        // 锁定时不看模型。
+        assertEquals(NarrationMode.MUSIC, NarrationMode.decide(NarrationMode.MUSIC, spoken));
+        assertEquals(NarrationMode.VOICEOVER, NarrationMode.decide(NarrationMode.VOICEOVER, silent));
+    }
+
+    private static CreativeBrief brief(String narrationReason) {
+        return new CreativeBrief("钩子", "误解", "揭示", "策略", "母题", "结尾", 70_000, List.of(),
+            narrationReason, "mechanism", "vertical-60-90s", null);
     }
 
     private static ShotPlan shot(String id, int start, int end) {

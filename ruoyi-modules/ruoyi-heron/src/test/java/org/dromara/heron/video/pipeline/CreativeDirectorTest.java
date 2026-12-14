@@ -49,6 +49,20 @@ class CreativeDirectorTest {
     }
 
     @Test
+    void carriesEditorsIntentIntoNarrative() {
+        // 人工主题或自动线编辑的一句话判断必须到达叙事模型，否则片子讲的是素材里随手挑的点。
+        var run = new ProductionRunVo(1, ProductionBizType.news_explainer, 2, 3, 1, "test",
+            "{\"editorial\":{\"editorialIntent\":\"倍增比直觉快得多\",\"storyAngle\":\"从一张纸讲起\"}}");
+        var model = model();
+        String narrative = model.chat(RUN, "creative-narrative", "", "");
+        when(model.chat(eq(run), eq("creative-narrative"), anyString(), anyString())).thenReturn(narrative);
+        new CreativeDirector(model).brief(run, KNOWLEDGE, NarrationMode.AUTO);
+        verify(model).chat(eq(run), eq("creative-narrative"), anyString(),
+            org.mockito.AdditionalMatchers.and(contains("\"intent\":\"倍增比直觉快得多\""), contains("\"storyAngle\":\"从一张纸讲起\"")));
+        assertTrue(CreativeDirector.editorialIntent(JSON.readTree("{}")).isEmpty());
+    }
+
+    @Test
     void pushesAnUnreadableAccentUntilItPassesContrast() {
         // 深底配更深的强调色（对比不足 3:1）：应被推到能看清，而不是整片退回。
         var world = new World("w1", "深空", "#0b1b2b / #e8e2d6 / #1f2a4a", "冷光", "哑光", "冷");

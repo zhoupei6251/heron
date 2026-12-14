@@ -54,12 +54,13 @@ public class HeronProductionProperties {
     private String voiceRate = "+12%";
 
     /**
-     * 创意产线默认音轨：{@code voiceover} 逐句口播（讲解稿先行、画面贴句切）或 {@code music} 纯配乐。
+     * 创意产线音轨方式：{@code auto}（默认，叙事模型按题材选讲解或纯配乐）、{@code voiceover} 全线锁讲解、
+     * {@code music} 全线锁纯配乐。
      *
-     * <p>制作单 {@code expressionHints.narrationMode} 显式值优先；开讲解模式前必须先配好配音音色，
+     * <p>制作单 {@code expressionHints.narrationMode} 人工指定优先；选到讲解时必须先配好配音音色，
      * 没有音色会在导演阶段直接拒，不会静默退回无旁白。
      */
-    private String creativeNarrationMode = "voiceover";
+    private String creativeNarrationMode = "auto";
 
     /** 知识解释线允许与原文连续相同的最大字数；超过即判照抄，CC BY 4.0 要求「有修改」。 */
     private int knowledgeVerbatimMaxChars = 20;
