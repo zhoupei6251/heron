@@ -1,0 +1,294 @@
+package org.dromara.heron.article.pipeline;
+
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.dromara.heron.api.contract.NewsArticleBody;
+import org.dromara.heron.article.claim.NumericTokens;
+import org.dromara.heron.article.quality.ArticleFormatProfile;
+import org.dromara.heron.article.quality.ArticleQualityGate;
+import org.dromara.heron.article.workbench.ArticleVoiceService;
+import org.dromara.heron.domain.HeronBusinessException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
+import org.dromara.heron.article.pipeline.ArticleAutoContent.PlanStage;
+import org.dromara.heron.article.pipeline.ArticleModelCall.ModelBudget;
+import static org.dromara.heron.article.pipeline.ArticleAutoContent.HOOK_TYPES;
+import static org.dromara.heron.article.pipeline.ArticleAutoContent.IMAGE_QUERY;
+import static org.dromara.heron.article.pipeline.ArticleAutoContent.LEAD_MAX;
+import static org.dromara.heron.article.pipeline.ArticleAutoContent.MAX_IMAGE_PARAGRAPHS;
+import static org.dromara.heron.article.pipeline.ArticleAutoContent.MAX_PARAGRAPH;
+import static org.dromara.heron.article.pipeline.ArticleAutoContent.MIN_IMAGE_PARAGRAPHS;
+import static org.dromara.heron.article.pipeline.ArticleAutoContent.MIN_PARAGRAPH;
+import static org.dromara.heron.article.pipeline.ArticleAutoContent.QUOTED;
+import static org.dromara.heron.article.pipeline.ArticleAutoContent.TITLE_FORMULAS;
+import static org.dromara.heron.article.pipeline.ArticleAutoContent.TOPICS;
+import static org.dromara.heron.article.pipeline.ArticleModelCall.JSON;
+import static org.dromara.heron.article.pipeline.ArticleModelCall.denied;
+import static org.dromara.heron.article.pipeline.ArticleModelCall.dump;
+import static org.dromara.heron.article.pipeline.ArticlePlanner.strengthViolation;
+import static org.dromara.heron.article.pipeline.ArticlePrompts.DRAFT_SYSTEM;
+import static org.dromara.heron.article.pipeline.ArticlePrompts.REPAIR_SYSTEM;
+import static org.dromara.heron.article.pipeline.ArticlePrompts.formatAware;
+import static org.dromara.heron.article.pipeline.ArticlePrompts.profileAware;
+import static org.dromara.heron.article.pipeline.ArticlePrompts.voiceAware;
+import static org.dromara.heron.article.pipeline.ArticleRepairer.cardIndex;
+import static org.dromara.heron.article.pipeline.ArticleRepairer.draftFingerprint;
+import static org.dromara.heron.article.pipeline.ArticleRepairer.repairPayload;
+import static org.dromara.heron.article.pipeline.ArticleRepairer.repairText;
+import static org.dromara.heron.article.pipeline.ArticleVisuals.imageQuery;
+import static org.dromara.heron.article.pipeline.ArticleVisuals.plannedImageQuery;
+import lombok.extern.slf4j.Slf4j;
+
+/**
+ * 起稿阶段：初稿生成与成稿结构闸（段落/证据卡/引语/事实强度/数字）。
+ *
+ * <p>结构闸在写稿后立即执行；修复提示词只修结构，避免把图片可用性问题混进写稿阶段。</p>
+ */
+@Slf4j(topic = "org.dromara.heron.article.pipeline.ArticleAutoContent")
+final class ArticleDrafter {
+
+    private final ArticleModelCall model;
+    private final int repairRounds;
+    private final ArticleVoiceService voiceProfiles;
+
+    ArticleDrafter(ArticleModelCall model, int repairRounds, ArticleVoiceService voiceProfiles) {
+        this.model = model;
+        this.repairRounds = repairRounds;
+        this.voiceProfiles = voiceProfiles;
+    }
+
+    private String voiceAware(String system, String account) {
+        return ArticlePrompts.voiceAware(system, account, voiceProfiles);
+    }
+
+    /**
+     * 初稿阶段：只写正文和配图意图，不搜图、不做事实审核。
+     *
+     * <p>结构闸仍在写稿后立即执行；修复提示词只修结构，避免把图片可用性问题混进写稿阶段。
+     */
+    JsonNode draftStage(String title, NewsArticleBody evidence, PlanStage planned) {
+        String draftSystem = planned.profile() != null
+            ? profileAware(DRAFT_SYSTEM, planned.profile()) : voiceAware(DRAFT_SYSTEM, planned.account());
+        draftSystem = formatAware(draftSystem, planned.format());
+        // 2200-3000 字整篇重写单次约 1-3 分钟，5 轮修复加写稿与形状修复，10 分钟会在最后一轮被截断。
+        var budget = new ModelBudget("draft.compose", 8, Duration.ofMinutes(20));
+        JsonNode draft = model.call(draftSystem, JSON.writeValueAsString(Map.of(
+            "topic", title, "brief", planned.plan(), "body", planned.modelSource())), budget);
+        dump("draft", draft);
+        String repairSystem = planned.profile() != null
+            ? profileAware(REPAIR_SYSTEM, planned.profile()) : voiceAware(REPAIR_SYSTEM, planned.account());
+        repairSystem = formatAware(repairSystem, planned.format());
+        return ensureDraftShape(draft, planned, repairRounds, repairSystem, budget);
+    }
+
+    JsonNode ensureDraftShape(JsonNode draft, PlanStage planned, int maxRounds, String repairSystem, ModelBudget budget) {
+        ArticleFormatProfile effectiveFormat = planned.format() == null ? ArticleFormatProfile.standard() : planned.format();
+        Set<String> seenCandidates = new HashSet<>();
+        for (int round = 0; ; round++) {
+            try {
+                rejectDraftShape(draft, planned.plan(), planned.source(), effectiveFormat);
+                if (budget != null) budget.remaining();
+                return draft;
+            } catch (HeronBusinessException e) {
+                if (round >= maxRounds || !seenCandidates.add(draftFingerprint(draft))
+                    || "article_auto_topic".equals(e.getCode())) throw e;
+                log.info("图文初稿未过闸，进入定向修复 round={} code={} reason={}", round + 1, e.getCode(), e.getMessage());
+                var issues = new ArrayList<String>();
+                if (e instanceof DraftParagraphException paragraphErrors) {
+                    paragraphErrors.issues().values().forEach(issues::addAll);
+                } else {
+                    issues.add(e.getMessage());
+                }
+                issues.add("必须满足：" + shapeRule(effectiveFormat) + "保留策划锁定的段卡、标题及结尾问题。"
+                    + "数字只能来自本段证据卡，标题数字逐字照抄原文；引号里只能放原文原句，转述不要加引号。"
+                    + "若 issues 提到事实强度闸或只能/只要/唯一/全部等词，删掉该词或改弱为 evidence_card.claim 允许的表述。");
+                issues.add(bodyGap(draft, effectiveFormat));
+                JsonNode proposed = model.call(repairSystem, JSON.writeValueAsString(
+                    repairPayload(planned.modelSource(), planned.plan(), draft, issues)), budget);
+                if (e instanceof DraftParagraphException paragraphErrors && draft instanceof ObjectNode original) {
+                    ObjectNode candidate = original.deepCopy();
+                    var parts = proposed.path("paragraphs");
+                    for (int paragraph : paragraphErrors.issues().keySet()) {
+                        JsonNode part = parts.path(paragraph - 1);
+                        int expected = original.path("paragraphs").get(paragraph - 1).path("card").asInt(0);
+                        if (part.path("card").asInt(0) != expected || repairText(part.path("text")).isBlank()) {
+                            throw denied(e.getCode(), e.getMessage() + "；第 " + paragraph + " 段未保留原证据卡绑定");
+                        }
+                        ((ObjectNode) candidate.path("paragraphs").get(paragraph - 1)).put("text", part.path("text").asString());
+                    }
+                    draft = candidate;
+                } else {
+                    draft = proposed;
+                }
+                dump("draft-shape-" + round, draft);
+            }
+        }
+    }
+
+    static String shapeRule(ArticleFormatProfile format) {
+        return "标题18-30字；证据卡" + format.minCards() + "-" + format.maxCards() + "张、每卡展开一到三段；正文"
+            + format.minParagraphs() + "-" + format.maxParagraphs()
+            + "段、合计" + format.minBody() + "-" + format.maxBody() + "字；每段"
+            + MIN_PARAGRAPH + "-" + MAX_PARAGRAPH + "字；首段不超过" + LEAD_MAX
+            + "字；" + MIN_IMAGE_PARAGRAPHS + "-" + MAX_IMAGE_PARAGRAPHS + "个image_query；";
+    }
+
+    /** 只报实测篇幅和冻结范围的差额，避免向超长段发出不能缩短的指令。 */
+    static String bodyGap(JsonNode draft, ArticleFormatProfile format) {
+        int body = 0;
+        for (JsonNode part : draft.path("paragraphs")) {
+            body += ArticleQualityGate.codePoints(part.path("text").asString("").strip());
+        }
+        String measured = "正文实测 " + body + " 字，";
+        if (body < format.minBody()) {
+            return measured + "低于下限 " + (format.minBody() - body) + " 字。";
+        }
+        if (body > format.maxBody()) {
+            return measured + "超出上限 " + (body - format.maxBody()) + " 字。";
+        }
+        return measured + "已在 " + format.minBody() + "–" + format.maxBody() + " 字区间。";
+    }
+
+    static void rejectDraftShape(JsonNode draft, JsonNode plan, String source, ArticleFormatProfile format) {
+        if ("reject".equals(draft.path("category").asString(""))) {
+            throw denied("article_auto_topic", "选题闸：题材不适合自动图文白名单");
+        }
+        if (!TOPICS.contains(draft.path("category").asString(""))) {
+            throw denied("article_auto_topic", "选题或写稿闸：题材不在自动白名单（" + draft.path("category").asString("") + "）");
+        }
+        String title = draft.path("title").asString("").strip();
+        int titleLength = ArticleQualityGate.codePoints(title);
+        if (titleLength < 18 || titleLength > 30) {
+            throw denied("article_auto_contract", "成稿结构闸：标题应为 18-30 字，当前 " + titleLength + " 字");
+        }
+        String formula = draft.path("title_formula").asString("");
+        if (!TITLE_FORMULAS.contains(formula)) throw denied("article_auto_contract", "成稿结构闸：标题公式不在白名单");
+        var titleNumbers = NumericTokens.unsupported(title, source);
+        if (!titleNumbers.isEmpty()) {
+            throw denied("article_auto_contract", "成稿数字闸：标题的数字或日期「" + String.join("、", titleNumbers)
+                + "」在原文中找不到依据；标题只能逐字照抄原文数字，不能取整或换算");
+        }
+        if (draft.has("hook_type") && !HOOK_TYPES.contains(draft.path("hook_type").asString(""))) {
+            // 开场类型只是写作提示，没有下游消费；修复模型偶尔自造标签，记日志后忽略，不为一个标签报废整篇。
+            log.warn("图文开场类型不在白名单，忽略该字段 hook_type={}", draft.path("hook_type").asString(""));
+            if (draft instanceof ObjectNode node) node.remove("hook_type");
+        }
+        ArticleFormatProfile effective = format == null ? ArticleFormatProfile.standard() : format;
+        var paragraphs = draft.path("paragraphs");
+        if (!paragraphs.isArray() || paragraphs.size() < effective.minParagraphs()
+            || paragraphs.size() > effective.maxParagraphs()) {
+            throw denied("article_auto_contract", "成稿结构闸：段落数应为 " + effective.minParagraphs()
+                + "–" + effective.maxParagraphs() + "（格式 " + effective.id() + "）");
+        }
+        var evidenceCards = plan.path("evidence_cards");
+        int cards = evidenceCards.isArray() ? evidenceCards.size() : 0;
+        if (cards > 0) {
+            int previous = 0;
+            for (int i = 0; i < paragraphs.size(); i++) {
+                int card = paragraphs.get(i).path("card").asInt(0);
+                // 一张卡可展开多段，但卡号必须落在冻结卡范围内且不倒退，否则后段会借到前段的事实。
+                if (card < 1 || card > cards || card < previous) {
+                    throw denied("article_auto_contract", "成稿证据闸：第 " + (i + 1) + " 段 card 应为 1-"
+                        + cards + " 且不倒退，实际为 " + (card == 0 ? "空" : String.valueOf(card)));
+                }
+                previous = card;
+            }
+        }
+        int imageQueries = 0;
+        int bodyLength = 0;
+        Map<Integer, List<String>> paragraphErrors = new LinkedHashMap<>();
+        for (int i = 0; i < paragraphs.size(); i++) {
+            String text = paragraphs.get(i).path("text").asString("").strip();
+            bodyLength += ArticleQualityGate.codePoints(text);
+            JsonNode card = cards == 0 ? evidenceCards : evidenceCards.path(cardIndex(paragraphs, i + 1) - 1);
+            if (!card.isMissingNode() && !ArticleQualityGate.containsQuote(source, card.path("quote").asString(""))) {
+                throw denied("article_auto_contract", "成稿证据闸：第 " + (i + 1) + " 段证据卡引文无法在原文定位");
+            }
+            List<String> textIssues = paragraphTextIssues(i + 1, text, card, source);
+            if (!textIssues.isEmpty()) paragraphErrors.put(i + 1, textIssues);
+            String query = imageQuery(paragraphs.get(i));
+            if (query != null) {
+                imageQueries++;
+                if (!IMAGE_QUERY.matcher(query).matches()) {
+                    throw denied("article_auto_image_query", "配图闸：第 " + (i + 1) + " 段的图库检索词不合规");
+                }
+                // 配图意图绑在证据卡上：同卡展开的多段用同一检索词，不能另起一套词。
+                String plannedQuery = plannedImageQuery(plan, cardIndex(paragraphs, i + 1));
+                if (plannedQuery != null && !plannedQuery.equals(query)) {
+                    throw denied("article_auto_image_query", "配图闸：第 " + (i + 1)
+                        + " 段必须使用所属证据卡冻结的视觉检索词「" + plannedQuery + "」，不能改成「" + query + "」");
+                }
+            }
+        }
+        if (!paragraphErrors.isEmpty()) throw new DraftParagraphException(paragraphErrors);
+        if (bodyLength < effective.minBody() || bodyLength > effective.maxBody()) {
+            throw denied("article_auto_contract", "成稿结构闸：正文 " + bodyLength + " 字，应为 "
+                + effective.minBody() + "–" + effective.maxBody() + "（格式 " + effective.id() + "）");
+        }
+        if (imageQueries < MIN_IMAGE_PARAGRAPHS || imageQueries > MAX_IMAGE_PARAGRAPHS) {
+            throw denied("article_auto_contract", "成稿结构闸：需要 " + MIN_IMAGE_PARAGRAPHS + "–" + MAX_IMAGE_PARAGRAPHS + " 段配图检索词");
+        }
+        // 互动结尾是爆款链路的明确要求：末段必须以策划阶段定下的读者问题收尾，缺了就定向修复。
+        String ending = ArticleQualityGate.normalize(plan.path("ending_question").asString("")).replace('?', '？');
+        String last = ArticleQualityGate.normalize(paragraphs.get(paragraphs.size() - 1).path("text").asString("")).replace('?', '？');
+        if (ending.length() >= 6 && !ArticleQualityGate.containsQuote(last, ending)) {
+            throw denied("article_auto_contract", "成稿结构闸：最后一段必须以编辑简报的 ending_question 原句收尾");
+        }
+    }
+
+    /** 段内确定性闸：写稿、局部修订使用相同的长度、证据强度和数字边界。 */
+    static List<String> paragraphTextIssues(int paragraph, String text, JsonNode card, String source) {
+        List<String> issues = new ArrayList<>();
+        int length = ArticleQualityGate.codePoints(text);
+        // 段落硬下限取 20 字：短段结构里一句话成段（尤其结尾问句）是常态，评分区间另由质量闸计。
+        int max = paragraph == 1 ? LEAD_MAX : MAX_PARAGRAPH;
+        if (length < MIN_PARAGRAPH || length > max) {
+            issues.add("成稿结构闸：第 " + paragraph + " 段长度 " + length + " 字，应为 " + MIN_PARAGRAPH + "-" + max + " 字");
+        }
+        if (!card.isMissingNode()) {
+            String quote = card.path("quote").asString("");
+            String stronger = strengthViolation(text, card.path("claim").asString("") + " " + quote);
+            if (stronger != null) {
+                issues.add("成稿事实强度闸：第 " + paragraph + " 段使用「" + stronger + "」，超出本段证据卡的表述强度");
+            }
+            var unsupported = NumericTokens.unsupported(text, quote);
+            if (!unsupported.isEmpty()) {
+                issues.add("成稿数字闸：第 " + paragraph + " 段的数字「" + String.join("、", unsupported)
+                    + "」在本段证据卡引文中找不到依据");
+            }
+        }
+        if (source != null && !source.isBlank()) {
+            var matcher = QUOTED.matcher(text);
+            while (matcher.find()) {
+                String phrase = matcher.group(1).strip();
+                if (!ArticleQualityGate.containsQuote(source, phrase)) {
+                    issues.add("成稿引语闸：第 " + paragraph + " 段的「" + phrase
+                        + "」不是原文逐字原句；引号里只能放原文原话，转述要去掉引号");
+                    break;
+                }
+            }
+        }
+        return issues;
+    }
+
+    static final class DraftParagraphException extends HeronBusinessException {
+        @java.io.Serial
+        private static final long serialVersionUID = 1L;
+        private final Map<Integer, List<String>> issues;
+
+        DraftParagraphException(Map<Integer, List<String>> issues) {
+            super(409, "article_auto_contract", String.join("；", issues.values().stream().flatMap(List::stream).toList()));
+            this.issues = issues;
+        }
+
+        Map<Integer, List<String>> issues() {
+            return issues;
+        }
+    }
+}
+
