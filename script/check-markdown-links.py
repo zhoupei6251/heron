@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Check relative markdown links under a repo root. Skips http(s), mailto, anchors-only."""
+"""Check relative markdown links under a repo root. Skips http(s), mailto, anchors-only,
+other URI schemes and vendored upstream imports."""
 from __future__ import annotations
 
 import argparse
@@ -9,6 +10,19 @@ from pathlib import Path
 
 LINK_RE = re.compile(r"!\[[^\]]*\]\(([^)]+)\)|\[[^\]]*\]\(([^)]+)\)")
 SKIP_PREFIXES = ("http://", "https://", "mailto:", "#")
+# line suffix used across docs: Foo.java:112 or Foo.java#L112
+LINE_SUFFIX_RE = re.compile(r"(?::\d+(?:-\d+)?|#L\d+(?:-L?\d+)?)$")
+# e.g. asset://img_001 — not repo-relative paths
+URI_SCHEME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*://")
+# vendored upstream copies (pinned commits); their internal links refer to their own layout
+VENDORED_PREFIXES = (
+    "data/creative-knowledge/reference-cards/huashu-art-motion/style-recipes/",
+    "data/creative-knowledge/reference-cards/mg-styles-15/upstream-README.md",
+    "data/creative-knowledge/reference-cards/vibe-knowledge/ACKNOWLEDGEMENTS.md",
+    "data/knowledge/how-to-live-better/",
+)
+# links deliberately pointing at sibling checkouts
+SIBLING_RE = re.compile(r"^(?:\.\./)+(?:heron-ui|personal-ai-context|harness-factory)(?:/|$)")
 
 
 def iter_md_files(root: Path) -> list[Path]:
@@ -22,6 +36,8 @@ def iter_md_files(root: Path) -> list[Path]:
 
 def check_file(md: Path, root: Path) -> list[tuple[str, str, str]]:
     broken: list[tuple[str, str, str]] = []
+    if str(md.relative_to(root)).replace("\\", "/").startswith(VENDORED_PREFIXES):
+        return broken
     text = md.read_text(encoding="utf-8", errors="replace")
     for m in LINK_RE.finditer(text):
         target = m.group(1) or m.group(2)
@@ -31,9 +47,14 @@ def check_file(md: Path, root: Path) -> list[tuple[str, str, str]]:
         path_part = target.split()[0].strip()
         if path_part.startswith(SKIP_PREFIXES):
             continue
+        path_part = path_part.replace("\\", "/")
+        if URI_SCHEME_RE.match(path_part) or SIBLING_RE.match(path_part):
+            continue
         frag = ""
         if "#" in path_part:
             path_part, frag = path_part.split("#", 1)
+        # drop :112 / #L112 line suffix (both forms are used across docs)
+        path_part = LINE_SUFFIX_RE.sub("", path_part)
         if not path_part:
             continue
         if path_part.startswith("/"):
