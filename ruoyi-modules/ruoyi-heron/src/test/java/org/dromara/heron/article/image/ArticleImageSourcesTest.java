@@ -361,6 +361,15 @@ class ArticleImageSourcesTest {
     }
 
     @Test
+    void commonsBusyErrorResponseIsUpstreamNotEmpty() throws Exception {
+        when(transport.get(any(), eq(UA), anyInt())).thenReturn(json(
+            "{\"error\":{\"code\":\"cirrussearch-too-busy-error\",\"info\":\"Search is currently too busy.\"}}"));
+        var error = assertThrows(HeronBusinessException.class, () -> sources.search("commons", "eiffel tower"));
+        assertEquals("article_image_upstream", error.getCode());
+        assertTrue(error.getMessage().contains("cirrussearch-too-busy-error"));
+    }
+
+    @Test
     void requireChainRejectsUnknownAndKeyNeedingProviderWithoutKey() {
         var noKeys = new ArticleImageSources(transport, "", "");
         assertEquals(List.of("commons", "openverse"), noKeys.requireChain("commons,openverse", "test"));

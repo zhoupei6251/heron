@@ -54,10 +54,15 @@ final class CommonsSource implements ImageSourceProvider {
 
     @Override
     public List<ArticleImageSources.Candidate> search(String query) {
-        JsonNode pages = http.fetchJson(API + "?action=query&format=json&formatversion=2&prop=imageinfo"
+        JsonNode root = http.fetchJson(API + "?action=query&format=json&formatversion=2&prop=imageinfo"
             + INFO_PROPS + "&gsrnamespace=" + FILE_NAMESPACE + "&gsrlimit=" + LIMIT
-            + "&generator=search&gsrsearch=" + encode(searchTerm(query)), Map.of())
-            .path("query").path("pages");
+            + "&generator=search&gsrsearch=" + encode(searchTerm(query)), Map.of());
+        // Wikimedia 繁忙时仍返回 HTTP 200 的错误 JSON；不能当成“无候选”，否则回退日志只剩空结果。
+        if (root.has("error")) {
+            throw ImageSourceHttp.upstream("Commons 搜索失败："
+                + root.path("error").path("code").asString("") + " " + root.path("error").path("info").asString(""));
+        }
+        JsonNode pages = root.path("query").path("pages");
         if (!pages.isArray()) return List.of();
         var results = new ArrayList<ArticleImageSources.Candidate>();
         for (JsonNode page : pages) {
