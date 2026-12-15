@@ -339,11 +339,13 @@ heron:
     # 走代理的域名由代理侧解析 DNS，Clash fake-ip 的 198.18.x 不会触发地址闸拒绝。
     # 图源域名必须留在这里：本机 Clash 把 pixabay/openverse/commons 解析成 fake-ip 198.18.x，
     # 直连会被 NewsAddressPolicy 当成非公网地址拒绝；只有走代理才由代理侧解析真实地址。
+    # upload.wikimedia.org 是 Commons / Openverse 的图片下载主机，缺了候选能搜到但全部下载失败。
     proxy: ${HERON_NETWORK_PROXY:}
     proxy-hosts:
       - pixabay.com
       - api.openverse.org
       - commons.wikimedia.org
+      - upload.wikimedia.org
       - www.ithome.com
   topic:
     engine:
