@@ -133,6 +133,7 @@ class ArticleEvalBatchTest {
         }
 
         writeScores(out, rows);
+        writeAttribution(out, rows);
         writeBlind(out, cases, rows);
         System.out.println("EVAL_OUT=" + out);
         System.out.println("发给评审：blind/ 与 review.csv；不要发 scores.csv、blind-map.csv、cases/");
@@ -191,11 +192,13 @@ class ArticleEvalBatchTest {
         if (worker.isAlive()) {
             worker.interrupt();
             System.out.println("EVAL " + c.id() + " status=timeout after " + timeout.toMinutes() + "min");
-            return Row.unscored(c, "timeout", timeout.toMinutes() + "min", "timeout", "eval_timeout", 0);
+            return Row.unscored(c, "timeout", timeout.toMinutes() + "min", "timeout", "eval_timeout",
+                "单题耗时超过 " + timeout.toMinutes() + " 分钟", 0);
         }
         if (failure.get() != null) {
             System.out.println("EVAL " + c.id() + " status=error reason=" + failure.get().getClass().getSimpleName());
-            return Row.unscored(c, "error", "error", "error", failure.get().getClass().getSimpleName(), 0);
+            return Row.unscored(c, "error", "error", "error", failure.get().getClass().getSimpleName(),
+                failure.get().getMessage(), 0);
         }
         return result.get();
     }
@@ -245,17 +248,19 @@ class ArticleEvalBatchTest {
             }
             boolean pass = scores.path("pass").asBoolean(false);
             return new Row(c.id(), c.sourceType(), format.id(), formatSource, pass ? "pass" : "below_bar", "",
+                pass ? "" : qualityReason(result.qualityReport()),
                 scores.path("deterministic").asInt(), scores.path("editorial").asInt(), scores.path("combined").asInt(),
                 scores.path("grade").asString(""), pass, chars, paragraphs.size(),
                 result.article().path("title").asString(""), seconds(started), bundle.resolve("article.md"));
         } catch (HeronBusinessException e) {
             Files.writeString(dir.resolve("error.txt"), e.getCode() + "\n" + e.getMessage() + "\n", StandardCharsets.UTF_8);
-            return Row.unscored(c, formatId, formatSource, "rejected", e.getCode(), seconds(started));
+            return Row.unscored(c, formatId, formatSource, "rejected", e.getCode(), brief(e.getMessage()), seconds(started));
         } catch (Exception e) {
             StringWriter trace = new StringWriter();
             e.printStackTrace(new PrintWriter(trace));
             Files.writeString(dir.resolve("error.txt"), trace.toString(), StandardCharsets.UTF_8);
-            return Row.unscored(c, formatId, formatSource, "error", e.getClass().getSimpleName(), seconds(started));
+            return Row.unscored(c, formatId, formatSource, "error", e.getClass().getSimpleName(),
+                brief(e.getMessage()), seconds(started));
         }
     }
 
@@ -334,15 +339,90 @@ class ArticleEvalBatchTest {
     }
 
     private static void writeScores(Path out, List<Row> rows) throws Exception {
-        StringBuilder csv = new StringBuilder("case_id,source_type,format,format_source,status,code,"
+        StringBuilder csv = new StringBuilder("case_id,source_type,format,format_source,status,code,reason,"
             + "deterministic,editorial,combined,grade,pass,body_chars,paragraphs,seconds,title\n");
         for (Row r : rows) {
             csv.append(String.join(",", csv(r.id()), csv(r.sourceType()), csv(r.format()), csv(r.formatSource()),
-                csv(r.status()), csv(r.code()), csv(r.deterministic()), csv(r.editorial()), csv(r.combined()),
+                csv(r.status()), csv(r.code()), csv(r.reason()),
+                csv(r.deterministic()), csv(r.editorial()), csv(r.combined()),
                 csv(r.grade()), csv(r.pass()), csv(r.bodyChars()), csv(r.paragraphs()), csv(r.seconds()),
                 csv(r.title()))).append('\n');
         }
         Files.writeString(out.resolve("scores.csv"), csv.toString(), StandardCharsets.UTF_8);
+    }
+
+    /**
+     * 拒绝归因：同一错误码下，是结构分不够、编辑分不够、事实闸、配图不达标还是 must_fix。
+     *
+     * <p>这道拆分是评审要求的那张表——只看 {@code rejected} 计数会一直改提示词却不知道瓶颈在哪。
+     * 输出到 {@code attribution.csv}，并打一行 {@code EVAL_ATTR} 方便直接从日志看。
+     */
+    private static void writeAttribution(Path out, List<Row> rows) throws Exception {
+        StringBuilder csv = new StringBuilder("code,reason,count,cases\n");
+        Map<String, List<String>> byReason = new LinkedHashMap<>();
+        for (Row row : rows) {
+            if ("pass".equals(row.status())) continue;
+            String reason = attribution(row);
+            byReason.computeIfAbsent(row.code() + "," + reason, k -> new ArrayList<>()).add(row.id());
+        }
+        List<Map.Entry<String, List<String>>> sorted = new ArrayList<>(byReason.entrySet());
+        sorted.sort((left, right) -> Integer.compare(right.getValue().size(), left.getValue().size()));
+        for (Map.Entry<String, List<String>> entry : sorted) {
+            int comma = entry.getKey().indexOf(',');
+            csv.append(String.join(",", csv(entry.getKey().substring(0, comma)),
+                csv(entry.getKey().substring(comma + 1)), Integer.toString(entry.getValue().size()),
+                csv(String.join(" ", entry.getValue())))).append('\n');
+            System.out.println("EVAL_ATTR " + entry.getKey() + " count=" + entry.getValue().size()
+                + " cases=" + String.join(" ", entry.getValue()));
+        }
+        Files.writeString(out.resolve("attribution.csv"), csv.toString(), StandardCharsets.UTF_8);
+    }
+
+    /**
+     * 归因只做分类不做判断：分数构成决定「结构低 / 编辑低 / 都低」，事实与闸拒绝按原因文本分开。
+     * 这一层错了，评审批次就会把瓶颈归到错误的闸上。
+     */
+    @Test
+    void attributionSeparatesGateFromScoreComposition() {
+        assertEquals("闸拒绝", attribution(row("rejected", "article_auto_quality", "", null, null)));
+        assertEquals("事实闸", attribution(row("below_bar", "article_auto_quality", "事实未过", 90, 90)));
+        assertEquals("结构分低", attribution(row("below_bar", "article_auto_quality", "综合 76", 70, 88)));
+        assertEquals("编辑分低", attribution(row("below_bar", "article_auto_quality", "综合 76", 90, 70)));
+        assertEquals("结构与编辑均低", attribution(row("below_bar", "article_auto_quality", "综合 60", 60, 60)));
+        assertEquals("must_fix/其他", attribution(row("below_bar", "article_auto_quality", "综合 88", 88, 88)));
+    }
+
+    private static Row row(String status, String code, String reason, Integer deterministic, Integer editorial) {
+        return new Row("x", "news", "standard", "selector", status, code, reason, deterministic, editorial,
+            null, "", false, null, null, "", 0, null);
+    }
+
+    /** 归因键：有质量报告按分数构成归类，没有报告按错误码归类。 */
+    private static String attribution(Row row) {
+        if (!"below_bar".equals(row.status()) || row.deterministic() == null) return "闸拒绝";
+        String reason = row.reason() == null ? "" : row.reason();
+        if (reason.contains("事实")) return "事实闸";
+        if (row.deterministic() < 78 && row.editorial() < 78) return "结构与编辑均低";
+        if (row.deterministic() < 78) return "结构分低";
+        if (row.editorial() < 78) return "编辑分低";
+        return "must_fix/其他";
+    }
+
+    /** 质量报告里第一条具体原因：摘要 + 首条硬阻断、must_fix 或修复提示。 */
+    private static String qualityReason(JsonNode report) {
+        String summary = report.path("summary").asString("");
+        for (String key : List.of("hard_violations", "must_fix", "repair_hints")) {
+            JsonNode items = report.path(key);
+            if (items.isArray() && !items.isEmpty()) {
+                return brief(summary + "；" + items.get(0).asString(""));
+            }
+        }
+        return brief(summary);
+    }
+
+    private static String brief(String value) {
+        String text = value == null ? "" : value.strip().replaceAll("\\s+", " ");
+        return text.length() > 200 ? text.substring(0, 200) : text;
     }
 
     /** 只把成稿发给评审：文件名是随机令牌、顺序打乱，映射与机器分单独存放。 */
@@ -451,11 +531,19 @@ class ArticleEvalBatchTest {
     private record EvalCase(String id, String sourceType, String title, String url, String selector, String evidence,
                             String format, String category, String angle, String reference) { }
 
+    /**
+     * 一题的跑批结果。
+     *
+     * <p>{@code reason} 是拒绝归因：拒稿时是闸给的第一条具体原因，未过线时是质量分摘要与首条阻断项。
+     * 只看 {@code code} 无法区分「编辑分低」「配图数量不对」「事实闸拒」，归因必须落在这一列。
+     */
     private record Row(String id, String sourceType, String format, String formatSource, String status, String code,
-                       Integer deterministic, Integer editorial, Integer combined, String grade, Boolean pass,
-                       Integer bodyChars, Integer paragraphs, String title, long seconds, Path markdown) {
-        static Row unscored(EvalCase c, String format, String formatSource, String status, String code, long seconds) {
-            return new Row(c.id(), c.sourceType(), format, formatSource, status, code,
+                       String reason, Integer deterministic, Integer editorial, Integer combined, String grade,
+                       Boolean pass, Integer bodyChars, Integer paragraphs, String title, long seconds,
+                       Path markdown) {
+        static Row unscored(EvalCase c, String format, String formatSource, String status, String code,
+                            String reason, long seconds) {
+            return new Row(c.id(), c.sourceType(), format, formatSource, status, code, reason,
                 null, null, null, null, null, null, null, c.title(), seconds, null);
         }
     }

@@ -91,6 +91,33 @@ class ArticleLaunchServiceTest {
     }
 
     @Test
+    void knowledgePackCommandFreezesSelectedEntries() {
+        when(projectService.lockForRun(2L, 1L, false)).thenReturn(project(2L, "DRAFT", 1L));
+        when(tasks.insert(any(HeronProductionTask.class))).thenReturn(1);
+
+        service.create(2L, command().withEvidence(SourceType.KNOWLEDGE_PACK, "sleep-pack")
+            .withEntryIds(java.util.List.of("e1", "e2")), 1L);
+
+        ArgumentCaptor<HeronProductionTask> task = ArgumentCaptor.forClass(HeronProductionTask.class);
+        verify(tasks).insert(task.capture());
+        assertThat(task.getValue().getInputSnapshot())
+            .contains("\"packageId\":\"sleep-pack\"")
+            .contains("\"entryIds\":[\"e1\",\"e2\"]");
+    }
+
+    /** 整包不能当证据：没有选定条目就在建 Run 前拒绝，不把决定留到执行期。 */
+    @Test
+    void knowledgePackWithoutEntriesIsRejectedBeforeRun() {
+        when(projectService.lockForRun(2L, 1L, false)).thenReturn(project(2L, "DRAFT", 1L));
+
+        assertThatThrownBy(() -> service.create(2L,
+            command().withEvidence(SourceType.KNOWLEDGE_PACK, "sleep-pack"), 1L))
+            .isInstanceOf(HeronBusinessException.class)
+            .hasMessageContaining("知识包取证缺少选定条目");
+        verify(tasks, never()).insert(any(HeronProductionTask.class));
+    }
+
+    @Test
     void intentIsFrozenOnlyWhenProvided() {
         when(projectService.lockForRun(2L, 1L, false)).thenReturn(project(2L, "DRAFT", 1L));
         when(tasks.insert(any(HeronProductionTask.class))).thenReturn(1);

@@ -113,10 +113,13 @@ public class TopicArticleLaunchService {
             throw new HeronBusinessException(400, "topic_source_evidence_key_missing",
                 sourceType + " 来源条目缺少证据定位（数据集键 / 知识包 id）：" + source.sourceId());
         }
-        if (SourceType.KNOWLEDGE_PACK.equals(sourceType)) {
-            // 知识包必须选定条目；选题层目前没有保存条目选择，宁可拒启动也不把整包当证据。
+        // 知识包必须按选定条目取证：条目在来源解析时已冻结进 KNOWLEDGE 信号，读不到就拒启动。
+        List<String> entryIds = SourceType.KNOWLEDGE_PACK.equals(sourceType)
+            ? frozenSources.knowledgeEntries(decision.getTopicId(), source.sourceItemId()) : List.of();
+        if (SourceType.KNOWLEDGE_PACK.equals(sourceType) && entryIds.isEmpty()) {
             throw new HeronBusinessException(400, "topic_source_entries_missing",
-                "知识包选题没有条目选择记录：" + source.sourceItemId() + "；先补条目选择存储再放开这条路径");
+                "知识包选题没有条目选择记录：" + source.sourceItemId()
+                    + "；请先解析知识包来源选定条目，不把整包当证据");
         }
 
         // 选择器是执行参数、不是冻结证据：请求缺省时用图文槽位按来源号配置的默认值补齐；
@@ -147,6 +150,7 @@ public class TopicArticleLaunchService {
             format, formatSource,
             command == null ? List.of() : command.supplementarySources())
             .withEvidence(sourceType, source.sourceItemId())
+            .withEntryIds(entryIds)
             .withIntent(decision.getAngle()), actor);
 
         log.info("Topic 图文已启动 decisionId={} reservationId={} projectId={} runId={} shadow={} format={} formatSource={}",

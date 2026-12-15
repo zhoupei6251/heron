@@ -3,9 +3,12 @@ package org.dromara.heron.intake.topic;
 import lombok.RequiredArgsConstructor;
 import org.dromara.common.mybatis.core.query.QueryBuilder;
 import org.dromara.heron.domain.HeronNewsCandidate;
+import org.dromara.heron.domain.HeronTopicSignal;
 import org.dromara.heron.domain.HeronTopicSnapshotItem;
 import org.dromara.heron.domain.HeronTopicSource;
+import org.dromara.heron.intake.research.SourceType;
 import org.dromara.heron.persistence.mapper.HeronNewsCandidateMapper;
+import org.dromara.heron.persistence.mapper.HeronTopicSignalMapper;
 import org.dromara.heron.persistence.mapper.HeronTopicSnapshotItemMapper;
 import org.dromara.heron.persistence.mapper.HeronTopicSourceMapper;
 import org.springframework.stereotype.Component;
@@ -38,6 +41,7 @@ public class TopicFrozenSourceResolver {
     private final HeronTopicSourceMapper sources;
     private final HeronTopicSnapshotItemMapper items;
     private final HeronNewsCandidateMapper candidates;
+    private final HeronTopicSignalMapper signals;
 
     /** 主题下与冻结快照对齐的来源引用，按发布时间倒序。 */
     public List<TopicSourceRef> refs(long topicId, Long snapshotItemId) {
@@ -129,6 +133,52 @@ public class TopicFrozenSourceResolver {
                 row.getPublisher(), row.getUrl(), sourceIdOf(row));
         }
         return null;
+    }
+
+    /**
+     * 知识包选定条目：适配器解析时把 {@code entryIds} 冻结在 {@code KNOWLEDGE} 信号的
+     * {@code metadata_json} 里（{@code topic_source} 只存包 id，不存条目）。启动入口读这份冻结值，
+     * 拿不到就拒启动——不把整包当证据，也不在启动时重新选条目。
+     *
+     * @param topicId      主题 ID
+     * @param sourceItemId 知识包 id（{@code topic_source.source_item_id}）
+     * @return 冻结的条目 id 列表；没有记录时返回空列表
+     */
+    public List<String> knowledgeEntries(long topicId, String sourceItemId) {
+        if (sourceItemId == null || sourceItemId.isBlank()) return List.of();
+        HeronTopicSource row = sources.selectOne(QueryBuilder.lambda(HeronTopicSource.class)
+            .eq(HeronTopicSource::getTopicId, topicId)
+            .eq(HeronTopicSource::getSourceType, SourceType.KNOWLEDGE_PACK)
+            .eq(HeronTopicSource::getSourceItemId, sourceItemId.strip())
+            .last("LIMIT 1").build());
+        if (row == null) return List.of();
+        HeronTopicSignal signal = signals.selectOne(QueryBuilder.lambda(HeronTopicSignal.class)
+            .eq(HeronTopicSignal::getTopicSourceId, row.getId())
+            .eq(HeronTopicSignal::getSignalType, "KNOWLEDGE")
+            .orderByDesc(HeronTopicSignal::getId)
+            .last("LIMIT 1").build());
+        if (signal == null || signal.getMetadataJson() == null || signal.getMetadataJson().isBlank()) {
+            return List.of();
+        }
+        List<String> entries = new ArrayList<>();
+        try {
+            JsonNode metadata = JSON.readTree(signal.getMetadataJson());
+            JsonNode raw = metadata.path("entries");
+            if (raw.isArray()) {
+                raw.forEach(item -> addEntry(entries, item.asString("")));
+            } else {
+                // 适配器按逗号拼字符串写入；两种形态都认，避免读法依赖某一版写入格式。
+                for (String item : raw.asString("").split(",")) addEntry(entries, item);
+            }
+        } catch (RuntimeException e) {
+            return List.of();
+        }
+        return List.copyOf(entries);
+    }
+
+    private static void addEntry(List<String> entries, String value) {
+        String entry = value == null ? "" : value.strip();
+        if (!entry.isEmpty() && !entries.contains(entry)) entries.add(entry);
     }
 
     private Set<String> frozenSourceItemIds(Long snapshotItemId) {

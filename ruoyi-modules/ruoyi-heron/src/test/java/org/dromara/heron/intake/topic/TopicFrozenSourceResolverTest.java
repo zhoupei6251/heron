@@ -1,9 +1,11 @@
 package org.dromara.heron.intake.topic;
 
 import org.dromara.heron.domain.HeronNewsCandidate;
+import org.dromara.heron.domain.HeronTopicSignal;
 import org.dromara.heron.domain.HeronTopicSnapshotItem;
 import org.dromara.heron.domain.HeronTopicSource;
 import org.dromara.heron.persistence.mapper.HeronNewsCandidateMapper;
+import org.dromara.heron.persistence.mapper.HeronTopicSignalMapper;
 import org.dromara.heron.persistence.mapper.HeronTopicSnapshotItemMapper;
 import org.dromara.heron.persistence.mapper.HeronTopicSourceMapper;
 import org.junit.jupiter.api.Test;
@@ -21,7 +23,8 @@ class TopicFrozenSourceResolverTest {
     private final HeronTopicSourceMapper sources = mock(HeronTopicSourceMapper.class);
     private final HeronTopicSnapshotItemMapper items = mock(HeronTopicSnapshotItemMapper.class);
     private final HeronNewsCandidateMapper candidates = mock(HeronNewsCandidateMapper.class);
-    private final TopicFrozenSourceResolver resolver = new TopicFrozenSourceResolver(sources, items, candidates);
+    private final HeronTopicSignalMapper signals = mock(HeronTopicSignalMapper.class);
+    private final TopicFrozenSourceResolver resolver = new TopicFrozenSourceResolver(sources, items, candidates, signals);
 
     @Test
     void sourceIdComesFromMatchingEvidenceUrl() {
@@ -83,6 +86,46 @@ class TopicFrozenSourceResolverTest {
         assertThat(ref.sourceType()).isEqualTo("dataset");
         assertThat(ref.sourceItemId()).isEqualTo("fx_usd_cny");
         assertThat(resolver.firstHttps(1L, null)).isNull();
+    }
+
+    /** 知识包选定条目冻结在 KNOWLEDGE 信号的 metadata 里，两种写法都要能读回。 */
+    @Test
+    void knowledgeEntriesReadFromFrozenSignalMetadata() {
+        HeronTopicSource row = source(null, null);
+        row.setSourceType("knowledge_pack");
+        row.setSourceItemId("sleep-pack");
+        when(sources.selectOne(any())).thenReturn(row);
+        when(signals.selectOne(any())).thenReturn(signal("{\"entries\":\"e1,e2\"}", "KNOWLEDGE"));
+
+        assertThat(resolver.knowledgeEntries(1L, "sleep-pack")).containsExactly("e1", "e2");
+
+        when(signals.selectOne(any())).thenReturn(signal("{\"entries\":[\"e3\",\"e1\"]}", "KNOWLEDGE"));
+        assertThat(resolver.knowledgeEntries(1L, "sleep-pack")).containsExactly("e3", "e1");
+    }
+
+    @Test
+    void knowledgeEntriesMissingOrUnreadableYieldEmpty() {
+        when(sources.selectOne(any())).thenReturn(null);
+        assertThat(resolver.knowledgeEntries(1L, "sleep-pack")).isEmpty();
+
+        HeronTopicSource row = source(null, null);
+        row.setSourceType("knowledge_pack");
+        row.setSourceItemId("sleep-pack");
+        when(sources.selectOne(any())).thenReturn(row);
+        when(signals.selectOne(any())).thenReturn(null);
+        assertThat(resolver.knowledgeEntries(1L, "sleep-pack")).isEmpty();
+
+        when(signals.selectOne(any())).thenReturn(signal("{不是 JSON", "KNOWLEDGE"));
+        assertThat(resolver.knowledgeEntries(1L, "sleep-pack")).isEmpty();
+        assertThat(resolver.knowledgeEntries(1L, "  ")).isEmpty();
+    }
+
+    private static HeronTopicSignal signal(String metadata, String type) {
+        var signal = new HeronTopicSignal();
+        signal.setId(7L);
+        signal.setSignalType(type);
+        signal.setMetadataJson(metadata);
+        return signal;
     }
 
     private static HeronTopicSnapshotItem item(String explanation) {

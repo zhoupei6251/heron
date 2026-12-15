@@ -269,6 +269,46 @@ class TopicArticleLaunchServiceTest {
     }
 
     @Test
+    @DisplayName("知识包来源：冻结条目进 Run 输入，条目为空才拒启动")
+    void knowledgePackEntriesFrozenIntoRun() {
+        HeronTopicDecision decision = decision("ARTICLE", "article_v3:article");
+        decision.setSourceType("KNOWLEDGE_PACK");
+        when(decisions.requireEligible(eq(1001L), any())).thenReturn(decision);
+        when(topics.selectById(2001L)).thenReturn(topic());
+        when(frozenSources.firstOfType(2001L, 4001L, "knowledge_pack"))
+            .thenReturn(new TopicSourceRef("knowledge_pack", "sleep-pack", "科普栏", null, null));
+        when(frozenSources.knowledgeEntries(2001L, "sleep-pack")).thenReturn(List.of("e1", "e2"));
+        when(reservations.claimDecision(1001L, 1L)).thenReturn(reservation());
+        when(projects.create(any(), any(), any(), any(), any(), any(), anyLong())).thenReturn(project(6001L));
+        when(runs.create(eq(6001L), any(ArticleLaunchService.Command.class), eq(1L)))
+            .thenReturn(new ArticleLaunchService.Receipt(7001L, null, 6001L, "queued"));
+
+        service().launch(1001L, null, 1L);
+
+        ArgumentCaptor<ArticleLaunchService.Command> runCommand =
+            ArgumentCaptor.forClass(ArticleLaunchService.Command.class);
+        verify(runs).create(eq(6001L), runCommand.capture(), eq(1L));
+        assertEquals(List.of("e1", "e2"), runCommand.getValue().entryIds());
+    }
+
+    @Test
+    @DisplayName("知识包来源没有冻结条目：具名错误码拒启动，不把整包当证据")
+    void knowledgePackWithoutEntriesRejectsWithNamedCode() {
+        HeronTopicDecision decision = decision("ARTICLE", "article_v3:article");
+        decision.setSourceType("KNOWLEDGE_PACK");
+        when(decisions.requireEligible(eq(1001L), any())).thenReturn(decision);
+        when(topics.selectById(2001L)).thenReturn(topic());
+        when(frozenSources.firstOfType(2001L, 4001L, "knowledge_pack"))
+            .thenReturn(new TopicSourceRef("knowledge_pack", "sleep-pack", "科普栏", null, null));
+        when(frozenSources.knowledgeEntries(2001L, "sleep-pack")).thenReturn(List.of());
+
+        HeronBusinessException ex = assertThrows(HeronBusinessException.class,
+            () -> service().launch(1001L, null, 1L));
+        assertEquals("topic_source_entries_missing", ex.getCode());
+        verify(runs, never()).create(anyLong(), any(), anyLong());
+    }
+
+    @Test
     @DisplayName("请求显式给了选择器时以请求为准，槽位默认值不覆盖执行参数")
     void requestSelectorWinsOverSlotDefault() {
         HeronTopicDecision decision = decision("ARTICLE", "article_v3:article");

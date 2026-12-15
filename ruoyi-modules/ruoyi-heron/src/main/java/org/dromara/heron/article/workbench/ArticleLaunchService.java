@@ -115,6 +115,9 @@ public class ArticleLaunchService {
         node.put("selector", command.selector() == null ? "" : command.selector().strip());
         if (SourceType.KNOWLEDGE_PACK.equals(command.normalizedSourceType())) {
             node.put("packageId", command.evidenceKey().strip());
+            // 选定条目在 Run 创建时冻结：写稿只能引用这几条，后续重跑不重新选包内条目。
+            ArrayNode entries = node.putArray("entryIds");
+            command.entryIds().forEach(entries::add);
         } else if (!SourceType.isNews(command.normalizedSourceType())) {
             node.put("datasetId", command.evidenceKey().strip());
         }
@@ -174,6 +177,10 @@ public class ArticleLaunchService {
             // 数据/趋势要数据集键，知识包要包 id；没有证据定位就不建 Run，不让执行期去猜。
             throw new HeronBusinessException(400, "article_v3_evidence_key",
                 sourceType + " 取证缺少证据定位（数据集键或知识包 id）");
+        } else if (SourceType.KNOWLEDGE_PACK.equals(sourceType) && command.entryIds().isEmpty()) {
+            // 整包不能当证据：没有任何条目就没法逐条核验引用，建 Run 前就拒。
+            throw new HeronBusinessException(400, "article_v3_knowledge_entries",
+                "知识包取证缺少选定条目：" + command.evidenceKey() + "；先选定条目再启动");
         }
         String expected = command.expectedSourceSha256();
         if (expected != null && !expected.isBlank() && !expected.strip().matches("[0-9a-f]{64}")) {
@@ -222,9 +229,16 @@ public class ArticleLaunchService {
     public record Command(String title, String url, String selector, Long sourceId, String accountId, String provider,
                           String expectedSourceSha256, String formatProfile, String formatSource,
                           List<SourceSpec> supplementarySources, String sourceType, String evidenceKey,
-                          String intent) {
+                          String intent, List<String> entryIds) {
         public Command {
             supplementarySources = supplementarySources == null ? List.of() : List.copyOf(supplementarySources);
+            entryIds = entryIds == null ? List.of() : List.copyOf(entryIds);
+        }
+
+        /** 补上知识包选定条目；只有 {@code knowledge_pack} 需要，其余来源保持空。 */
+        public Command withEntryIds(List<String> entryIds) {
+            return new Command(title, url, selector, sourceId, accountId, provider, expectedSourceSha256,
+                formatProfile, formatSource, supplementarySources, sourceType, evidenceKey, intent, entryIds);
         }
 
         /** 归一化来源类型；空值按新闻兼容，未登记取值在这里就以具名错误码拒绝。 */
@@ -235,40 +249,40 @@ public class ArticleLaunchService {
         /** 换标题，其余冻结输入原样保留。 */
         public Command withTitle(String title) {
             return new Command(title, url, selector, sourceId, accountId, provider, expectedSourceSha256,
-                formatProfile, formatSource, supplementarySources, sourceType, evidenceKey, intent);
+                formatProfile, formatSource, supplementarySources, sourceType, evidenceKey, intent, entryIds);
         }
 
         /** 补上证据类型与定位；新闻保持为空。 */
         public Command withEvidence(String sourceType, String evidenceKey) {
             return new Command(title, url, selector, sourceId, accountId, provider, expectedSourceSha256,
-                formatProfile, formatSource, supplementarySources, sourceType, evidenceKey, intent);
+                formatProfile, formatSource, supplementarySources, sourceType, evidenceKey, intent, entryIds);
         }
 
         /** 补上人工「一句话意图」；空表示没有编辑意图，策划按语料自行定角度。 */
         public Command withIntent(String intent) {
             return new Command(title, url, selector, sourceId, accountId, provider, expectedSourceSha256,
-                formatProfile, formatSource, supplementarySources, sourceType, evidenceKey, intent);
+                formatProfile, formatSource, supplementarySources, sourceType, evidenceKey, intent, entryIds);
         }
 
         /** 未指定格式与补充来源的调用方保持原签名。 */
         public Command(String title, String url, String selector, Long sourceId, String accountId, String provider,
                        String expectedSourceSha256) {
             this(title, url, selector, sourceId, accountId, provider, expectedSourceSha256, null, null, List.of(),
-                null, null, null);
+                null, null, null, null);
         }
 
         /** 只指定格式、仍单来源的调用方。 */
         public Command(String title, String url, String selector, Long sourceId, String accountId, String provider,
                        String expectedSourceSha256, String formatProfile) {
             this(title, url, selector, sourceId, accountId, provider, expectedSourceSha256, formatProfile, null,
-                List.of(), null, null, null);
+                List.of(), null, null, null, null);
         }
 
         /** 未记录格式来源的调用方（手动 API）保持原签名。 */
         public Command(String title, String url, String selector, Long sourceId, String accountId, String provider,
                        String expectedSourceSha256, String formatProfile, List<SourceSpec> supplementarySources) {
             this(title, url, selector, sourceId, accountId, provider, expectedSourceSha256, formatProfile, null,
-                supplementarySources, null, null, null);
+                supplementarySources, null, null, null, null);
         }
 
         /** 带格式来源、仍为新闻取证（url + 选择器）的调用方保持原签名。 */
@@ -276,7 +290,7 @@ public class ArticleLaunchService {
                        String expectedSourceSha256, String formatProfile, String formatSource,
                        List<SourceSpec> supplementarySources) {
             this(title, url, selector, sourceId, accountId, provider, expectedSourceSha256, formatProfile,
-                formatSource, supplementarySources, null, null, null);
+                formatSource, supplementarySources, null, null, null, null);
         }
     }
 
