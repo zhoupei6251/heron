@@ -424,6 +424,29 @@ final class ArticleRepairer {
         return true;
     }
 
+    /**
+     * 整稿优化的篇幅守卫：改短了但没到下限，就保留原稿并放弃本轮。
+     *
+     * <p>与三条定向修订共用同一条下限；整稿路径不覆盖原稿以外的东西，所以这里只判「是否压破」，
+     * 不重试——再审一轮读的还是同一份问题清单，交给调用方的去重逻辑判断即可。
+     *
+     * @param candidate 模型交回的整稿
+     * @param planned   本轮冻结的策划与格式
+     * @param original  修订前的稿件；压破下限时原样返回它
+     * @param beforeSha 修订前的稿件指纹，只用于日志定位
+     * @return 合规的候选稿；压破篇幅下限时返回原稿
+     */
+    static JsonNode guardWholeDraftFloor(JsonNode candidate, PlanStage planned, JsonNode original, String beforeSha) {
+        if (!(candidate instanceof ObjectNode) || !candidate.path("paragraphs").isArray()) return original;
+        int floor = floorOf(planned);
+        int from = bodyChars(original);
+        int to = bodyChars(candidate);
+        if (to >= floor || to >= from) return candidate;
+        log.info("图文整稿优化会压破篇幅下限，放弃本轮 before={} after={} min={} draftSha={}",
+            from, to, floor, beforeSha);
+        return original;
+    }
+
     /** 本轮允许的最小正文长度；格式不明时退回默认档案。 */
     private static int floorOf(PlanStage planned) {
         ArticleFormatProfile format = planned.format() == null ? ArticleFormatProfile.standard() : planned.format();

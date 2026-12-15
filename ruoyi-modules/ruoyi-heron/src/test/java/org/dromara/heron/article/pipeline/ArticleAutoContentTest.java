@@ -671,6 +671,30 @@ class ArticleAutoContentTest {
         verify(images, never()).search(anyString(), anyString());
     }
 
+    /**
+     * 整稿优化把段落改短到格式下限以下时，放弃这一轮、保留原稿：
+     * 否则模型交回的稿子先被结构闸判短，只能再花一轮补字数，补不上就整篇退稿。
+     */
+    @Test
+    void wholeDraftRepairShorterThanTheFloorIsDiscarded() {
+        var low = review();
+        ((ObjectNode) low.path("quality")).put("readability", 5).put("clarity", 6);
+        var shrunken = draft();
+        for (JsonNode paragraph : shrunken.path("paragraphs")) {
+            ((ObjectNode) paragraph).put("text", "太短的一段。");
+        }
+        // 评审依次：编辑分低 → 整稿优化交回短稿；短稿被丢掉后按原稿复审，这次通过。
+        when(llm.chatWithoutUsage(anyString(), anyString(), eq(ArticleAutoContent.MODEL), nullable(Duration.class)))
+            .thenReturn(low.toString(), shrunken.toString(), review().toString());
+
+        var result = auditV3(draft(), List.of(SOURCE));
+
+        // 短稿没有进入下一轮：成稿仍是原稿，退稿原因不会变成「正文被改短了」。
+        assertEquals(draft().path("paragraphs").get(0).path("text").asString(),
+            result.article().path("paragraphs").get(0).path("text").asString());
+        assertFalse(result.article().toString().contains("太短的一段。"));
+    }
+
     @Test
     void refusesImageChoiceOutsideTheOfferedSlot() {
         var review = review();

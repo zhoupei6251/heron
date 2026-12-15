@@ -272,7 +272,12 @@ final class ArticleAuditor {
                     if (lowHook) hookRepairUsed = true;
                     log.info("图文编辑分未过，整稿定向修复 round={} combined={} lowHook={} draftSha={}",
                         round + 1, report.combinedScore(), lowHook, beforeSha);
-                    draft = model.call(repairSystem, JSON.writeValueAsString(repairPayload(modelSource, plan, draft, issues, review)), budget);
+                    JsonNode beforeDraft = draft;
+                    JsonNode rewritten = model.call(repairSystem,
+                        JSON.writeValueAsString(repairPayload(modelSource, plan, draft, issues, review)), budget);
+                    // 整稿优化最容易把段落改短：先按篇幅下限守住，再交给结构闸。
+                    // 不守的话，模型交回一份合规但短了的稿子，结构闸只能拿修复轮次去补字数，补不上就整篇退稿。
+                    draft = ArticleRepairer.guardWholeDraftFloor(rewritten, planned, beforeDraft, beforeSha);
                     draft = drafter.ensureDraftShape(draft, planned, 2, repairSystem, budget);
                     dump("draft-review-" + round, draft);
                     result = null;
