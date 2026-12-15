@@ -135,8 +135,11 @@ final class ArticleAuditor {
         Set<RepairTarget> previousTargets = Set.of();
         Set<String> seenCandidates = new HashSet<>();
         Set<String> seenTitles = new HashSet<>();
-        // 编辑分不足且没有可定位事实点时，只允许一次整稿修复兜底；用掉后仍不过线就停止。
-        boolean editorialFallbackUsed = false;
+        // 编辑分不足且没有可定位事实点时走整稿优化。允许跨轮多次，但同一份「问题清单」
+        // 不重复用（seenEditorialFixes），否则模型交回同样的改法会空转；hook 低时也修，
+        // 只要求保留其余结构——以前 hook < 6 直接不放行，等于质量分不够的稿子无路可走。
+        Set<String> seenEditorialFixes = new HashSet<>();
+        boolean hookRepairUsed = false;
 
         for (int round = 0; round <= repairRounds; round++) {
             if (localRepairs != null) {
@@ -250,13 +253,25 @@ final class ArticleAuditor {
                     compiled = null;
                     continue;
                 }
-                if (!editorialFallbackUsed && numberGate == null && (reviewTargets == null || reviewTargets.isEmpty())
+                // 两次整稿不能是同一份改法，否则模型交回同样的内容会空转。
+                // hook 正常时（原设计）整稿优化处理句长/可读性类扣分；hook 弱时只有拿到
+                // 具体 must_fix 才动手，否则就是让模型凭空猜开头（单测
+                // v3DoesNotInferAnEditorialRepairFromTheWeakestParagraphAlone）。
+                var mustFix = review == null ? JSON.createArrayNode() : review.path("quality").path("must_fix");
+                String fixes = mustFix.isArray() ? String.join("；", java.util.stream.StreamSupport.stream(
+                    mustFix.spliterator(), false).map(node -> ArticleQualityGate.normalize(node.asString("")))
+                    .filter(text -> !text.isBlank()).toList()) : "";
+                boolean hookOk = review != null && editorialWholeDraftEligible(review);
+                boolean lowHook = review != null && !hookOk;
+                String fixKey = hookOk && fixes.isBlank() ? "editorial:" + round : fixes;
+                boolean editorialAllowed = !lowHook || !hookRepairUsed;
+                if (editorialAllowed && seenEditorialFixes.add(fixKey) && !fixKey.isEmpty()
+                    && numberGate == null && (reviewTargets == null || reviewTargets.isEmpty())
                     && !titleRejected && !hasHardBlock(report) && report != null && !report.pass()
-                    && review != null && review.path("pass").asBoolean() && review.path("fact_findings").isEmpty()
-                    && editorialWholeDraftEligible(review)) {
-                    editorialFallbackUsed = true;
-                    log.info("图文编辑分未过，整稿定向修复一次 round={} combined={} draftSha={}",
-                        round + 1, report.combinedScore(), beforeSha);
+                    && review != null && review.path("pass").asBoolean() && review.path("fact_findings").isEmpty()) {
+                    if (lowHook) hookRepairUsed = true;
+                    log.info("图文编辑分未过，整稿定向修复 round={} combined={} lowHook={} draftSha={}",
+                        round + 1, report.combinedScore(), lowHook, beforeSha);
                     draft = model.call(repairSystem, JSON.writeValueAsString(repairPayload(modelSource, plan, draft, issues, review)), budget);
                     draft = drafter.ensureDraftShape(draft, planned, 2, repairSystem, budget);
                     dump("draft-review-" + round, draft);
