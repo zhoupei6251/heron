@@ -481,6 +481,18 @@ class ArticleStageServiceTest {
         verify(content, never()).auditStage(anyString(), any(), any(), any(), anyMap(), anyString(), anyList());
     }
 
+    @Test
+    void stageOutputCarriesBothImageChainsToLaterNodes() {
+        var input = JSON.createObjectNode().put("title", "标题").put("sourceType", "news")
+            .put("provider", "pixabay,commons,openverse")
+            .put("knowledgeProvider", "commons,openverse,pixabay");
+
+        var out = ArticleStageSupport.base(input);
+
+        assertThat(out.path("provider").asString()).isEqualTo("pixabay,commons,openverse");
+        assertThat(out.path("knowledgeProvider").asString()).isEqualTo("commons,openverse,pixabay");
+    }
+
     private static String auditInput() {
         return "{\"title\":\"标题\",\"sourceType\":\"news\",\"accountId\":\"acct\","
             + "\"planSha256\":\"" + "b".repeat(64) + "\",\"draftSha256\":\"" + "c".repeat(64)

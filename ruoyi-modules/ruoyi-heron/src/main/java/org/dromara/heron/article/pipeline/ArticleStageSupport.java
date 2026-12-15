@@ -262,7 +262,7 @@ abstract class ArticleStageSupport {
     static ObjectNode base(JsonNode input) {
         ObjectNode out = JSON.createObjectNode();
         for (String field : List.of("title", "sourceType", "sourceUrl", "sourceSha256", "sourceArtifactId",
-            "fetchedAt", "selector", "sourceId", "accountId", "ownerId", "provider", "intent",
+            "fetchedAt", "selector", "sourceId", "accountId", "ownerId", "provider", "knowledgeProvider", "intent",
             "formatProfile", "formatProfileVersion", "formatProfileHash", "accountProfileVersion", "accountProfileHash",
             "corpusArtifactId", "corpusSha256", "sourceCount", "publisherCount",
             "researchBriefArtifactId", "researchBriefSha256", "confirmedFactCount", "conflictCount")) {
