@@ -1,5 +1,6 @@
 package org.dromara.heron.article.claim;
 
+import org.dromara.heron.article.quality.ArticleQualityGate;
 import tools.jackson.databind.JsonNode;
 
 import java.util.ArrayList;
@@ -68,8 +69,10 @@ public final class ArticleClaimGate {
             "正文 " + body.size() + " 段，要求 " + options.minParagraphs() + "-" + options.maxParagraphs() + " 段");
         for (int i = 0; i < body.size(); i++) {
             int length = body.get(i).text().codePointCount(0, body.get(i).text().length());
-            if (length < 20 || length > 200) {
-                issues.add("第 " + (i + 1) + " 段长度 " + length + " 字，超出 20-200");
+            // 段长口径与写稿闸、质量闸同源，不再在这里另写一份。
+            if (length < ArticleQualityGate.MIN_PARAGRAPH || length > ArticleQualityGate.MAX_PARAGRAPH) {
+                issues.add("第 " + (i + 1) + " 段长度 " + length + " 字，超出 "
+                    + ArticleQualityGate.MIN_PARAGRAPH + "-" + ArticleQualityGate.MAX_PARAGRAPH);
             }
         }
 

@@ -61,9 +61,10 @@ class ArticleAutoContent {
     static final int MAX_PARAGRAPHS = 30;
     static final int MIN_IMAGE_PARAGRAPHS = 4;
     static final int MAX_IMAGE_PARAGRAPHS = 8;
-    static final int LEAD_MAX = 120;
-    static final int MIN_PARAGRAPH = 20;
-    static final int MAX_PARAGRAPH = 200;
+    /** 段长与首段上限只在 {@link ArticleQualityGate} 定义一份，写稿闸与质量闸必须同源。 */
+    static final int LEAD_MAX = ArticleQualityGate.LEAD_MAX;
+    static final int MIN_PARAGRAPH = ArticleQualityGate.MIN_PARAGRAPH;
+    static final int MAX_PARAGRAPH = ArticleQualityGate.MAX_PARAGRAPH;
     static final int MIN_BODY = 2200;
     static final int MAX_BODY = 3000;
     static final int OFFER_LIMIT = 8;

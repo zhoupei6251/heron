@@ -490,7 +490,8 @@ class ArticleAutoContentTest {
         verify(llm).chatWithoutUsage(contains("头条图文定向修复"), request.capture(), eq(ArticleAutoContent.MODEL),
             argThat(left -> !left.isNegative() && left.compareTo(Duration.ofMinutes(20)) <= 0));
         String issues = JSON.readTree(request.getValue()).path("issues").toString();
-        assertTrue(issues.contains("第 1 段") && issues.contains("20-120"));
+        // 段长下限与质量闸同源（30 字），提示词里也是 30-200、首段不超过 120。
+        assertTrue(issues.contains("第 1 段") && issues.contains("30-120"));
         assertTrue(issues.contains("第 2 段") && issues.contains("第 4 段") && issues.contains("6,460"));
         assertTrue(issues.contains("正文实测") && issues.contains("已在 1800–3000 字区间"));
         assertFalse(issues.contains("不得短于原文"));

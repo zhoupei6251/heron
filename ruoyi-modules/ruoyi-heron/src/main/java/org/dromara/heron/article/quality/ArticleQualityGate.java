@@ -32,11 +32,14 @@ public final class ArticleQualityGate {
     /**
      * 平台段落契约：头条爆款正文段长中位数约 50 字、P90 约 107 字，
      * 140-320 字的长段在手机上会被折叠成一大块，读者扫读时抓不住要点。
+     *
+     * <p>写稿闸（{@code ArticleDrafter}）与质量闸都读这里，不再各写一份：
+     * 两边下限不同会出现「按写作契约合规、被质量闸判零个合规段」的静默错配。
      */
-    static final int MIN_PARAGRAPH = 30;
-    static final int MAX_PARAGRAPH = 200;
+    public static final int MIN_PARAGRAPH = 30;
+    public static final int MAX_PARAGRAPH = 200;
     /** 首段目标上限；样本首段中位数约 53 字，120 字已给足信息量。 */
-    static final int LEAD_MAX = 120;
+    public static final int LEAD_MAX = 120;
     /** 平台配图节奏：爆款样本配图中位数 9，4-8 张覆盖长篇与短篇。 */
     static final int MIN_IMAGE_PARAGRAPHS = 4;
     static final int MAX_IMAGE_PARAGRAPHS = 8;
