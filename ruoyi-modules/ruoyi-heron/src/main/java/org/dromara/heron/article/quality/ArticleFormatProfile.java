@@ -32,7 +32,7 @@ import java.util.Map;
 public record ArticleFormatProfile(String id, String version, String narrative, List<String> skeletons,
                                    int minCards, int maxCards,
                                    int minParagraphs, int maxParagraphs, int minBody, int maxBody,
-                                   GatePolicy gate) {
+                                   int minImages, int maxImages, GatePolicy gate) {
 
     /** 历史默认格式：没有显式选择时保持原契约。 */
     public static final String DEFAULT_ID = "standard";
@@ -42,25 +42,36 @@ public record ArticleFormatProfile(String id, String version, String narrative, 
      *
      * <p>{@code earlyStake} 是确定性结构闸里“前两段须出现具体的人”的权重；知识解释类
      * 档案不承诺人物出场，置 0 而不是把别的格式的风格要求强加给它。
+     *
+     * <p>{@code minNumbers} 是正文数字/比例的达标线：低于它结构分扣分并进入修复提示。数据稿没有数字
+     * 等于没写；知识解释、实操指南的价值在机制与步骤，置 0 时数字只是加分项，不再逼模型凑数字。
      */
     public record GatePolicy(int threshold, int maxAiSmell, int hook, int clarity, int specificity,
                              int insight, int informationGain, int emotional, int readability, int platform,
-                             int earlyStake) {
+                             int earlyStake, int minNumbers) {
         public GatePolicy {
             int sum = hook + clarity + specificity + insight + informationGain + emotional + readability + platform;
             if (sum != 100) throw new IllegalArgumentException("编辑分权重必须合计 100：" + sum);
             if (threshold < 0 || threshold > 100) throw new IllegalArgumentException("通过线不合法：" + threshold);
-            if (maxAiSmell < 0 || earlyStake < 0) throw new IllegalArgumentException("闸门策略权重不能为负");
+            if (maxAiSmell < 0 || earlyStake < 0 || minNumbers < 0) {
+                throw new IllegalArgumentException("闸门策略权重不能为负");
+            }
         }
 
         /** 默认策略：七维之外单独度量「信息增量」，避免合规稿拿高分却什么都没多讲。 */
         public static GatePolicy standard() {
-            return new GatePolicy(78, 3, 16, 10, 16, 14, 14, 10, 12, 8, 6);
+            return new GatePolicy(78, 3, 16, 10, 16, 14, 14, 10, 12, 8, 6, 2);
         }
     }
 
-    /** 选题形态选择规则：按优先级做关键词与分类的确定性匹配，不让模型临时选结构。 */
-    public record SelectionRule(String id, int priority, List<String> keywords, List<String> categories) {
+    /**
+     * 选题形态选择规则：按优先级做来源类型、关键词与分类的确定性匹配，不让模型临时选结构。
+     *
+     * <p>{@code sourceTypes} 是证据形态（数据集/趋势/知识包）：证据长什么样，文章就该按什么结构写，
+     * 所以它先于标题关键词匹配；新闻不进这张表，仍按标题与分类选。
+     */
+    public record SelectionRule(String id, int priority, List<String> sourceTypes, List<String> keywords,
+                                List<String> categories) {
     }
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -93,6 +104,10 @@ public record ArticleFormatProfile(String id, String version, String narrative, 
         }
         if (minBody < 300 || maxBody > 4000 || minBody > maxBody) {
             throw new HeronBusinessException(400, "article_format_body", "文章格式字数区间不合法：" + id);
+        }
+        // 配图数量按题材定：短讯三张够用，长解释稿要更多；上限仍是平台的 8 张，且不多于段数上限。
+        if (minImages < 2 || maxImages > 8 || minImages > maxImages || maxImages > maxParagraphs) {
+            throw new HeronBusinessException(400, "article_format_images", "文章格式配图区间不合法：" + id);
         }
         skeletons = List.copyOf(skeletons);
     }
@@ -138,15 +153,17 @@ public record ArticleFormatProfile(String id, String version, String narrative, 
         canonical.put("maxParagraphs", maxParagraphs);
         canonical.put("minBody", minBody);
         canonical.put("maxBody", maxBody);
+        canonical.put("minImages", minImages);
+        canonical.put("maxImages", maxImages);
         canonical.put("gate", List.of(gate.threshold(), gate.maxAiSmell(), gate.hook(), gate.clarity(),
-            gate.specificity(), gate.insight(), gate.emotional(), gate.readability(), gate.platform(),
-            gate.earlyStake()));
+            gate.specificity(), gate.insight(), gate.informationGain(), gate.emotional(), gate.readability(),
+            gate.platform(), gate.earlyStake(), gate.minNumbers()));
         return DigestUtil.sha256Hex(JSON.writeValueAsString(canonical).getBytes(StandardCharsets.UTF_8));
     }
 
-    /** 结构闸区间：质量评分只消费这四个值，其余平台契约保持统一。 */
+    /** 结构闸区间：段数、篇幅与配图数量随格式冻结，其余平台契约保持统一。 */
     public ArticleQualityGate.Limits limits() {
-        return new ArticleQualityGate.Limits(minParagraphs, maxParagraphs, minBody, maxBody);
+        return new ArticleQualityGate.Limits(minParagraphs, maxParagraphs, minBody, maxBody, minImages, maxImages);
     }
 
     /**
@@ -162,7 +179,7 @@ public record ArticleFormatProfile(String id, String version, String narrative, 
         int low = Math.max(minBody, (int) Math.round(bodyTarget * 0.8));
         int high = Math.min(maxBody, (int) Math.round(bodyTarget * 1.2));
         if (low > high) return limits();
-        return new ArticleQualityGate.Limits(minParagraphs, maxParagraphs, low, high);
+        return new ArticleQualityGate.Limits(minParagraphs, maxParagraphs, low, high, minImages, maxImages);
     }
 
     /**
@@ -181,7 +198,7 @@ public record ArticleFormatProfile(String id, String version, String narrative, 
         int low = Math.min(minParagraphs, cards);
         int high = maxParagraphs;
         if (low > high) low = high;
-        return new ArticleQualityGate.Limits(low, high, base.minBody(), base.maxBody());
+        return new ArticleQualityGate.Limits(low, high, base.minBody(), base.maxBody(), minImages, maxImages);
     }
 
     private static JsonNode readDefinition() {
@@ -204,11 +221,13 @@ public record ArticleFormatProfile(String id, String version, String narrative, 
                 node.path("minCards").asInt(), node.path("maxCards").asInt(),
                 node.path("minParagraphs").asInt(), node.path("maxParagraphs").asInt(),
                 node.path("minBody").asInt(), node.path("maxBody").asInt(),
+                node.path("minImages").asInt(), node.path("maxImages").asInt(),
                 new GatePolicy(gate.path("threshold").asInt(), gate.path("maxAiSmell").asInt(),
                     gate.path("hook").asInt(), gate.path("clarity").asInt(), gate.path("specificity").asInt(),
                     gate.path("insight").asInt(), gate.path("informationGain").asInt(),
                     gate.path("emotional").asInt(), gate.path("readability").asInt(),
-                    gate.path("platform").asInt(), gate.path("earlyStake").asInt()));
+                    gate.path("platform").asInt(), gate.path("earlyStake").asInt(),
+                    required(node, "minNumbers", node.path("id").asString())));
             if (map.put(profile.id(), profile) != null) {
                 throw new IllegalStateException("文章格式定义重复：" + profile.id());
             }
@@ -218,13 +237,21 @@ public record ArticleFormatProfile(String id, String version, String narrative, 
         return Map.copyOf(map);
     }
 
+    /** 0 是合法取值（不设数字下限），所以缺字段必须显式报错，不能让 asInt() 静默给 0。 */
+    private static int required(JsonNode node, String field, String profile) {
+        if (!node.path(field).isIntegralNumber()) {
+            throw new IllegalStateException("文章格式 " + profile + " 缺少整数字段 " + field);
+        }
+        return node.path(field).asInt();
+    }
+
     private static List<SelectionRule> selectionRules(JsonNode definition) {
         List<SelectionRule> rules = new ArrayList<>();
         for (JsonNode node : definition.path("profiles")) {
             JsonNode select = node.path("select");
             if (select.isMissingNode()) continue;
             rules.add(new SelectionRule(node.path("id").asString(), select.path("priority").asInt(99),
-                texts(select.path("keywords")), texts(select.path("categories"))));
+                texts(select.path("sourceTypes")), texts(select.path("keywords")), texts(select.path("categories"))));
         }
         rules.sort(Comparator.comparingInt(SelectionRule::priority));
         return List.copyOf(rules);

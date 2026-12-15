@@ -19,8 +19,6 @@ import tools.jackson.databind.node.ObjectNode;
 import org.dromara.heron.article.pipeline.ArticleAutoContent.PlanStage;
 import static org.dromara.heron.article.pipeline.ArticleAutoContent.CLAIM_STRENGTH;
 import static org.dromara.heron.article.pipeline.ArticleAutoContent.IMAGE_QUERY;
-import static org.dromara.heron.article.pipeline.ArticleAutoContent.MAX_IMAGE_PARAGRAPHS;
-import static org.dromara.heron.article.pipeline.ArticleAutoContent.MIN_IMAGE_PARAGRAPHS;
 import static org.dromara.heron.article.pipeline.ArticleAutoContent.QUOTED;
 import static org.dromara.heron.article.pipeline.ArticleAutoContent.SKELETONS;
 import static org.dromara.heron.article.pipeline.ArticleAutoContent.TITLE_FORMULAS;
@@ -289,7 +287,7 @@ final class ArticlePlanner {
         collectPlanQuotes(plan, source, issues);
         if (outline.isArray()) collectEvidenceCards(plan, outline.size(), source, issues);
         collectTitleIssues(plan, source, issues);
-        collectImageIntentIssues(plan, outline.size(), issues);
+        collectImageIntentIssues(plan, outline.size(), effective, issues);
         if (plan.has("cover_brief")) collectCoverBrief(plan.path("cover_brief"), issues);
         if (!issues.isEmpty()) throw new PlanIssuesException(issues);
     }
@@ -376,11 +374,12 @@ final class ArticlePlanner {
         node.put("body_target", target);
     }
 
-    private static void collectImageIntentIssues(JsonNode plan, int outlineSize, List<String> issues) {
+    private static void collectImageIntentIssues(JsonNode plan, int outlineSize, ArticleFormatProfile format,
+                                                 List<String> issues) {
         var intents = plan.path("image_intents");
         if (!intents.isArray()) return;
-        if (intents.size() < MIN_IMAGE_PARAGRAPHS || intents.size() > MAX_IMAGE_PARAGRAPHS) {
-            issues.add("配图意图应为 " + MIN_IMAGE_PARAGRAPHS + "-" + MAX_IMAGE_PARAGRAPHS + " 条");
+        if (intents.size() < format.minImages() || intents.size() > format.maxImages()) {
+            issues.add("配图意图应为 " + format.minImages() + "-" + format.maxImages() + " 条（格式 " + format.id() + "）");
         }
         for (int i = 0; i < intents.size(); i++) {
             var intent = intents.get(i);

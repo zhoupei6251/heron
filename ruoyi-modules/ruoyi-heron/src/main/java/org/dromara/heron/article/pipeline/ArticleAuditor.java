@@ -181,7 +181,7 @@ final class ArticleAuditor {
                         && review.path("fact_findings").isEmpty();
                 } else {
                     try {
-                        result = visuals.materialize(draft, plan, review, source, offers, provider);
+                        result = visuals.materialize(draft, plan, review, source, offers, provider, format);
                         report = quality.evaluate(result.article(), plan, source, review, title,
                             format.limitsFor(plan.path("body_target").asInt(0), cardsOf(plan)), format.gate());
                         compiled = compiler.compile(evidence.url(), source, result.article(), plan,

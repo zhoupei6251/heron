@@ -21,9 +21,7 @@ import org.dromara.heron.article.pipeline.ArticleModelCall.ModelBudget;
 import static org.dromara.heron.article.pipeline.ArticleAutoContent.HOOK_TYPES;
 import static org.dromara.heron.article.pipeline.ArticleAutoContent.IMAGE_QUERY;
 import static org.dromara.heron.article.pipeline.ArticleAutoContent.LEAD_MAX;
-import static org.dromara.heron.article.pipeline.ArticleAutoContent.MAX_IMAGE_PARAGRAPHS;
 import static org.dromara.heron.article.pipeline.ArticleAutoContent.MAX_PARAGRAPH;
-import static org.dromara.heron.article.pipeline.ArticleAutoContent.MIN_IMAGE_PARAGRAPHS;
 import static org.dromara.heron.article.pipeline.ArticleAutoContent.MIN_PARAGRAPH;
 import static org.dromara.heron.article.pipeline.ArticleAutoContent.QUOTED;
 import static org.dromara.heron.article.pipeline.ArticleAutoContent.TITLE_FORMULAS;
@@ -179,7 +177,7 @@ final class ArticleDrafter {
             + limits.minParagraphs() + "-" + limits.maxParagraphs()
             + "段、合计" + limits.minBody() + "-" + limits.maxBody() + "字；每段"
             + MIN_PARAGRAPH + "-" + MAX_PARAGRAPH + "字；首段不超过" + LEAD_MAX
-            + "字；" + MIN_IMAGE_PARAGRAPHS + "-" + MAX_IMAGE_PARAGRAPHS + "个image_query；";
+            + "字；" + limits.minImages() + "-" + limits.maxImages() + "个image_query；";
     }
 
     /** 只报实测篇幅和冻结范围的差额，避免向超长段发出不能缩短的指令。 */
@@ -277,8 +275,9 @@ final class ArticleDrafter {
             throw denied("article_auto_contract", "成稿结构闸：正文 " + bodyLength + " 字，应为 "
                 + bodyLimits.minBody() + "–" + bodyLimits.maxBody() + "（格式 " + effective.id() + "）");
         }
-        if (imageQueries < MIN_IMAGE_PARAGRAPHS || imageQueries > MAX_IMAGE_PARAGRAPHS) {
-            throw denied("article_auto_contract", "成稿结构闸：需要 " + MIN_IMAGE_PARAGRAPHS + "–" + MAX_IMAGE_PARAGRAPHS + " 段配图检索词");
+        if (imageQueries < shapeLimits.minImages() || imageQueries > shapeLimits.maxImages()) {
+            throw denied("article_auto_contract", "成稿结构闸：需要 " + shapeLimits.minImages() + "–"
+                + shapeLimits.maxImages() + " 段配图检索词（格式 " + effective.id() + "）");
         }
         // 互动结尾是爆款链路的明确要求：末段必须以策划阶段定下的读者问题收尾，缺了就定向修复。
         String ending = ArticleQualityGate.normalize(plan.path("ending_question").asString("")).replace('?', '？');

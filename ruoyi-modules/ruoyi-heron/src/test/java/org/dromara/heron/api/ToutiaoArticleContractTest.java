@@ -1,6 +1,7 @@
 package org.dromara.heron.api;
 
 import org.dromara.heron.api.contract.ToutiaoArticleContract;
+import org.dromara.heron.article.quality.ArticleFormatProfile;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ArrayNode;
@@ -32,20 +33,32 @@ class ToutiaoArticleContractTest {
 
     @Test
     void excludesCaptionsAndLeadingSpacesFromBodyLength() {
-        ObjectNode article = article(140, 4);
+        ObjectNode article = article(80, 4);
         ObjectNode first = paragraph(article, 0);
         first.put("text", " ".repeat(200) + first.path("text").asString());
         ((ObjectNode) first.path("image")).put("caption", "图".repeat(10));
-        rejects(article, "paragraphs", "1000");
+        rejects(article, "paragraphs", "600");
         assertEquals(List.of(), ToutiaoArticleContract.violations(article(200, 4)));
         rejects(article(401, 8), "paragraphs", "3000");
     }
 
     @Test
     void checksBodyImageCountIndependentlyOfCover() {
-        rejects(article(200, 3), "paragraphs", "4–8");
-        rejects(article(200, 9), "paragraphs", "4–8");
+        rejects(article(200, 2), "paragraphs", "3–8");
+        rejects(article(200, 9), "paragraphs", "3–8");
         assertEquals(List.of(), ToutiaoArticleContract.violations(article(200, 8)));
+    }
+
+    /** 发布出口只兜底：每个格式档案下限的稿件都必须能通过，否则格式闸放行的稿会卡在出口。 */
+    @Test
+    void envelopeCoversEveryFormatProfileFloor() {
+        for (String id : ArticleFormatProfile.ids()) {
+            ArticleFormatProfile format = ArticleFormatProfile.resolve(id);
+            int paragraphs = Math.max(7, format.minImages());
+            int length = (format.minBody() + paragraphs - 1) / paragraphs;
+            assertEquals(List.of(), ToutiaoArticleContract.violations(article(length, format.minImages())),
+                "格式 " + id + " 的下限稿件被发布契约拒绝");
+        }
     }
 
     @Test

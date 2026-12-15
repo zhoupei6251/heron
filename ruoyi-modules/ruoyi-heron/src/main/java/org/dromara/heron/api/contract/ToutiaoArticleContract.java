@@ -16,9 +16,10 @@ public final class ToutiaoArticleContract {
     private static final Set<String> IMAGE_FIELDS = Set.of("asset_id", "caption", "rights_status");
     private static final int MAX_TITLE = 30;
     // 发布侧只兜底区间：逐格式的精细区间由 ArticleFormatProfile 与 ArticleQualityGate 负责。
-    private static final int MIN_BODY = 1000;
+    // 兜底必须包住所有格式档案（快讯最短 600 字、短稿最少 3 张图），否则格式闸放行的稿件会卡在发布出口。
+    private static final int MIN_BODY = 600;
     private static final int MAX_BODY = 3000;
-    private static final int MIN_IMAGES = 4;
+    private static final int MIN_IMAGES = 3;
     private static final int MAX_IMAGES = 8;
 
     private ToutiaoArticleContract() { }

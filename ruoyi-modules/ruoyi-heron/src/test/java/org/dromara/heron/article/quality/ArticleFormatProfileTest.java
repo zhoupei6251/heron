@@ -51,6 +51,23 @@ class ArticleFormatProfileTest {
         assertThat(standard.limitsFor(0)).isEqualTo(standard.limits());
     }
 
+    /** 配图数量与数字达标线随格式冻结：默认档案保持 4-8 张、2 个数字，知识/解释类不逼数字、可只配 3 张。 */
+    @Test
+    void imageRangeAndNumberFloorFollowFormat() {
+        ArticleFormatProfile standard = ArticleFormatProfile.standard();
+        assertThat(standard.minImages()).isEqualTo(4);
+        assertThat(standard.maxImages()).isEqualTo(8);
+        assertThat(standard.gate().minNumbers()).isEqualTo(2);
+        assertThat(standard.limits().minImages()).isEqualTo(4);
+        assertThat(standard.limitsFor(2000, 7).maxImages()).isEqualTo(8);
+        ArticleFormatProfile knowledge = ArticleFormatProfile.resolve("knowledge");
+        assertThat(knowledge.minImages()).isEqualTo(3);
+        assertThat(knowledge.gate().minNumbers()).isZero();
+        assertThat(ArticleFormatProfile.resolve("deep-explainer").gate().minNumbers()).isZero();
+        assertThat(ArticleFormatProfile.resolve("data-story").gate().minNumbers()).isGreaterThanOrEqualTo(3);
+        assertThat(knowledge.contentHash()).isNotEqualTo(standard.contentHash());
+    }
+
     @Test
     void unknownProfileIsRejectedInsteadOfSilentlyFallingBack() {
         assertThatThrownBy(() -> ArticleFormatProfile.resolve("no-such-format"))

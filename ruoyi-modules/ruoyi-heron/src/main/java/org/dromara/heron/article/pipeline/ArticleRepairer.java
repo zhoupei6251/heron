@@ -683,7 +683,7 @@ final class ArticleRepairer {
                 log.info("成稿润色未采用：复审未通过 draftSha={}", beforeSha);
                 return null;
             }
-            DraftResult nextResult = visuals.materialize(repair.draft(), plan, nextReview, source, offers, provider);
+            DraftResult nextResult = visuals.materialize(repair.draft(), plan, nextReview, source, offers, provider, format);
             var nextReport = quality.evaluate(nextResult.article(), plan, source, nextReview, title,
                 format.limitsFor(plan.path("body_target").asInt(0), cardsOf(plan)), format.gate());
             var nextCompiled = compiler.compile(evidence.url(), source, nextResult.article(), plan,

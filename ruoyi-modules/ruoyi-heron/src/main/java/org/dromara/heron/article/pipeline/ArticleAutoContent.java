@@ -6,6 +6,7 @@ import org.dromara.heron.api.contract.NewsArticleBody;
 import org.dromara.heron.article.claim.ArticleClaimCompiler;
 import org.dromara.heron.article.image.ArticleImageSources;
 import org.dromara.heron.article.quality.ArticleFormatProfile;
+import org.dromara.heron.article.quality.ArticleFormatSelector;
 import org.dromara.heron.article.quality.ArticleQualityGate;
 import org.dromara.heron.article.workbench.ArticleVoiceService;
 import org.dromara.heron.config.properties.ArticleClaimProperties;
@@ -123,8 +124,10 @@ class ArticleAutoContent {
     Result generate(String title, ArticleResearchPackage pkg, String bodySelector, String provider, String account) {
         if (pkg == null) throw denied("article_auto_package", "研究包为空");
         if (!SourceType.isNews(pkg.sourceType())) {
-            return generate(title, ArticleEvidenceText.render(pkg), pkg.fetchedAt(), provider, account,
-                ArticleFormatProfile.standard());
+            // 非新闻不再一律套 standard：按证据形态（数据集/趋势→data-story，知识包→knowledge）选格式。
+            ArticleFormatProfile format = ArticleFormatProfile.resolve(
+                ArticleFormatSelector.select(title, null, null, pkg.sourceType()));
+            return generate(title, ArticleEvidenceText.render(pkg), pkg.fetchedAt(), provider, account, format);
         }
         if (!pkg.newsBodyReadable()) {
             throw denied("article_auto_body_unreadable", "新闻正文不可读: " + pkg.bodyStatus());

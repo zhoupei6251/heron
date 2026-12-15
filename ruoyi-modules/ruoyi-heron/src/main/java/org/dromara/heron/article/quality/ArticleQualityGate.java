@@ -104,17 +104,20 @@ public final class ArticleQualityGate {
             + ":" + limits.minParagraphs() + "-" + limits.maxParagraphs()
             + ":" + limits.minBody() + "-" + limits.maxBody()
             + ":" + MIN_PARAGRAPH + "-" + MAX_PARAGRAPH
-            + ":" + MIN_IMAGE_PARAGRAPHS + "-" + MAX_IMAGE_PARAGRAPHS + ":" + EARLY_STAKE_PARAGRAPHS
+            + ":" + limits.minImages() + "-" + limits.maxImages() + ":" + EARLY_STAKE_PARAGRAPHS
+            + ":n" + policy.minNumbers()
             + ":" + policy.hook() + "," + policy.clarity() + "," + policy.specificity() + ","
             + policy.insight() + "," + policy.informationGain() + "," + policy.emotional() + ","
             + policy.readability() + "," + policy.platform() + "," + policy.earlyStake()
             + ":" + CLICKBAIT.hashCode() + ":" + AI_SLOP_FINGERPRINT.hashCode();
     }
 
-    /** 结构闸区间；默认档案等于历史常量，其他格式只改段数与正文长度。 */
-    public record Limits(int minParagraphs, int maxParagraphs, int minBody, int maxBody) {
+    /** 结构闸区间；默认档案等于历史常量，其他格式改段数、正文长度与配图数量。 */
+    public record Limits(int minParagraphs, int maxParagraphs, int minBody, int maxBody,
+                         int minImages, int maxImages) {
         static Limits defaults() {
-            return new Limits(MIN_PARAGRAPHS, MAX_PARAGRAPHS, MIN_BODY, MAX_BODY);
+            return new Limits(MIN_PARAGRAPHS, MAX_PARAGRAPHS, MIN_BODY, MAX_BODY,
+                MIN_IMAGE_PARAGRAPHS, MAX_IMAGE_PARAGRAPHS);
         }
     }
 
@@ -198,9 +201,13 @@ public final class ArticleQualityGate {
         checks.add(new Check("sentence_length", 8, sentenceValue, false,
             "平均句长 " + Math.round(avg) + " 字，最长 " + max + " 字"));
 
+        // 数字达标线随格式冻结：默认 2 个（满分 4 个）不变；知识/指南类置 0，没有数字也不扣到修复线以下，
+        // 不再把「补数字」塞进修复提示逼模型凑数。
         int numbers = count(NUMBER, body);
-        checks.add(new Check("concrete_numbers", 10, Math.min(1, numbers / 4.0), numbers < 2,
-            "正文含 " + numbers + " 处数字/比例"));
+        int minNumbers = policy.minNumbers();
+        double numberValue = minNumbers == 0 ? Math.min(1, 0.6 + numbers / 4.0) : Math.min(1, numbers / (2.0 * minNumbers));
+        checks.add(new Check("concrete_numbers", 10, numberValue, numbers < minNumbers,
+            "正文含 " + numbers + " 处数字/比例" + (minNumbers == 0 ? "（本格式不设下限）" : "，下限 " + minNumbers)));
 
         int slop = aiSlop(body);
         double slopValue = Math.max(0, 1 - slop / 5.0);
@@ -235,15 +242,15 @@ public final class ArticleQualityGate {
                 lastImage = i + 1;
             }
         }
-        boolean imageRange = imageParagraphs >= MIN_IMAGE_PARAGRAPHS && imageParagraphs <= MAX_IMAGE_PARAGRAPHS;
-        double imageValue = imageRange ? 1 : imageParagraphs == MIN_IMAGE_PARAGRAPHS - 1 ? 0.5 : 0;
+        boolean imageRange = imageParagraphs >= limits.minImages() && imageParagraphs <= limits.maxImages();
+        double imageValue = imageRange ? 1 : imageParagraphs == limits.minImages() - 1 ? 0.5 : 0;
         // 多段短段结构下，首图位置和图片间隔都会按段数放大，阈值不能写死。
         int allowedGap = Math.max(3, count / 3);
         if (imageRange && firstImage > 4) imageValue -= 0.3;
         if (imageRange && maxGap > allowedGap) imageValue -= 0.3;
         checks.add(new Check("image_rhythm", 6, Math.max(0, imageValue), !imageRange,
             "配图 " + imageParagraphs + " 处，首图第 " + (firstImage == 999 ? "-" : firstImage) + " 段，最大间隔 " + maxGap));
-        if (!imageRange) hard.add("配图意图不是 " + MIN_IMAGE_PARAGRAPHS + "-" + MAX_IMAGE_PARAGRAPHS + " 处");
+        if (!imageRange) hard.add("配图意图不是 " + limits.minImages() + "-" + limits.maxImages() + " 处");
 
         boolean repeated = repeatedPhrase(body);
         checks.add(new Check("repetition", 5, repeated ? 0 : 1, false,

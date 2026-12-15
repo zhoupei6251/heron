@@ -203,7 +203,8 @@ class ArticleEvalBatchTest {
     private static Row runCase(EvalCase c, ArticleAutoContent content, ArticleImageSources images,
                                NewsSourceFetcher fetcher, Path casesDir) throws Exception {
         boolean explicit = c.format() != null;
-        String formatId = explicit ? c.format() : ArticleFormatSelector.select(c.title(), c.category(), c.angle());
+        String formatId = explicit ? c.format()
+            : ArticleFormatSelector.select(c.title(), c.category(), c.angle(), c.sourceType());
         String formatSource = explicit ? "explicit" : "selector";
         Path dir = casesDir.resolve(c.id());
         Files.createDirectories(dir);

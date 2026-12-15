@@ -14,6 +14,7 @@ import java.util.regex.Pattern;
 import org.dromara.heron.api.contract.ToutiaoArticleContract;
 import org.dromara.heron.article.claim.NumericTokens;
 import org.dromara.heron.article.image.ArticleImageSources;
+import org.dromara.heron.article.quality.ArticleFormatProfile;
 import org.dromara.heron.article.quality.ArticleQualityGate;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.kernel.artifact.ImageInspector;
@@ -21,8 +22,6 @@ import tools.jackson.databind.JsonNode;
 import org.dromara.heron.article.pipeline.ArticleAutoContent.DraftResult;
 import org.dromara.heron.article.pipeline.ArticleAutoContent.NumberGateException;
 import static org.dromara.heron.article.pipeline.ArticleAuditor.label;
-import static org.dromara.heron.article.pipeline.ArticleAutoContent.MAX_IMAGE_PARAGRAPHS;
-import static org.dromara.heron.article.pipeline.ArticleAutoContent.MIN_IMAGE_PARAGRAPHS;
 import static org.dromara.heron.article.pipeline.ArticleAutoContent.MIN_OFFERS;
 import static org.dromara.heron.article.pipeline.ArticleAutoContent.OFFER_LIMIT;
 import static org.dromara.heron.article.pipeline.ArticleModelCall.JSON;
@@ -232,7 +231,10 @@ final class ArticleVisuals {
     }
 
     DraftResult materialize(JsonNode draft, JsonNode plan, JsonNode review, String source,
-                                    Map<Integer, List<ArticleImageSources.Candidate>> offers, String provider) {
+                                    Map<Integer, List<ArticleImageSources.Candidate>> offers, String provider,
+                                    ArticleFormatProfile format) {
+        int minImages = format.minImages();
+        int maxImages = format.maxImages();
         if (!review.path("pass").isBoolean()) {
             log.warn("图文审核返回缺少 pass 字段 review={}", review);
             throw denied("article_auto_review_rejected", "内容审核闸：模型返回无法解析");
@@ -301,14 +303,14 @@ final class ArticleVisuals {
             captions.put(paragraph, caption);
             rights.put(paragraph, pick.rightsStatus());
         }
-        if (picks.size() < MIN_IMAGE_PARAGRAPHS || picks.size() > MAX_IMAGE_PARAGRAPHS
+        if (picks.size() < minImages || picks.size() > maxImages
             || !picks.containsKey(Integer.toString(coverParagraph))) {
             // 图片数量/封面是编排契约，不是事实判断；审核模型漏选时用候选图做确定性补齐，避免整篇因配图元数据退稿。
             if (!picks.containsKey(Integer.toString(coverParagraph)) && !picks.isEmpty()) {
                 coverParagraph = Integer.parseInt(picks.keySet().iterator().next());
             }
             for (var entry : offers.entrySet()) {
-                if (picks.size() >= MIN_IMAGE_PARAGRAPHS) break;
+                if (picks.size() >= minImages) break;
                 int paragraph = entry.getKey();
                 if (captions.containsKey(paragraph) || entry.getValue().isEmpty()) continue;
                 try {
@@ -321,8 +323,9 @@ final class ArticleVisuals {
                     // 该候选不可用时继续尝试下一段，最终数量不足仍由下面的闸门拦截。
                 }
             }
-            if (picks.size() < MIN_IMAGE_PARAGRAPHS || picks.size() > MAX_IMAGE_PARAGRAPHS) {
-                throw denied("article_auto_image_review", "配图闸：封面段或图片数量不符合契约");
+            if (picks.size() < minImages || picks.size() > maxImages) {
+                throw denied("article_auto_image_review", "配图闸：可用配图 " + picks.size() + " 张，格式 "
+                    + format.id() + " 要求 " + minImages + "-" + maxImages + " 张");
             }
             if (!picks.containsKey(Integer.toString(coverParagraph))) {
                 coverParagraph = Integer.parseInt(picks.keySet().iterator().next());

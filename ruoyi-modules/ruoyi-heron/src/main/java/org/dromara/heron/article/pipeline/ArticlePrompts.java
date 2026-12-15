@@ -12,9 +12,7 @@ import org.dromara.heron.article.quality.ArticleFormatProfile;
 import org.dromara.heron.article.workbench.ArticleVoiceService;
 import org.dromara.heron.domain.AccountProfileSnapshot;
 import static org.dromara.heron.article.pipeline.ArticleAutoContent.LEAD_MAX;
-import static org.dromara.heron.article.pipeline.ArticleAutoContent.MAX_IMAGE_PARAGRAPHS;
 import static org.dromara.heron.article.pipeline.ArticleAutoContent.MAX_PARAGRAPH;
-import static org.dromara.heron.article.pipeline.ArticleAutoContent.MIN_IMAGE_PARAGRAPHS;
 import static org.dromara.heron.article.pipeline.ArticleAutoContent.MIN_PARAGRAPH;
 import static org.dromara.heron.article.pipeline.ArticleModelCall.JSON;
 import lombok.extern.slf4j.Slf4j;
@@ -116,7 +114,11 @@ final class ArticlePrompts {
             + "\n- 段落：" + format.minParagraphs() + "-" + format.maxParagraphs() + " 段"
             + "\n- 正文：" + format.minBody() + "-" + format.maxBody() + " 字"
             + "\n- 标题 18-30 字、首段不超过 " + LEAD_MAX + " 字、其余每段 " + MIN_PARAGRAPH + "-" + MAX_PARAGRAPH
-            + " 字、" + MIN_IMAGE_PARAGRAPHS + "-" + MAX_IMAGE_PARAGRAPHS + " 个 image_query 保持不变。";
+            + " 字保持不变"
+            + "\n- 配图：" + format.minImages() + "-" + format.maxImages() + " 个 image_query（按本格式，优先于通用提示里的 4-8 个）"
+            + "\n- 正文数字/比例：" + (format.gate().minNumbers() == 0
+                ? "不设下限，机制、步骤讲清楚比凑数字重要；有原文数字时照抄"
+                : "至少 " + format.gate().minNumbers() + " 处，且只能照抄原文") + "。";
     }
 
     static String reviewSystem(ArticleFormatProfile format) {

@@ -40,6 +40,22 @@ class ArticleFormatSelectorTest {
     }
 
     @Test
+    void nonNewsEvidenceShapePicksFormatBeforeTitleKeywords() {
+        // 证据形态先决定结构：知识包即便标题带「如何」也按 knowledge 写，数据集/趋势按 data-story。
+        assertThat(ArticleFormatSelector.select("如何理解睡眠债", null, null, "knowledge_pack")).isEqualTo("knowledge");
+        assertThat(ArticleFormatSelector.select("某城市房价走势", null, null, "dataset")).isEqualTo("data-story");
+        assertThat(ArticleFormatSelector.select("某城市房价走势", null, null, "trend")).isEqualTo("data-story");
+    }
+
+    @Test
+    void newsSourceTypeKeepsTitleAndCategoryRules() {
+        assertThat(ArticleFormatSelector.select("突发：某平台宣布下线旧接口", "technology", null, "news"))
+            .isEqualTo("breaking-news");
+        assertThat(ArticleFormatSelector.select("某公司更新了产品页面", "technology", null, "news"))
+            .isEqualTo(ArticleFormatProfile.DEFAULT_ID);
+    }
+
+    @Test
     void fallsBackToStandardWhenNoRuleMatches() {
         assertThat(ArticleFormatSelector.select("某公司更新了产品页面", "technology", "读者会受什么影响"))
             .isEqualTo(ArticleFormatProfile.DEFAULT_ID);
