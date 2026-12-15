@@ -164,6 +164,16 @@
 
 注意：`eval-baseline` 工作树固定在 `cd5c6d067`，不含本轮改动。基线跑完后，d/k 题需在新提交上补跑一次，才能判断格式与配图区间调整的效果。
 
+### 2026-12-15 第二轮外部评审落地
+
+| 评审项 | 核对结果 | 处理 |
+| --- | --- | --- |
+| 写稿侧 `MIN_PARAGRAPH=20`、质量闸 `MIN_PARAGRAPH=30` | 属实 | 段长与首段上限收口到 `ArticleQualityGate`，写稿闸、质量闸、V2 Claim 闸读同一组常量；提示词同步为 30-200 |
+| 知识包从 Topic 启动一律拒绝 | 属实 | 条目在来源解析时已冻结进 `KNOWLEDGE` 信号 metadata；`TopicFrozenSourceResolver.knowledgeEntries()` 读回，随 Run 输入 `entryIds` 冻结。读不到条目仍拒（`topic_source_entries_missing`），不把整包当证据 |
+| `limitsFor(bodyTarget)` 与格式下限冲突时退回全区间 | 属实但**不采纳**：`ArticlePlanner.ensurePlan` 已把「卡数×300 < 格式下限」直接判为素材不足并退稿，运行期到不了这个回退分支；回退只服务历史存档与单测桩 | 不改。若改成「按素材压低下限」，等于让发布平台的字数要求消失，与「素材不够就退稿」的既有规则冲突 |
+| 栏目画像只写「当天新变化」 | 属实 | 画像只保留读者/口吻/红线；选题类型交给冻结格式；知识型与解释型不要求当天事件 |
+| 拒绝贡献率统计 | 采纳 | 评测新增 `attribution.csv` + 日志 `EVAL_ATTR`：按 `错误码 × 归因`（事实闸 / 结构分低 / 编辑分低 / 都低 / must_fix / 闸拒绝）统计；`scores.csv` 增 `reason` 列 |
+
 ## 4. 边界（各阶段通用）
 
 - 发布与交付默认人确认不变；自动模式规则按业务规格 §3.10，发布出口在拿到开放平台凭据前只走 `publish_source = "sandbox"`。
