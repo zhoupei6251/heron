@@ -1,5 +1,6 @@
 package org.dromara.heron.article.pipeline;
 
+import org.dromara.heron.article.image.ArticleImageSources;
 import org.dromara.heron.article.publish.ArticleSandboxPublisher;
 import cn.hutool.core.util.IdUtil;
 import cn.hutool.crypto.digest.DigestUtil;
@@ -86,6 +87,9 @@ public class ArticleAutoRunner {
     /** TOPIC 模式的可选消费者；LEGACY 单测不注入，保持旧路径可独立验证。 */
     @Autowired(required = false)
     private TopicArticleConsumer topicConsumer;
+    /** 图源链启动校验；LEGACY 单测不注入时跳过。 */
+    @Autowired(required = false)
+    private ArticleImageSources imageSources;
 
     public ArticleAutoRunner(ArticleAutoProperties policy, HeronArticleAutoRunMapper runs, HeronNewsCandidateMapper candidates,
                              HeronNewsSourceMapper sources, HeronArticleWorkMapper works, HeronArticleVersionMapper versions,
@@ -121,6 +125,11 @@ public class ArticleAutoRunner {
     public void start() {
         schedule.cron("article-auto", autoCron, ZoneId.of("Asia/Shanghai"),
             () -> tick(now().truncatedTo(ChronoUnit.MINUTES)));
+        if (imageSources != null) {
+            imageSources.requireChain(policy.imageProviderChain(), "heron.news.auto.image-providers");
+            imageSources.requireChain(policy.imageProviderKnowledgeChain(),
+                "heron.news.auto.image-providers-knowledge");
+        }
     }
 
     void tick(LocalDateTime slot) {
@@ -205,7 +214,8 @@ public class ArticleAutoRunner {
             // SHADOW 必须在 LEGACY 取证之后启动：两边绑定同一 URL、同一 HTML 哈希、
             // 同一选择器与同一编辑标题，否则不同选题/不同页面会被误读成 V3 与 LEGACY 的内容差异。
             dispatchShadow(run, hit, evidence.url(), evidence.htmlSha256());
-            var draft = content.generate(hit.candidate().getTitle(), evidence, hit.selector(), policy.imageProviderChain(), policy.getAccount());
+            var draft = content.generate(hit.candidate().getTitle(), evidence, hit.selector(),
+                policy.imageProviderChain(), policy.imageProviderKnowledgeChain(), policy.getAccount());
             byte[] archive = bundles.build(draft.article(), draft.picks(), draft.qualityReport());
             if (archive.length > ArticleSandboxPublisher.MAX_BUNDLE_BYTES) throw rejected("article_auto_bundle_large", "成稿包超过 8 MiB");
             freeze(run, hit, evidence, draft, archive);

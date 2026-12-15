@@ -337,12 +337,13 @@ heron:
     # 出网代理只作用于 proxy-hosts 里的精确域名，其余域名保持直连；空值表示全部直连。
     # 本机 Clash 场景把代理地址写进 .env 的 HERON_NETWORK_PROXY（端口以 Clash 设置为准）。
     # 走代理的域名由代理侧解析 DNS，Clash fake-ip 的 198.18.x 不会触发地址闸拒绝。
-    # 图源域名必须留在这里：本机 Clash 把 pixabay/openverse 解析成 fake-ip 198.18.x，
+    # 图源域名必须留在这里：本机 Clash 把 pixabay/openverse/commons 解析成 fake-ip 198.18.x，
     # 直连会被 NewsAddressPolicy 当成非公网地址拒绝；只有走代理才由代理侧解析真实地址。
     proxy: ${HERON_NETWORK_PROXY:}
     proxy-hosts:
       - pixabay.com
       - api.openverse.org
+      - commons.wikimedia.org
       - www.ithome.com
   topic:
     engine:
@@ -391,9 +392,9 @@ heron:
     # 头条图文自动线在 heron.news.auto；本文件未覆盖时用属性默认值（cron=- 即不跑）。
     auto:
       enabled: false
-      # 与生产一致：Pixabay 优先，用不了再走 openverse；显式写出便于开发时对照
-      image-provider: pixabay
-      image-provider-fallback: openverse
+      # 与生产一致：通用链 Pixabay 优先；历史、科学类段落与 knowledge_explainer 走知识链，Commons 在前。
+      image-providers: pixabay,commons,openverse
+      image-providers-knowledge: commons,openverse,pixabay
     collection:
       # 泛资讯源白名单（时政不进）；本机开发与 N3 闭环验收用这两家实测可达的 RSS
       enabled: true

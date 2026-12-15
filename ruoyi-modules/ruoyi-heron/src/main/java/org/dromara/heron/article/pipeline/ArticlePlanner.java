@@ -391,6 +391,10 @@ final class ArticlePlanner {
             if (section < 1 || section > outlineSize || !IMAGE_QUERY.matcher(query).matches()) {
                 issues.add("配图意图第 " + (i + 1) + " 条的卡号或英文检索词不合规");
             }
+            String imageRole = intent.path("image_role").asString("").strip().toLowerCase(java.util.Locale.ROOT);
+            if (!imageRole.isEmpty() && !java.util.Set.of("scene", "history", "science").contains(imageRole)) {
+                issues.add("配图意图第 " + (i + 1) + " 条的 image_role 只能是 scene、history 或 science");
+            }
         }
     }
 

@@ -1,5 +1,6 @@
 package org.dromara.heron.article.workbench;
 
+import org.dromara.heron.article.image.ArticleImageSources;
 import org.dromara.heron.article.quality.ArticleFormatProfile;
 import cn.hutool.core.util.IdUtil;
 import cn.hutool.crypto.digest.DigestUtil;
@@ -16,6 +17,7 @@ import org.dromara.heron.domain.enums.ProductionStatus;
 import org.dromara.heron.intake.research.SourceType;
 import org.dromara.heron.persistence.mapper.HeronArticleProjectMapper;
 import org.dromara.heron.persistence.mapper.HeronProductionTaskMapper;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.json.JsonMapper;
@@ -42,13 +44,18 @@ public class ArticleLaunchService {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final int MAX_TITLE = 300;
     private static final int MAX_SELECTOR = 300;
-    /** 人工启动未指定图源时的默认链，与档案默认值一致。 */
-    static final String DEFAULT_PROVIDER = "pixabay,openverse";
+    /** 通用图源链：场景、产品、生活类段落用。 */
+    static final String DEFAULT_PROVIDER = "pixabay,commons,openverse";
+    /** 知识图源链：历史、科学、人物、地图类段落与 knowledge_explainer 整篇用。 */
+    static final String DEFAULT_KNOWLEDGE_PROVIDER = "commons,openverse,pixabay";
 
     private final HeronProductionTaskMapper tasks;
     private final HeronArticleProjectMapper projects;
     private final ArticleProjectService projectService;
     private final IRunTaskService runTasks;
+    /** 图源链校验；单测不注入时跳过。 */
+    @Autowired(required = false)
+    private ArticleImageSources images;
 
     @Transactional(rollbackFor = Exception.class)
     public Receipt create(long projectId, Command command, long actor) {
@@ -61,6 +68,7 @@ public class ArticleLaunchService {
         Command effective = command == null ? null : command.withTitle(
             command.title() == null || command.title().isBlank() ? project.getTitle() : command.title());
         validate(effective);
+        validateImageChains(effective);
         String inputJson = inputJson(projectId, project, effective, actor);
         String hash = DigestUtil.sha256Hex(inputJson);
         LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
@@ -133,8 +141,8 @@ public class ArticleLaunchService {
         node.put("accountId", command.accountId() == null || command.accountId().isBlank()
             ? project.getAccountId() : command.accountId().strip());
         // 人工启动没指定图源时走档案的默认链，不把空串带到执行期才炸。
-        node.put("provider", command.provider() == null || command.provider().isBlank()
-            ? DEFAULT_PROVIDER : command.provider().strip());
+        node.put("provider", providerOf(command));
+        node.put("knowledgeProvider", knowledgeProviderOf(command));
         node.put("expectedSourceSha256", command.expectedSourceSha256() == null
             ? "" : command.expectedSourceSha256().strip());
         // 格式在 Run 创建时冻结；后续档案改版不改写已入队的稿子。
@@ -153,6 +161,27 @@ public class ArticleLaunchService {
         node.put("ownerId", project.getCreateBy() == null ? actor : project.getCreateBy());
         node.put("actorId", actor);
         return node.toString();
+    }
+
+    private static String providerOf(Command command) {
+        return command.provider() == null || command.provider().isBlank()
+            ? DEFAULT_PROVIDER : command.provider().strip();
+    }
+
+    private static String knowledgeProviderOf(Command command) {
+        return command.knowledgeProvider() == null || command.knowledgeProvider().isBlank()
+            ? DEFAULT_KNOWLEDGE_PROVIDER : command.knowledgeProvider().strip();
+    }
+
+    /** 两条图源链在建 Run 时校验：未登记或需要 Key 却没配的源直接拒绝，不带到执行期。 */
+    private void validateImageChains(Command command) {
+        if (images == null) return;
+        try {
+            images.requireChain(providerOf(command), "Run 输入 provider");
+            images.requireChain(knowledgeProviderOf(command), "Run 输入 knowledgeProvider");
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            throw new HeronBusinessException(400, "article_v3_provider", e.getMessage());
+        }
     }
 
     /** 格式来源：显式指定、选择器选档、SHADOW 对照或默认；用于按格式复盘闸门通过率。 */
@@ -234,11 +263,20 @@ public class ArticleLaunchService {
      * @param sourceType   取证来源类型；空按 news 兼容，另见 {@link org.dromara.heron.intake.research.SourceType}
      * @param evidenceKey  非新闻来源的证据定位：数据集键（dataset/trend）或知识包 id；新闻为空
      * @param intent       人工一句话意图；只进策划，空表示不干预
+     * @param knowledgeProvider 知识图源链；空时用手写默认链，见 {@link #DEFAULT_KNOWLEDGE_PROVIDER}
      */
     public record Command(String title, String url, String selector, Long sourceId, String accountId, String provider,
                           String expectedSourceSha256, String formatProfile, String formatSource,
                           List<SourceSpec> supplementarySources, String sourceType, String evidenceKey,
-                          String intent, List<String> entryIds, String evidenceVersion) {
+                          String intent, List<String> entryIds, String evidenceVersion, String knowledgeProvider) {
+        /** 不带知识链的调用方保持原签名，按默认知识链执行。 */
+        public Command(String title, String url, String selector, Long sourceId, String accountId, String provider,
+                       String expectedSourceSha256, String formatProfile, String formatSource,
+                       List<SourceSpec> supplementarySources, String sourceType, String evidenceKey,
+                       String intent, List<String> entryIds, String evidenceVersion) {
+            this(title, url, selector, sourceId, accountId, provider, expectedSourceSha256, formatProfile, formatSource,
+                supplementarySources, sourceType, evidenceKey, intent, entryIds, evidenceVersion, null);
+        }
         public Command {
             supplementarySources = supplementarySources == null ? List.of() : List.copyOf(supplementarySources);
             entryIds = entryIds == null ? List.of() : List.copyOf(entryIds);
@@ -248,7 +286,7 @@ public class ArticleLaunchService {
         public Command withEntryIds(List<String> entryIds, String evidenceVersion) {
             return new Command(title, url, selector, sourceId, accountId, provider, expectedSourceSha256,
                 formatProfile, formatSource, supplementarySources, sourceType, evidenceKey, intent, entryIds,
-                evidenceVersion);
+                evidenceVersion, knowledgeProvider);
         }
 
         /** 归一化来源类型；空值按新闻兼容，未登记取值在这里就以具名错误码拒绝。 */
@@ -260,42 +298,49 @@ public class ArticleLaunchService {
         public Command withTitle(String title) {
             return new Command(title, url, selector, sourceId, accountId, provider, expectedSourceSha256,
                 formatProfile, formatSource, supplementarySources, sourceType, evidenceKey, intent, entryIds,
-                evidenceVersion);
+                evidenceVersion, knowledgeProvider);
         }
 
         /** 补上证据类型与定位；新闻保持为空。 */
         public Command withEvidence(String sourceType, String evidenceKey) {
             return new Command(title, url, selector, sourceId, accountId, provider, expectedSourceSha256,
                 formatProfile, formatSource, supplementarySources, sourceType, evidenceKey, intent, entryIds,
-                evidenceVersion);
+                evidenceVersion, knowledgeProvider);
+        }
+
+        /** 补上知识图源链；空时由 Run 输入按默认链冻结。 */
+        public Command withKnowledgeProvider(String knowledgeProvider) {
+            return new Command(title, url, selector, sourceId, accountId, provider, expectedSourceSha256,
+                formatProfile, formatSource, supplementarySources, sourceType, evidenceKey, intent, entryIds,
+                evidenceVersion, knowledgeProvider);
         }
 
         /** 补上人工「一句话意图」；空表示没有编辑意图，策划按语料自行定角度。 */
         public Command withIntent(String intent) {
             return new Command(title, url, selector, sourceId, accountId, provider, expectedSourceSha256,
                 formatProfile, formatSource, supplementarySources, sourceType, evidenceKey, intent, entryIds,
-                evidenceVersion);
+                evidenceVersion, knowledgeProvider);
         }
 
         /** 未指定格式与补充来源的调用方保持原签名。 */
         public Command(String title, String url, String selector, Long sourceId, String accountId, String provider,
                        String expectedSourceSha256) {
             this(title, url, selector, sourceId, accountId, provider, expectedSourceSha256, null, null, List.of(),
-                null, null, null, null, null);
+                null, null, null, null, null, null);
         }
 
         /** 只指定格式、仍单来源的调用方。 */
         public Command(String title, String url, String selector, Long sourceId, String accountId, String provider,
                        String expectedSourceSha256, String formatProfile) {
             this(title, url, selector, sourceId, accountId, provider, expectedSourceSha256, formatProfile, null,
-                List.of(), null, null, null, null, null);
+                List.of(), null, null, null, null, null, null);
         }
 
         /** 未记录格式来源的调用方（手动 API）保持原签名。 */
         public Command(String title, String url, String selector, Long sourceId, String accountId, String provider,
                        String expectedSourceSha256, String formatProfile, List<SourceSpec> supplementarySources) {
             this(title, url, selector, sourceId, accountId, provider, expectedSourceSha256, formatProfile, null,
-                supplementarySources, null, null, null, null, null);
+                supplementarySources, null, null, null, null, null, null);
         }
 
         /** 带格式来源、仍为新闻取证（url + 选择器）的调用方保持原签名。 */
@@ -303,7 +348,7 @@ public class ArticleLaunchService {
                        String expectedSourceSha256, String formatProfile, String formatSource,
                        List<SourceSpec> supplementarySources) {
             this(title, url, selector, sourceId, accountId, provider, expectedSourceSha256, formatProfile,
-                formatSource, supplementarySources, null, null, null, null, null);
+                formatSource, supplementarySources, null, null, null, null, null, null);
         }
     }
 

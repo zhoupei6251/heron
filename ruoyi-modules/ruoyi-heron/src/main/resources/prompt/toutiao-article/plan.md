@@ -39,7 +39,7 @@
     {"formula": "数字清单|反转结论|对比站队|疑问悬念|情绪共鸣|实用指南|判断分析", "text": "18-30 字", "evidence_quote": "支持标题的连续原文"}
   ],
   "image_intents": [
-    {"section": 1, "role": "scene|contrast|data", "query": "2-5 个英文视觉词", "caption_hint": "资料图：具体画面"}
+    {"section": 1, "role": "scene|contrast|data", "image_role": "scene|history|science", "query": "2-5 个英文视觉词", "caption_hint": "资料图：具体画面"}
   ],
   "cover_brief": {
     "promise": "封面要让读者一眼看到的利益或冲突",
@@ -62,5 +62,6 @@
 - `reader` 8-60 字；`promise`、`angle`、`stakes`、`counter` 各 12-80 字；`ending_question` 10-40 字，以中文问号结束，不用“你怎么看”。以上自由文本和 `outline` 里的中文引号只包 `body` 的逐字原句；转述不加引号。
 - 给 6 条不同标题，覆盖至少 3 种公式；至少 3 条用可信的数字或具体动作。标题 18-30 字，前 16 字出现主体或数字；每条 `evidence_quote` 是 `body` 中 20-80 字的连续原文，支持同一条标题的主体、口径和结论。疑问句也不能暗示一个材料不支持的答案。前两段无法兑现的标题不要入选。
 - `image_intents` 条数按冻结格式的配图区间（未给时 4-8 条），`section` 写证据卡序号（不是段落号），一张卡最多一条；优先配给需要视觉帮助的卡。图库图只当资料图，检索词用 2-5 个具体、可拍摄的英文词，不用品牌 Logo、真人特写或图内文字。`cover_brief.promise`、`avoid` 各 8-60 字；`visual` 用同样的英文检索规则。
+- `image_role` 选这条配图的用途：`scene`（默认，具体可拍摄的真实场景或物件，不用品牌名）、`history`（历史事件、人物、古建筑、老地图，允许人名地名）、`science`（科学原理、结构图、自然现象，允许专业名词）。数据说明类卡片优先不配图，把名额留给更需要视觉帮助的卡；不确定就写 `scene`。
 
 只输出一个 JSON 对象，不要 Markdown 代码块，不输出检查过程，不增减字段。

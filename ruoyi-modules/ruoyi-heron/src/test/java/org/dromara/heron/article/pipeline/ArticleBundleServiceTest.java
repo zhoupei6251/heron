@@ -51,8 +51,10 @@ class ArticleBundleServiceTest {
         assertEquals("1", manifest.path("cover_asset_id").asString());
         var asset = manifest.path("images").get(1);
         assertEquals("PEXELS", asset.path("license").asString());
+        assertTrue(asset.path("commercial_allowed").asBoolean());
         assertEquals(2, asset.path("paragraph").asInt());
         assertEquals(64, asset.path("sha256").asString().length());
+        assertFalse(java.time.Instant.parse(asset.path("retrieved_at").asString()).isAfter(java.time.Instant.now()));
     }
 
     @Test
@@ -92,7 +94,17 @@ class ArticleBundleServiceTest {
         for (int i = 12; i < 16; i++) when(sources.load("pexels", Integer.toString(i))).thenReturn(image(i, i, 48));
         var article = article();
         byte[] zip = bundles.build(article, PICKS);
-        assertArrayEquals(zip, bundles.build(article, PICKS));
+        var first = unzip(zip);
+        // retrieved_at 是实际组包下载时间，允许两次不同；其余文件与素材档案必须逐字节稳定。
+        var again = unzip(bundles.build(article, PICKS));
+        assertEquals(first.keySet(), again.keySet());
+        for (String name : first.keySet()) {
+            if ("assets.json".equals(name)) {
+                assertEquals(withoutRetrievedAt(first.get(name)), withoutRetrievedAt(again.get(name)));
+            } else {
+                assertArrayEquals(first.get(name), again.get(name), name);
+            }
+        }
         var attempt = new HeronArticleSandboxAttempt();
         attempt.setId(7L);
         attempt.setVersionId(2L);
@@ -175,6 +187,14 @@ class ArticleBundleServiceTest {
                 URI.create("https://www.pexels.com/@author"), page, URI.create("https://images.pexels.com/photos/" + id + "/solar.png"),
                 "PEXELS", URI.create("https://www.pexels.com/license/"), page, "Author", "image/png", out.toByteArray());
         }
+    }
+
+    private static String withoutRetrievedAt(byte[] manifest) {
+        var node = JSON.readTree(manifest);
+        for (var image : node.path("images")) {
+            if (image instanceof ObjectNode object) object.remove("retrieved_at");
+        }
+        return node.toString();
     }
 
     private static Map<String, byte[]> unzip(byte[] zip) throws Exception {

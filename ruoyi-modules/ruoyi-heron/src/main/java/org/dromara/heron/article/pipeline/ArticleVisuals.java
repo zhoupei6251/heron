@@ -60,7 +60,23 @@ final class ArticleVisuals {
     }
 
     Map<Integer, List<ArticleImageSources.Candidate>> buildOffers(JsonNode draft, String provider) {
-        var providers = imageProviders(provider);
+        return buildOffers(draft, provider, null);
+    }
+
+    /**
+     * 按段落用途检索候选：历史、科学类段落走知识链，其余走通用链。
+     *
+     * @param provider          运行输入冻结的通用链
+     * @param knowledgeProvider 知识链；空时全部段落都用通用链
+     */
+    Map<Integer, List<ArticleImageSources.Candidate>> buildOffers(JsonNode draft, String provider,
+                                                                  String knowledgeProvider) {
+        return buildOffers(draft, provider, knowledgeProvider, false);
+    }
+
+    /** 按段落用途检索候选；{@code knowledgeDefault} 为真时整篇默认走知识链，段落显式 image_role 覆盖。 */
+    Map<Integer, List<ArticleImageSources.Candidate>> buildOffers(JsonNode draft, String provider,
+                                                                  String knowledgeProvider, boolean knowledgeDefault) {
         var offers = new LinkedHashMap<Integer, List<ArticleImageSources.Candidate>>();
         var paragraphs = draft.path("paragraphs");
         for (int i = 0; i < paragraphs.size(); i++) {
@@ -68,6 +84,10 @@ final class ArticleVisuals {
             String query = imageQuery(part);
             if (query == null) continue;
             int paragraph = i + 1;
+            String role = imageRole(part);
+            boolean explicitRole = part.path("image_role").isTextual() && !part.path("image_role").asString("").isBlank();
+            var providers = imageProviders(
+                providerFor(provider, knowledgeProvider, role, knowledgeDefault && !explicitRole));
             var queries = new ArrayList<String>();
             queries.add(query);
             queries.addAll(fallbackQueries(query));
@@ -83,8 +103,8 @@ final class ArticleVisuals {
                         var results = images.search(candidateProvider, candidateQuery);
                         boolean next = p + 1 < providers.size();
                         if (results.isEmpty()) {
-                            if (next) log.info("图文图源回退 paragraph={} query={} from={} to={} reason=empty",
-                                paragraph, candidateQuery, candidateProvider, providers.get(p + 1));
+                            if (next) log.info("图文图源回退 paragraph={} query={} role={} from={} to={} reason=empty",
+                                paragraph, candidateQuery, role, candidateProvider, providers.get(p + 1));
                             continue;
                         }
                         for (ArticleImageSources.Candidate candidate : results) {
@@ -99,14 +119,14 @@ final class ArticleVisuals {
                         if (!"article_image_upstream".equals(e.getCode())) throw e;
                         upstreamFailure = e;
                         boolean next = p + 1 < providers.size();
-                        log.warn("图文图源回退 paragraph={} query={} from={} to={} reason=upstream error={}",
-                            paragraph, candidateQuery, candidateProvider, next ? providers.get(p + 1) : "<none>",
+                        log.warn("图文图源回退 paragraph={} query={} role={} from={} to={} reason=upstream error={}",
+                            paragraph, candidateQuery, role, candidateProvider, next ? providers.get(p + 1) : "<none>",
                             e.getMessage());
                     }
                 }
                 if (found.size() < MIN_OFFERS) {
-                    log.info("图文配图候选不足，继续兜底 paragraph={} query={} candidates={}",
-                        paragraph, candidateQuery, found.size());
+                    log.info("图文配图候选不足，继续兜底 paragraph={} query={} role={} candidates={}",
+                        paragraph, candidateQuery, role, found.size());
                 }
             }
             if (found.isEmpty()) {
@@ -128,19 +148,59 @@ final class ArticleVisuals {
         return offers;
     }
 
-    /** 解析 provider 链；单值仍按只有一项的链处理，未知项直接拒绝。 */
+    /**
+     * 解析图源链；单值仍按只含一项的链处理，未知项直接拒绝。
+     *
+     * <p>链里每一项必须是已登记图源；是否配了 Key 由 {@code ArticleImageSources} 在启动时校验。
+     */
     static List<String> imageProviders(String provider) {
         var chain = new LinkedHashSet<String>();
         for (String item : (provider == null ? "" : provider).split(",")) {
             String value = item.strip().toLowerCase(Locale.ROOT);
             if (value.isEmpty()) continue;
-            if (!Set.of("openverse", "pexels", "pixabay").contains(value)) {
-                throw new HeronBusinessException(400, "article_image_input", "图源链只支持 openverse、pexels 或 pixabay");
+            if (!KNOWN_PROVIDERS.contains(value)) {
+                throw new HeronBusinessException(400, "article_image_input",
+                    "未登记的图源：" + value + "；可用图源=" + KNOWN_PROVIDERS);
             }
             chain.add(value);
         }
         if (chain.isEmpty()) throw new HeronBusinessException(400, "article_image_input", "图源链不能为空");
         return List.copyOf(chain);
+    }
+
+    /** 已登记的图源键；与 {@code ImageSourceProvider} 实现一一对应。 */
+    static final Set<String> KNOWN_PROVIDERS = Set.of("pixabay", "commons", "openverse", "pexels");
+
+    /** 段落用途：决定这一段先走哪条图源链。缺失或未知按 {@code scene}。 */
+    static String imageRole(JsonNode paragraph) {
+        String role = paragraph.path("image_role").asString("").strip().toLowerCase(Locale.ROOT);
+        return switch (role) {
+            case "history", "science" -> role;
+            default -> "scene";
+        };
+    }
+
+    /**
+     * 按用途选图源链：知识类段落（历史、科学）走知识链，其余走通用链。
+     *
+     * @param provider          运行输入里冻结的通用链
+     * @param knowledgeProvider 知识链；空时退回通用链
+     * @param role              {@link #imageRole}
+     */
+    static String providerFor(String provider, String knowledgeProvider, String role) {
+        return providerFor(provider, knowledgeProvider, role, false);
+    }
+
+    /**
+     * 按用途选图源链：知识类段落（历史、科学）走知识链；整篇默认知识链时，未显式写 {@code scene}
+     * 的段落也走知识链。
+     */
+    static String providerFor(String provider, String knowledgeProvider, String role, boolean knowledgeDefault) {
+        boolean useKnowledge = "history".equals(role) || "science".equals(role)
+            || (knowledgeDefault && "scene".equals(role));
+        if (!useKnowledge) return provider;
+        String knowledge = knowledgeProvider == null ? "" : knowledgeProvider.strip();
+        return knowledge.isEmpty() ? provider : knowledge;
     }
 
     /** 实体词：含字母的英文专名、型号与带单位的数字（如 RTX、Spark、M016EB、100W）。纯数字不算实体。 */
@@ -191,6 +251,21 @@ final class ArticleVisuals {
         return null;
     }
 
+    /** 策划阶段冻结的段落用途（scene / history / science）；未写或取值未知时返回 null。 */
+    static String plannedImageRole(JsonNode plan, int section) {
+        JsonNode intents = plan.path("image_intents");
+        if (!intents.isArray()) return null;
+        for (JsonNode intent : intents) {
+            if (intent.path("section").asInt(0) != section) continue;
+            String role = intent.path("image_role").asString("").strip().toLowerCase(Locale.ROOT);
+            return switch (role) {
+                case "scene", "history", "science" -> role;
+                default -> null;
+            };
+        }
+        return null;
+    }
+
     /** 先按题材兜底，再逐级缩短检索词，最后才退到泛词；每级只在前一级为空时才调用图库。 */
     static List<String> fallbackQueries(String query) {
         var out = new java.util.LinkedHashSet<String>();
@@ -233,6 +308,24 @@ final class ArticleVisuals {
     DraftResult materialize(JsonNode draft, JsonNode plan, JsonNode review, String source,
                                     Map<Integer, List<ArticleImageSources.Candidate>> offers, String provider,
                                     ArticleFormatProfile format) {
+        return materialize(draft, plan, review, source, offers, provider, null, format);
+    }
+
+    /**
+     * 按段落用途选图并装配正文与封面。
+     *
+     * @param knowledgeProvider 知识链；空时全部段落都用通用链
+     */
+    DraftResult materialize(JsonNode draft, JsonNode plan, JsonNode review, String source,
+                                    Map<Integer, List<ArticleImageSources.Candidate>> offers, String provider,
+                                    String knowledgeProvider, ArticleFormatProfile format) {
+        return materialize(draft, plan, review, source, offers, provider, knowledgeProvider, false, format);
+    }
+
+    /** 按段落用途选图并装配；材料化时回退检索也沿用同一套段落分流规则。 */
+    DraftResult materialize(JsonNode draft, JsonNode plan, JsonNode review, String source,
+                                    Map<Integer, List<ArticleImageSources.Candidate>> offers, String provider,
+                                    String knowledgeProvider, boolean knowledgeDefault, ArticleFormatProfile format) {
         int minImages = format.minImages();
         int maxImages = format.maxImages();
         if (!review.path("pass").isBoolean()) {
@@ -301,7 +394,7 @@ final class ArticleVisuals {
                 log.info("图文审稿图注不合规，改用策划图注 paragraph={} caption={}", paragraph, caption);
             }
             Pick pick = usablePick(slot, option, used, usedHashes, paragraph,
-                fallbackOffers(paragraphs, paragraph, slot, provider));
+                fallbackOffers(paragraphs, paragraph, slot, provider, knowledgeProvider, knowledgeDefault));
             picks.put(Integer.toString(paragraph), pick.selection());
             captions.put(paragraph, caption);
             rights.put(paragraph, pick.rightsStatus());
@@ -318,7 +411,7 @@ final class ArticleVisuals {
                 if (captions.containsKey(paragraph) || entry.getValue().isEmpty()) continue;
                 try {
                     Pick pick = usablePick(entry.getValue(), 1, used, usedHashes, paragraph,
-                        fallbackOffers(paragraphs, paragraph, entry.getValue(), provider));
+                        fallbackOffers(paragraphs, paragraph, entry.getValue(), provider, knowledgeProvider, knowledgeDefault));
                     picks.put(Integer.toString(paragraph), pick.selection());
                     captions.put(paragraph, defaultCaption(plan, cardIndex(paragraphs, paragraph)));
                     rights.put(paragraph, pick.rightsStatus());
@@ -347,7 +440,7 @@ final class ArticleVisuals {
         }
         String coverAssetId = reserveCoverAssetId(picks.keySet());
         Pick coverPick = usablePick(coverOffers, 1, used, usedHashes, coverParagraph,
-            fallbackOffers(paragraphs, coverParagraph, coverOffers, provider));
+            fallbackOffers(paragraphs, coverParagraph, coverOffers, provider, knowledgeProvider, knowledgeDefault));
         picks.put(coverAssetId, coverPick.selection());
         var article = JSON.createObjectNode().put("title", cleanText(draft.path("title").asString("")))
             .put("cover_asset_id", coverAssetId)
@@ -418,6 +511,19 @@ final class ArticleVisuals {
      */
     Supplier<List<ArticleImageSources.Candidate>> fallbackOffers(JsonNode paragraphs, int paragraph,
                                                                  List<ArticleImageSources.Candidate> slot, String provider) {
+        return fallbackOffers(paragraphs, paragraph, slot, provider, null);
+    }
+
+    Supplier<List<ArticleImageSources.Candidate>> fallbackOffers(JsonNode paragraphs, int paragraph,
+                                                                 List<ArticleImageSources.Candidate> slot,
+                                                                 String provider, String knowledgeProvider) {
+        return fallbackOffers(paragraphs, paragraph, slot, provider, knowledgeProvider, false);
+    }
+
+    Supplier<List<ArticleImageSources.Candidate>> fallbackOffers(JsonNode paragraphs, int paragraph,
+                                                                 List<ArticleImageSources.Candidate> slot,
+                                                                 String provider, String knowledgeProvider,
+                                                                 boolean knowledgeDefault) {
         return () -> {
             JsonNode part = paragraphs.path(paragraph - 1);
             String query = imageQuery(part);
@@ -427,7 +533,10 @@ final class ArticleVisuals {
             var queries = new ArrayList<String>();
             queries.add(query);
             queries.addAll(fallbackQueries(query));
-            for (String next : imageProviders(provider)) {
+            String role = imageRole(part);
+            boolean explicitRole = part.path("image_role").isTextual() && !part.path("image_role").asString("").isBlank();
+            for (String next : imageProviders(
+                providerFor(provider, knowledgeProvider, role, knowledgeDefault && !explicitRole))) {
                 if (present.contains(next)) continue;
                 for (String candidateQuery : queries) {
                     try {

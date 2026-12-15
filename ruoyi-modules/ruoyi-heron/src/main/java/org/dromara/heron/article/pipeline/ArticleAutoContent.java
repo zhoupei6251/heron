@@ -123,17 +123,25 @@ class ArticleAutoContent {
      * 之后与新闻同一条策划 → 初稿 → 视觉 → 审核链路，引文闸与数字闸一条不少。
      */
     Result generate(String title, ArticleResearchPackage pkg, String bodySelector, String provider, String account) {
+        return generate(title, pkg, bodySelector, provider, null, account);
+    }
+
+    /** 以研究包为唯一写作输入；知识包整篇默认走知识链，段落显式 image_role 覆盖。 */
+    Result generate(String title, ArticleResearchPackage pkg, String bodySelector, String provider,
+                    String knowledgeProvider, String account) {
         if (pkg == null) throw denied("article_auto_package", "研究包为空");
         if (!SourceType.isNews(pkg.sourceType())) {
             // 非新闻不再一律套 standard：按证据形态（数据集/趋势→data-story，知识包→knowledge）选格式。
             ArticleFormatProfile format = ArticleFormatProfile.resolve(
                 ArticleFormatSelector.select(title, null, null, pkg.sourceType()));
-            return generate(title, ArticleEvidenceText.render(pkg), pkg.fetchedAt(), provider, account, format);
+            boolean knowledgeDefault = SourceType.KNOWLEDGE_PACK.equals(pkg.sourceType());
+            return generate(title, ArticleEvidenceText.render(pkg), pkg.fetchedAt(), provider, knowledgeProvider,
+                knowledgeDefault, account, format);
         }
         if (!pkg.newsBodyReadable()) {
             throw denied("article_auto_body_unreadable", "新闻正文不可读: " + pkg.bodyStatus());
         }
-        return generate(title, toLegacyBody(pkg), bodySelector, provider, account);
+        return generate(title, toLegacyBody(pkg), bodySelector, provider, knowledgeProvider, account);
     }
 
     /**
@@ -142,12 +150,25 @@ class ArticleAutoContent {
      */
     Result generate(String title, ArticleEvidenceText.Rendered evidence, LocalDateTime fetchedAt, String provider,
                     String account, ArticleFormatProfile format) {
+        return generate(title, evidence, fetchedAt, provider, null, account, format);
+    }
+
+    /** 非新闻证据写作：可指定知识链，历史与科学类段落按用途换源。 */
+    Result generate(String title, ArticleEvidenceText.Rendered evidence, LocalDateTime fetchedAt, String provider,
+                    String knowledgeProvider, String account, ArticleFormatProfile format) {
+        return generate(title, evidence, fetchedAt, provider, knowledgeProvider, false, account, format);
+    }
+
+    /** 非新闻证据写作：可指定整篇是否默认走知识链（如知识包文章）。 */
+    Result generate(String title, ArticleEvidenceText.Rendered evidence, LocalDateTime fetchedAt, String provider,
+                    String knowledgeProvider, boolean knowledgeDefault, String account, ArticleFormatProfile format) {
         AccountProfileSnapshot profile = resolveFrozenProfile(account);
         PlanStage planned = planStage(title, evidence.text(), evidence.brief(), account, profile, format);
         NewsArticleBody body = evidence.body(fetchedAt);
         JsonNode draft = draftStage(title, body, planned);
-        var offers = visualStage(draft, provider);
-        return auditStage(title, body, planned, draft, offers, provider, List.of(evidence.text()));
+        var offers = visualStage(draft, provider, knowledgeProvider, knowledgeDefault);
+        return auditStage(title, body, planned, draft, offers, provider, knowledgeProvider, knowledgeDefault,
+            List.of(evidence.text()));
     }
 
     /**
@@ -160,10 +181,22 @@ class ArticleAutoContent {
 
     /** 自动槽位带上账号，按 ACTIVE 文风规则约束表达；没有配置时行为与旧链路一致。 */
     Result generate(String title, NewsArticleBody evidence, String bodySelector, String provider, String account) {
+        return generate(title, evidence, bodySelector, provider, null, account);
+    }
+
+    /** 旧入口带知识链：按段落用途在两条图源链之间分流。 */
+    Result generate(String title, NewsArticleBody evidence, String bodySelector, String provider,
+                    String knowledgeProvider, String account) {
         PlanStage planned = planStage(title, evidence, bodySelector, account);
         JsonNode draft = draftStage(title, evidence, planned);
         // 旧入口仍是一条命令跑完；V3 DAG 会分别调用 planStage/draftStage/visualStage/auditStage。
-        return auditStage(title, evidence, planned, draft, this::visualStage, provider);
+        VisualPlanner legacyPlanner = new VisualPlanner() {
+            @Override
+            public Map<Integer, List<ArticleImageSources.Candidate>> acquire(JsonNode d, String p) {
+                return visualStage(d, p, knowledgeProvider, false);
+            }
+        };
+        return auditStage(title, evidence, planned, draft, legacyPlanner, provider, knowledgeProvider, false, null);
     }
 
     /**
@@ -229,18 +262,47 @@ class ArticleAutoContent {
         return visuals().buildOffers(draft, provider);
     }
 
+    /** 按段落用途检索候选：历史、科学类段落走知识链，其余走通用链。 */
+    Map<Integer, List<ArticleImageSources.Candidate>> visualStage(JsonNode draft, String provider,
+                                                                  String knowledgeProvider) {
+        return visualStage(draft, provider, knowledgeProvider, false);
+    }
+
+    /** 按段落用途检索候选；{@code knowledgeDefault} 为真时整篇默认走知识链。 */
+    Map<Integer, List<ArticleImageSources.Candidate>> visualStage(JsonNode draft, String provider,
+                                                                  String knowledgeProvider, boolean knowledgeDefault) {
+        return visuals().buildOffers(draft, provider, knowledgeProvider, knowledgeDefault);
+    }
+
     /** 旧写稿入口保留原有整稿修复方式。 */
     private Result auditStage(String title, NewsArticleBody evidence, PlanStage planned, JsonNode draft,
-                              VisualPlanner visualPlanner, String provider) {
-        return auditor().auditStage(title, evidence, planned, draft, visualPlanner, provider);
+                              VisualPlanner visualPlanner, String provider, String knowledgeProvider,
+                              boolean knowledgeDefault, List<String> frozenSources) {
+        return auditor().auditStage(title, evidence, planned, draft, visualPlanner, provider, knowledgeProvider,
+            knowledgeDefault, frozenSources);
     }
 
     /** 六阶段图审核使用已冻结的语料和视觉候选。 */
     Result auditStage(String title, NewsArticleBody evidence, PlanStage planned, JsonNode draft,
                       Map<Integer, List<ArticleImageSources.Candidate>> frozenOffers, String provider,
                       List<String> frozenSources) {
+        return auditStage(title, evidence, planned, draft, frozenOffers, provider, null, false, frozenSources);
+    }
+
+    /** 六阶段图审核使用已冻结的语料和视觉候选；候选重搜时按知识链分流。 */
+    Result auditStage(String title, NewsArticleBody evidence, PlanStage planned, JsonNode draft,
+                      Map<Integer, List<ArticleImageSources.Candidate>> frozenOffers, String provider,
+                      String knowledgeProvider, List<String> frozenSources) {
+        return auditStage(title, evidence, planned, draft, frozenOffers, provider, knowledgeProvider, false,
+            frozenSources);
+    }
+
+    /** 六阶段图审核：带整篇默认知识链开关。 */
+    Result auditStage(String title, NewsArticleBody evidence, PlanStage planned, JsonNode draft,
+                      Map<Integer, List<ArticleImageSources.Candidate>> frozenOffers, String provider,
+                      String knowledgeProvider, boolean knowledgeDefault, List<String> frozenSources) {
         return auditor().auditStage(title, evidence, planned, draft, (candidate, source) -> frozenOffers, provider,
-            List.copyOf(frozenSources));
+            knowledgeProvider, knowledgeDefault, List.copyOf(frozenSources));
     }
 
     String source(NewsArticleBody evidence, String bodySelector) {
@@ -377,6 +439,29 @@ class ArticleAutoContent {
     @FunctionalInterface
     interface VisualPlanner {
         Map<Integer, List<ArticleImageSources.Candidate>> acquire(JsonNode draft, String provider);
+
+        /**
+         * 按用途检索候选：历史、科学类段落走知识链，其余走通用链。
+         *
+         * @param knowledgeProvider 知识链；空时全部段落都用通用链
+         */
+        default Map<Integer, List<ArticleImageSources.Candidate>> acquire(JsonNode draft, String provider,
+                                                                          String knowledgeProvider) {
+            return acquire(draft, provider);
+        }
+
+        /**
+         * 按用途检索候选：历史、科学类段落走知识链；整篇默认知识链时，未显式写 {@code scene}
+         * 的段落也走知识链。
+         *
+         * @param knowledgeProvider 知识链；空时全部段落都用通用链
+         * @param knowledgeDefault  整篇默认走知识链
+         */
+        default Map<Integer, List<ArticleImageSources.Candidate>> acquire(JsonNode draft, String provider,
+                                                                          String knowledgeProvider,
+                                                                          boolean knowledgeDefault) {
+            return acquire(draft, provider);
+        }
     }
 
     /**

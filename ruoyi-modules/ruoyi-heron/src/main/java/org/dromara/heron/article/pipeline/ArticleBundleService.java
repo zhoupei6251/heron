@@ -24,6 +24,7 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -283,7 +284,10 @@ public class ArticleBundleService {
                 .put("creator", source.creator()).put("license", source.license()).put("license_url", source.licenseUrl().toASCIIString())
                 .put("attribution_text", source.credit()).put("permission_evidence", source.evidence().toASCIIString())
                 .put("sha256", asset.sha256()).put("dhash", "%016x".formatted(info.differenceHash()))
-                .put("width", info.width()).put("height", info.height()).put("media_type", info.mediaType()).put("usage", "illustration");
+                .put("width", info.width()).put("height", info.height()).put("media_type", info.mediaType()).put("usage", "illustration")
+                // 商业可用由许可白名单推出：授权状态未知的一律 false，不靠人工填。
+                .put("commercial_allowed", !"UNKNOWN".equals(ArticleVisuals.rightsStatus(source.license())))
+                .put("retrieved_at", Instant.now().toString());
             if (source.creatorUrl() != null) node.put("creator_url", source.creatorUrl().toASCIIString());
             if (position > 0) node.put("paragraph", position)
                 .put("caption", "资料图：" + article.path("paragraphs").get(position - 1).path("image").path("caption").asString());

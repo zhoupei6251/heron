@@ -272,6 +272,11 @@ final class ArticleDrafter {
                     throw denied("article_auto_image_query", "配图闸：第 " + (i + 1)
                         + " 段必须使用所属证据卡冻结的视觉检索词「" + plannedQuery + "」，不能改成「" + query + "」");
                 }
+                // 段落用途以策划冻结为准：草稿漏写或被整稿修复丢掉时回填，避免历史/科学段错走通用链。
+                String plannedRole = ArticleVisuals.plannedImageRole(plan, cardIndex(paragraphs, i + 1));
+                if (plannedRole != null && paragraphs.get(i) instanceof ObjectNode partNode) {
+                    partNode.put("image_role", plannedRole);
+                }
             }
         }
         if (!paragraphErrors.isEmpty()) throw new DraftParagraphException(paragraphErrors);

@@ -691,6 +691,27 @@ final class ArticleRepairer {
                                        String modelSource, Map<Integer, List<ArticleImageSources.Candidate>> offers,
                                        String provider, String title, NewsArticleBody evidence,
                                        ArticleFormatProfile format, ModelBudget budget, ArrayNode localRepairs) {
+        return refinePassingDraft(draft, review, report, planned, source, modelSource, offers, provider, null,
+            title, evidence, format, budget, localRepairs);
+    }
+
+    /** 带知识链的整稿润色：段落按用途选图，润色后重新装配时仍走同两条链。 */
+    Refined refinePassingDraft(JsonNode draft, JsonNode review, ArticleQualityGate.Report report,
+                                       PlanStage planned, String source,
+                                       String modelSource, Map<Integer, List<ArticleImageSources.Candidate>> offers,
+                                       String provider, String knowledgeProvider, String title, NewsArticleBody evidence,
+                                       ArticleFormatProfile format, ModelBudget budget, ArrayNode localRepairs) {
+        return refinePassingDraft(draft, review, report, planned, source, modelSource, offers, provider,
+            knowledgeProvider, false, title, evidence, format, budget, localRepairs);
+    }
+
+    /** 带知识链与整篇默认的整稿润色：润色后重新装配时沿用同一套段落分流规则。 */
+    Refined refinePassingDraft(JsonNode draft, JsonNode review, ArticleQualityGate.Report report,
+                                       PlanStage planned, String source,
+                                       String modelSource, Map<Integer, List<ArticleImageSources.Candidate>> offers,
+                                       String provider, String knowledgeProvider, boolean knowledgeDefault,
+                                       String title, NewsArticleBody evidence,
+                                       ArticleFormatProfile format, ModelBudget budget, ArrayNode localRepairs) {
         JsonNode plan = planned.plan();
         // 只有整篇句长落在最差档时才值得逐段拆句；0.6 档已经可读，不为它多花一次模型往返。
         boolean rhythm = report.checks().stream()
@@ -713,7 +734,8 @@ final class ArticleRepairer {
                 log.info("成稿润色未采用：复审未通过 draftSha={}", beforeSha);
                 return null;
             }
-            DraftResult nextResult = visuals.materialize(repair.draft(), plan, nextReview, source, offers, provider, format);
+            DraftResult nextResult = visuals.materialize(repair.draft(), plan, nextReview, source, offers, provider,
+                knowledgeProvider, knowledgeDefault, format);
             var nextReport = quality.evaluate(nextResult.article(), plan, source, nextReview, title,
                 format.limitsFor(plan.path("body_target").asInt(0), cardsOf(plan)), format.gate());
             var nextCompiled = compiler.compile(evidence.url(), source, nextResult.article(), plan,

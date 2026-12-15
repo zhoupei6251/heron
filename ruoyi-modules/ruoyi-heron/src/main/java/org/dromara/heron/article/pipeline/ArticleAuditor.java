@@ -111,11 +111,34 @@ final class ArticleAuditor {
     /** 旧写稿入口保留原有整稿修复方式。 */
     Result auditStage(String title, NewsArticleBody evidence, PlanStage planned, JsonNode draft,
                               VisualPlanner visualPlanner, String provider) {
-        return auditStage(title, evidence, planned, draft, visualPlanner, provider, null);
+        return auditStage(title, evidence, planned, draft, visualPlanner, provider, null, null);
     }
 
     Result auditStage(String title, NewsArticleBody evidence, PlanStage planned, JsonNode draft,
                               VisualPlanner visualPlanner, String provider, List<String> frozenSources) {
+        return auditStage(title, evidence, planned, draft, visualPlanner, provider, null, frozenSources);
+    }
+
+    /**
+     * 带知识链的审核：历史、科学类段落按段落的 {@code image_role} 走知识链，其余段落走通用链。
+     *
+     * @param knowledgeProvider 知识链；空时全部段落都用通用链
+     */
+    Result auditStage(String title, NewsArticleBody evidence, PlanStage planned, JsonNode draft,
+                              VisualPlanner visualPlanner, String provider, String knowledgeProvider,
+                              List<String> frozenSources) {
+        return auditStage(title, evidence, planned, draft, visualPlanner, provider, knowledgeProvider, false,
+            frozenSources);
+    }
+
+    /**
+     * 带知识链与整篇默认的审核：知识类整篇默认走知识链，段落显式 {@code image_role} 仍可覆盖。
+     *
+     * @param knowledgeDefault 整篇默认走知识链（知识包/知识解释类文章）
+     */
+    Result auditStage(String title, NewsArticleBody evidence, PlanStage planned, JsonNode draft,
+                              VisualPlanner visualPlanner, String provider, String knowledgeProvider,
+                              boolean knowledgeDefault, List<String> frozenSources) {
         JsonNode plan = planned.plan();
         String source = planned.source();
         String modelSource = planned.modelSource();
@@ -154,7 +177,7 @@ final class ArticleAuditor {
             boolean titleRejected = false;
             // 搜图放在修复循环内：检索词在图库没有候选时退回让写稿模型换词，而不是整篇报废。
             try {
-                offers = visualPlanner.acquire(draft, provider);
+                offers = visualPlanner.acquire(draft, provider, knowledgeProvider, knowledgeDefault);
             } catch (HeronBusinessException e) {
                 if (!e.getCode().startsWith("article_auto_")) throw e;
                 failureCode = e.getCode();
@@ -181,7 +204,8 @@ final class ArticleAuditor {
                         && review.path("fact_findings").isEmpty();
                 } else {
                     try {
-                        result = visuals.materialize(draft, plan, review, source, offers, provider, format);
+                        result = visuals.materialize(draft, plan, review, source, offers, provider, knowledgeProvider,
+                            knowledgeDefault, format);
                         report = quality.evaluate(result.article(), plan, source, review, title,
                             format.limitsFor(plan.path("body_target").asInt(0), cardsOf(plan)), format.gate());
                         compiled = compiler.compile(evidence.url(), source, result.article(), plan,
@@ -352,7 +376,7 @@ final class ArticleAuditor {
         boolean polishApplied = false;
         if (localRepairs != null) {
             var refined = repairer.refinePassingDraft(draft, review, report, planned, source, modelSource, offers, provider,
-                title, evidence, format, budget, localRepairs);
+                knowledgeProvider, knowledgeDefault, title, evidence, format, budget, localRepairs);
             if (refined != null) {
                 draft = refined.draft();
                 review = refined.review();

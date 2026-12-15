@@ -153,7 +153,8 @@ public class TopicArticleLaunchService {
             command == null ? List.of() : command.supplementarySources())
             .withEvidence(sourceType, source.sourceItemId())
             .withEntryIds(entryIds, knowledge.pinnedCommit())
-            .withIntent(decision.getAngle()), actor);
+            .withIntent(decision.getAngle())
+            .withKnowledgeProvider(policy.imageProviderKnowledgeChain()), actor);
 
         log.info("Topic 图文已启动 decisionId={} reservationId={} projectId={} runId={} shadow={} format={} formatSource={}",
             decisionId, reservation.getId(), project.getId(), receipt.runId(), shadow, format, formatSource);

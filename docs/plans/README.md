@@ -32,6 +32,7 @@
 - [`2026-12-03-hot-article-auto-toutiao-operations.md`](2026-12-03-hot-article-auto-toutiao-operations.md) —— 自动产出与头条出口的运营口径（默认全关、账号与下架前提）。
 - [`2026-12-04-article-viral-quality-layer-design.md`](2026-12-04-article-viral-quality-layer-design.md) —— 图文爆款质量层：选题吸引力与成稿质量的分层判据。
 - [`2026-12-11-article-format-gate-architecture.md`](2026-12-11-article-format-gate-architecture.md) —— 格式闸架构（排版档位与判定路径）；设计提案，不授权实施。
+- [`2026-12-15-article-image-source-provider.md`](2026-12-15-article-image-source-provider.md) —— 文章线图源插件机制与授权闸：Pixabay / Commons / Openverse / Pexels 四个 provider，通用链与知识链按 `image_role` 分流，BY-SA 放开并保留许可署名；已实现。
 - [`2026-12-09-article-v3-acceptance-roadmap.md`](2026-12-09-article-v3-acceptance-roadmap.md) —— 文章线验收路线与未运行项清单。
 - [`2026-12-09-article-v3-local-repair-design.md`](2026-12-09-article-v3-local-repair-design.md) —— 局部返修的方案与验收标准。
 

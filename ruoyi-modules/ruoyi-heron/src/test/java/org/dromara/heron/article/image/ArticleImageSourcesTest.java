@@ -296,6 +296,90 @@ class ArticleImageSourcesTest {
         verify(transport, never()).resolve("private.test");
     }
 
+    @Test
+    void commonsDirectSearchAndBySaCreditLineWithoutArtist() throws Exception {
+        String bySa = "https://creativecommons.org/licenses/by-sa/4.0/";
+        when(transport.get(any(), eq(UA), anyInt())).thenAnswer(call -> {
+            NewsTransport.Request request = call.getArgument(0);
+            return switch (request.url().getHost()) {
+                case "commons.wikimedia.org" -> {
+                    if (request.url().getQuery().contains("generator=search")) {
+                        assertTrue(request.url().getQuery().contains("gsrnamespace=6"));
+                        assertTrue(request.url().getRawQuery().contains("filetype%3Abitmap"));
+                    } else {
+                        assertTrue(request.url().getRawQuery().contains("titles=File%3AGreat_Wall.jpg")
+                            || request.url().getQuery().contains("pageids=42"));
+                    }
+                    yield json(commonsDirect(42, bySa, null, ""));
+                }
+                case "upload.wikimedia.org" -> new NewsTransport.Response(200, null, null, "image/jpeg", new byte[] {1});
+                default -> fail("unexpected host " + request.url().getHost());
+            };
+        });
+        var results = sources.search("commons", "great wall history");
+        assertEquals("42", results.getFirst().id());
+        assertEquals("CC-BY-SA", results.getFirst().license());
+        var image = sources.load("commons", "42");
+        assertEquals("CC-BY-SA", image.license());
+        assertEquals("CC BY-SA 4.0（" + bySa + "）", image.credit());
+        assertEquals("https://commons.wikimedia.org/wiki/File:Great_Wall.jpg", image.sourcePage().toString());
+    }
+
+    @Test
+    void commonsRejectsRestrictionsAndByNc() throws Exception {
+        String nc = "https://creativecommons.org/licenses/by-nc/4.0/";
+        when(transport.get(any(), eq(UA), anyInt())).thenAnswer(call -> json(commonsDirect(42,
+            "https://creativecommons.org/licenses/by/4.0/", "Artist", "trademark")));
+        assertEquals("article_image_license", assertThrows(HeronBusinessException.class,
+            () -> sources.load("commons", "42")).getCode());
+        when(transport.get(any(), eq(UA), anyInt())).thenAnswer(call -> json(commonsDirect(42, nc, "Artist", "")));
+        assertEquals("article_image_license", assertThrows(HeronBusinessException.class,
+            () -> sources.load("commons", "42")).getCode());
+        verify(transport, never()).get(argThat((NewsTransport.Request r) -> "upload.wikimedia.org".equals(r.url().getHost())),
+            anyMap(), anyInt());
+    }
+
+    @Test
+    void licenseGateAcceptsOnlyCc0ByAndBySa() {
+        for (String ok : List.of("https://creativecommons.org/publicdomain/zero/1.0/",
+            "https://creativecommons.org/licenses/by/2.0/", "https://creativecommons.org/licenses/by/2.5/",
+            "https://creativecommons.org/licenses/by/3.0/", "https://creativecommons.org/licenses/by/4.0/",
+            "https://creativecommons.org/licenses/by-sa/2.0/", "https://creativecommons.org/licenses/by-sa/2.5/",
+            "https://creativecommons.org/licenses/by-sa/3.0/", "https://creativecommons.org/licenses/by-sa/4.0/")) {
+            assertNotNull(ImageSourceHttp.ccUrl(ok), ok);
+        }
+        for (String no : List.of("https://creativecommons.org/licenses/by-nc/4.0/",
+            "https://creativecommons.org/licenses/by-nd/4.0/", "https://creativecommons.org/licenses/by-nc-sa/4.0/",
+            "https://creativecommons.org/licenses/by/1.0/", "https://example.test/licenses/by/4.0/",
+            "https://creativecommons.org/licenses/by/4.0/?x=1")) {
+            assertNull(ImageSourceHttp.ccUrl(no), no);
+        }
+        assertEquals("Author / CC BY 4.0（https://creativecommons.org/licenses/by/4.0/）",
+            ImageSourceHttp.creditLine("Author", ImageSourceHttp.ccUrl("https://creativecommons.org/licenses/by/4.0/")));
+        assertEquals("CC BY-SA 3.0（https://creativecommons.org/licenses/by-sa/3.0/）",
+            ImageSourceHttp.creditLine("", ImageSourceHttp.ccUrl("https://creativecommons.org/licenses/by-sa/3.0/")));
+    }
+
+    @Test
+    void requireChainRejectsUnknownAndKeyNeedingProviderWithoutKey() {
+        var noKeys = new ArticleImageSources(transport, "", "");
+        assertEquals(List.of("commons", "openverse"), noKeys.requireChain("commons,openverse", "test"));
+        var unknown = assertThrows(IllegalArgumentException.class, () -> noKeys.requireChain("commons,cc0cn", "test"));
+        assertTrue(unknown.getMessage().contains("cc0cn"));
+        var missingKey = assertThrows(IllegalStateException.class, () -> noKeys.requireChain("pixabay,commons", "test"));
+        assertTrue(missingKey.getMessage().contains("pixabay"));
+        assertEquals(java.util.Set.of("commons", "openverse"), noKeys.availableProviders());
+        assertEquals(List.of("pexels"), sources.requireChain("pexels", "test"));
+    }
+
+    private static String commonsDirect(long pageId, String licenseUrl, String artist, String restrictions) {
+        return "{\"query\":{\"pages\":[{\"pageid\":" + pageId + ",\"title\":\"File:Great_Wall.jpg\",\"imageinfo\":[{"
+            + "\"url\":\"" + UPLOAD + "\",\"descriptionurl\":\"https://commons.wikimedia.org/wiki/File:Great_Wall.jpg\","
+            + "\"extmetadata\":{\"LicenseUrl\":{\"value\":\"" + licenseUrl + "\"}"
+            + (artist == null ? "" : ",\"Artist\":{\"value\":\"" + artist + "\"}")
+            + ",\"Restrictions\":{\"value\":\"" + restrictions + "\"}}}]}]}}";
+    }
+
     private static NewsTransport.Response json(String text) {
         return new NewsTransport.Response(200, null, null, "application/json", text.getBytes(StandardCharsets.UTF_8));
     }

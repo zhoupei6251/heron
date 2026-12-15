@@ -15,9 +15,16 @@ public class ArticleAutoProperties {
     private String cron = "-";
     private String account;
     private long ownerId;
-    private String imageProvider = "pixabay";
-    /** 主图源无候选或瞬时上游失败时按 query 回退的图源；空表示不兜底。 */
-    private String imageProviderFallback = "openverse";
+    /**
+     * 通用图源链（点缀）：场景、产品、生活类段落按这个顺序找图，前一个没候选再走下一个。
+     * 写成逗号分隔的有序列表；每一项都必须是已登记的图源键。
+     */
+    private String imageProviders = "pixabay,commons,openverse";
+    /**
+     * 知识型图源链：历史、科学、人物、地图类段落与 {@code knowledge_explainer} 整篇默认走这条。
+     * Commons 覆盖这类题材最全，因此排在第一位。
+     */
+    private String imageProvidersKnowledge = "commons,openverse,pixabay";
     /** 显式准入来源 ID -> 原站正文选择器；新闻源本身也须处于启用且允许自动的状态。 */
     private Map<Long, String> sources = Map.of();
     /** 真实发布是第二道开关，并须逐源开通、通过灰度和确认平台许可。 */
@@ -25,12 +32,15 @@ public class ArticleAutoProperties {
     private Set<Long> liveSources = Set.of();
     // 浏览器 profile 只从 heron.publish.toutiao.browser-profile-config 读取，自动线不再保留第二份路径。
 
-    /** 运行输入使用的图源链：主源[,兜底]；兜底为空或与主源相同的单值链。 */
+    /** 运行输入使用的默认图源链：通用链。旧字段已由 {@link #imageProviders} 取代。 */
     public String imageProviderChain() {
-        String primary = Objects.toString(imageProvider, "").strip();
-        String fallback = Objects.toString(imageProviderFallback, "").strip();
-        if (primary.isEmpty()) return fallback;
-        if (fallback.isEmpty() || fallback.equalsIgnoreCase(primary)) return primary;
-        return primary + "," + fallback;
+        String general = Objects.toString(imageProviders, "").strip();
+        return general.isEmpty() ? Objects.toString(imageProvidersKnowledge, "").strip() : general;
+    }
+
+    /** 运行输入使用的知识图源链；留空时回落通用链，避免配置清空后整条链消失。 */
+    public String imageProviderKnowledgeChain() {
+        String knowledge = Objects.toString(imageProvidersKnowledge, "").strip();
+        return knowledge.isEmpty() ? imageProviderChain() : knowledge;
     }
 }

@@ -121,4 +121,36 @@ class ArticleVisualsTest {
         assertEquals(List.of(candidate), offers);
         verify(images, never()).search(eq("pixabay"), anyString());
     }
+
+    @Test
+    void imageRoleSelectsKnowledgeChainAndExplicitSceneOverridesWholeArticleDefault() {
+        assertEquals("commons,openverse", ArticleVisuals.providerFor("pixabay,openverse", "commons,openverse", "history"));
+        assertEquals("commons,openverse", ArticleVisuals.providerFor("pixabay,openverse", "commons,openverse", "science"));
+        assertEquals("pixabay,openverse", ArticleVisuals.providerFor("pixabay,openverse", "commons,openverse", "scene"));
+        assertEquals("commons,openverse", ArticleVisuals.providerFor("pixabay,openverse", "commons,openverse", "scene", true));
+        // 空知识链时退回通用链，不把段落判成无图源。
+        assertEquals("pixabay,openverse", ArticleVisuals.providerFor("pixabay,openverse", " ", "history"));
+
+        var draft = tools.jackson.databind.json.JsonMapper.builder().build().createObjectNode();
+        var paragraphs = draft.putArray("paragraphs");
+        paragraphs.addObject().put("text", "长城修建于明代").put("image_query", "qi").put("image_role", "history");
+        paragraphs.addObject().put("text", "城里周末排队").put("image_query", "qs").put("image_role", "scene");
+        paragraphs.addObject().put("text", "没有写用途的场景段").put("image_query", "qd");
+        when(images.search(anyString(), anyString())).thenAnswer(call -> {
+            String provider = call.getArgument(0);
+            return List.of(candidate(provider, "1"), candidate(provider, "2"), candidate(provider, "3"));
+        });
+
+        visuals.buildOffers(draft, "pixabay,openverse", "commons,openverse", true);
+
+        verify(images).search("commons", "qi");
+        verify(images).search("pixabay", "qs");
+        verify(images).search("commons", "qd");
+        verify(images, never()).search("pixabay", "qi");
+    }
+
+    private static ArticleImageSources.Candidate candidate(String provider, String id) {
+        return new ArticleImageSources.Candidate(provider, id + provider, "title", "someone", "CC_BY",
+            URI.create("https://commons.wikimedia.org/wiki/File:A.jpg"));
+    }
 }

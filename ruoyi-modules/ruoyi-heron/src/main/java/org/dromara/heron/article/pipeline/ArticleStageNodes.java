@@ -148,6 +148,7 @@ final class ArticleStageNodes extends ArticleStageSupport {
         out.put("accountId", text(input, "accountId"));
         out.put("ownerId", actor);
         out.put("provider", text(input, "provider"));
+        out.put("knowledgeProvider", text(input, "knowledgeProvider"));
         if (corpus != null && corpusArtifact != null) {
             out.put("corpusArtifactId", corpusArtifact.getId());
             out.put("corpusSha256", corpus.contentHash());
@@ -328,18 +329,24 @@ final class ArticleStageNodes extends ArticleStageSupport {
         long actor = input.path("ownerId").asLong(0);
         long draftArtifactId = input.path("draftArtifactId").asLong(0);
         String provider = input.path("provider").asString("");
+        String knowledgeProvider = input.path("knowledgeProvider").asString("");
+        boolean knowledgeDefault = SourceType.KNOWLEDGE_PACK.equals(
+            SourceType.normalize(input.path("sourceType").asString(SourceType.NEWS)));
         String inputHash = cacheInputHash(run, input);
-        String configHash = configHash(NODE_VISUAL, ArticleImageSources.VERSION, "visual-v1", provider);
+        String configHash = configHash(NODE_VISUAL, ArticleImageSources.VERSION, "visual-v3", provider, knowledgeProvider,
+            String.valueOf(knowledgeDefault));
         Optional<ArticleStageCacheService.Hit> cached = stageCache.find(projectId, NODE_VISUAL, inputHash, configHash);
         if (cached.isPresent()) {
             return result(cached.get().outputJson());
         }
 
         JsonNode draft = readArtifactJson(draftArtifactId, "初稿");
-        Map<Integer, List<ArticleImageSources.Candidate>> offers = content.visualStage(draft, provider);
+        Map<Integer, List<ArticleImageSources.Candidate>> offers = content.visualStage(draft, provider,
+            knowledgeProvider, knowledgeDefault);
         String payload = offersJson(offers);
         HeronArticleArtifact artifact = artifacts.storeText(projectId, null, run.taskId(), null, "VISUAL",
-            payload, JSON.createObjectNode().put("provider", provider).put("offerCount", offers.size()).toString(), actor);
+            payload, JSON.createObjectNode().put("provider", provider).put("knowledgeProvider", knowledgeProvider)
+                .put("knowledgeDefault", knowledgeDefault).put("offerCount", offers.size()).toString(), actor);
 
         ObjectNode out = base(input);
         out.put("visualArtifactId", artifact.getId());
@@ -466,8 +473,11 @@ final class ArticleStageNodes extends ArticleStageSupport {
             source, content.sourceForModel(source), format);
 
         // 局部修订只写段落 text，段号、检索词和图源均未改变；冻结候选无需重新搜索。
+        boolean knowledgeDefault = SourceType.KNOWLEDGE_PACK.equals(
+            SourceType.normalize(input.path("sourceType").asString(SourceType.NEWS)));
         ArticleAutoContent.Result audited = content.auditStage(input.path("title").asString(""), body,
-            planned, draft, offers, input.path("provider").asString(""), frozenSources);
+            planned, draft, offers, input.path("provider").asString(""),
+            input.path("knowledgeProvider").asString(""), knowledgeDefault, frozenSources);
         if (audited.v2() == null) {
             throw new HeronBusinessException(409, "article_v3_compile_missing", "生成结果缺少 V2 编译账本");
         }
@@ -525,7 +535,7 @@ final class ArticleStageNodes extends ArticleStageSupport {
         NewsArticleBody body = body(input, sourceArtifactId);
         ArticleAutoContent.Result draft = content.generate(input.path("title").asString(), body,
             ArticleResearchBodyFetcher.bodySelector(body.html(), input.path("selector").asString()),
-            input.path("provider").asString(), text(input, "accountId"));
+            input.path("provider").asString(), input.path("knowledgeProvider").asString(), text(input, "accountId"));
         if (draft.v2() == null) {
             throw new HeronBusinessException(409, "article_v3_compile_missing", "生成结果缺少 V2 编译账本");
         }
