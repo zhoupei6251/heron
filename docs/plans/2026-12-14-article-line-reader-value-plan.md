@@ -200,6 +200,16 @@
 | E2E 四类来源 V3 阶段覆盖 | 部分采纳 | 增补 `ArticleStageServiceTest`（dataset 取证+策划）；draft/audit/ freeze 全链路仍靠集成与 P0 评测补证 |
 | Studio 预览/一句意图 UX | 认同但后置 | 本轮未动前端 |
 
+### 2026-12-15 开发环境真实跑通
+
+在 8085 dev 上用最新 jar（含 `c07339493`）走真实入口跑单题，暴露并在本轮修掉一处启动回归：
+
+| 现象 | 原因 | 处理 |
+| --- | --- | --- |
+| `POST /topics/decisions/{id}/article-runs` 报 `未知研究来源类型: RSS` | 主题接入写入的是上游形态大写取值（`RSS`/`HOT`），启动入口自 `0da71bd1d` 起直接调 `SourceType.normalize`，它只认四个规范值 | 新增 `SourceType.fromTopicSource`：`RSS`/`HOT`/`NEWS_EXPLAINER` → news，`DATA`/`DATA_BOARD` → dataset 等，未知值仍具名拒绝；两条启动入口与 `TopicFeatureScorer.routeKey` 一并认 `RSS` |
+
+跑通范围：Topic 接入 → 快照冻结 → 决策 → `article-runs` 入队 → 六阶段 DAG（`research.fetch` 起）。仍在观察 draft/audit/freeze 与本稿结论。
+
 ## 4. 边界（各阶段通用）
 
 - 发布与交付默认人确认不变；自动模式规则按业务规格 §3.10，发布出口在拿到开放平台凭据前只走 `publish_source = "sandbox"`。

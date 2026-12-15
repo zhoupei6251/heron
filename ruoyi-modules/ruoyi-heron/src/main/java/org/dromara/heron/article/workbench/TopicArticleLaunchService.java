@@ -87,7 +87,7 @@ public class TopicArticleLaunchService {
 
         // 来源一律取冻结证据；请求只做一致性校验，不一致拒绝，不能覆盖冻结输入。
         // 新闻要 HTTPS 正文 + 选择器；数据集/趋势/知识包的定位在来源条目上，不要求 URL。
-        String sourceType = SourceType.normalize(decision.getSourceType());
+        String sourceType = SourceType.fromTopicSource(decision.getSourceType());
         boolean news = SourceType.isNews(sourceType);
         TopicSourceRef source = news
             ? frozenSources.firstHttps(decision.getTopicId(), decision.getSnapshotItemId())

@@ -186,7 +186,7 @@ public class TopicArticleConsumer {
      * <p>非新闻来源不抓 HTML：按来源类型取证据条目，URL 与选择器都可以没有，证据定位在条目 id 上。
      */
     private SourceRef frozenSource(HeronTopicDecision decision, Map<Long, String> selectors) {
-        String sourceType = SourceType.normalize(decision.getSourceType());
+        String sourceType = SourceType.fromTopicSource(decision.getSourceType());
         if (!SourceType.isNews(sourceType)) {
             TopicSourceRef ref = frozenSources.firstOfType(decision.getTopicId(), decision.getSnapshotItemId(), sourceType);
             return ref == null ? null : new SourceRef(ref.sourceId(), ref.url(), null, sourceType);

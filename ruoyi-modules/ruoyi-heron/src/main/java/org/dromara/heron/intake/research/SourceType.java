@@ -38,4 +38,22 @@ public final class SourceType {
     public static boolean isNews(String sourceType) {
         return NEWS.equals(sourceType);
     }
+
+    /**
+     * 主题来源/决策里的来源形态归一化为四个研究来源类型。
+     *
+     * <p>主题接入按上游形态写大写取值（HOT/RSS/NEWS、DATA/DATASET、TREND、KNOWLEDGE 等），
+     * 启动入口读决策时先落到规范值；未登记取值直接拒绝，不静默降级成新闻。
+     */
+    public static String fromTopicSource(String raw) {
+        String value = raw == null ? "" : raw.trim().toUpperCase(java.util.Locale.ROOT);
+        return switch (value) {
+            case "", "NEWS", "HOT", "RSS", "NEWS_EXPLAINER" -> NEWS;
+            case "DATASET", "DATA", "DATA_BOARD" -> DATASET;
+            case "TREND" -> TREND;
+            case "KNOWLEDGE_PACK", "KNOWLEDGE" -> KNOWLEDGE_PACK;
+            default -> throw new HeronBusinessException(400, "research_source_type",
+                "未知研究来源类型: " + raw);
+        };
+    }
 }

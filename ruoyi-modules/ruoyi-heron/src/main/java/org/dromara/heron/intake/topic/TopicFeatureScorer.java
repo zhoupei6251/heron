@@ -42,7 +42,7 @@ public final class TopicFeatureScorer {
         "内幕", "爆料", "死亡", "事故", "疫情", "裁员", "维权", "诉讼");
     private static final Set<String> VISUAL_WORDS = Set.of(
         "数据", "对比", "排行", "榜单", "价格", "涨", "跌", "流程", "步骤", "地图", "时间线", "统计");
-    private static final Set<String> NEWS_LIKE_TYPES = Set.of("HOT", "NEWS", "NEWS_EXPLAINER");
+    private static final Set<String> NEWS_LIKE_TYPES = Set.of("HOT", "NEWS", "NEWS_EXPLAINER", "RSS");
 
     /** 兼容旧快照与旧调用的综合评分入口；新链路应使用 {@link #scoreForLine}。 */
     public Result score(HeronTopic topic, List<HeronTopicSource> sources, List<HeronTopicSignal> signals) {
@@ -300,7 +300,7 @@ public final class TopicFeatureScorer {
         if ("ARTICLE".equals(line)) return "article_v3:article";
         String type = sourceType == null ? "" : sourceType.strip().toUpperCase(Locale.ROOT);
         String segment = switch (type) {
-            case "HOT", "NEWS", "NEWS_EXPLAINER" -> "news";
+            case "HOT", "NEWS", "NEWS_EXPLAINER", "RSS" -> "news";
             case "DATA", "DATASET", "DATA_BOARD" -> "dataset";
             case "TREND" -> "trend";
             case "KNOWLEDGE", "KNOWLEDGE_PACK" -> "knowledge_pack";

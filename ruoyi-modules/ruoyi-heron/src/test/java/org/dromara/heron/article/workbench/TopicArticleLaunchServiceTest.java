@@ -148,6 +148,23 @@ class TopicArticleLaunchServiceTest {
     }
 
     @Test
+    @DisplayName("主题接入写的大写 RSS 来源类型按新闻启动")
+    void legacyRssSourceTypeLaunchesAsNews() {
+        HeronTopicDecision decision = decision("ARTICLE", "article_v3:article");
+        decision.setSourceType("RSS");
+        stubHappyPath(decision, null);
+        policy.setSources(Map.of(7001L, "article"));
+
+        TopicArticleLaunchService.Launch launch = service().launch(1001L, null, 1L);
+
+        assertEquals(7001L, launch.runId());
+        ArgumentCaptor<ArticleLaunchService.Command> runCommand =
+            ArgumentCaptor.forClass(ArticleLaunchService.Command.class);
+        verify(runs).create(eq(6001L), runCommand.capture(), eq(1L));
+        assertEquals("news", runCommand.getValue().normalizedSourceType());
+    }
+
+    @Test
     @DisplayName("VIDEO 决策不能走图文启动入口")
     void videoDecisionRejectedOnArticleEntry() {
         HeronTopicDecision decision = decision("VIDEO", "vibe_video:news");
