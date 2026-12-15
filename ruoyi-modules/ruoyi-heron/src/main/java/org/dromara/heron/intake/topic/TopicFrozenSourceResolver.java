@@ -1,6 +1,7 @@
 package org.dromara.heron.intake.topic;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.dromara.common.mybatis.core.query.QueryBuilder;
 import org.dromara.heron.domain.HeronNewsCandidate;
 import org.dromara.heron.domain.HeronTopicSignal;
@@ -31,6 +32,7 @@ import java.util.Set;
  *
  * <p>旧格式快照没有冻结来源块时，退回主题最新来源条目，保持既有兼容路径；不抓取正文、不调模型。
  */
+@Slf4j
 @Component
 @RequiredArgsConstructor
 public class TopicFrozenSourceResolver {
@@ -43,9 +45,20 @@ public class TopicFrozenSourceResolver {
     private final HeronNewsCandidateMapper candidates;
     private final HeronTopicSignalMapper signals;
 
-    /** 主题下与冻结快照对齐的来源引用，按发布时间倒序。 */
+    /**
+     * 主题下与冻结快照对齐的来源引用，按发布时间倒序。
+     *
+     * <p>冻结边界是失败关闭：{@code snapshotItemId} 给了就必须解析出冻结来源 ID，
+     * 解析失败或快照里没有来源时返回空，绝不回退到「主题下最新的来源」——那会把今天冻结的
+     * 选题悄悄换成另一份证据。只有 {@code snapshotItemId} 为空（历史链路）才允许不限来源。
+     */
     public List<TopicSourceRef> refs(long topicId, Long snapshotItemId) {
         Set<String> frozenItemIds = frozenSourceItemIds(snapshotItemId);
+        if (snapshotItemId != null && frozenItemIds.isEmpty()) {
+            log.warn("冻结快照里没有可解析的来源 ID，拒绝回退到主题最新来源 topicId={} snapshotItemId={}",
+                topicId, snapshotItemId);
+            return List.of();
+        }
         List<HeronTopicSource> rows = sources.selectList(QueryBuilder.lambda(HeronTopicSource.class)
             .eq(HeronTopicSource::getTopicId, topicId)
             .isNotNull(HeronTopicSource::getUrl)
@@ -116,6 +129,11 @@ public class TopicFrozenSourceResolver {
      */
     public TopicSourceRef firstOfType(long topicId, Long snapshotItemId, String sourceType) {
         Set<String> frozenItemIds = frozenSourceItemIds(snapshotItemId);
+        if (snapshotItemId != null && frozenItemIds.isEmpty()) {
+            log.warn("冻结快照里没有可解析的来源 ID，按类型取来源失败关闭 topicId={} snapshotItemId={} sourceType={}",
+                topicId, snapshotItemId, sourceType);
+            return null;
+        }
         List<HeronTopicSource> rows = sources.selectList(QueryBuilder.lambda(HeronTopicSource.class)
             .eq(HeronTopicSource::getTopicId, topicId)
             .eq(HeronTopicSource::getSourceType, sourceType)
@@ -136,29 +154,31 @@ public class TopicFrozenSourceResolver {
     }
 
     /**
-     * 知识包选定条目：适配器解析时把 {@code entryIds} 冻结在 {@code KNOWLEDGE} 信号的
-     * {@code metadata_json} 里（{@code topic_source} 只存包 id，不存条目）。启动入口读这份冻结值，
-     * 拿不到就拒启动——不把整包当证据，也不在启动时重新选条目。
+     * 知识包选定的条目与版本：适配器解析时把 {@code entryIds} 冻结在 {@code KNOWLEDGE} 信号的
+     * {@code metadata_json} 里、把锁定提交写在 {@code window_key} 上（{@code topic_source} 只存包 id）。
+     * 启动入口读这份冻结值，拿不到就拒启动——不把整包当证据，也不在启动时重新选条目或换版本。
      *
      * @param topicId      主题 ID
      * @param sourceItemId 知识包 id（{@code topic_source.source_item_id}）
-     * @return 冻结的条目 id 列表；没有记录时返回空列表
+     * @return 冻结的条目与锁定提交；没有记录时条目为空
      */
-    public List<String> knowledgeEntries(long topicId, String sourceItemId) {
-        if (sourceItemId == null || sourceItemId.isBlank()) return List.of();
+    public KnowledgeSelection knowledgeSelection(long topicId, String sourceItemId) {
+        if (sourceItemId == null || sourceItemId.isBlank()) return new KnowledgeSelection(List.of(), null);
         HeronTopicSource row = sources.selectOne(QueryBuilder.lambda(HeronTopicSource.class)
             .eq(HeronTopicSource::getTopicId, topicId)
             .eq(HeronTopicSource::getSourceType, SourceType.KNOWLEDGE_PACK)
             .eq(HeronTopicSource::getSourceItemId, sourceItemId.strip())
             .last("LIMIT 1").build());
-        if (row == null) return List.of();
+        if (row == null) return new KnowledgeSelection(List.of(), null);
         HeronTopicSignal signal = signals.selectOne(QueryBuilder.lambda(HeronTopicSignal.class)
             .eq(HeronTopicSignal::getTopicSourceId, row.getId())
             .eq(HeronTopicSignal::getSignalType, "KNOWLEDGE")
             .orderByDesc(HeronTopicSignal::getId)
             .last("LIMIT 1").build());
-        if (signal == null || signal.getMetadataJson() == null || signal.getMetadataJson().isBlank()) {
-            return List.of();
+        if (signal == null) return new KnowledgeSelection(List.of(), null);
+        String pinned = signal.getWindowKey() == null || signal.getWindowKey().isBlank() ? null : signal.getWindowKey().strip();
+        if (signal.getMetadataJson() == null || signal.getMetadataJson().isBlank()) {
+            return new KnowledgeSelection(List.of(), pinned);
         }
         List<String> entries = new ArrayList<>();
         try {
@@ -171,10 +191,13 @@ public class TopicFrozenSourceResolver {
                 for (String item : raw.asString("").split(",")) addEntry(entries, item);
             }
         } catch (RuntimeException e) {
-            return List.of();
+            return new KnowledgeSelection(List.of(), pinned);
         }
-        return List.copyOf(entries);
+        return new KnowledgeSelection(List.copyOf(entries), pinned);
     }
+
+    /** 知识包冻结选择：选定条目与锁定提交；提交为空表示写入时没有记录版本。 */
+    public record KnowledgeSelection(List<String> entryIds, String pinnedCommit) { }
 
     private static void addEntry(List<String> entries, String value) {
         String entry = value == null ? "" : value.strip();

@@ -88,6 +88,30 @@ class TopicFrozenSourceResolverTest {
         assertThat(resolver.firstHttps(1L, null)).isNull();
     }
 
+    /**
+     * 冻结边界失败关闭：给了快照却解析不出冻结来源时返回空，不回退到主题最新来源——
+     * 否则今天冻结的选题会被悄悄换成另一份证据。
+     */
+    @Test
+    void frozenSnapshotWithoutParsableSourcesFailsClosed() {
+        HeronTopicSource row = source("https://news.example.com/a", null);
+        when(sources.selectList(any())).thenReturn(List.of(row));
+        // 快照存在，但解释里没有 sources 块
+        when(items.selectById(5L)).thenReturn(item("{\"title\":\"某选题\"}"));
+
+        assertThat(resolver.refs(1L, 5L)).isEmpty();
+        assertThat(resolver.firstHttps(1L, 5L)).isNull();
+        assertThat(resolver.firstOfType(1L, 5L, "news")).isNull();
+    }
+
+    /** 快照为空 ID 的历史链路仍允许不限来源，兼容旧数据。 */
+    @Test
+    void nullSnapshotItemIdKeepsLegacyFallback() {
+        when(sources.selectList(any())).thenReturn(List.of(source("https://news.example.com/a", null)));
+
+        assertThat(resolver.refs(1L, null)).hasSize(1);
+    }
+
     /** 知识包选定条目冻结在 KNOWLEDGE 信号的 metadata 里，两种写法都要能读回。 */
     @Test
     void knowledgeEntriesReadFromFrozenSignalMetadata() {
@@ -97,27 +121,27 @@ class TopicFrozenSourceResolverTest {
         when(sources.selectOne(any())).thenReturn(row);
         when(signals.selectOne(any())).thenReturn(signal("{\"entries\":\"e1,e2\"}", "KNOWLEDGE"));
 
-        assertThat(resolver.knowledgeEntries(1L, "sleep-pack")).containsExactly("e1", "e2");
+        assertThat(resolver.knowledgeSelection(1L, "sleep-pack").entryIds()).containsExactly("e1", "e2");
 
         when(signals.selectOne(any())).thenReturn(signal("{\"entries\":[\"e3\",\"e1\"]}", "KNOWLEDGE"));
-        assertThat(resolver.knowledgeEntries(1L, "sleep-pack")).containsExactly("e3", "e1");
+        assertThat(resolver.knowledgeSelection(1L, "sleep-pack").entryIds()).containsExactly("e3", "e1");
     }
 
     @Test
     void knowledgeEntriesMissingOrUnreadableYieldEmpty() {
         when(sources.selectOne(any())).thenReturn(null);
-        assertThat(resolver.knowledgeEntries(1L, "sleep-pack")).isEmpty();
+        assertThat(resolver.knowledgeSelection(1L, "sleep-pack").entryIds()).isEmpty();
 
         HeronTopicSource row = source(null, null);
         row.setSourceType("knowledge_pack");
         row.setSourceItemId("sleep-pack");
         when(sources.selectOne(any())).thenReturn(row);
         when(signals.selectOne(any())).thenReturn(null);
-        assertThat(resolver.knowledgeEntries(1L, "sleep-pack")).isEmpty();
+        assertThat(resolver.knowledgeSelection(1L, "sleep-pack").entryIds()).isEmpty();
 
         when(signals.selectOne(any())).thenReturn(signal("{不是 JSON", "KNOWLEDGE"));
-        assertThat(resolver.knowledgeEntries(1L, "sleep-pack")).isEmpty();
-        assertThat(resolver.knowledgeEntries(1L, "  ")).isEmpty();
+        assertThat(resolver.knowledgeSelection(1L, "sleep-pack").entryIds()).isEmpty();
+        assertThat(resolver.knowledgeSelection(1L, "  ").entryIds()).isEmpty();
     }
 
     private static HeronTopicSignal signal(String metadata, String type) {

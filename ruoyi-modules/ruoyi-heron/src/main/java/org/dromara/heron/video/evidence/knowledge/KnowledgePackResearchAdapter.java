@@ -65,6 +65,13 @@ public class KnowledgePackResearchAdapter implements TopicSourceAdapter {
         if (pack.isExpired()) {
             throw ResearchSupport.unsupported(SourceType.KNOWLEDGE_PACK, "知识包已过期，排除该路由: " + packageId);
         }
+        // 版本冻结：启动时记下的 pinnedCommit 与当前包不一致就拒，不静默换成更新后的条目内容。
+        String pinned = ref.version();
+        if (pinned != null && !pinned.isBlank() && !pinned.equals(pack.pinnedCommit())) {
+            throw ResearchSupport.unsupported(SourceType.KNOWLEDGE_PACK,
+                "知识包版本已变化，拒绝改用新版本证据: " + packageId
+                    + "（冻结 " + pinned + "，当前 " + pack.pinnedCommit() + "）");
+        }
 
         List<KnowledgePack.Entry> selected = pack.require(entryIds);
         List<ArticleResearchPackage.KnowledgeEntry> entries = new ArrayList<>();

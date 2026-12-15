@@ -277,7 +277,8 @@ class TopicArticleLaunchServiceTest {
         when(topics.selectById(2001L)).thenReturn(topic());
         when(frozenSources.firstOfType(2001L, 4001L, "knowledge_pack"))
             .thenReturn(new TopicSourceRef("knowledge_pack", "sleep-pack", "科普栏", null, null));
-        when(frozenSources.knowledgeEntries(2001L, "sleep-pack")).thenReturn(List.of("e1", "e2"));
+        when(frozenSources.knowledgeSelection(2001L, "sleep-pack"))
+            .thenReturn(new TopicFrozenSourceResolver.KnowledgeSelection(List.of("e1", "e2"), "commit-42"));
         when(reservations.claimDecision(1001L, 1L)).thenReturn(reservation());
         when(projects.create(any(), any(), any(), any(), any(), any(), anyLong())).thenReturn(project(6001L));
         when(runs.create(eq(6001L), any(ArticleLaunchService.Command.class), eq(1L)))
@@ -300,7 +301,8 @@ class TopicArticleLaunchServiceTest {
         when(topics.selectById(2001L)).thenReturn(topic());
         when(frozenSources.firstOfType(2001L, 4001L, "knowledge_pack"))
             .thenReturn(new TopicSourceRef("knowledge_pack", "sleep-pack", "科普栏", null, null));
-        when(frozenSources.knowledgeEntries(2001L, "sleep-pack")).thenReturn(List.of());
+        when(frozenSources.knowledgeSelection(2001L, "sleep-pack"))
+            .thenReturn(new TopicFrozenSourceResolver.KnowledgeSelection(List.of(), null));
 
         HeronBusinessException ex = assertThrows(HeronBusinessException.class,
             () -> service().launch(1001L, null, 1L));

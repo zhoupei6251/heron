@@ -113,9 +113,11 @@ public class TopicArticleLaunchService {
             throw new HeronBusinessException(400, "topic_source_evidence_key_missing",
                 sourceType + " 来源条目缺少证据定位（数据集键 / 知识包 id）：" + source.sourceId());
         }
-        // 知识包必须按选定条目取证：条目在来源解析时已冻结进 KNOWLEDGE 信号，读不到就拒启动。
-        List<String> entryIds = SourceType.KNOWLEDGE_PACK.equals(sourceType)
-            ? frozenSources.knowledgeEntries(decision.getTopicId(), source.sourceItemId()) : List.of();
+        // 知识包必须按选定条目取证：条目与锁定提交在来源解析时已冻结进 KNOWLEDGE 信号，读不到就拒启动。
+        TopicFrozenSourceResolver.KnowledgeSelection knowledge = SourceType.KNOWLEDGE_PACK.equals(sourceType)
+            ? frozenSources.knowledgeSelection(decision.getTopicId(), source.sourceItemId())
+            : new TopicFrozenSourceResolver.KnowledgeSelection(List.of(), null);
+        List<String> entryIds = knowledge.entryIds();
         if (SourceType.KNOWLEDGE_PACK.equals(sourceType) && entryIds.isEmpty()) {
             throw new HeronBusinessException(400, "topic_source_entries_missing",
                 "知识包选题没有条目选择记录：" + source.sourceItemId()
@@ -150,7 +152,7 @@ public class TopicArticleLaunchService {
             format, formatSource,
             command == null ? List.of() : command.supplementarySources())
             .withEvidence(sourceType, source.sourceItemId())
-            .withEntryIds(entryIds)
+            .withEntryIds(entryIds, knowledge.pinnedCommit())
             .withIntent(decision.getAngle()), actor);
 
         log.info("Topic 图文已启动 decisionId={} reservationId={} projectId={} runId={} shadow={} format={} formatSource={}",

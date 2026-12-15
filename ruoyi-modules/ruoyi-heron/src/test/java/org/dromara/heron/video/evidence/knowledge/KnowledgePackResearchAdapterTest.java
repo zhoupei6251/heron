@@ -42,6 +42,32 @@ class KnowledgePackResearchAdapterTest {
         Files.writeString(dir.resolve("LICENSE"), "CC BY 4.0");
     }
 
+    /** 冻结版本与当前包不一致时拒绝：知识包更新后不能静默换成新证据。 */
+    @Test
+    void changedPinnedCommitIsRejectedInsteadOfSwitchingEvidence() throws Exception {
+        writePack("""
+            {"title":"写作书","originUrl":"https://example.org","pinnedCommit":"new999",
+            "pinnedDate":"2026-12-01","license":"CC BY 4.0"}""");
+
+        var error = assertThrows(HeronBusinessException.class, () -> adapter().resolve(
+            ResearchRef.knowledgePack(PACK, "abc123", List.of("e1")), JSON.createObjectNode()));
+
+        assertTrue(error.getMessage().contains("版本"), error.getMessage());
+    }
+
+    /** 写入时没有记录版本（历史数据）不阻断：只在冻结值存在且不一致时拒绝。 */
+    @Test
+    void missingPinnedCommitStillResolves() throws Exception {
+        writePack("""
+            {"title":"写作书","originUrl":"https://example.org","pinnedCommit":"abc123",
+            "pinnedDate":"2026-12-01","license":"CC BY 4.0"}""");
+
+        ResearchOutcome outcome = adapter().resolve(
+            ResearchRef.knowledgePack(PACK, "", List.of("e1")), JSON.createObjectNode());
+
+        assertEquals(1, outcome.pkg().knowledgeEntries().size());
+    }
+
     @Test
     void keepsPackageEntryVersionCitationAndPlain() throws Exception {
         writePack("""

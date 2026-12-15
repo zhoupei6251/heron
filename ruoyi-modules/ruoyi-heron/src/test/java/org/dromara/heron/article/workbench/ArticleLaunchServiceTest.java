@@ -90,19 +90,51 @@ class ArticleLaunchServiceTest {
             .doesNotContain("\"packageId\"");
     }
 
+    /** 数据集/趋势来源可以没有 URL：非新闻来源的引用地址为空时不能空指针，仍要建成 Run。 */
+    @Test
+    void nonNewsCommandWithoutUrlCreatesRun() {
+        when(projectService.lockForRun(2L, 1L, false)).thenReturn(project(2L, "DRAFT", 1L));
+        when(tasks.insert(any(HeronProductionTask.class))).thenReturn(1);
+        var noUrl = new ArticleLaunchService.Command("同一标题", null, null, null, "fixture", null, null)
+            .withEvidence(SourceType.DATASET, "fx_usd_cny");
+
+        var receipt = service.create(2L, noUrl, 1L);
+
+        assertThat(receipt.status()).isEqualTo("queued");
+        ArgumentCaptor<HeronProductionTask> task = ArgumentCaptor.forClass(HeronProductionTask.class);
+        verify(tasks).insert(task.capture());
+        assertThat(task.getValue().getInputSnapshot())
+            .contains("\"datasetId\":\"fx_usd_cny\"")
+            .contains("\"url\":\"\"");
+    }
+
+    /** 非新闻来源给了 URL 就必须是 HTTPS，非法地址不带到执行期。 */
+    @Test
+    void nonNewsCommandWithNonHttpsUrlIsRejected() {
+        when(projectService.lockForRun(2L, 1L, false)).thenReturn(project(2L, "DRAFT", 1L));
+
+        assertThatThrownBy(() -> service.create(2L, new ArticleLaunchService.Command("同一标题",
+            "ftp://example.com/a", null, null, "fixture", null, null)
+            .withEvidence(SourceType.DATASET, "fx_usd_cny"), 1L))
+            .isInstanceOf(HeronBusinessException.class)
+            .hasMessageContaining("HTTPS");
+        verify(tasks, never()).insert(any(HeronProductionTask.class));
+    }
+
     @Test
     void knowledgePackCommandFreezesSelectedEntries() {
         when(projectService.lockForRun(2L, 1L, false)).thenReturn(project(2L, "DRAFT", 1L));
         when(tasks.insert(any(HeronProductionTask.class))).thenReturn(1);
 
         service.create(2L, command().withEvidence(SourceType.KNOWLEDGE_PACK, "sleep-pack")
-            .withEntryIds(java.util.List.of("e1", "e2")), 1L);
+            .withEntryIds(java.util.List.of("e1", "e2"), "commit-42"), 1L);
 
         ArgumentCaptor<HeronProductionTask> task = ArgumentCaptor.forClass(HeronProductionTask.class);
         verify(tasks).insert(task.capture());
         assertThat(task.getValue().getInputSnapshot())
             .contains("\"packageId\":\"sleep-pack\"")
-            .contains("\"entryIds\":[\"e1\",\"e2\"]");
+            .contains("\"entryIds\":[\"e1\",\"e2\"]")
+            .contains("\"version\":\"commit-42\"");
     }
 
     /** 整包不能当证据：没有选定条目就在建 Run 前拒绝，不把决定留到执行期。 */
