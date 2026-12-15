@@ -703,6 +703,26 @@ class ArticleAutoContentTest {
         assertEquals("article_auto_image_review", assertThrows(HeronBusinessException.class, this::generateNoRepair).getCode());
     }
 
+    /**
+     * 审稿把图选在没有候选的段：丢掉这个选择，按有图段落补齐。
+     * 这与越界图号不同——不会发出别的图，不值得为它报废整篇。
+     */
+    @Test
+    void imageChoiceOnAParagraphWithoutOffersIsSkippedNotFatal() {
+        var review = review();
+        ((ObjectNode) review.path("images").path(1)).put("paragraph", 2);
+        stub(plan(), draft(), review);
+
+        var result = generate();
+
+        // 被跳过的那次选择不落到第 3 段；已有的 1/5/8/9 四段配图仍照常成稿。
+        assertTrue(result.article().path("paragraphs").get(2).path("image").isMissingNode(),
+            "第 3 段没有候选图，不应凭空补一张");
+        assertTrue(result.article().path("paragraphs").get(1).path("image").isMissingNode());
+        assertFalse(result.article().path("paragraphs").get(0).path("image").isMissingNode());
+        assertFalse(result.article().path("paragraphs").get(4).path("image").isMissingNode());
+    }
+
     @Test
     void editorialRejectionIdentifiesTheInputAndReason() {
         stub(plan(), draft(), JSON.createObjectNode().put("pass", false).put("part", "title").put("reason", "misleading_title"));

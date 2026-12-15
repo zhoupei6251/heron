@@ -285,7 +285,10 @@ final class ArticleVisuals {
             String caption = chosen.path("caption").asString("").strip().replaceFirst("^资料图[：:]\\s*", "");
             var slot = offers.get(paragraph);
             if (slot == null || slot.isEmpty()) {
-                throw denied("article_auto_image_review", "配图闸：第 " + paragraph + " 段没有候选图");
+                // 该段本来就没有候选图：丢掉这个选择不会发出别的图，与「越界图号」性质不同。
+                // 整篇退稿代价太大——后面的数量闸会按候选段补齐，缺的段由它补或由它给出明确数量原因。
+                log.info("图文审稿选图落在没有候选的段，跳过该选择 paragraph={} option={}", paragraph, option);
+                continue;
             }
             // 越界图号必须拒：静默顺延会变成「审稿选了 A、系统发了 B」的无声错配，宁可由修复轮重新选图。
             // 图注只是文本，不合规时用策划的图注提示兜底，不因一个措辞问题报废整篇。
@@ -333,7 +336,14 @@ final class ArticleVisuals {
         }
         var coverOffers = offers.get(coverParagraph);
         if (coverOffers == null || coverOffers.isEmpty()) {
-            throw denied("article_auto_image_review", "配图闸：封面段没有可用候选图");
+            // 审稿选的封面段没有候选：回落到任意一个有图段落，别让一个编号使整篇退稿。
+            int fallback = picks.keySet().stream().mapToInt(Integer::parseInt).min().orElse(0);
+            if (fallback <= 0 || offers.get(fallback) == null || offers.get(fallback).isEmpty()) {
+                throw denied("article_auto_image_review", "配图闸：没有任何段落有可用候选图");
+            }
+            log.info("图文封面段没有候选图，回落到有图段落 from={} to={}", coverParagraph, fallback);
+            coverParagraph = fallback;
+            coverOffers = offers.get(coverParagraph);
         }
         String coverAssetId = reserveCoverAssetId(picks.keySet());
         Pick coverPick = usablePick(coverOffers, 1, used, usedHashes, coverParagraph,
