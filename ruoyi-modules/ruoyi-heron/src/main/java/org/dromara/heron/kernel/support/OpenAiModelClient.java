@@ -337,9 +337,18 @@ public class OpenAiModelClient {
 
     /** 上游 429/5xx 与连接异常退避后再试一次；400 这类内容错误不重试，重发只会同样失败。 */
     private HttpResponse<String> sendWithRetry(HttpRequest request, String model) throws java.io.IOException, InterruptedException {
-        HttpResponse<String> first = http.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-        if (!retryable(first.statusCode())) return first;
-        log.info("模型调用上游瞬断，退避后重试一次 model={} status={}", model, first.statusCode());
+        try {
+            HttpResponse<String> first = http.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            if (!retryable(first.statusCode())) return first;
+            log.info("模型调用上游瞬断，退避后重试一次 model={} status={}", model, first.statusCode());
+        } catch (java.io.IOException first) {
+            // 连接失败、读超时、TLS 握手失败都属于瞬时；机器休眠后内核恢复时这类错误最常见。
+            // 一次不重试就把整题判成 model_failed，代价远大于多等 3 秒。
+            log.info("模型调用连接失败，退避后重试一次 model={} reason={}", model,
+                first.getClass().getSimpleName());
+            Thread.sleep(RETRY_BACKOFF_MS);
+            return http.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        }
         Thread.sleep(RETRY_BACKOFF_MS);
         return http.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
     }

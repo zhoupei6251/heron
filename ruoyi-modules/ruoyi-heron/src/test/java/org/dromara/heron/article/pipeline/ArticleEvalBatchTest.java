@@ -123,7 +123,9 @@ class ArticleEvalBatchTest {
             NewsSourceFetcher fetcher = new NewsSourceFetcher(transport, transport, properties);
 
             for (EvalCase c : cases) {
-                Row row = runCase(c, content, images, fetcher, out.resolve("cases"));
+                // 单题看门狗：模型或网络卡住时不必等它自己超时（实测有题挂到 6 小时），
+                // 超时就记为 timeout 继续下一题，保证整批能跑完。
+                Row row = runGuarded(c, content, images, fetcher, out.resolve("cases"), perCaseTimeout());
                 rows.add(row);
                 System.out.println("EVAL " + c.id() + " status=" + row.status() + " code=" + row.code()
                     + " combined=" + row.combined() + " seconds=" + row.seconds());
@@ -152,6 +154,50 @@ class ArticleEvalBatchTest {
             rendered++;
         }
         assertEquals(12, rendered, "非新闻题应为 12 道");
+    }
+
+    /** 单题上限，可按 heron.article.eval.timeout-minutes 调整；默认 45 分钟。 */
+    private static java.time.Duration perCaseTimeout() {
+        String value = System.getProperty("heron.article.eval.timeout-minutes");
+        int minutes = 45;
+        try {
+            if (value != null && !value.isBlank()) minutes = Math.max(5, Integer.parseInt(value.strip()));
+        } catch (NumberFormatException e) {
+            System.out.println("EVAL 单题超时配置不合法，使用默认 45 分钟 value=" + value);
+        }
+        return java.time.Duration.ofMinutes(minutes);
+    }
+
+    /** 在独立线程里跑一题；超时后中断并记为 timeout，不把整批拖死。 */
+    private static Row runGuarded(EvalCase c, ArticleAutoContent content, ArticleImageSources images,
+                                  NewsSourceFetcher fetcher, Path casesDir, java.time.Duration timeout) {
+        var result = new java.util.concurrent.atomic.AtomicReference<Row>();
+        var failure = new java.util.concurrent.atomic.AtomicReference<Throwable>();
+        var worker = new Thread(() -> {
+            try {
+                result.set(runCase(c, content, images, fetcher, casesDir));
+            } catch (Throwable e) {
+                failure.set(e);
+            }
+        }, "eval-" + c.id());
+        worker.setDaemon(true);
+        long started = System.nanoTime();
+        worker.start();
+        try {
+            worker.join(timeout.toMillis());
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        }
+        if (worker.isAlive()) {
+            worker.interrupt();
+            System.out.println("EVAL " + c.id() + " status=timeout after " + timeout.toMinutes() + "min");
+            return Row.unscored(c, "timeout", timeout.toMinutes() + "min", "timeout", "eval_timeout", 0);
+        }
+        if (failure.get() != null) {
+            System.out.println("EVAL " + c.id() + " status=error reason=" + failure.get().getClass().getSimpleName());
+            return Row.unscored(c, "error", "error", "error", failure.get().getClass().getSimpleName(), 0);
+        }
+        return result.get();
     }
 
     private static Row runCase(EvalCase c, ArticleAutoContent content, ArticleImageSources images,
