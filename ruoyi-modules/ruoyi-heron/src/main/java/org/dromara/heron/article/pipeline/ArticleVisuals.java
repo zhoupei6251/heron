@@ -282,8 +282,18 @@ final class ArticleVisuals {
             int option = chosen.path("option").asInt(0);
             String caption = chosen.path("caption").asString("").strip().replaceFirst("^资料图[：:]\\s*", "");
             var slot = offers.get(paragraph);
-            if (slot == null || option < 1 || option > slot.size() || caption.isEmpty() || caption.length() > 100) {
-                throw denied("article_auto_image_review", "配图闸：第 " + paragraph + " 段选图或图注不合规");
+            if (slot == null || slot.isEmpty()) {
+                throw denied("article_auto_image_review", "配图闸：第 " + paragraph + " 段没有候选图");
+            }
+            // 越界图号必须拒：静默顺延会变成「审稿选了 A、系统发了 B」的无声错配，宁可由修复轮重新选图。
+            // 图注只是文本，不合规时用策划的图注提示兜底，不因一个措辞问题报废整篇。
+            if (option < 1 || option > slot.size()) {
+                throw denied("article_auto_image_review", "配图闸：第 " + paragraph + " 段选图不合规（option=" + option
+                    + "，可选 1-" + slot.size() + "）");
+            }
+            if (caption.isEmpty() || caption.length() > 100) {
+                caption = defaultCaption(plan, cardIndex(paragraphs, paragraph));
+                log.info("图文审稿图注不合规，改用策划图注 paragraph={} caption={}", paragraph, caption);
             }
             Pick pick = usablePick(slot, option, used, usedHashes, paragraph,
                 fallbackOffers(paragraphs, paragraph, slot, provider));
