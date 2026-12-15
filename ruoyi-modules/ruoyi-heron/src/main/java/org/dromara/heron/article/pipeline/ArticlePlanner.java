@@ -269,7 +269,7 @@ final class ArticlePlanner {
         if (!outline.isArray() || outline.size() < effective.minCards()
             || outline.size() > effective.maxCards()) {
             issues.add("证据卡/结构推进点应为 " + effective.minCards() + "-" + effective.maxCards()
-                + " 条（格式 " + effective.id() + "；每卡展开一到两段短段）");
+                + " 条（格式 " + effective.id() + "；每卡通常展开一到两段）");
         }
         // 篇幅由素材决定：一张证据卡最多撑起 BODY_PER_CARD 字，目标不得超出格式区间与素材上限。
         int cards = outline.isArray() ? outline.size() : 0;

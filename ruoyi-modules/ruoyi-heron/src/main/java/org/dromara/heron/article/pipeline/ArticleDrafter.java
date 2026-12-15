@@ -173,7 +173,8 @@ final class ArticleDrafter {
 
     static String shapeRule(ArticleFormatProfile format, JsonNode plan) {
         var limits = format.limitsFor(plan.path("body_target").asInt(0), cardsOf(plan));
-        return "标题18-30字；证据卡" + format.minCards() + "-" + format.maxCards() + "张、每卡展开一到两段（不重复本卡已说过的话）；正文"
+        return "标题18-30字；证据卡" + format.minCards() + "-" + format.maxCards()
+            + "张、每卡通常展开一到两段（再展开必须带本卡的新信息，不重复本卡已说过的话）；正文"
             + limits.minParagraphs() + "-" + limits.maxParagraphs()
             + "段、合计" + limits.minBody() + "-" + limits.maxBody() + "字；每段"
             + MIN_PARAGRAPH + "-" + MAX_PARAGRAPH + "字；首段不超过" + LEAD_MAX
