@@ -170,7 +170,7 @@ final class ArticleRepairer {
             ((ObjectNode) candidate.path("paragraphs").get(paragraph - 1)).put("text", after);
         }
         ObjectNode result = applySentencePatches(candidate, patches);
-        // 单段修订合法不等于整篇合法：一段能被砍到 20 字下限，几段下来正文就跌破结构闸，
+        // 单段修订合法不等于整篇合法：一段能被砍到段长下限，几段下来正文就跌破结构闸，
         // 随后整篇因「篇幅不足」退稿。宁可放弃这次修订保持原稿，也不把稿子改到先天不合格。
         if (breachesFloor(planned, original, result, "事实")) return new LocalRepair(original, "FACT", rejectedTargets);
         return new LocalRepair(result, "FACT", revisedTargets);
@@ -382,6 +382,13 @@ final class ArticleRepairer {
         if (to - from < 1) throw localRepairStopped("删并段失败：区间 " + target.from() + "-" + target.to() + " 不足两段");
         int keep = target.keep() == 0 ? from : target.keep();
         var kept = (ObjectNode) paragraphs.get(keep - 1);
+        int card = kept.path("card").asInt(0);
+        for (int i = from; i <= to; i++) {
+            if (i == keep) continue;
+            if (paragraphs.get(i - 1).path("card").asInt(0) != card) {
+                throw localRepairStopped("删并段失败：第 " + from + "-" + to + " 段跨证据卡，不能合并");
+            }
+        }
         StringBuilder text = new StringBuilder(kept.path("text").asString(""));
         for (int i = from; i <= to; i++) {
             if (i == keep) continue;
@@ -409,7 +416,7 @@ final class ArticleRepairer {
     }
 
     /**
-     * 修订是否把正文压破篇幅下限。单段修订合法不等于整篇合法：一段能被砍到 20 字下限，
+     * 修订是否把正文压破篇幅下限。单段修订合法不等于整篇合法：一段能被砍到段长下限，
      * 几段下来正文就跌破结构闸，随后整篇因「篇幅不足」退稿。压破时放弃本轮修订、保持原稿，
      * 让循环按原问题重判，而不是把「这一轮改短了」变成整篇终止。
      *

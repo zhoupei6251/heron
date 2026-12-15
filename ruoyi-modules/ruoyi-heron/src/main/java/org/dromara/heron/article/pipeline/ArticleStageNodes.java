@@ -3,6 +3,8 @@ import cn.hutool.core.util.IdUtil;
 import cn.hutool.crypto.digest.DigestUtil;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -114,6 +116,24 @@ final class ArticleStageNodes extends ArticleStageSupport {
                     .put("confirmedFacts", brief.path("confirmed_facts").size())
                     .put("conflicts", brief.path("conflicts").size())
                     .put("promptVersion", ArticleAutoContent.RESEARCH_BRIEF_PROMPT_VERSION).toString(), actor);
+        } else {
+            ArticleEvidenceText.Rendered rendered = ArticleEvidenceText.render(pkg);
+            LocalDateTime fetchedAt = pkg.fetchedAt() != null ? pkg.fetchedAt() : LocalDateTime.now(ZoneOffset.UTC);
+            corpus = ArticleSourceCorpus.single(rendered.body(fetchedAt), rendered.text());
+            corpusArtifact = artifacts.storeText(projectId, null, run.taskId(), null, "RESEARCH_CORPUS",
+                corpus.toJson().toString(), JSON.createObjectNode()
+                    .put("schema", ArticleSourceCorpus.SCHEMA)
+                    .put("sourceCount", 1)
+                    .put("publisherCount", 1)
+                    .put("contentHash", corpus.contentHash()).toString(), actor);
+            briefJson = rendered.brief();
+            brief = JSON.readTree(briefJson);
+            briefArtifact = artifacts.storeText(projectId, null, run.taskId(), null, "RESEARCH_BRIEF",
+                briefJson, JSON.createObjectNode()
+                    .put("sourceCount", 1)
+                    .put("confirmedFacts", brief.path("confirmed_facts").size())
+                    .put("conflicts", brief.path("conflicts").size())
+                    .put("evidenceBrief", true).toString(), actor);
         }
 
         ObjectNode out = base(input);
@@ -199,7 +219,6 @@ final class ArticleStageNodes extends ArticleStageSupport {
     ProductionResultVo plan(ProductionRunVo run, JsonNode input) {
         long projectId = run.bizId();
         long actor = input.path("ownerId").asLong(0);
-        requireNews(input);
         String title = input.path("title").asString("");
         String account = input.path("accountId").asString("");
         long sourceArtifactId = input.path("sourceArtifactId").asLong(0);
@@ -220,7 +239,7 @@ final class ArticleStageNodes extends ArticleStageSupport {
             return result(cached.get().outputJson());
         }
 
-        NewsArticleBody body = body(input, sourceArtifactId);
+        NewsArticleBody body = evidenceBody(input, sourceArtifactId);
         String source = corpusText(input, body);
         // 人工一句话意图只在建 Run 时冻结一次，跟着策划走；语料与闸不因它放宽。
         String intent = text(input, "intent");
@@ -260,7 +279,6 @@ final class ArticleStageNodes extends ArticleStageSupport {
     ProductionResultVo draft(ProductionRunVo run, JsonNode input) {
         long projectId = run.bizId();
         long actor = input.path("ownerId").asLong(0);
-        requireNews(input);
         long planArtifactId = input.path("planArtifactId").asLong(0);
         long sourceArtifactId = input.path("sourceArtifactId").asLong(0);
         String account = input.path("accountId").asString("");
@@ -278,7 +296,7 @@ final class ArticleStageNodes extends ArticleStageSupport {
         JsonNode plan = readArtifactJson(planArtifactId, "策划");
         AccountProfileSnapshot profile = frozenProfile(account, input, plan);
         ArticleFormatProfile format = format(input);
-        NewsArticleBody body = body(input, sourceArtifactId);
+        NewsArticleBody body = evidenceBody(input, sourceArtifactId);
         String source = corpusText(input, body);
         ArticleAutoContent.PlanStage planned = new ArticleAutoContent.PlanStage(plan, profile, account,
             source, content.sourceForModel(source), format);
@@ -347,7 +365,6 @@ final class ArticleStageNodes extends ArticleStageSupport {
     ProductionResultVo audit(ProductionRunVo run, JsonNode input) {
         long projectId = run.bizId();
         long actor = input.path("ownerId").asLong(0);
-        requireNews(input);
         String inputHash = cacheInputHash(run, input);
         ArticleFormatProfile format = format(input);
         String configHash = configHash(NODE_AUDIT, "complete-semantic-only/2", ArticleAutoContent.auditPromptVersion(),
@@ -439,7 +456,7 @@ final class ArticleStageNodes extends ArticleStageSupport {
             readArtifactJson(visualArtifactId, "视觉候选"));
         AccountProfileSnapshot profile = frozenProfile(account, input, plan);
         ArticleFormatProfile format = format(input);
-        NewsArticleBody body = body(input, sourceArtifactId);
+        NewsArticleBody body = evidenceBody(input, sourceArtifactId);
         ArticleSourceCorpus corpus = frozenCorpus(input);
         String source = corpus == null
             ? content.source(body, ArticleResearchBodyFetcher.bodySelector(body.html(), input.path("selector").asString("")))

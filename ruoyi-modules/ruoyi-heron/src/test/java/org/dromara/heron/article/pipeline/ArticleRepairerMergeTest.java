@@ -81,6 +81,17 @@ class ArticleRepairerMergeTest {
             () -> ArticleRepairer.mergeParagraphs(draft, new ArticleRepairer.MergeTarget(1, 1, 1, "单段不算删并")));
     }
 
+    /** 跨证据卡的删并会直接拒绝，不能把别的卡上的事实并进来。 */
+    @Test
+    void mergeRejectsCrossCardRanges() {
+        var draft = JSON.createObjectNode();
+        var paragraphs = draft.putArray("paragraphs");
+        paragraphs.addObject().put("card", 1).put("text", "第一段。");
+        paragraphs.addObject().put("card", 2).put("text", "第二段。");
+        assertThrows(org.dromara.heron.domain.HeronBusinessException.class,
+            () -> ArticleRepairer.mergeParagraphs(draft, new ArticleRepairer.MergeTarget(1, 2, 1, "保留第 1 段")));
+    }
+
     /** 事实阻断仍走单段修订：审稿同时报事实问题时不在这一轮删段。 */
     @Test
     void factFindingsBlockMergeInTheSameRound() {

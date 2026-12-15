@@ -1,5 +1,6 @@
 package org.dromara.heron.article.pipeline;
 
+import org.dromara.heron.api.contract.NewsArticleBody;
 import org.dromara.heron.article.quality.ArticleFormatProfile;
 import org.dromara.heron.article.publish.ArticleSandboxPublisherTest;
 import cn.hutool.crypto.digest.DigestUtil;
@@ -36,10 +37,13 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 import org.dromara.heron.article.claim.ArticleClaimCompiler;
 import org.dromara.heron.article.claim.ArticleClaimGate;
 
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -107,13 +111,14 @@ class ArticleStageServiceTest {
         var cache = mock(ArticleStageCacheService.class);
         var artifacts = mock(ArticleArtifactService.class);
         var fetch = mock(ResearchFetchService.class);
-        var format = ArticleFormatProfile.resolve("breaking-news");
-        var ref = ResearchRef.dataset("fixture", "daily");
-        var data = new ArticleResearchPackage.DataEntry("fixture", "2026-12-10", "daily", "件", "count", "digest", "", "{}");
+        var format = ArticleFormatProfile.resolve("data-story");
+        var ref = ResearchRef.dataset("fixture", "annual");
+        var data = new ArticleResearchPackage.DataEntry("fixture", "2026-12-10", "annual", "次",
+            "m6", "digest", "", minimalDatasetSnapshot());
         var pkg = ArticleResearchPackage.dataset(ref, "样本", data, List.of(), null);
         when(fetch.fetchFromInput(any())).thenReturn(new ResearchOutcome(pkg, null, List.of()));
-        when(artifacts.storeText(anyLong(), any(), anyLong(), any(), eq("RESEARCH_PACKAGE"), anyString(), anyString(), anyLong()))
-            .thenReturn(artifact(91L));
+        when(artifacts.storeText(anyLong(), any(), anyLong(), any(), anyString(), anyString(), anyString(), anyLong()))
+            .thenReturn(artifact(91L), artifact(92L), artifact(93L));
         var service = service(content, cache, artifacts, mock(HeronProductionTaskMapper.class),
             mock(HeronArticleVersionMapper.class), mock(ArticleReviewService.class),
             mock(PlatformTransactionManager.class), new ArticleQualityProperties(), mock(ArticleQualityReviewService.class), fetch);
@@ -123,9 +128,43 @@ class ArticleStageServiceTest {
         var output = JSON.readTree(service.executeStage(run(), ArticleStageService.NODE_RESEARCH, input.toString()).resultJson());
 
         assertThat(output.path("formatProfile").asString()).isEqualTo(format.id());
-        assertThat(output.path("formatProfileVersion").asString()).isEqualTo(format.version());
-        assertThat(output.path("formatProfileHash").asString()).isEqualTo(format.contentHash());
+        assertThat(output.path("sourceType").asString()).isEqualTo("dataset");
         assertThat(output.path("sourceArtifactId").asLong()).isEqualTo(91L);
+        assertThat(output.path("corpusArtifactId").asLong()).isEqualTo(92L);
+        assertThat(output.path("researchBriefArtifactId").asLong()).isEqualTo(93L);
+    }
+
+    @Test
+    void planAcceptsDatasetSourceWithoutNewsGate() {
+        var content = mock(ArticleAutoContent.class);
+        var cache = mock(ArticleStageCacheService.class);
+        var artifacts = mock(ArticleArtifactService.class);
+        var format = ArticleFormatProfile.resolve("data-story");
+        when(cache.find(anyLong(), eq(ArticleStageService.NODE_PLAN), anyString(), anyString())).thenReturn(Optional.empty());
+        String evidence = "最新一期是2026 年，全球 6 级及以上地震次数为 138 次。";
+        String corpusJson = ArticleSourceCorpus.single(
+            new NewsArticleBody("https://earthquake.usgs.gov/fdsnws/event/1/", LocalDateTime.now(), evidence, "sha"),
+            evidence).toJson().toString();
+        when(artifacts.read(50L)).thenReturn(corpusJson.getBytes(StandardCharsets.UTF_8));
+        when(artifacts.storeText(anyLong(), any(), anyLong(), any(), eq("PLAN"), anyString(), anyString(), anyLong()))
+            .thenReturn(artifact(99L));
+        var planNode = JSON.createObjectNode().put("category", "knowledge");
+        when(content.planStage(anyString(), anyString(), anyString(), anyString(), anyString(), any(), eq(format)))
+            .thenReturn(new ArticleAutoContent.PlanStage(planNode, null, "acct", evidence, evidence, format));
+        when(content.sourceForModel(anyString())).thenReturn(evidence);
+        var service = service(content, cache, artifacts, mock(HeronProductionTaskMapper.class),
+            mock(HeronArticleVersionMapper.class), mock(ArticleReviewService.class),
+            mock(PlatformTransactionManager.class), new ArticleQualityProperties());
+        var input = JSON.createObjectNode().put("title", "样本").put("sourceType", "dataset")
+            .put("sourceArtifactId", 50L).put("corpusArtifactId", 50L)
+            .put("sourceSha256", "a".repeat(64)).put("corpusSha256", "b".repeat(64))
+            .put("formatProfile", format.id()).put("formatProfileVersion", format.version())
+            .put("formatProfileHash", format.contentHash()).put("accountId", "acct").put("ownerId", 1);
+
+        var output = JSON.readTree(service.executeStage(run(), ArticleStageService.NODE_PLAN, input.toString()).resultJson());
+
+        assertThat(output.path("planArtifactId").asLong()).isEqualTo(99L);
+        verify(content).planStage(eq("样本"), eq(evidence), anyString(), eq(""), eq("acct"), any(), eq(format));
     }
 
     @Test
@@ -446,5 +485,23 @@ class ArticleStageServiceTest {
         return "{\"title\":\"标题\",\"sourceType\":\"news\",\"accountId\":\"acct\","
             + "\"planSha256\":\"" + "b".repeat(64) + "\",\"draftSha256\":\"" + "c".repeat(64)
             + "\",\"visualSha256\":\"" + "d".repeat(64) + "\",\"accountProfileHash\":\"\",\"ownerId\":1}";
+    }
+
+    private static String minimalDatasetSnapshot() {
+        ObjectNode s = JSON.createObjectNode();
+        s.put("contract", "dataset/1");
+        s.put("source_key", "usgs-m6-ytd");
+        s.put("source_name", "USGS 地震目录");
+        s.put("source_url", "https://earthquake.usgs.gov/fdsnws/event/1/");
+        s.put("retrieved_at", "2026-12-14T06:00:00Z");
+        s.putObject("license").put("attribution", "来源：USGS 地震目录");
+        s.putObject("metric").put("key", "m6").put("label", "全球 6 级及以上地震次数").put("unit", "次").put("precision", 0);
+        s.put("cadence", "annual");
+        s.put("shape", "wide");
+        s.put("data_sha256", "fixture-digest");
+        ArrayNode rows = s.putArray("rows");
+        rows.addArray().add("2025").add(160);
+        rows.addArray().add("2026").add(138);
+        return s.toString();
     }
 }

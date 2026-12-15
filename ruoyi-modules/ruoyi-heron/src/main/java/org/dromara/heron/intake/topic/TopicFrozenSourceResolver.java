@@ -163,6 +163,14 @@ public class TopicFrozenSourceResolver {
      * @return 冻结的条目与锁定提交；没有记录时条目为空
      */
     public KnowledgeSelection knowledgeSelection(long topicId, String sourceItemId) {
+        return knowledgeSelection(topicId, null, sourceItemId);
+    }
+
+    /**
+     * 带冻结快照的知识包选择：{@code snapshotItemId} 存在时只读快照里钉住的 {@code KNOWLEDGE} 信号 ID，
+     * 不许回退到「该来源最新信号」——否则今天快照的条目/版本会被明天新来的信号悄悄换掉。
+     */
+    public KnowledgeSelection knowledgeSelection(long topicId, Long snapshotItemId, String sourceItemId) {
         if (sourceItemId == null || sourceItemId.isBlank()) return new KnowledgeSelection(List.of(), null);
         HeronTopicSource row = sources.selectOne(QueryBuilder.lambda(HeronTopicSource.class)
             .eq(HeronTopicSource::getTopicId, topicId)
@@ -170,12 +178,31 @@ public class TopicFrozenSourceResolver {
             .eq(HeronTopicSource::getSourceItemId, sourceItemId.strip())
             .last("LIMIT 1").build());
         if (row == null) return new KnowledgeSelection(List.of(), null);
-        HeronTopicSignal signal = signals.selectOne(QueryBuilder.lambda(HeronTopicSignal.class)
-            .eq(HeronTopicSignal::getTopicSourceId, row.getId())
-            .eq(HeronTopicSignal::getSignalType, "KNOWLEDGE")
-            .orderByDesc(HeronTopicSignal::getId)
-            .last("LIMIT 1").build());
+        HeronTopicSignal signal = resolveKnowledgeSignal(row, snapshotItemId);
         if (signal == null) return new KnowledgeSelection(List.of(), null);
+        return selectionFromSignal(signal);
+    }
+
+    private HeronTopicSignal resolveKnowledgeSignal(HeronTopicSource row, Long snapshotItemId) {
+        if (snapshotItemId == null) {
+            return signals.selectOne(QueryBuilder.lambda(HeronTopicSignal.class)
+                .eq(HeronTopicSignal::getTopicSourceId, row.getId())
+                .eq(HeronTopicSignal::getSignalType, "KNOWLEDGE")
+                .orderByDesc(HeronTopicSignal::getId)
+                .last("LIMIT 1").build());
+        }
+        for (Long signalId : frozenSignalIds(snapshotItemId, "KNOWLEDGE")) {
+            HeronTopicSignal signal = signals.selectById(signalId);
+            if (signal == null || !"KNOWLEDGE".equals(signal.getSignalType())) continue;
+            if (!java.util.Objects.equals(signal.getTopicSourceId(), row.getId())) continue;
+            return signal;
+        }
+        log.warn("冻结快照里没有可匹配的知识包 KNOWLEDGE 信号 topicId={} snapshotItemId={} sourceItemId={}",
+            row.getTopicId(), snapshotItemId, row.getSourceItemId());
+        return null;
+    }
+
+    private KnowledgeSelection selectionFromSignal(HeronTopicSignal signal) {
         String pinned = signal.getWindowKey() == null || signal.getWindowKey().isBlank() ? null : signal.getWindowKey().strip();
         if (signal.getMetadataJson() == null || signal.getMetadataJson().isBlank()) {
             return new KnowledgeSelection(List.of(), pinned);
@@ -187,7 +214,6 @@ public class TopicFrozenSourceResolver {
             if (raw.isArray()) {
                 raw.forEach(item -> addEntry(entries, item.asString("")));
             } else {
-                // 适配器按逗号拼字符串写入；两种形态都认，避免读法依赖某一版写入格式。
                 for (String item : raw.asString("").split(",")) addEntry(entries, item);
             }
         } catch (RuntimeException e) {
@@ -202,6 +228,37 @@ public class TopicFrozenSourceResolver {
     private static void addEntry(List<String> entries, String value) {
         String entry = value == null ? "" : value.strip();
         if (!entry.isEmpty() && !entries.contains(entry)) entries.add(entry);
+    }
+
+    private List<Long> frozenSignalIds(Long snapshotItemId, String signalType) {
+        List<Long> ids = new ArrayList<>();
+        if (snapshotItemId == null || signalType == null || signalType.isBlank()) return ids;
+        HeronTopicSnapshotItem item = items.selectById(snapshotItemId);
+        if (item == null || item.getScoreExplanation() == null || item.getScoreExplanation().isBlank()) return ids;
+        try {
+            JsonNode root = JSON.readTree(item.getScoreExplanation());
+            collectSignalIds(root, signalType, ids);
+            JsonNode lines = root.path("lines");
+            if (lines.isObject()) {
+                lines.properties().forEach(line -> collectSignalIds(line.getValue(), signalType, ids));
+            }
+        } catch (RuntimeException e) {
+            return List.of();
+        }
+        return List.copyOf(ids);
+    }
+
+    private static void collectSignalIds(JsonNode node, String signalType, List<Long> ids) {
+        JsonNode signals = node == null ? null : node.path("signals");
+        if (signals == null || !signals.isArray()) return;
+        for (JsonNode ref : signals) {
+            if (!signalType.equals(ref.path("type").asString(""))) continue;
+            String idText = ref.path("id").asString("").strip();
+            if (idText.matches("\\d+")) {
+                long id = Long.parseLong(idText);
+                if (!ids.contains(id)) ids.add(id);
+            }
+        }
     }
 
     private Set<String> frozenSourceItemIds(Long snapshotItemId) {

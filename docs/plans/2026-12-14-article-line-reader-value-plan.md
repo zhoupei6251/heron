@@ -187,6 +187,19 @@
 | 素材不足时的短稿策略 | 已有：`ensurePlan` 在「卡数×300 < 格式下限」时退稿 | 不再新增策略；P0 评测数据出来后按实际分布再定 |
 | 新旧版本对照评测 | 认同优先级 | 当前基线 `828611e0f` 仍在跑；旧版样本 `cd5c6d067`、`ef7f6c147` 已归档，可在跑完后补跑同题对照 |
 
+### 2026-12-15 第四轮外部评审落地
+
+| 评审项 | 核对结果 | 处理 |
+| --- | --- | --- |
+| 非新闻 V3 阶段 `requireNews` 挡住 plan/draft/audit | **属实**（P1）：`ArticleEvalBatchTest` 走 `content.generate` 绕开了阶段闸 | `research.fetch` 对 dataset/trend/knowledge_pack 渲染 `ArticleEvidenceText` 并冻结 `RESEARCH_CORPUS`/`RESEARCH_BRIEF`；`evidenceBody` 供策划/初稿/审核读语料；去掉三处 `requireNews`；`base()` 透传 `intent` |
+| 知识包 `knowledgeSelection` 读最新信号 | **属实**（P1）：快照里已有 `signals[].id` | `knowledgeSelection(topicId, snapshotItemId, packId)` 有快照时只 `selectById` 钉住的 `KNOWLEDGE` 信号，对不上来源则失败关闭 |
+| 选题启动格式选择漏 `sourceType` | **属实**（P2） | `ArticleFormatSelector.select(title, category, angle, sourceType)` |
+| `collectDelta` 缺字段静默放过 | **属实**（P2）：新策划校验路径 | 缺 `delta` 直接进 issues；单测桩补 `delta` |
+| `mergeParagraphs` 可跨卡删并 | **属实**（P2） | 区间内 `card` 必须一致，否则 `localRepairStopped` |
+| Drafter/Repairer 注释仍写 20 字 | **属实**（P3） | 改为与 `ArticleQualityGate.MIN_PARAGRAPH` 同源表述 |
+| E2E 四类来源 V3 阶段覆盖 | 部分采纳 | 增补 `ArticleStageServiceTest`（dataset 取证+策划）；draft/audit/ freeze 全链路仍靠集成与 P0 评测补证 |
+| Studio 预览/一句意图 UX | 认同但后置 | 本轮未动前端 |
+
 ## 4. 边界（各阶段通用）
 
 - 发布与交付默认人确认不变；自动模式规则按业务规格 §3.10，发布出口在拿到开放平台凭据前只走 `publish_source = "sandbox"`。
@@ -198,7 +211,7 @@
 
 ## 5. 未核对项（开工前补）
 
-- 非新闻来源从取证到冻结的完整链路未真实跑过（P1 风险项）。
+- 非新闻 V3 阶段编排已接通单测级取证/策划；draft→audit→freeze 全链路与 P0 20 题评测仍待出新 HEAD 补跑结果。
 - 现有人工启动入口能否直接承载「一句话意图」，未逐行核对。
 - 当前稿件的真实读者表现没有盲评数据；「效果差」目前是使用者判断加代码结构上的原因，P0 之后才有数据。
 - 格式档案里 `cards` 区间（如快讯 4–7）的读者价值未评估，P2 一并核对是否需要按素材调整。

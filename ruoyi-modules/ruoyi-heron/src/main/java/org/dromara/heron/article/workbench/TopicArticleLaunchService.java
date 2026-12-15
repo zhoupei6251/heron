@@ -115,7 +115,7 @@ public class TopicArticleLaunchService {
         }
         // 知识包必须按选定条目取证：条目与锁定提交在来源解析时已冻结进 KNOWLEDGE 信号，读不到就拒启动。
         TopicFrozenSourceResolver.KnowledgeSelection knowledge = SourceType.KNOWLEDGE_PACK.equals(sourceType)
-            ? frozenSources.knowledgeSelection(decision.getTopicId(), source.sourceItemId())
+            ? frozenSources.knowledgeSelection(decision.getTopicId(), decision.getSnapshotItemId(), source.sourceItemId())
             : new TopicFrozenSourceResolver.KnowledgeSelection(List.of(), null);
         List<String> entryIds = knowledge.entryIds();
         if (SourceType.KNOWLEDGE_PACK.equals(sourceType) && entryIds.isEmpty()) {
@@ -143,7 +143,7 @@ public class TopicArticleLaunchService {
         boolean explicitFormat = requestedFormat != null && !requestedFormat.isBlank();
         String format = explicitFormat ? requestedFormat
             : shadow ? ArticleFormatProfile.DEFAULT_ID
-            : ArticleFormatSelector.select(editorialTitle, topic.getCategory(), decision.getAngle());
+            : ArticleFormatSelector.select(editorialTitle, topic.getCategory(), decision.getAngle(), sourceType);
         String formatSource = explicitFormat ? "explicit" : shadow ? "shadow" : "selector";
         var receipt = runs.create(project.getId(), new ArticleLaunchService.Command(
             editorialTitle, source.url(), selector, source.sourceId(),

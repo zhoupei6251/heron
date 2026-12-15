@@ -292,7 +292,7 @@ final class ArticleDrafter {
     static List<String> paragraphTextIssues(int paragraph, String text, JsonNode card, String source) {
         List<String> issues = new ArrayList<>();
         int length = ArticleQualityGate.codePoints(text);
-        // 段落硬下限取 20 字：短段结构里一句话成段（尤其结尾问句）是常态，评分区间另由质量闸计。
+        // 段落硬下限与 {@link ArticleQualityGate#MIN_PARAGRAPH} 同源：短段结构里一句话成段（尤其结尾问句）是常态。
         int max = paragraph == 1 ? LEAD_MAX : MAX_PARAGRAPH;
         if (length < MIN_PARAGRAPH || length > max) {
             issues.add("成稿结构闸：第 " + paragraph + " 段长度 " + length + " 字，应为 " + MIN_PARAGRAPH + "-" + max + " 字");

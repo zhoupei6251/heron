@@ -325,11 +325,14 @@ final class ArticlePlanner {
 
     /**
      * 信息增量进策划：1-3 条，每条必须挂到一张存在的证据卡上。
-     * 旧的策划存档没有 delta 时不因此退稿，但新策划必须给出——增量是「读者读完有收获」的唯一硬承诺。
+     * {@link ArticlePlan#fromLegacy} 读旧库策划时不走本校验；模型新产策划必须给出 delta。
      */
     static void collectDelta(JsonNode plan, int cards, List<String> issues) {
         JsonNode delta = plan.path("delta");
-        if (delta.isMissingNode()) return;
+        if (delta.isMissingNode()) {
+            issues.add("delta 缺失：新策划必须给出 1-3 条信息增量");
+            return;
+        }
         if (!delta.isArray() || delta.isEmpty() || delta.size() > 3) {
             issues.add("delta 应为 1-3 条信息增量");
             return;

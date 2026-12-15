@@ -19,6 +19,7 @@ import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.vo.ProductionResultVo;
 import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.intake.profile.AccountProfileService;
+import org.dromara.heron.intake.research.ArticleResearchPackage;
 import org.dromara.heron.intake.research.SourceType;
 import org.dromara.heron.intake.source.ArticleResearchBodyFetcher;
 import tools.jackson.databind.JsonNode;
@@ -64,6 +65,42 @@ abstract class ArticleStageSupport {
         }
         return new NewsArticleBody(input.path("sourceUrl").asString(), fetchedAt, html,
             input.path("sourceSha256").asString());
+    }
+
+    /** 新闻读 HTML 正文；非新闻读冻结语料或把研究包渲染成与 {@link ArticleEvidenceText} 一致的写作证据。 */
+    NewsArticleBody evidenceBody(JsonNode input, long sourceArtifactId) {
+        if (sourceArtifactId <= 0) {
+            throw new HeronBusinessException(409, "article_v3_research_missing", "缺少取证产物");
+        }
+        String sourceType = SourceType.normalize(input.path("sourceType").asString(SourceType.NEWS));
+        if (SourceType.isNews(sourceType)) {
+            return body(input, sourceArtifactId);
+        }
+        ArticleSourceCorpus corpus = frozenCorpus(input);
+        if (corpus != null) {
+            return corpus.primary();
+        }
+        try {
+            String json = new String(artifacts.read(sourceArtifactId), StandardCharsets.UTF_8);
+            ArticleResearchPackage pkg = JSON.readValue(json, ArticleResearchPackage.class);
+            return ArticleEvidenceText.render(pkg).body(parsedFetchedAt(input));
+        } catch (HeronBusinessException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            throw new HeronBusinessException(422, "article_v3_evidence_render", "非新闻取证产物无法渲染为写作证据", e);
+        }
+    }
+
+    private static LocalDateTime parsedFetchedAt(JsonNode input) {
+        String frozen = input.path("fetchedAt").asString("");
+        if (!frozen.isBlank()) {
+            try {
+                return LocalDateTime.parse(frozen);
+            } catch (RuntimeException ignored) {
+                // 历史 Run 没有可解析的取证时间时按当前时间继续。
+            }
+        }
+        return LocalDateTime.now(ZoneOffset.UTC);
     }
 
     /**
@@ -225,7 +262,7 @@ abstract class ArticleStageSupport {
     static ObjectNode base(JsonNode input) {
         ObjectNode out = JSON.createObjectNode();
         for (String field : List.of("title", "sourceType", "sourceUrl", "sourceSha256", "sourceArtifactId",
-            "fetchedAt", "selector", "sourceId", "accountId", "ownerId", "provider",
+            "fetchedAt", "selector", "sourceId", "accountId", "ownerId", "provider", "intent",
             "formatProfile", "formatProfileVersion", "formatProfileHash", "accountProfileVersion", "accountProfileHash",
             "corpusArtifactId", "corpusSha256", "sourceCount", "publisherCount",
             "researchBriefArtifactId", "researchBriefSha256", "confirmedFactCount", "conflictCount")) {

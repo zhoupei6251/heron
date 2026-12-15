@@ -1354,6 +1354,9 @@ class ArticleAutoContentTest {
             .put("stakes", "判断错了会白等，也可能把正常的分批开放当成故障")
             .put("counter", "看不到入口不等于功能没上线，只说明这一批还没有轮到")
             .put("ending_question", ENDING);
+        plan.putArray("delta").addObject()
+            .put("point", "先看设置页有没有分批开放标记，再决定能不能用桌面同步")
+            .put("card", 1);
         var outline = plan.putArray("outline");
         for (String item : List.of("用开放事实开头", "说明分批范围", "拆解先本机后合并", "对比平板端手动开关",
             "给出检查顺序", "说明关闭同步不等于删除", "收束到设置页状态", "用边界和互动收尾")) {

@@ -112,6 +112,22 @@ class TopicFrozenSourceResolverTest {
         assertThat(resolver.refs(1L, null)).hasSize(1);
     }
 
+    /** 有快照时只认快照里钉住的 KNOWLEDGE 信号，不回退到该来源最新信号。 */
+    @Test
+    void knowledgeSelectionUsesFrozenSignalIdFromSnapshot() {
+        HeronTopicSource row = source(null, null);
+        row.setSourceType("knowledge_pack");
+        row.setSourceItemId("sleep-pack");
+        when(sources.selectOne(any())).thenReturn(row);
+        when(items.selectById(5L)).thenReturn(item(
+            "{\"signals\":[{\"id\":\"7\",\"type\":\"KNOWLEDGE\"}]}"));
+        HeronTopicSignal frozen = signal("{\"entries\":[\"e-frozen\"]}", "KNOWLEDGE");
+        frozen.setTopicSourceId(1L);
+        when(signals.selectById(7L)).thenReturn(frozen);
+
+        assertThat(resolver.knowledgeSelection(1L, 5L, "sleep-pack").entryIds()).containsExactly("e-frozen");
+    }
+
     /** 知识包选定条目冻结在 KNOWLEDGE 信号的 metadata 里，两种写法都要能读回。 */
     @Test
     void knowledgeEntriesReadFromFrozenSignalMetadata() {
