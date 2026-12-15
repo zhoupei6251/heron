@@ -1,5 +1,6 @@
 package org.dromara.heron.article.pipeline;
 
+import cn.hutool.crypto.digest.DigestUtil;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -127,7 +128,10 @@ final class ArticleDrafter {
                 } else if (parts.isArray() && !parts.isEmpty()) {
                     // 模型整篇重写（段数变了）或不是段落问题时，按整稿修复处理：下一轮由同一组结构闸重新判定。
                     rebindCardsByNumbers(proposed, planned.plan());
-                    draft = proposed;
+                    // 整稿重写常顺手把段落改短，正文跌破篇幅下限；这时保留原稿，下一轮按原问题重判，
+                    // 不让「修结构」变成「把篇幅修没」——审核与单段修订两条路径共用同一条下限。
+                    draft = ArticleRepairer.guardWholeDraftFloor(proposed, planned, draft,
+                        DigestUtil.sha256Hex(draft.toString()));
                 }
                 // 修复没给出可用稿件时保持原稿：下一轮按原问题重判，不把一段无关 JSON 当成稿件。
                 dump("draft-shape-" + round, draft);

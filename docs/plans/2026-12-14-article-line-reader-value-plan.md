@@ -208,7 +208,17 @@
 | --- | --- | --- |
 | `POST /topics/decisions/{id}/article-runs` 报 `未知研究来源类型: RSS` | 主题接入写入的是上游形态大写取值（`RSS`/`HOT`），启动入口自 `0da71bd1d` 起直接调 `SourceType.normalize`，它只认四个规范值 | 新增 `SourceType.fromTopicSource`：`RSS`/`HOT`/`NEWS_EXPLAINER` → news，`DATA`/`DATA_BOARD` → dataset 等，未知值仍具名拒绝；两条启动入口与 `TopicFeatureScorer.routeKey` 一并认 `RSS` |
 
-跑通范围：Topic 接入 → 快照冻结 → 决策 → `article-runs` 入队 → 六阶段 DAG（`research.fetch` 起）。仍在观察 draft/audit/freeze 与本稿结论。
+跑通范围（n02，爱范儿新闻题）：Topic 接入 → 快照冻结 → 决策 → `article-runs` 入队 → `research.fetch`（真实抓正文）→ `editorial.plan` → `draft.compose` 均成功；初稿 5 轮定向修复内收敛（事实强度「所有/只靠」→ 段长 203 字→ 强度回潮→ 篇幅 1704→ 收敛）。
+
+另两处本轮实证与处理：
+
+| 现象 | 原因 | 处理 |
+| --- | --- | --- |
+| 结构修复整稿重写后正文 1704 字（下限 1800），下一轮改成篇幅问题 | `ensureDraftShape` 整稿分支缺篇幅守卫（审核与单段修订两条路径早已有） | 整稿分支接入 `ArticleRepairer.guardWholeDraftFloor`；新增回归测试并反向验证（去掉守卫时测试失败） |
+| `visual.acquire` 报 `article_image_upstream: 图源连接失败：api.openverse.org` | dev 把 `pixabay.com` / `api.openverse.org` 列进代理域名；实测代理对两者 TLS 握手失败，而直连 openverse 200、Pixabay 直连被 Cloudflare 挑战页挡（403） | dev 代理域名只留 `www.ithome.com`，图源改直连；节点按同输入重试，不重新发明证据 |
+
+**生产图源未解决**：Pixabay 在本机直连被 Cloudflare 挡、走代理握手失败，目前只能吃 openverse。生产要拿到稳定 Pixabay，需要一台能出网的机器或换用其官方 CDN 直连方式，属待办不属本轮。
+
 
 ## 4. 边界（各阶段通用）
 

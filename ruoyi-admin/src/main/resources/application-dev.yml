@@ -337,10 +337,10 @@ heron:
     # 出网代理只作用于 proxy-hosts 里的精确域名，其余域名保持直连；空值表示全部直连。
     # 本机 Clash 场景把代理地址写进 .env 的 HERON_NETWORK_PROXY（端口以 Clash 设置为准）。
     # 走代理的域名由代理侧解析 DNS，Clash fake-ip 的 198.18.x 不会触发地址闸拒绝。
+    # 图源域名不列在此：实测直连 openverse 正常、Pixabay 直连被 Cloudflare 挑战页挡（403），
+    # 而代理对两者都会 TLS 握手失败；留在清单里只会让图源阶段整段连接错误。
     proxy: ${HERON_NETWORK_PROXY:}
     proxy-hosts:
-      - pixabay.com
-      - api.openverse.org
       - www.ithome.com
   topic:
     engine:

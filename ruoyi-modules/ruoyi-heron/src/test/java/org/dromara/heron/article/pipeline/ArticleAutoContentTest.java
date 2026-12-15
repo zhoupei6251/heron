@@ -185,6 +185,35 @@ class ArticleAutoContentTest {
         assertTrue(error.getMessage().contains("未返回策划案"));
     }
 
+    /**
+     * 整稿结构修复若把正文压到篇幅下限以下，保留原稿按原问题重判：
+     * 否则「修结构」会把稿子改短，下一轮的拒绝理由从段落问题变成篇幅问题，修不回原稿。
+     */
+    @Test
+    void wholeDraftShapeRepairShorterThanTheFloorKeepsTheOriginal() {
+        ObjectNode tooLong = draft();
+        var paragraph = (ObjectNode) tooLong.path("paragraphs").get(2);
+        paragraph.put("text", paragraph.path("text").asString() + "补充一句。".repeat(60));
+        // 段数变了的整稿重写：落进整稿修复分支，而不是按段号回填。
+        ObjectNode shrunken = draft();
+        for (var part : shrunken.withArray("paragraphs")) {
+            ((ObjectNode) part).put("text", "这一句被压得很短。");
+        }
+        shrunken.withArray("paragraphs").remove(8);
+        when(llm.modelName()).thenReturn(ArticleAutoContent.MODEL);
+        when(llm.chatWithoutUsage(anyString(), anyString(), eq(ArticleAutoContent.MODEL), nullable(Duration.class)))
+            .thenReturn(plan().toString(), tooLong.toString(), shrunken.toString());
+        stubImages();
+
+        var planned = content.planStage("同步功能开始开放", SOURCE, null, null, null, null);
+
+        var error = assertThrows(org.dromara.heron.domain.HeronBusinessException.class,
+            () -> content.draftStage("同步功能开始开放", body(true), planned));
+        // 丢弃压短的整稿后，下一轮读到的仍是原稿的 459 字段落问题；
+        // 没有守卫时第二轮报的是被压成 9 字的整篇，这里能区分两条路径。
+        assertTrue(error.getMessage().contains("第 3 段长度 459 字"),
+            "放弃压短的整稿后应按原段落问题重判：" + error.getMessage());
+    }
     /** 修复稿回填的 card 不作依据：只取 text，段卡仍按原文绑定，否则一处回填偏差就整篇退稿。 */
     @Test
     void draftRepairKeepsTheFrozenCardWhenTheRepairEchoesAnotherCard() {
