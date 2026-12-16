@@ -14,6 +14,7 @@ import org.dromara.heron.article.claim.ArticleClaimCompiler;
 import org.dromara.heron.article.claim.ArticleDocument;
 import org.dromara.heron.article.claim.ArticlePlan;
 import org.dromara.heron.article.image.ArticleImageSources;
+import org.dromara.heron.article.image.IllustrationSource;
 import org.dromara.heron.article.quality.ArticleFormatProfile;
 import org.dromara.heron.article.quality.ArticleQualityGate;
 import org.dromara.heron.article.workbench.ArticleArtifactService;
@@ -333,8 +334,8 @@ final class ArticleStageNodes extends ArticleStageSupport {
         boolean knowledgeDefault = SourceType.KNOWLEDGE_PACK.equals(
             SourceType.normalize(input.path("sourceType").asString(SourceType.NEWS)));
         String inputHash = cacheInputHash(run, input);
-        String configHash = configHash(NODE_VISUAL, ArticleImageSources.VERSION, "visual-v3", provider, knowledgeProvider,
-            String.valueOf(knowledgeDefault));
+        String configHash = configHash(NODE_VISUAL, ArticleImageSources.VERSION, IllustrationSource.VERSION, "visual-v3",
+            provider, knowledgeProvider, String.valueOf(knowledgeDefault));
         Optional<ArticleStageCacheService.Hit> cached = stageCache.find(projectId, NODE_VISUAL, inputHash, configHash);
         if (cached.isPresent()) {
             return result(cached.get().outputJson());
@@ -475,9 +476,20 @@ final class ArticleStageNodes extends ArticleStageSupport {
         // 局部修订只写段落 text，段号、检索词和图源均未改变；冻结候选无需重新搜索。
         boolean knowledgeDefault = SourceType.KNOWLEDGE_PACK.equals(
             SourceType.normalize(input.path("sourceType").asString(SourceType.NEWS)));
-        ArticleAutoContent.Result audited = content.auditStage(input.path("title").asString(""), body,
-            planned, draft, offers, input.path("provider").asString(""),
-            input.path("knowledgeProvider").asString(""), knowledgeDefault, frozenSources);
+        ArticleAutoContent.Result audited;
+        try {
+            audited = content.auditStage(input.path("title").asString(""), body,
+                planned, draft, offers, input.path("provider").asString(""),
+                input.path("knowledgeProvider").asString(""), knowledgeDefault, frozenSources);
+        } catch (ArticleFactRepairLoop.Terminal e) {
+            // 节点失败时 output_snapshot 不落库：每轮版本、计划、模型输出和校验结果单独存成产物，失败原因里给出产物号。
+            HeronArticleArtifact trace = artifacts.storeText(projectId, null, run.taskId(), null, "REPAIR_TRACE",
+                e.trace().toString(), "{\"schema\":\"" + ArticleFactRepairLoop.TRACE_SCHEMA + "\"}", actor);
+            log.info("图文 V3 事实修复终止 projectId={} taskId={} state={} repairTraceArtifactId={}",
+                projectId, run.taskId(), e.trace().path("state").asString(""), trace.getId());
+            // 产物号放在最前：失败原因落库会截断到 2000 字。
+            throw new HeronBusinessException(409, e.getCode(), "修复记录 " + trace.getId() + "；" + e.getMessage());
+        }
         if (audited.v2() == null) {
             throw new HeronBusinessException(409, "article_v3_compile_missing", "生成结果缺少 V2 编译账本");
         }

@@ -779,31 +779,6 @@ class ArticleAutoContentTest {
     }
 
     @Test
-    void v3RechecksOneCorrectedSentenceWithoutAWriterCallOrNewImageSearch() {
-        var accepted = draft();
-        // 已冻结旧稿可以用字符串保存 card；局部修订不得改写它的类型。
-        ((ObjectNode) accepted.path("paragraphs").get(2)).put("card", "3");
-        var rejected = accepted.deepCopy();
-        var part = (ObjectNode) rejected.path("paragraphs").get(2);
-        String before = "联网后再对照另一台设备，是最能避免顺序混乱的一条办法。";
-        String after = "联网后再对照另一台设备，顺序不会乱。";
-        part.put("text", part.path("text").asString().replace(after, before));
-        var rejection = factRejection(3, before, QUOTES.get(2), after);
-        when(llm.chatWithoutUsage(anyString(), anyString(), eq(ArticleAutoContent.MODEL), nullable(Duration.class)))
-            .thenReturn(rejection.toString(), review().toString());
-
-        var result = auditV3(rejected, List.of(SOURCE));
-
-        var payloads = ArgumentCaptor.forClass(String.class);
-        verify(llm, times(2)).chatWithoutUsage(contains("paragraph_quotes"), payloads.capture(), eq(ArticleAutoContent.MODEL), nullable(Duration.class));
-        assertEquals(rejected, JSON.readTree(payloads.getAllValues().getFirst()).path("draft"));
-        assertEquals(accepted, JSON.readTree(payloads.getAllValues().getLast()).path("draft"));
-        assertTrue(result.qualityReport().path("scores").path("pass").asBoolean());
-        verifyNoMoreInteractions(llm);
-        verify(images, never()).search(anyString(), anyString());
-    }
-
-    @Test
     void v3EditorialRepairReturnsOnlyTheTargetParagraphAndReauditsTheWholeDraft() {
         var original = draft();
         var rejection = review();
@@ -831,82 +806,6 @@ class ArticleAutoContentTest {
     @ParameterizedTest
     @ValueSource(strings = {"wrong-paragraph", "duplicate-sentence", "missing-evidence", "duplicate-evidence",
         "overlapping-patches", "no-change", "partial-sentence", "multiple-sentences", "title"})
-    void v3RejectsUnboundOrOutOfScopeFactPatchesWithoutRetry(String invalid) {
-        var original = draft();
-        String before = QUOTES.get(2);
-        var rejection = factRejection(3, before, before, "桌面端先保存本机修改，联网后再合并。");
-        var finding = (ObjectNode) rejection.path("fact_findings").get(0);
-        var frozen = List.of(SOURCE);
-        switch (invalid) {
-            case "wrong-paragraph" -> finding.put("paragraph", 2);
-            case "duplicate-sentence" -> ((ObjectNode) original.path("paragraphs").get(2)).put("text", before + before);
-            case "missing-evidence" -> finding.put("source", "这段引文不是冻结语料中出现过的句子。");
-            case "duplicate-evidence" -> frozen = List.of(SOURCE, before);
-            case "overlapping-patches" -> rejection.withArray("fact_findings").add(finding.deepCopy());
-            case "no-change" -> finding.put("fix", before);
-            case "partial-sentence" -> finding.put("draft", "顺序不会乱。");
-            case "multiple-sentences" -> finding.put("fix", "先保存本机修改。联网后再合并。");
-            case "title" -> rejection.put("part", "title");
-            default -> throw new AssertionError(invalid);
-        }
-        when(llm.chatWithoutUsage(anyString(), anyString(), eq(ArticleAutoContent.MODEL), nullable(Duration.class))).thenReturn(rejection.toString());
-        var sources = frozen;
-
-        var failure = assertThrows(HeronBusinessException.class, () -> auditV3(original, sources));
-
-        assertEquals("article_auto_review_rejected", failure.getCode());
-        assertTrue(failure.getMessage().contains("局部修订停止"));
-        verify(llm, atLeastOnce()).chatWithoutUsage(anyString(), anyString(), eq(ArticleAutoContent.MODEL), nullable(Duration.class));
-        verify(images, never()).search(anyString(), anyString());
-    }
-
-    @Test
-    void v3StopsWhenTheSameFactStillFailsWithTheSameEvidence() {
-        String before = QUOTES.get(2);
-        String after = "桌面端先保存本机修改，联网后再合并。";
-        when(llm.chatWithoutUsage(anyString(), anyString(), eq(ArticleAutoContent.MODEL), nullable(Duration.class))).thenReturn(
-            factRejection(3, before, before, after).toString(),
-            factRejection(3, after, "桌面端的同步顺序是先本机、后合并", "先保留本机修改，等到联网后再合并。").toString());
-
-        var failure = assertThrows(HeronBusinessException.class, () -> auditV3(draft(), List.of(SOURCE)));
-
-        assertEquals("article_auto_review_rejected", failure.getCode());
-        assertTrue(failure.getMessage().contains("阻断项仍未解除"));
-        verify(llm, times(2)).chatWithoutUsage(contains("paragraph_quotes"), anyString(), eq(ArticleAutoContent.MODEL), nullable(Duration.class));
-        verifyNoMoreInteractions(llm);
-    }
-
-    @Test
-    void v3SeparatesTwoCorrectionsInTheSameParagraphCitingTheSameQuote() {
-        String quote = QUOTES.get(2);
-        String second = "联网后再对照另一台设备，顺序不会乱。";
-        String secondRepair = "再次联网后，再到另一台设备核对修改。";
-        var firstRejection = factRejection(3, quote, quote, "桌面端先保存本机修改，联网后再合并。");
-        firstRejection.withArray("fact_findings").addObject().put("paragraph", 3)
-            .put("draft", second).put("source", quote).put("fix", secondRepair);
-        var secondRejection = factRejection(3, secondRepair, quote, "联网后先核对本机修改，再看另一台设备。");
-        when(llm.chatWithoutUsage(anyString(), anyString(), eq(ArticleAutoContent.MODEL), nullable(Duration.class))).thenReturn(
-            firstRejection.toString(), secondRejection.toString(), review().toString());
-
-        var result = auditV3(draft(), List.of(SOURCE));
-
-        assertEquals(2, result.qualityReport().path("local_repairs").size());
-        verify(llm, times(3)).chatWithoutUsage(contains("paragraph_quotes"), anyString(), eq(ArticleAutoContent.MODEL), nullable(Duration.class));
-        verifyNoMoreInteractions(llm);
-    }
-
-    @Test
-    void v3KeepsDraftShapeErrorsFromReachingAnotherReview() {
-        var rejection = factRejection(3, QUOTES.get(2), QUOTES.get(2), "本机数据".repeat(100) + "。");
-        when(llm.chatWithoutUsage(anyString(), anyString(), eq(ArticleAutoContent.MODEL), nullable(Duration.class))).thenReturn(rejection.toString());
-
-        var failure = assertThrows(HeronBusinessException.class, () -> auditV3(draft(), List.of(SOURCE)));
-
-        assertEquals("article_auto_contract", failure.getCode());
-        // 一次审核 + 一次形状修复尝试；修复结果仍不合规就停，不再送第二遍事实审核。
-        verify(llm, times(2)).chatWithoutUsage(anyString(), anyString(), eq(ArticleAutoContent.MODEL), nullable(Duration.class));
-    }
-
     @Test
     void v3DoesNotInferAnEditorialRepairFromTheWeakestParagraphAlone() {
         var rejection = review();
@@ -1051,82 +950,6 @@ class ArticleAutoContentTest {
     }
 
     @Test
-    void v3RewritesTheParagraphWhenTheReviewFixIsAnInstructionOrFragment() {
-        var rejection = review();
-        rejection.put("pass", false).put("part", "paragraph").put("reason", "数字边界");
-        var findings = rejection.putArray("fact_findings");
-        findings.addObject().put("paragraph", 6)
-            .put("draft", "这句是审稿改写过的，稿子里并没有逐字出现。")
-            .put("source", QUOTES.get(5)).put("fix", "改成卡内的表述。");
-        findings.addObject().put("paragraph", 6)
-            .put("draft", "450 天内更容易看出卡在哪一环。")
-            .put("source", QUOTES.get(5)).put("fix", "删去 450 天，改回原句。");
-        when(llm.chatWithoutUsage(anyString(), anyString(), eq(ArticleAutoContent.MODEL), nullable(Duration.class))).thenReturn(
-            rejection.toString(), JSON.createObjectNode().put("text", PARAGRAPHS.get(5)).toString(), review().toString());
-
-        var result = auditV3(draftWithUnsupportedNumber(), List.of(SOURCE));
-
-        verify(llm).chatWithoutUsage(contains("单段编辑修订"), argThat(payload -> {
-            var input = JSON.readTree(payload);
-            return input.path("paragraph").asInt() == 6 && input.path("findings").size() == 2
-                && input.path("evidence_card").isObject();
-        }), eq(ArticleAutoContent.MODEL), nullable(Duration.class));
-        assertEquals("FACT", result.qualityReport().path("local_repairs").get(0).path("kind").asString());
-        verify(images, never()).search(anyString(), anyString());
-    }
-
-    @Test
-    void v3DiscardsCrossCardRewriteAndRetriesOnceFromTheOriginalParagraph() {
-        var original = draft();
-        var rejection = factRejection(6, "更容易看出卡在哪一环。", QUOTES.get(5), "收回到原文边界。");
-        String bad = PARAGRAPHS.get(5).replace(PLAIN_SENTENCE, "还可花 6,460 元把设备换新。");
-        String good = PARAGRAPHS.get(5).replace(PLAIN_SENTENCE, "先核对开关，再把联网情况与本机修改分开检查。");
-        when(llm.chatWithoutUsage(anyString(), anyString(), eq(ArticleAutoContent.MODEL), nullable(Duration.class))).thenReturn(
-            rejection.toString(), JSON.createObjectNode().put("text", bad).toString(),
-            JSON.createObjectNode().put("text", good).toString(), review().toString());
-
-        var result = auditV3(original, List.of(SOURCE));
-
-        var requests = ArgumentCaptor.forClass(String.class);
-        verify(llm, times(2)).chatWithoutUsage(contains("单段编辑修订"), requests.capture(), eq(ArticleAutoContent.MODEL), nullable(Duration.class));
-        for (String request : requests.getAllValues()) {
-            assertEquals(PARAGRAPHS.get(5), JSON.readTree(request).path("text").asString());
-        }
-        assertTrue(JSON.readTree(requests.getAllValues().getLast()).path("issue").asString().contains("6,460"));
-        assertEquals(good, result.article().path("paragraphs").path(5).path("text").asString());
-        verify(llm, times(2)).chatWithoutUsage(contains("paragraph_quotes"), anyString(), eq(ArticleAutoContent.MODEL), nullable(Duration.class));
-        verify(images, never()).search(anyString(), anyString());
-    }
-
-    @Test
-    void v3StopsRatherThanReauditingWhenBothParagraphCandidatesAreInvalid() {
-        var original = draft();
-        var rejection = factRejection(6, "更容易看出卡在哪一环。", QUOTES.get(5), "收回到原文边界。");
-        String reply = JSON.createObjectNode().put("text", PARAGRAPHS.get(5) + "还可花 6,460 元把设备换新。").toString();
-        when(llm.chatWithoutUsage(anyString(), anyString(), eq(ArticleAutoContent.MODEL), nullable(Duration.class)))
-            .thenReturn(rejection.toString(), reply, reply);
-
-        var failure = assertThrows(HeronBusinessException.class, () -> auditV3(original, List.of(SOURCE)));
-        assertEquals("article_auto_review_rejected", failure.getCode());
-        assertTrue(failure.getMessage().contains("第 6 段") && failure.getMessage().contains("6,460"));
-        assertEquals(draft(), original);
-        verify(llm, times(3)).chatWithoutUsage(anyString(), anyString(), eq(ArticleAutoContent.MODEL), nullable(Duration.class));
-        verify(llm).chatWithoutUsage(contains("paragraph_quotes"), anyString(), eq(ArticleAutoContent.MODEL), nullable(Duration.class));
-    }
-
-    @Test
-    void v3DoesNotSpendAnotherModelCallOnAnUnchangedParagraphBlocker() {
-        var rejection = factRejection(6, "更容易看出卡在哪一环。", QUOTES.get(5), "收回到原文边界。");
-        String revised = PARAGRAPHS.get(5) + "建议先核对设置页的显示状态。";
-        when(llm.chatWithoutUsage(anyString(), anyString(), eq(ArticleAutoContent.MODEL), nullable(Duration.class)))
-            .thenReturn(rejection.toString(), JSON.createObjectNode().put("text", revised).toString(), rejection.toString());
-
-        var failure = assertThrows(HeronBusinessException.class, () -> auditV3(draft(), List.of(SOURCE)));
-        assertTrue(failure.getMessage().contains("阻断项仍未解除"));
-        verify(llm).chatWithoutUsage(contains("单段编辑修订"), anyString(), eq(ArticleAutoContent.MODEL), nullable(Duration.class));
-    }
-
-    @Test
     void v3CountsEveryParagraphRequestAgainstTheAuditBudget() {
         var reviews = new java.util.concurrent.atomic.AtomicInteger();
         when(llm.chatWithoutUsage(contains("paragraph_quotes"), anyString(), eq(ArticleAutoContent.MODEL), any(Duration.class)))
@@ -1141,10 +964,11 @@ class ArticleAutoContentTest {
 
         var failure = assertThrows(HeronBusinessException.class, () -> auditV3(draft(), List.of(SOURCE)));
         assertEquals("article_auto_model_budget", failure.getCode());
-        assertTrue(failure.getMessage().contains("quality.audit") && failure.getMessage().contains("12"));
-        verify(llm, times(12)).chatWithoutUsage(anyString(), anyString(), eq(ArticleAutoContent.MODEL),
-            argThat(left -> !left.isNegative() && left.compareTo(Duration.ofMinutes(30)) <= 0));
-        assertEquals(3, reviews.get());
+        assertTrue(failure.getMessage().contains("quality.audit") && failure.getMessage().contains("16"));
+        verify(llm, times(16)).chatWithoutUsage(anyString(), anyString(), eq(ArticleAutoContent.MODEL),
+            argThat(left -> !left.isNegative() && left.compareTo(Duration.ofMinutes(40)) <= 0));
+        // 16 次预算：每轮 1 次审核 + 4 次单段修订，第 4 轮审核后修订请求触顶。
+        assertEquals(4, reviews.get());
     }
 
     @Test
@@ -1288,6 +1112,128 @@ class ArticleAutoContentTest {
             List.of("空泛抒情"), "hash-x", null, null);
     }
 
+    /** 事实判负：先规划、再按证据修订，程序校验后交回全文复审，复审通过才放行。 */
+    @Test
+    void v3FactRejectionIsPlannedRepairedAndReauditedBeforePassing() {
+        var accepted = draft();
+        var rejected = accepted.deepCopy();
+        var part = (ObjectNode) rejected.path("paragraphs").get(2);
+        String before = "联网后再对照另一台设备，是最能避免顺序混乱的一条办法。";
+        part.put("text", part.path("text").asString().replace("联网后再对照另一台设备，顺序不会乱。", before));
+        var rejection = factRejection(3, before, QUOTES.get(2), "联网后再对照另一台设备，顺序不会乱。");
+        ((ObjectNode) rejection.path("fact_findings").get(0)).put("issue_id", "F1")
+            .put("violation_type", "UNSUPPORTED_COMPARISON").put("suggested_repair_strategy", "L1");
+        answerFactLoop(rejection, factPlan("F1", 3, "L1"), factRepair(3, PARAGRAPHS.get(2), QUOTES.get(2)), review());
+
+        var result = auditV3(rejected, List.of(SOURCE));
+
+        assertEquals(PARAGRAPHS.get(2), result.article().path("paragraphs").path(2).path("text").asString());
+        var payloads = ArgumentCaptor.forClass(String.class);
+        verify(llm, times(2)).chatWithoutUsage(contains("paragraph_quotes"), payloads.capture(), eq(ArticleAutoContent.MODEL), nullable(Duration.class));
+        assertEquals(accepted.path("paragraphs").path(2).path("text"),
+            JSON.readTree(payloads.getAllValues().getLast()).path("draft").path("paragraphs").path(2).path("text"));
+        verify(llm).chatWithoutUsage(contains("事实修复规划"), anyString(), eq(ArticleAutoContent.MODEL), nullable(Duration.class));
+        verify(llm).chatWithoutUsage(contains("证据定点修复"), anyString(), eq(ArticleAutoContent.MODEL), nullable(Duration.class));
+        var trace = result.qualityReport().path("fact_repair");
+        assertEquals("QUALITY_PASSED", trace.path("state").asString());
+        assertEquals(1, trace.path("rounds_used").asInt());
+        assertEquals("FACT", result.qualityReport().path("local_repairs").get(0).path("kind").asString());
+        verify(images, never()).search(anyString(), anyString());
+    }
+
+    /** 修订交回原文：NO_EFFECTIVE_CHANGE 立即终止，不再复审，异常带出修复记录。 */
+    @Test
+    void v3StopsTheFactLoopWithoutReauditWhenTheRepairChangesNothing() {
+        var rejection = factRejection(3, QUOTES.get(2), QUOTES.get(2), "桌面端先保存本机修改，联网后再合并。");
+        answerFactLoop(rejection, factPlan("F1", 3, "L1"), factRepair(3, PARAGRAPHS.get(2), QUOTES.get(2)), review());
+
+        var failure = assertThrows(ArticleFactRepairLoop.Terminal.class, () -> auditV3(draft(), List.of(SOURCE)));
+
+        assertEquals("article_auto_review_rejected", failure.getCode());
+        assertTrue(failure.getMessage().contains("NO_EFFECTIVE_CHANGE"));
+        assertEquals("QUALITY_REJECTED", failure.trace().path("state").asString());
+        verify(llm).chatWithoutUsage(contains("paragraph_quotes"), anyString(), eq(ArticleAutoContent.MODEL), nullable(Duration.class));
+        verify(llm, times(3)).chatWithoutUsage(anyString(), anyString(), eq(ArticleAutoContent.MODEL), nullable(Duration.class));
+    }
+
+    /** 修订破坏成稿契约（段长）：程序校验拦下，升级粒度重试，用满 3 轮仍不送复审。 */
+    @Test
+    void v3KeepsInvalidFactRepairsFromReachingAnotherReview() {
+        var rejection = factRejection(3, QUOTES.get(2), QUOTES.get(2), "桌面端先保存本机修改，联网后再合并。");
+        answerFactLoop(rejection, factPlan("F1", 3, "L1"),
+            factRepair(3, QUOTES.get(2) + "本机数据".repeat(60), QUOTES.get(2)), review());
+
+        var failure = assertThrows(ArticleFactRepairLoop.Terminal.class, () -> auditV3(draft(), List.of(SOURCE)));
+
+        assertEquals("REPAIR_EXHAUSTED", failure.trace().path("state").asString());
+        assertTrue(failure.trace().path("rounds").get(0).path("validation").toString().contains("成稿结构闸"));
+        verify(llm).chatWithoutUsage(contains("paragraph_quotes"), anyString(), eq(ArticleAutoContent.MODEL), nullable(Duration.class));
+        verify(llm, times(7)).chatWithoutUsage(anyString(), anyString(), eq(ArticleAutoContent.MODEL), nullable(Duration.class));
+    }
+
+    /** 复审通过后若在别的闸停下，错误码与原因不变，只补上修复记录。 */
+    @Test
+    void v3KeepsTheOriginalFailureButAttachesTheFactRepairTrace() {
+        var accepted = draft();
+        var rejected = accepted.deepCopy();
+        var part = (ObjectNode) rejected.path("paragraphs").get(2);
+        String before = "联网后再对照另一台设备，是最能避免顺序混乱的一条办法。";
+        part.put("text", part.path("text").asString().replace("联网后再对照另一台设备，顺序不会乱。", before));
+        var rejection = factRejection(3, before, QUOTES.get(2), "联网后再对照另一台设备，顺序不会乱。");
+        var titleRejected = JSON.createObjectNode().put("pass", false).put("part", "title").put("reason", "标题未兑现");
+        var plans = factPlan("F1", 3, "L1");
+        var repair = factRepair(3, PARAGRAPHS.get(2), QUOTES.get(2));
+        when(llm.chatWithoutUsage(anyString(), anyString(), eq(ArticleAutoContent.MODEL), nullable(Duration.class)))
+            .thenAnswer(call -> {
+                String system = call.getArgument(0);
+                if (system.contains("事实修复规划")) return plans.toString();
+                if (system.contains("证据定点修复")) return repair.toString();
+                return rejection.toString();
+            });
+        when(llm.chatWithoutUsage(contains("paragraph_quotes"), anyString(), eq(ArticleAutoContent.MODEL), nullable(Duration.class)))
+            .thenReturn(rejection.toString(), titleRejected.toString(), titleRejected.toString(),
+                titleRejected.toString(), titleRejected.toString(), titleRejected.toString(), titleRejected.toString());
+
+        var failure = assertThrows(ArticleFactRepairLoop.Terminal.class, () -> auditV3(rejected, List.of(SOURCE)));
+
+        assertEquals("article_auto_review_rejected", failure.getCode());
+        assertFalse(failure.getMessage().contains("事实修复终态"), failure.getMessage());
+        assertEquals("QUALITY_REJECTED", failure.trace().path("state").asString());
+        assertEquals("ACCEPTED", failure.trace().path("rounds").get(0).path("result").asString());
+    }
+
+    private void answerFactLoop(ObjectNode rejection, ObjectNode plan, ObjectNode repair, ObjectNode pass) {
+        when(llm.chatWithoutUsage(anyString(), anyString(), eq(ArticleAutoContent.MODEL), nullable(Duration.class)))
+            .thenAnswer(call -> {
+                String system = call.getArgument(0);
+                if (system.contains("事实修复规划")) return plan.toString();
+                if (system.contains("证据定点修复")) return repair.toString();
+                return pass.toString();
+            });
+        when(llm.chatWithoutUsage(contains("paragraph_quotes"), anyString(), eq(ArticleAutoContent.MODEL), nullable(Duration.class)))
+            .thenReturn(rejection.toString(), pass.toString());
+    }
+
+    private static ObjectNode factPlan(String issue, int paragraph, String strategy) {
+        var plan = JSON.createObjectNode();
+        var item = plan.putArray("items").addObject().put("issue_id", issue).put("paragraph_id", paragraph)
+            .put("strategy", strategy).put("diagnosis", "按本卡口径修").put("action", "DELETE_UNSUPPORTED");
+        item.putArray("evidence_quotes");
+        plan.putArray("needs_research");
+        return plan;
+    }
+
+    private static ObjectNode factRepair(int paragraph, String text, String quote) {
+        var output = JSON.createObjectNode().put("repair_strategy", "L1").put("changes_summary", "按证据修订")
+            .put("no_effective_change", false);
+        output.putArray("changed_paragraph_ids").add(paragraph);
+        output.putArray("paragraph_patches").addObject().put("paragraph_id", paragraph).put("text", text);
+        output.putArray("source_evidence_mapping").addObject().put("paragraph_id", paragraph)
+            .put("claim", text).put("evidence_quote", quote);
+        output.putArray("unresolved_issues");
+        return output;
+    }
+
     private void injectProfileService(AccountProfileService profiles) throws Exception {
         var field = ArticleAutoContent.class.getDeclaredField("accountProfiles");
         field.setAccessible(true);
@@ -1371,6 +1317,53 @@ class ArticleAutoContentTest {
         when(images.search("pexels", "storage sync")).thenReturn(List.of(image("23", "Storage sync settings")));
         when(images.search("pexels", "sync status")).thenReturn(List.of(image("24", "Sync status panel")));
         when(images.search("pexels", "smartphone")).thenReturn(List.of(image("25", "Smartphone")));
+    }
+
+    @Test
+    void conceptIntentFreezesBriefAndDraftCannotOverrideIt() {
+        var plan = plan();
+        var intent = (ObjectNode) plan.path("image_intents").get(0);
+        intent.put("image_role", "concept");
+        var brief = intent.putObject("illustration_brief");
+        brief.put("style_card", "plain-sketch").put("anchor", "桌面与平板之间同步文件")
+            .put("structure_type", "流程").put("metaphor", "两台设备经中转箭头连接");
+        brief.putArray("elements").add("desktop").add("tablet");
+        brief.putArray("labels").add("本机").add("云端");
+        var draft = draft();
+        var bogus = ((ObjectNode) draft.path("paragraphs").get(0)).putObject("illustration_brief");
+        bogus.put("style_card", "plain-sketch").put("anchor", "写稿篡改")
+            .put("structure_type", "x").put("metaphor", "x");
+        bogus.putArray("elements").add("x");
+        bogus.putArray("labels").add("x");
+        when(llm.modelName()).thenReturn(ArticleAutoContent.MODEL);
+        when(llm.chatWithoutUsage(anyString(), anyString(), eq(ArticleAutoContent.MODEL), nullable(Duration.class)))
+            .thenReturn(plan.toString(), draft.toString());
+
+        var planned = content.planStage("同步功能开始开放", SOURCE, null, null, null, null);
+        var frozenSeed = planned.plan().path("image_intents").get(0).path("illustration_brief").path("seed");
+        assertTrue(frozenSeed.isIntegralNumber(), "策划应冻结 brief seed");
+        var fixed = content.draftStage("同步功能开始开放", body(true), planned);
+        var part = fixed.path("paragraphs").get(0);
+
+        assertEquals("concept", part.path("image_role").asString());
+        assertEquals("桌面与平板之间同步文件", part.path("illustration_brief").path("anchor").asString());
+        assertEquals(frozenSeed.asLong(), part.path("illustration_brief").path("seed").asLong());
+    }
+
+    @Test
+    void conceptIntentWithoutIllustrationBriefIsRejected() {
+        var plan = plan();
+        var intent = (ObjectNode) plan.path("image_intents").get(0);
+        intent.put("image_role", "concept");
+        when(llm.modelName()).thenReturn(ArticleAutoContent.MODEL);
+        when(llm.chatWithoutUsage(anyString(), anyString(), eq(ArticleAutoContent.MODEL), nullable(Duration.class)))
+            .thenReturn(plan.toString());
+
+        var error = assertThrows(HeronBusinessException.class,
+            () -> content.planStage("同步功能开始开放", SOURCE, null, null, null, null));
+
+        assertEquals("article_auto_plan", error.getCode());
+        assertTrue(error.getMessage().contains("illustration_brief"), error.getMessage());
     }
 
     private static ObjectNode plan() {

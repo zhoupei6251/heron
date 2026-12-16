@@ -42,6 +42,45 @@ class RunFailureServiceTest {
     }
 
     @Test
+    @DisplayName("质量审核终态失败：Run 与 quality.audit 节点同一次收口，错误码原样落库")
+    void auditFailureClosesRunAndNodeTogether() {
+        ProductionFailureBo failure = new ProductionFailureBo("article_auto_review_rejected", null, null,
+            "修复记录 1；事实修复终态 REPAIR_EXHAUSTED", false);
+        when(execution.fail(run, failure)).thenReturn(true);
+        when(runTasks.fail(task, "article_auto_review_rejected", failure.reason())).thenReturn(true);
+
+        assertTrue(service.fail(run, task, failure));
+
+        verify(execution).fail(run, failure);
+        verify(runTasks).fail(task, "article_auto_review_rejected", failure.reason());
+    }
+
+    @Test
+    @DisplayName("重复失败回调：Run 已是终态时第二次不再写子任务，不覆盖第一次的原因")
+    void duplicateFailureCallbackDoesNotOverwriteTheTerminalState() {
+        ProductionFailureBo first = new ProductionFailureBo("article_auto_review_rejected", null, null, "第一次", false);
+        ProductionFailureBo late = new ProductionFailureBo("production_pipeline_error", null, null, "迟到回调", false);
+        when(execution.fail(run, first)).thenReturn(true);
+        when(runTasks.fail(task, "article_auto_review_rejected", "第一次")).thenReturn(true);
+        when(execution.fail(run, late)).thenReturn(false);
+
+        assertTrue(service.fail(run, task, first));
+        assertFalse(service.fail(run, task, late));
+
+        verify(runTasks, never()).fail(task, "production_pipeline_error", "迟到回调");
+    }
+
+    @Test
+    @DisplayName("节点租约已被别人接管：Run 失败整体回滚，不留下父失败、子运行中的半状态")
+    void lostNodeLeaseDoesNotReportTheRunAsClosed() {
+        ProductionFailureBo failure = new ProductionFailureBo("article_auto_review_rejected", null, null, "审核未过", false);
+        when(execution.fail(run, failure)).thenReturn(true);
+        when(runTasks.fail(task, "article_auto_review_rejected", "审核未过")).thenReturn(false);
+
+        assertFalse(service.fail(run, task, failure));
+    }
+
+    @Test
     @DisplayName("Run 未收口时不写子任务")
     void skipsTaskWhenRunNotApplied() {
         ProductionFailureBo failure = new ProductionFailureBo("model_failed", null, null, "调用超时", false);

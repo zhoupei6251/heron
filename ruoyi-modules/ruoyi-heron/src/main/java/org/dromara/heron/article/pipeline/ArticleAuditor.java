@@ -13,6 +13,7 @@ import org.dromara.heron.article.pipeline.ArticleRepairer.MergeTarget;
 import org.dromara.heron.article.claim.ArticleClaimCompiler;
 import org.dromara.heron.article.claim.ArticleClaimGate;
 import org.dromara.heron.article.image.ArticleImageSources;
+import org.dromara.heron.article.image.IllustrationSource;
 import org.dromara.heron.article.quality.ArticleFormatProfile;
 import org.dromara.heron.article.quality.ArticleQualityGate;
 import org.dromara.heron.article.workbench.ArticleVoiceService;
@@ -78,11 +79,11 @@ final class ArticleAuditor {
     private final ArticleVoiceService voiceProfiles;
     private final ArticleClaimProperties v2Policy;
 
-    ArticleAuditor(ArticleModelCall model, ArticleImageSources images, ArticleQualityGate quality,
-                   ArticleClaimCompiler compiler, int repairRounds,
+    ArticleAuditor(ArticleModelCall model, ArticleImageSources images, IllustrationSource illustrations,
+                   ArticleQualityGate quality, ArticleClaimCompiler compiler, int repairRounds,
                    ArticleVoiceService voiceProfiles, ArticleClaimProperties v2Policy) {
         this.model = model;
-        this.visuals = new ArticleVisuals(images);
+        this.visuals = new ArticleVisuals(images, illustrations);
         this.drafter = new ArticleDrafter(model, repairRounds, voiceProfiles);
         this.repairer = new ArticleRepairer(model, visuals, quality, compiler, repairRounds,
             voiceProfiles, v2Policy);
@@ -139,6 +140,33 @@ final class ArticleAuditor {
     Result auditStage(String title, NewsArticleBody evidence, PlanStage planned, JsonNode draft,
                               VisualPlanner visualPlanner, String provider, String knowledgeProvider,
                               boolean knowledgeDefault, List<String> frozenSources) {
+        // 六阶段才有冻结语料可做证据定位；旧整稿入口保持原修复方式。
+        ArticleFactRepairLoop factLoop = frozenSources == null ? null : factRepairLoop(planned);
+        try {
+            return audit(title, evidence, planned, draft, visualPlanner, provider, knowledgeProvider,
+                knowledgeDefault, frozenSources, factLoop);
+        } catch (HeronBusinessException e) {
+            // 修过事实再在别的闸停下，也要带出修复记录；错误码与原因保持原样。
+            if (factLoop == null || !factLoop.started()) throw e;
+            throw factLoop.closeWith(e);
+        }
+    }
+
+    /** 修复规划与证据修订沿用冻结账号的表达要求，格式约束与整稿修复一致。 */
+    private ArticleFactRepairLoop factRepairLoop(PlanStage planned) {
+        ArticleFormatProfile format = planned.format() == null ? ArticleFormatProfile.standard() : planned.format();
+        return new ArticleFactRepairLoop(model, styled(ArticlePrompts.FACT_REPAIR_PLAN_SYSTEM, planned, format),
+            styled(ArticlePrompts.FACT_EVIDENCE_REPAIR_SYSTEM, planned, format));
+    }
+
+    private String styled(String system, PlanStage planned, ArticleFormatProfile format) {
+        return formatAware(planned.profile() != null ? profileAware(system, planned.profile())
+            : voiceAware(system, planned.account()), format);
+    }
+
+    private Result audit(String title, NewsArticleBody evidence, PlanStage planned, JsonNode draft,
+                         VisualPlanner visualPlanner, String provider, String knowledgeProvider,
+                         boolean knowledgeDefault, List<String> frozenSources, ArticleFactRepairLoop factLoop) {
         JsonNode plan = planned.plan();
         String source = planned.source();
         String modelSource = planned.modelSource();
@@ -153,8 +181,9 @@ final class ArticleAuditor {
         ArticleClaimCompiler.Compiled compiled = null;
         String failureCode = "article_auto_quality";
         ArrayNode localRepairs = frozenSources == null ? null : JSON.createArrayNode();
-        // 一轮「审核 → 局部修订 → 复审」约 3-4 分钟；15 分钟只够 4 轮，常在最后一段修订时被截断。
-        ModelBudget budget = localRepairs == null ? null : new ModelBudget("quality.audit", 12, Duration.ofMinutes(30));
+        // 一轮「审核 → 局部修订 → 复审」约 3-4 分钟；事实修复每轮另有规划与修订两次调用，
+        // 3 轮事实修复加初审与润色约 13 次，留 3 次给数字、编辑类修订。
+        ModelBudget budget = localRepairs == null ? null : new ModelBudget("quality.audit", 16, Duration.ofMinutes(40));
         Set<RepairTarget> previousTargets = Set.of();
         Set<String> seenCandidates = new HashSet<>();
         Set<String> seenTitles = new HashSet<>();
@@ -318,8 +347,12 @@ final class ArticleAuditor {
                         repair = repairer.repairReviewTargets(draft, planned, reviewTargets, previousTargets, budget);
                     } else if (titleRejected) {
                         repair = repairer.repairTitle(draft, planned, seenTitles);
+                    } else if (factRejection(review)) {
+                        // 事实判负走规划 → 证据修订 → 程序校验；终态直接抛出，不再降级成单段重写。
+                        ObjectNode repaired = factLoop.repair(review, draft, planned, frozenSources, budget);
+                        repair = new LocalRepair(repaired, "FACT", factLoop.lastTargets());
                     } else {
-                        repair = repairer.repairFacts(review, draft, planned, frozenSources, previousTargets, budget);
+                        throw localRepairStopped("没有可定位到正文单句的事实阻断项");
                     }
                     repairCandidate = repair.draft();
                     rejectDraftShape(repairCandidate, plan, source, format);
@@ -397,11 +430,22 @@ final class ArticleAuditor {
             qualityReport.put("local_repair_stop", "content_gates_passed");
             qualityReport.put("polish_applied", polishApplied);
         }
+        if (factLoop != null && factLoop.started()) {
+            factLoop.passed();
+            qualityReport.set("fact_repair", factLoop.trace());
+        }
         if (planned.profile() != null) {
             qualityReport.put("account_profile_version", planned.profile().version());
             qualityReport.put("account_profile_hash", planned.profile().contentHash());
         }
         return new Result(result.article(), result.picks(), result.reviewQuote(), qualityReport, compiled);
+    }
+
+    /** 只有审稿判负且给出正文事实阻断时才进修复闭环；标题、配图类拒因另有处理。 */
+    static boolean factRejection(JsonNode review) {
+        return review != null && review.path("pass").isBoolean() && !review.path("pass").asBoolean()
+            && !Set.of("title", "image").contains(review.path("part").asString(""))
+            && review.path("fact_findings").isArray() && !review.path("fact_findings").isEmpty();
     }
 
     static List<String> reviewIssues(JsonNode review) {

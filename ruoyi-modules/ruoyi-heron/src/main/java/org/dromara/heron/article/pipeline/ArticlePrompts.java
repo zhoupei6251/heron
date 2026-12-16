@@ -42,6 +42,9 @@ final class ArticlePrompts {
     static final String LOCAL_NUMBER_REPAIR_SYSTEM =
         resource("/prompt/toutiao-article/local-number-repair.md");
     static final String REPAIR_SYSTEM = resource("/prompt/toutiao-article/article-repair.md");
+    /** 事实判负后的修复规划与证据定点修复：先诊断定策略，再按计划改授权段落。 */
+    static final String FACT_REPAIR_PLAN_SYSTEM = resource("/prompt/toutiao-article/fact-repair-plan.md");
+    static final String FACT_EVIDENCE_REPAIR_SYSTEM = resource("/prompt/toutiao-article/fact-evidence-repair.md");
     static final String RESEARCH_BRIEF_SYSTEM = resource("/prompt/toutiao-article/research-brief.md");
 
     static String voiceAware(String system, String account, ArticleVoiceService voiceProfiles) {
@@ -158,10 +161,11 @@ final class ArticlePrompts {
     }
 
     static String auditPromptVersion() {
-        return fingerprint("local-repair/9\n" + REVIEW_CORE + "\n"
+        return fingerprint("local-repair/10\n" + REVIEW_CORE + "\n"
             + String.join("\u0000", REVIEW_RUBRICS.values()) + "\n"
             + LOCAL_REVIEW_ADDENDUM + "\n"
-            + LOCAL_EDITORIAL_REPAIR_SYSTEM + "\n" + LOCAL_NUMBER_REPAIR_SYSTEM + "\n" + REPAIR_SYSTEM);
+            + LOCAL_EDITORIAL_REPAIR_SYSTEM + "\n" + LOCAL_NUMBER_REPAIR_SYSTEM + "\n" + REPAIR_SYSTEM + "\n"
+            + FACT_REPAIR_PLAN_SYSTEM + "\n" + FACT_EVIDENCE_REPAIR_SYSTEM);
     }
 
     static String fingerprint(String value) {

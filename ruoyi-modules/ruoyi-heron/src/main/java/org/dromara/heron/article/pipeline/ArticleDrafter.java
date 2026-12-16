@@ -41,6 +41,7 @@ import static org.dromara.heron.article.pipeline.ArticleRepairer.draftFingerprin
 import static org.dromara.heron.article.pipeline.ArticleRepairer.repairPayload;
 import static org.dromara.heron.article.pipeline.ArticleRepairer.repairText;
 import static org.dromara.heron.article.pipeline.ArticleVisuals.imageQuery;
+import static org.dromara.heron.article.pipeline.ArticleVisuals.plannedIllustrationBrief;
 import static org.dromara.heron.article.pipeline.ArticleVisuals.plannedImageQuery;
 import lombok.extern.slf4j.Slf4j;
 
@@ -258,7 +259,8 @@ final class ArticleDrafter {
             if (!card.isMissingNode() && !ArticleQualityGate.containsQuote(source, card.path("quote").asString(""))) {
                 throw denied("article_auto_contract", "成稿证据闸：第 " + (i + 1) + " 段证据卡引文无法在原文定位");
             }
-            List<String> textIssues = paragraphTextIssues(i + 1, text, card, source);
+            List<String> textIssues = paragraphTextIssues(i + 1, text,
+                supplementedCard(card, paragraphs.get(i), source, i + 1), source);
             if (!textIssues.isEmpty()) paragraphErrors.put(i + 1, textIssues);
             String query = imageQuery(paragraphs.get(i));
             if (query != null) {
@@ -273,9 +275,16 @@ final class ArticleDrafter {
                         + " 段必须使用所属证据卡冻结的视觉检索词「" + plannedQuery + "」，不能改成「" + query + "」");
                 }
                 // 段落用途以策划冻结为准：草稿漏写或被整稿修复丢掉时回填，避免历史/科学段错走通用链。
-                String plannedRole = ArticleVisuals.plannedImageRole(plan, cardIndex(paragraphs, i + 1));
+                int sectionCard = cardIndex(paragraphs, i + 1);
+                String plannedRole = ArticleVisuals.plannedImageRole(plan, sectionCard);
                 if (plannedRole != null && paragraphs.get(i) instanceof ObjectNode partNode) {
                     partNode.put("image_role", plannedRole);
+                }
+                // concept 简报只能来自策划冻结；写稿自带的简报一律丢弃，防止改写生成约束。
+                JsonNode plannedBrief = plannedIllustrationBrief(plan, sectionCard);
+                if (paragraphs.get(i) instanceof ObjectNode partNode) {
+                    if (plannedBrief != null) partNode.set("illustration_brief", plannedBrief.deepCopy());
+                    else partNode.remove("illustration_brief");
                 }
             }
         }
@@ -295,6 +304,29 @@ final class ArticleDrafter {
         if (ending.length() >= 6 && !ArticleQualityGate.containsQuote(last, ending)) {
             throw denied("article_auto_contract", "成稿结构闸：最后一段必须以编辑简报的 ending_question 原句收尾");
         }
+    }
+
+    /**
+     * 段落补登的原文引文（{@code evidence_quotes}）并入本段卡，作为强度与数字闸的依据。
+     *
+     * <p>补登只由事实修复闭环写入；无论谁写，每条都必须能在冻结原文中逐字找到，否则按证据闸拒绝。</p>
+     */
+    static JsonNode supplementedCard(JsonNode card, JsonNode paragraph, String source, int index) {
+        JsonNode quotes = paragraph == null ? null : paragraph.path("evidence_quotes");
+        if (quotes == null || !quotes.isArray() || quotes.isEmpty() || !card.isObject()) return card;
+        var extra = new ArrayList<String>();
+        for (JsonNode quote : quotes) {
+            String value = quote.isString() ? quote.asString().strip() : "";
+            if (value.isEmpty() || !ArticleQualityGate.containsQuote(source, value)) {
+                throw denied("article_auto_contract", "成稿证据闸：第 " + index + " 段补登的引文无法在原文定位");
+            }
+            extra.add(value);
+        }
+        String joined = String.join("\n", extra);
+        ObjectNode merged = ((ObjectNode) card).deepCopy();
+        merged.put("claim", card.path("claim").asString("") + "\n" + joined);
+        merged.put("quote", card.path("quote").asString("") + "\n" + joined);
+        return merged;
     }
 
     /** 段内确定性闸：写稿、局部修订使用相同的长度、证据强度和数字边界。 */

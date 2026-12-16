@@ -25,7 +25,6 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 import org.dromara.heron.article.pipeline.ArticleAutoContent.DraftResult;
-import org.dromara.heron.article.pipeline.ArticleAutoContent.EvidenceSpan;
 import org.dromara.heron.article.pipeline.ArticleAutoContent.LocalRepair;
 import org.dromara.heron.article.pipeline.ArticleAutoContent.NumberGateException;
 import org.dromara.heron.article.pipeline.ArticleAutoContent.PlanStage;
@@ -55,7 +54,7 @@ import lombok.extern.slf4j.Slf4j;
 /**
  * 修稿阶段：事实账本驱动的单段/整稿定向修订与过线后润色。
  *
- * <p>能整句替换的直接打补丁；审稿给的是改写或无法定位时按证据卡整段重写。
+ * <p>事实判负由 {@link ArticleFactRepairLoop} 规划并按证据修订；这里保留数字、编辑、标题与删并类修订。
  * 每条修订都要有可定位目标与进度指纹，回到已审候选稿即停止。</p>
  */
 @Slf4j(topic = "org.dromara.heron.article.pipeline.ArticleAutoContent")
@@ -88,115 +87,6 @@ final class ArticleRepairer {
     private ArticleClaimGate.Options v2Options(ArticleFormatProfile format, JsonNode plan) {
         return ArticlePlanner.v2Options(format, v2Policy, plan.path("body_target").asInt(0),
             ArticleDrafter.cardsOf(plan));
-    }
-
-    /**
-     * 事实修订：能整句替换的直接打补丁；审稿给的是改写、句子碎片或引证不可定位时，
-     * 按该段证据卡整段重写，避免因补丁形状不合规而整轮停机。
-     */
-    LocalRepair repairFacts(JsonNode review, JsonNode draft, PlanStage planned,
-                                    List<String> frozenSources, Set<RepairTarget> previousTargets, ModelBudget budget) {
-        JsonNode findings = review == null ? JSON.nullNode() : review.path("fact_findings");
-        if (!(draft instanceof ObjectNode original) || review == null || !review.path("pass").isBoolean()
-            || review.path("pass").asBoolean() || Set.of("title", "image").contains(review.path("part").asString(""))
-            || !findings.isArray() || findings.isEmpty() || findings.size() > 6) {
-            throw localRepairStopped("没有可定位到正文单句的事实阻断项");
-        }
-        var byParagraph = new LinkedHashMap<Integer, List<JsonNode>>();
-        for (JsonNode finding : findings) {
-            int paragraph = repairParagraph(draft, finding.path("paragraph"));
-            byParagraph.computeIfAbsent(paragraph, key -> new ArrayList<>()).add(finding);
-        }
-        var patches = new ArrayList<SentencePatch>();
-        var rewritten = new LinkedHashMap<Integer, List<JsonNode>>();
-        var rejectedTargets = new LinkedHashSet<RepairTarget>();
-        var revisedTargets = new LinkedHashSet<RepairTarget>();
-        for (var entry : byParagraph.entrySet()) {
-            int paragraph = entry.getKey();
-            String text = draft.path("paragraphs").get(paragraph - 1).path("text").asString("");
-            var local = new ArrayList<SentencePatch>();
-            var localRejected = new ArrayList<RepairTarget>();
-            var localRevised = new ArrayList<RepairTarget>();
-            boolean direct = true;
-            for (JsonNode finding : entry.getValue()) {
-                String before = repairText(finding.path("draft"));
-                String after = repairText(finding.path("fix")).strip();
-                int start = uniqueOffset(text, before);
-                if (start < 0 || !wholeSentenceAt(text, start, before) || !wholeSentenceAt(after, 0, after)
-                    || ArticleQualityGate.normalize(before).equals(ArticleQualityGate.normalize(after))
-                    || !NumericTokens.unsupported(after, cardQuote(planned.plan(),
-                        cardIndex(draft.path("paragraphs"), paragraph))).isEmpty()) {
-                    direct = false;
-                    break;
-                }
-                EvidenceSpan evidence;
-                try {
-                    evidence = locateRepairEvidence(frozenSources, repairText(finding.path("source")), paragraph);
-                } catch (HeronBusinessException e) {
-                    direct = false;
-                    break;
-                }
-                int end = start + before.length();
-                if (local.stream().anyMatch(p -> p.start() < end && start < p.end())) {
-                    direct = false;
-                    break;
-                }
-                local.add(new SentencePatch(paragraph, start, end, after));
-                localRejected.add(new RepairTarget(paragraph, before, evidence));
-                localRevised.add(new RepairTarget(paragraph, after, evidence));
-            }
-            if (direct) {
-                patches.addAll(local);
-                rejectedTargets.addAll(localRejected);
-                revisedTargets.addAll(localRevised);
-                continue;
-            }
-            boolean anchored = entry.getValue().stream()
-                .anyMatch(finding -> text.contains(repairText(finding.path("draft"))));
-            if (!anchored) {
-                throw localRepairStopped("第 " + paragraph + " 段找不到审稿标注的原句");
-            }
-            rewritten.put(paragraph, entry.getValue());
-            var target = new RepairTarget(paragraph, findingsSignature(entry.getValue()), null);
-            rejectedTargets.add(target);
-            revisedTargets.add(target);
-        }
-
-        requireRepairProgress(rejectedTargets, previousTargets);
-        ObjectNode candidate = original.deepCopy();
-        for (var entry : rewritten.entrySet()) {
-            int paragraph = entry.getKey();
-            String after = rewriteParagraphForFacts(draft, planned, paragraph, entry.getValue(), budget);
-            ((ObjectNode) candidate.path("paragraphs").get(paragraph - 1)).put("text", after);
-        }
-        ObjectNode result = applySentencePatches(candidate, patches);
-        // 单段修订合法不等于整篇合法：一段能被砍到段长下限，几段下来正文就跌破结构闸，
-        // 随后整篇因「篇幅不足」退稿。宁可放弃这次修订保持原稿，也不把稿子改到先天不合格。
-        if (breachesFloor(planned, original, result, "事实")) return new LocalRepair(original, "FACT", rejectedTargets);
-        return new LocalRepair(result, "FACT", revisedTargets);
-    }
-
-    /** 整段重写用这次审稿的改法做进度指纹；下一轮同样的改法还在，就说明没有进展。 */
-    static String findingsSignature(List<JsonNode> findings) {
-        var parts = new ArrayList<String>();
-        for (JsonNode finding : findings) {
-            String fix = repairText(finding.path("fix")).strip();
-            parts.add(fix.isBlank() ? repairText(finding.path("draft")).strip() : fix);
-        }
-        return ArticleQualityGate.normalize(String.join("；", parts));
-    }
-
-    /** 把事实反馈作为编辑资料；真正的事实边界仍是冻结卡。 */
-    String rewriteParagraphForFacts(JsonNode draft, PlanStage planned, int paragraph, List<JsonNode> findings,
-                                            ModelBudget budget) {
-        ObjectNode input = paragraphRepairInput(draft, planned, paragraph, findingsSignature(findings));
-        var details = input.putArray("findings");
-        for (JsonNode finding : findings) {
-            details.addObject().put("draft", repairText(finding.path("draft")))
-                .put("source", repairText(finding.path("source")))
-                .put("fix", repairText(finding.path("fix")));
-        }
-        return rewriteParagraph(planned, input, budget);
     }
 
     ObjectNode paragraphRepairInput(JsonNode draft, PlanStage planned, int paragraph, String issue) {
@@ -566,26 +456,6 @@ final class ArticleRepairer {
 
     static String cardQuote(JsonNode plan, int card) {
         return plan.path("evidence_cards").path(card - 1).path("quote").asString("");
-    }
-
-    static EvidenceSpan locateRepairEvidence(List<String> frozenSources, String quote, int paragraph) {
-        int length = ArticleQualityGate.codePoints(quote);
-        EvidenceSpan match = null;
-        if (!quote.isBlank() && length >= 12 && length <= 80) {
-            for (int i = 0; i < frozenSources.size(); i++) {
-                String source = frozenSources.get(i);
-                int start = source.indexOf(quote);
-                if (start < 0) continue;
-                if (match != null || source.lastIndexOf(quote) != start) {
-                    throw localRepairStopped("第 " + paragraph + " 段原文引证定位不唯一");
-                }
-                match = new EvidenceSpan(i, start, start + quote.length());
-            }
-        }
-        if (match == null) {
-            throw localRepairStopped("第 " + paragraph + " 段原文引证缺失、过短或过长");
-        }
-        return match;
     }
 
     static LocalRepair repairTitle(JsonNode draft, PlanStage planned, Set<String> seenTitles) {
