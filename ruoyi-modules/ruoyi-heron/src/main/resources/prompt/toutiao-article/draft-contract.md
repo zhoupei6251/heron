@@ -8,7 +8,7 @@
   "title_formula": "数字清单|反转结论|对比站队|疑问悬念|情绪共鸣|实用指南|判断分析",
   "hook_type": "fact|contrast|question|scene",
   "paragraphs": [
-    {"card": 1, "text": "正文短段", "image_query": "可选，2-5 个英文视觉词", "image_role": "可选，scene|history|science"}
+    {"card": 1, "text": "正文短段", "image_query": "可选，2-5 个英文视觉词", "image_role": "可选，scene|history|science|concept"}
   ]
 }
 
@@ -35,5 +35,5 @@
 
 ## 配图
 
-- 带 `image_query` 的段落数按系统给出的配图区间（未给时 4-8 个），其余省略该字段。有冻结的 `brief.image_intents` 时，在对应卡号的段落上逐字使用该检索词，并把该条的 `image_role` 原样带到这一段；没有给 `image_role` 时可省略，系统按 `scene` 处理。
+- 带 `image_query` 的段落数按系统给出的配图区间（未给时 4-8 个），其余省略该字段。有冻结的 `brief.image_intents` 时，在对应卡号的段落上逐字使用该检索词，并把该条的 `image_role` 原样带到这一段；没有给 `image_role` 时可省略，系统按 `scene` 处理。`concept` 段的 `illustration_brief` 由系统从冻结策划带入，段落里不要自行改写或新增该字段。
 - `image_query` 为 2-5 个具体、可拍摄的英文单词，不用抽象概念、品牌 Logo、真人特写或图内文字。这个阶段不输出 `cover_asset_id`、`image`、`asset_id`、`caption`；审核后由系统补齐。

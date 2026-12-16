@@ -25,6 +25,23 @@ public class ArticleAutoProperties {
      * Commons 覆盖这类题材最全，因此排在第一位。
      */
     private String imageProvidersKnowledge = "commons,openverse,pixabay";
+    /**
+     * concept 段落 AI 插画总开关。默认开启；未配置模型凭据或生成失败时该段降级到检索链，
+     * 不影响启动，也不改其他 image_role 的行为。
+     */
+    private boolean illustrationEnabled = true;
+    /** 默认插画风格卡 id；{@code illustration_brief.style_card} 未指定时使用。 */
+    private String illustrationStyleCard = "plain-sketch";
+    /** 插画模型链（逗号分隔，按顺序降级）；链上模型未登记、未启用或调用失败都不阻断文章产出。 */
+    private String illustrationModels = "cloudflare-workers-ai@flux-2-klein-4b";
+    /** 模型族缺省值；modelId 含 flux 时自动按 flux 选风格卡提示词片段。 */
+    private String illustrationModelFamily = "default";
+    /** 每个 concept 段生成的候选数（不同 seed）。 */
+    private int illustrationCandidates = 2;
+    /** 单张候选机检不过时的重试次数；每篇生成上限 = concept 段数 × 候选数 × (1 + 重试次数)。 */
+    private int illustrationRetries = 1;
+    /** 每日估算额度（按模型注册表 cost.amount 累计，单位 neurons）；超限该段转检索链。 */
+    private double illustrationDailyNeurons = 10000.0;
     /** 显式准入来源 ID -> 原站正文选择器；新闻源本身也须处于启用且允许自动的状态。 */
     private Map<Long, String> sources = Map.of();
     /** 真实发布是第二道开关，并须逐源开通、通过灰度和确认平台许可。 */

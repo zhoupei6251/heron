@@ -1,0 +1,12 @@
+{
+  "id": "a",
+  "version": "1",
+  "name": "缺阈值",
+  "promptFragments": {
+    "default": "fixture default prompt"
+  },
+  "labels": {
+    "maxLabels": 4,
+    "maxCharsPerLabel": 6
+  }
+}

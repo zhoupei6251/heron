@@ -1,0 +1,20 @@
+{
+  "id": "dup",
+  "version": "1",
+  "name": "重复卡 1",
+  "promptFragments": {
+    "default": "fixture default prompt"
+  },
+  "thresholds": {
+    "minWhiteRatio": 0.45,
+    "maxWhiteRatio": 0.95,
+    "minInkRatio": 0.05,
+    "maxInkRatio": 0.60,
+    "maxColorRatio": 0.08,
+    "maxTitleInkDensity": 0.06
+  },
+  "labels": {
+    "maxLabels": 4,
+    "maxCharsPerLabel": 6
+  }
+}

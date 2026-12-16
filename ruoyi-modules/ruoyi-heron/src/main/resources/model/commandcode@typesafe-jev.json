@@ -1,0 +1,21 @@
+{
+  "id": "commandcode@typesafe-jev",
+  "modality": "text",
+  "vendor": "commandcode",
+  "model": "typesafe/jev",
+  "role": "jev",
+  "baseUrl": "https://api.commandcode.ai/provider/v1",
+  "capabilities": {
+    "chatCompletions": true,
+    "messages": true,
+    "responses": true,
+    "contextLength": 1000000
+  },
+  "cost": {
+    "unit": "provider-billing",
+    "amount": 0,
+    "currency": "USD"
+  },
+  "enabled": true,
+  "_comment": "与 heron.jev.model / HERON_JEV_MODEL 对齐；JevClient 走同一 baseUrl 与 api-key（可回落 HERON_REAL_MODEL_KEY）"
+}

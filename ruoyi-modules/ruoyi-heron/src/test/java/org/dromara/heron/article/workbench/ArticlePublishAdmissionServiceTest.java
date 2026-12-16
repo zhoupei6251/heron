@@ -100,6 +100,21 @@ class ArticlePublishAdmissionServiceTest {
             ArticlePublishAdmissionService.Channel.MANUAL).eligible());
     }
 
+    @Test
+    void generatedVisualsDoNotBlockManualPublish() {
+        Fixture fixture = new Fixture("ENFORCE");
+        fixture.quality(true, true);
+        var visual = new HeronArticleVisual();
+        visual.setVersionId(10L);
+        visual.setSlotId("p1");
+        visual.setAssetId("1");
+        visual.setRightsStatus("GENERATED");
+        when(fixture.visuals.selectList(any())).thenReturn(List.of(visual));
+
+        assertTrue(fixture.service.evaluate(10L, fixture.sha,
+            ArticlePublishAdmissionService.Channel.MANUAL).eligible());
+    }
+
     private static final class Fixture {
         private final String sha = DigestUtil.sha256Hex(SNAPSHOT);
         private final ArticleReviewService reviews = mock(ArticleReviewService.class);

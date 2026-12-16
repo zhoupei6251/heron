@@ -1,0 +1,19 @@
+{
+  "id": "cloudflare-workers-ai@flux-1-schnell",
+  "modality": "image",
+  "vendor": "cloudflare-workers-ai",
+  "model": "@cf/black-forest-labs/flux-1-schnell",
+  "capabilities": {
+    "textToImage": true,
+    "referenceImage": false,
+    "maxSteps": 8,
+    "outputFormats": ["jpeg"],
+    "builtInWatermark": false
+  },
+  "cost": {
+    "unit": "neurons-per-image",
+    "amount": 172.8,
+    "currency": "neurons"
+  },
+  "enabled": true
+}

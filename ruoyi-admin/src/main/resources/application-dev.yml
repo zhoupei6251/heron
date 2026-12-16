@@ -364,6 +364,11 @@ heron:
     base-url: ${HERON_REAL_MODEL_BASE:https://api.commandcode.ai/provider/v1}
     model: ${HERON_JEV_MODEL:typesafe/jev}
     api-key: ${HERON_JEV_API_KEY:${HERON_REAL_MODEL_KEY:}}
+  illustration:
+    # 插画模型凭据只从环境变量/部署注入，不写真实密钥；未配置时模型注册表启动告警，concept 段降级检索链。
+    cloudflare-account-id: ${CF_ACCOUNT_ID:}
+    cloudflare-api-token: ${CF_AI_TOKEN:}
+    label-font: data/fonts/NotoSansSC-Regular.otf
   article:
     v3:
       graph-version: article-v3/2
@@ -397,6 +402,14 @@ heron:
       # 与生产一致：通用链 Pixabay 优先；历史、科学类段落与 knowledge_explainer 走知识链，Commons 在前。
       image-providers: pixabay,commons,openverse
       image-providers-knowledge: commons,openverse,pixabay
+      # concept 段 AI 插画：缺凭据/闸不过/超预算时该段降级检索链，不影响启动。
+      illustration-enabled: ${HERON_ARTICLE_ILLUSTRATION_ENABLED:true}
+      illustration-style-card: plain-sketch
+      illustration-models: cloudflare-workers-ai@flux-2-klein-4b
+      illustration-model-family: default
+      illustration-candidates: 2
+      illustration-retries: 1
+      illustration-daily-neurons: ${HERON_ARTICLE_ILLUSTRATION_DAILY_NEURONS:10000}
     collection:
       # 泛资讯源白名单（时政不进）；本机开发与 N3 闭环验收用这两家实测可达的 RSS
       enabled: true

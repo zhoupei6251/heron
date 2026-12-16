@@ -33,6 +33,7 @@
 - [`2026-12-04-article-viral-quality-layer-design.md`](2026-12-04-article-viral-quality-layer-design.md) —— 图文爆款质量层：选题吸引力与成稿质量的分层判据。
 - [`2026-12-11-article-format-gate-architecture.md`](2026-12-11-article-format-gate-architecture.md) —— 格式闸架构（排版档位与判定路径）；设计提案，不授权实施。
 - [`2026-12-15-article-image-source-provider.md`](2026-12-15-article-image-source-provider.md) —— 文章线图源插件机制与授权闸：Pixabay / Commons / Openverse / Pexels 四个 provider，通用链与知识链按 `image_role` 分流，BY-SA 放开并保留许可署名；已实现。
+- [`2026-12-15-ai-illustration-source.md`](2026-12-15-ai-illustration-source.md) —— AI 插画图源：风格卡可插拔、多厂商模型层（首个 Cloudflare Workers AI）、模型不写字由系统叠加标注、机检与预算闸；首版已实现，待真实凭据与 dev 冒烟。
 - [`2026-12-09-article-v3-acceptance-roadmap.md`](2026-12-09-article-v3-acceptance-roadmap.md) —— 文章线验收路线与未运行项清单。
 - [`2026-12-09-article-v3-local-repair-design.md`](2026-12-09-article-v3-local-repair-design.md) —— 局部返修的方案与验收标准。
 

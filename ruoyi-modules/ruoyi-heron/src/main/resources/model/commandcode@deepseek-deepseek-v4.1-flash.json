@@ -1,0 +1,21 @@
+{
+  "id": "commandcode@deepseek-deepseek-v4.1-flash",
+  "modality": "text",
+  "vendor": "commandcode",
+  "model": "deepseek/deepseek-v4.1-flash",
+  "role": "author",
+  "baseUrl": "https://api.commandcode.ai/provider/v1",
+  "capabilities": {
+    "chatCompletions": true,
+    "messages": true,
+    "responses": true,
+    "contextLength": 1000000
+  },
+  "cost": {
+    "unit": "provider-billing",
+    "amount": 0,
+    "currency": "USD"
+  },
+  "enabled": true,
+  "_comment": "与 sys_config heron.model.name / 环境变量 HERON_REAL_MODEL 对齐；凭据仍走 heron.model.api-key 或 HERON_REAL_MODEL_KEY，不进 JSON"
+}

@@ -162,7 +162,7 @@ public class ArticleVisualService {
     private static String normalizeRights(String rights) {
         if (rights == null || rights.isBlank()) return "UNKNOWN";
         String value = rights.strip().toUpperCase(java.util.Locale.ROOT);
-        return Set.of("ALLOWED", "LICENSED", "OWNED", "PUBLIC_DOMAIN", "AUTHORIZED").contains(value)
+        return Set.of("ALLOWED", "LICENSED", "OWNED", "PUBLIC_DOMAIN", "AUTHORIZED", "GENERATED").contains(value)
             ? value : "UNKNOWN";
     }
 

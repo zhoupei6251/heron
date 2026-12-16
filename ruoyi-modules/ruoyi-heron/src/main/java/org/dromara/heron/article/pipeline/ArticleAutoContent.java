@@ -5,6 +5,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.dromara.heron.api.contract.NewsArticleBody;
 import org.dromara.heron.article.claim.ArticleClaimCompiler;
 import org.dromara.heron.article.image.ArticleImageSources;
+import org.dromara.heron.article.image.IllustrationSource;
 import org.dromara.heron.article.quality.ArticleFormatProfile;
 import org.dromara.heron.article.quality.ArticleFormatSelector;
 import org.dromara.heron.article.quality.ArticleQualityGate;
@@ -101,6 +102,9 @@ class ArticleAutoContent {
     /** 跨图文/Vibe 的版本化账号画像；一次 Run 只解析一次并冻结，单测不注入。 */
     @Autowired(required = false)
     private AccountProfileService accountProfiles;
+    /** concept 段插画生成链；单测不注入时 concept 降级检索链。 */
+    @Autowired(required = false)
+    private IllustrationSource illustration;
 
     @Autowired
     ArticleAutoContent(OpenAiModelClient llm, ArticleImageSources images) {
@@ -428,11 +432,11 @@ class ArticleAutoContent {
     }
 
     private ArticleVisuals visuals() {
-        return new ArticleVisuals(images);
+        return new ArticleVisuals(images, illustration);
     }
 
     private ArticleAuditor auditor() {
-        return new ArticleAuditor(model(), images, quality, compiler, repairRounds, voiceProfiles, v2Policy);
+        return new ArticleAuditor(model(), images, illustration, quality, compiler, repairRounds, voiceProfiles, v2Policy);
     }
 
     /** 视觉候选提供者：V3 visual.acquire 与首页审核共用，便于复用已冻结候选。 */

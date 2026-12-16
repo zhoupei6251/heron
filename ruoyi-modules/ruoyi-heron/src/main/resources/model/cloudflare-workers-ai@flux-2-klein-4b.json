@@ -1,0 +1,19 @@
+{
+  "id": "cloudflare-workers-ai@flux-2-klein-4b",
+  "modality": "image",
+  "vendor": "cloudflare-workers-ai",
+  "model": "@cf/black-forest-labs/flux-2-klein-4b",
+  "capabilities": {
+    "textToImage": true,
+    "referenceImage": false,
+    "maxSteps": null,
+    "outputFormats": ["jpeg"],
+    "builtInWatermark": false
+  },
+  "cost": {
+    "unit": "neurons-per-image",
+    "amount": 104.2,
+    "currency": "neurons"
+  },
+  "enabled": true
+}

@@ -6,13 +6,13 @@
 
 Heron 业务管理系统，基座 RuoYi-Vue-Plus 6.1.0（Spring Boot 4.1.2 / JDK 21 / MyBatis-Plus / Sa-Token / Jetty）。
 业务模块 `ruoyi-modules/ruoyi-heron`，包 `org.dromara.heron`，由 `ruoyi-admin` 统一启动。顶层按两条业务线 + 共用域分包：`api`（含 `api.contract`）、`app`（`config` / `controller`）、`article`（热点图文线）、`video`（Vibe 知识视频线）、`intake`（取材）、`kernel`（执行内核）、`distribution`（分发）、`persistence`、`domain`、`config`。
-业务规格与计划索引：[`docs/plans/README.md`](docs/plans/README.md)。闸与角色：`docs/plans/2026-10-29-heron-business-spec.md`。**Vibe 单线**：[业务设计](docs/plans/2026-12-02-vibe-single-line-business-design.md)、[术语对齐](docs/plans/2026-12-02-vibe-terminology-and-model-alignment.md)。单租户：只有 **Vibe 知识视频** 一条产品线。
+业务规格与计划索引：[`docs/plans/README.md`](docs/plans/README.md)。闸与角色：`docs/plans/2026-10-29-heron-business-spec.md`。**Vibe 单线**：[业务设计](docs/plans/2026-12-02-vibe-single-line-business-design.md)、[术语对齐](docs/plans/2026-12-02-vibe-terminology-and-model-alignment.md)。单租户：两条业务线——**Vibe 知识视频**（`video`）与**热点图文**（`article`），共用上游取材、执行内核、分发出口；见 [两条业务线目标架构](docs/architecture/2026-12-11-two-line-architecture.md)。
 前端在 `../heron-ui`（plus-ui）。
 设计工具 `hallmark`（做新落地页/官网页用，`Skill: hallmark`）已挂到 `.claude/skills/hallmark`，指向 `D:\zhoupei\hallmark`。
 
-### Vibe：一条产品线，多种证据来源
+### Vibe 视频线：一种产品，多种证据来源
 
-对外只有 **Vibe 知识视频**。`kind` / `sourceType` 表示**证据来源与取证闸**；看板、动画等是**表达方式**（导演选）。`task.biz_type` 多为**执行队列**（如 `vibe_video`）。
+视频线（`video`）的产品是 **Vibe 知识视频**。`kind` / `sourceType` 表示**证据来源与取证闸**；看板、动画等是**表达方式**（导演选）。`task.biz_type` 多为**执行队列**（如 `vibe_video`）。
 
 | `kind` | 含义 |
 | --- | --- |

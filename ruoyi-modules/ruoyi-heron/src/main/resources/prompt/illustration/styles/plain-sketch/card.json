@@ -1,0 +1,21 @@
+{
+  "id": "plain-sketch",
+  "version": "1",
+  "name": "白底手绘示意",
+  "promptFragments": {
+    "default": "White-background hand-drawn explainer illustration, thin black ink line art with slightly irregular sketch lines, minimal flat composition, generous empty white space, at most a few small red-orange-blue accent marks. No fixed character, no mascot, no IP figure. Absolutely no text, no letters, no numbers, no title, no captions and no speech bubbles anywhere in the image; keep a pure white background without gradients, shadows or textures.",
+    "flux": "A clean editorial explainer sketch on a pure white background, drawn with thin black hand-drawn ink lines and very sparse small red-orange-blue accent marks, lots of empty white space, subject occupying roughly half of the frame, landscape 16:9 composition. No fixed character or recurring mascot. Strictly no text, no letters, no numbers, no title, no captions, no labels and no speech bubbles anywhere in the image; no gradients, shadows, textures or PPT infographic style."
+  },
+  "thresholds": {
+    "minWhiteRatio": 0.50,
+    "maxWhiteRatio": 0.998,
+    "minInkRatio": 0.002,
+    "maxInkRatio": 0.50,
+    "maxColorRatio": 0.08,
+    "maxTitleInkDensity": 0.06
+  },
+  "labels": {
+    "maxLabels": 4,
+    "maxCharsPerLabel": 6
+  }
+}

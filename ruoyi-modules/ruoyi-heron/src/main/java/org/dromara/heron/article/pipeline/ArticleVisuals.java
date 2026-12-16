@@ -14,6 +14,8 @@ import java.util.regex.Pattern;
 import org.dromara.heron.api.contract.ToutiaoArticleContract;
 import org.dromara.heron.article.claim.NumericTokens;
 import org.dromara.heron.article.image.ArticleImageSources;
+import org.dromara.heron.article.image.IllustrationSource;
+import org.dromara.heron.kernel.illustration.IllustrationBrief;
 import org.dromara.heron.article.quality.ArticleFormatProfile;
 import org.dromara.heron.article.quality.ArticleQualityGate;
 import org.dromara.heron.domain.HeronBusinessException;
@@ -40,9 +42,16 @@ import lombok.extern.slf4j.Slf4j;
 final class ArticleVisuals {
 
     private final ArticleImageSources images;
+    /** 生成链与检索链平行；未装配或生成失败时 concept 段降级检索链。 */
+    private final IllustrationSource illustrations;
 
     ArticleVisuals(ArticleImageSources images) {
+        this(images, null);
+    }
+
+    ArticleVisuals(ArticleImageSources images, IllustrationSource illustrations) {
         this.images = images;
+        this.illustrations = illustrations;
     }
 
     static String defaultCaption(JsonNode plan, int card) {
@@ -79,6 +88,13 @@ final class ArticleVisuals {
                                                                   String knowledgeProvider, boolean knowledgeDefault) {
         var offers = new LinkedHashMap<Integer, List<ArticleImageSources.Candidate>>();
         var paragraphs = draft.path("paragraphs");
+        int conceptParagraphs = 0;
+        for (int i = 0; i < paragraphs.size(); i++) {
+            JsonNode part = paragraphs.get(i);
+            if (imageQuery(part) != null && "concept".equals(imageRole(part))) conceptParagraphs++;
+        }
+        IllustrationSource.ArticleBudget illustrationBudget = illustrations == null || conceptParagraphs == 0
+            ? null : illustrations.openBudget(conceptParagraphs);
         for (int i = 0; i < paragraphs.size(); i++) {
             JsonNode part = paragraphs.get(i);
             String query = imageQuery(part);
@@ -86,6 +102,10 @@ final class ArticleVisuals {
             int paragraph = i + 1;
             String role = imageRole(part);
             boolean explicitRole = part.path("image_role").isTextual() && !part.path("image_role").asString("").isBlank();
+            if ("concept".equals(role)
+                && tryGeneratedOffer(part, paragraph, role, query, offers, illustrationBudget)) {
+                continue;
+            }
             var providers = imageProviders(
                 providerFor(provider, knowledgeProvider, role, knowledgeDefault && !explicitRole));
             var queries = new ArrayList<String>();
@@ -149,6 +169,41 @@ final class ArticleVisuals {
     }
 
     /**
+     * 尝试生成插画候选：只在 concept 段调用；任何失败都记 WARN 并返回 false，由调用方降级检索链。
+     *
+     * @return 已写入生成候选返回 true；失败返回 false
+     */
+    private boolean tryGeneratedOffer(JsonNode part, int paragraph, String role, String query,
+                                      Map<Integer, List<ArticleImageSources.Candidate>> offers,
+                                      IllustrationSource.ArticleBudget budget) {
+        if (illustrations == null) {
+            log.warn("图文配图 concept 生成链不可用，降级检索链 paragraph={} query={} role={} reason=未装配插画源",
+                paragraph, query, role);
+            return false;
+        }
+        IllustrationBrief brief = illustrationBrief(part);
+        if (brief == null) {
+            log.warn("图文配图 concept 段缺少冻结的 illustration_brief，降级检索链 paragraph={} query={} role={}",
+                paragraph, query, role);
+            return false;
+        }
+        try {
+            var generated = illustrations.generate(brief, "第 " + paragraph + " 段", budget);
+            offers.put(paragraph, List.of(illustrations.candidate(generated)));
+            log.info("图文配图 concept 生成完成 paragraph={} provider={} id={} model={} seed={}",
+                paragraph, IllustrationSource.PROVIDER, generated.id(), generated.provenance().modelId(),
+                generated.provenance().seed());
+            return true;
+        } catch (RuntimeException e) {
+            String reason = e instanceof HeronBusinessException business
+                ? business.getCode() + ": " + business.getMessage() : e.getMessage();
+            log.warn("图文配图 concept 生成失败，降级检索链 paragraph={} query={} role={} reason={}",
+                paragraph, query, role, reason);
+            return false;
+        }
+    }
+
+    /**
      * 解析图源链；单值仍按只含一项的链处理，未知项直接拒绝。
      *
      * <p>链里每一项必须是已登记图源；是否配了 Key 由 {@code ArticleImageSources} 在启动时校验。
@@ -175,7 +230,7 @@ final class ArticleVisuals {
     static String imageRole(JsonNode paragraph) {
         String role = paragraph.path("image_role").asString("").strip().toLowerCase(Locale.ROOT);
         return switch (role) {
-            case "history", "science" -> role;
+            case "history", "science", "concept" -> role;
             default -> "scene";
         };
     }
@@ -259,11 +314,46 @@ final class ArticleVisuals {
             if (intent.path("section").asInt(0) != section) continue;
             String role = intent.path("image_role").asString("").strip().toLowerCase(Locale.ROOT);
             return switch (role) {
-                case "scene", "history", "science" -> role;
+                case "scene", "history", "science", "concept" -> role;
                 default -> null;
             };
         }
         return null;
+    }
+
+    /** 策划阶段冻结的 concept 插画简报；只有该卡 image_role=concept 且带对象 brief 时返回。 */
+    static JsonNode plannedIllustrationBrief(JsonNode plan, int section) {
+        JsonNode intents = plan.path("image_intents");
+        if (!intents.isArray()) return null;
+        for (JsonNode intent : intents) {
+            if (intent.path("section").asInt(0) != section) continue;
+            String role = intent.path("image_role").asString("").strip().toLowerCase(Locale.ROOT);
+            if (!"concept".equals(role)) return null;
+            JsonNode brief = intent.path("illustration_brief");
+            return brief.isObject() ? brief : null;
+        }
+        return null;
+    }
+
+    /** 把写稿段里的冻结 illustration_brief 解析成共用域简报；缺失或字段不合规时返回 null 由调用方降级。 */
+    static IllustrationBrief illustrationBrief(JsonNode paragraph) {
+        JsonNode node = paragraph.path("illustration_brief");
+        if (!node.isObject()) return null;
+        JsonNode seed = node.path("seed");
+        return new IllustrationBrief(text(node, "style_card"), text(node, "anchor"), text(node, "structure_type"),
+            text(node, "metaphor"), strings(node.path("elements")), strings(node.path("labels")),
+            seed.isIntegralNumber() ? seed.asLong() : null);
+    }
+
+    private static String text(JsonNode node, String field) {
+        return node.path(field).asString("").strip();
+    }
+
+    private static List<String> strings(JsonNode array) {
+        if (!array.isArray()) return List.of();
+        var values = new ArrayList<String>();
+        for (JsonNode item : array) values.add(item.asString("").strip());
+        return List.copyOf(values);
     }
 
     /** 先按题材兜底，再逐级缩短检索词，最后才退到泛词；每级只在前一级为空时才调用图库。 */
@@ -594,6 +684,12 @@ final class ArticleVisuals {
 
     /** 图源瞬时失败再试一次；限流（429）先退避再试。许可、身份等确定性拒绝不重试。 */
     ArticleImageSources.VerifiedImage loadWithRetry(ArticleImageSources.Candidate candidate) {
+        if (IllustrationSource.PROVIDER.equals(candidate.provider())) {
+            if (illustrations == null) {
+                throw new HeronBusinessException(503, "illustration_unavailable", "插画生成源未装配");
+            }
+            return illustrations.load(candidate.id());
+        }
         try {
             return images.load(candidate.provider(), candidate.id());
         } catch (HeronBusinessException e) {
@@ -623,6 +719,7 @@ final class ArticleVisuals {
             case "CC_BY", "CC_BY_SA", "CC-BY", "CC-BY-SA", "PEXELS", "PIXABAY", "LICENSED" -> "LICENSED";
             case "OWNED" -> "OWNED";
             case "AUTHORIZED" -> "AUTHORIZED";
+            case "GENERATED" -> "GENERATED";
             default -> "UNKNOWN";
         };
     }

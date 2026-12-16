@@ -215,9 +215,9 @@
 | 现象 | 原因 | 处理 |
 | --- | --- | --- |
 | 结构修复整稿重写后正文 1704 字（下限 1800），下一轮改成篇幅问题 | `ensureDraftShape` 整稿分支缺篇幅守卫（审核与单段修订两条路径早已有） | 整稿分支接入 `ArticleRepairer.guardWholeDraftFloor`；新增回归测试并反向验证（去掉守卫时测试失败） |
-| `visual.acquire` 报 `article_image_upstream: 图源连接失败：api.openverse.org` | dev 把 `pixabay.com` / `api.openverse.org` 列进代理域名；实测代理对两者 TLS 握手失败，而直连 openverse 200、Pixabay 直连被 Cloudflare 挑战页挡（403） | dev 代理域名只留 `www.ithome.com`，图源改直连；节点按同输入重试，不重新发明证据 |
+| `visual.acquire` 报 `article_image_upstream: 图源连接失败：api.openverse.org` | **先误判为代理问题**：把图源域名从 `proxy-hosts` 删掉后仍是毫秒级失败，用真实 `ApacheNewsTransport` 探针打出根因——本机 Clash 开 fake-ip，`pixabay.com` / `api.openverse.org` 直连被解析成 `198.18.x`，`NewsAddressPolicy` 判非公网直接拒；走代理才由代理侧解析真实地址 | 恢复图源域名到 `proxy-hosts`（`13e2cd4a2` 撤回 `9e8e7c370` 的错误改动）；节点按同输入重试，视觉阶段 6 段全部拿到候选图 |
 
-**生产图源未解决**：Pixabay 在本机直连被 Cloudflare 挡、走代理握手失败，目前只能吃 openverse。生产要拿到稳定 Pixabay，需要一台能出网的机器或换用其官方 CDN 直连方式，属待办不属本轮。
+**生产图源注意**：Pixabay 通了也可能返回 403 Cloudflare 挑战页（key 被风控），代码已按此归因并回落 openverse；要不要换 key/换出口属运维待办。
 
 
 ## 4. 边界（各阶段通用）

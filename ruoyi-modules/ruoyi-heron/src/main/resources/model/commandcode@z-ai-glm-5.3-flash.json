@@ -1,0 +1,20 @@
+{
+  "id": "commandcode@z-ai-glm-5.3-flash",
+  "modality": "text",
+  "vendor": "commandcode",
+  "model": "z-ai/glm-5.3-flash",
+  "role": "reviewer",
+  "baseUrl": "https://api.commandcode.ai/provider/v1",
+  "capabilities": {
+    "chatCompletions": true,
+    "messages": true,
+    "contextLength": 1048576
+  },
+  "cost": {
+    "unit": "provider-billing",
+    "amount": 0,
+    "currency": "USD"
+  },
+  "enabled": true,
+  "_comment": "与 heron.article.quality.reviewer-model / HERON_REVIEW_MODEL 对齐；须与作者模型不同厂商或型号"
+}

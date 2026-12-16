@@ -26,6 +26,11 @@ sa-token:
 
 --- # 头条文章线：北京时间 11:00、17:00 各一个槽位；真实发布另由独立开关控制
 heron:
+  illustration:
+    # 插画模型凭据由部署注入，不写真实密钥；未配置时模型注册表启动告警，concept 段降级检索链。
+    cloudflare-account-id: ${CF_ACCOUNT_ID:}
+    cloudflare-api-token: ${CF_AI_TOKEN:}
+    label-font: data/fonts/NotoSansSC-Regular.otf
   article:
     quality:
       publish-gate-mode: ENFORCE
@@ -39,6 +44,14 @@ heron:
       # 历史、科学类段落与 knowledge_explainer 走知识链，Commons 在前。
       image-providers: pixabay,commons,openverse
       image-providers-knowledge: commons,openverse,pixabay
+      # concept 段 AI 插画：缺凭据/闸不过/超预算时该段降级检索链，不影响启动。
+      illustration-enabled: ${HERON_ARTICLE_ILLUSTRATION_ENABLED:true}
+      illustration-style-card: plain-sketch
+      illustration-models: cloudflare-workers-ai@flux-2-klein-4b
+      illustration-model-family: default
+      illustration-candidates: 2
+      illustration-retries: 1
+      illustration-daily-neurons: ${HERON_ARTICLE_ILLUSTRATION_DAILY_NEURONS:10000}
       sources:
         2119000000000000002: ".article-body" # 少数派
         2119000000000000011: "article.js-article" # 爱范儿

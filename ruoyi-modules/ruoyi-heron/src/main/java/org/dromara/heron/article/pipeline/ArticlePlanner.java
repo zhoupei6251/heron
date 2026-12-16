@@ -74,6 +74,7 @@ final class ArticlePlanner {
             planInput(title, modelSource, researchBrief, intent, frozenProfile, effectiveFormat));
         dump("plan", plan);
         plan = ensurePlan(plan, source, effectiveFormat, frozenProfile);
+        freezeIllustrationBriefs(plan);
         rankTitleCandidates(plan, source);
         freezeProfileIntoPlan(plan, frozenProfile);
         freezeFormatIntoPlan(plan, effectiveFormat);
@@ -392,9 +393,78 @@ final class ArticlePlanner {
                 issues.add("配图意图第 " + (i + 1) + " 条的卡号或英文检索词不合规");
             }
             String imageRole = intent.path("image_role").asString("").strip().toLowerCase(java.util.Locale.ROOT);
-            if (!imageRole.isEmpty() && !java.util.Set.of("scene", "history", "science").contains(imageRole)) {
-                issues.add("配图意图第 " + (i + 1) + " 条的 image_role 只能是 scene、history 或 science");
+            if (!imageRole.isEmpty() && !java.util.Set.of("scene", "history", "science", "concept").contains(imageRole)) {
+                issues.add("配图意图第 " + (i + 1) + " 条的 image_role 只能是 scene、history、science 或 concept");
             }
+            if ("concept".equals(imageRole)) validateIllustrationBrief(intent, i, issues);
+        }
+    }
+
+    /** concept 插画简报校验：字段名与共用域 {@code IllustrationBrief} 对齐，标注词受风格卡上限约束。 */
+    private static void validateIllustrationBrief(JsonNode intent, int index, List<String> issues) {
+        String prefix = "配图意图第 " + (index + 1) + " 条的 illustration_brief ";
+        JsonNode brief = intent.path("illustration_brief");
+        if (!brief.isObject()) {
+            issues.add(prefix + "缺失：image_role=concept 必须提供该对象");
+            return;
+        }
+        if (brief.has("style_card") && !textWithin(brief.path("style_card"), 64)) {
+            issues.add(prefix + "style_card 必须是非空文本且不超过 64 字");
+        }
+        if (!textWithin(brief.path("anchor"), 80)) issues.add(prefix + "anchor 必须是非空文本且不超过 80 字");
+        if (!textWithin(brief.path("structure_type"), 40)) issues.add(prefix + "structure_type 必须是非空文本且不超过 40 字");
+        if (!textWithin(brief.path("metaphor"), 120)) issues.add(prefix + "metaphor 必须是非空文本且不超过 120 字");
+        JsonNode elements = brief.path("elements");
+        if (!elements.isArray() || elements.isEmpty() || elements.size() > 6) {
+            issues.add(prefix + "elements 应为 1-6 个非空画面元素");
+        } else {
+            for (JsonNode element : elements) {
+                if (!textWithin(element, 40)) {
+                    issues.add(prefix + "elements 每个元素须为不超过 40 字的非空文本");
+                    break;
+                }
+            }
+        }
+        JsonNode labels = brief.path("labels");
+        if (!labels.isArray() || labels.isEmpty() || labels.size() > 4) {
+            issues.add(prefix + "labels 应为 1-4 个标注词");
+        } else {
+            for (JsonNode label : labels) {
+                if (!textWithin(label, 6)) {
+                    issues.add(prefix + "labels 每个标注词须为不超过 6 字的非空文本");
+                    break;
+                }
+            }
+        }
+        if (brief.has("seed") && !brief.path("seed").isIntegralNumber()) {
+            issues.add(prefix + "seed 必须是整数");
+        }
+    }
+
+    private static boolean textWithin(JsonNode node, int max) {
+        if (!node.isString()) return false;
+        String value = node.asString("").strip();
+        return !value.isEmpty() && value.length() <= max;
+    }
+
+    /**
+     * 策划通过后冻结 concept 简报的 seed：模型未给出时按意图内容取稳定整数，
+     * 写稿不能改写简报，生成链与溯源只用这份冻结值。
+     */
+    static void freezeIllustrationBriefs(JsonNode plan) {
+        if (!(plan instanceof ObjectNode root)) return;
+        JsonNode intents = root.path("image_intents");
+        if (!intents.isArray()) return;
+        for (JsonNode intent : intents) {
+            if (!(intent instanceof ObjectNode item)) continue;
+            String role = item.path("image_role").asString("").strip().toLowerCase(java.util.Locale.ROOT);
+            if (!"concept".equals(role)) continue;
+            if (!(item.path("illustration_brief") instanceof ObjectNode brief)) continue;
+            if (brief.path("seed").isIntegralNumber()) continue;
+            String key = item.path("section").asInt(0) + "|" + brief.path("anchor").asString("") + "|"
+                + brief.path("structure_type").asString("") + "|" + brief.path("metaphor").asString("") + "|"
+                + brief.path("elements") + "|" + brief.path("labels") + "|" + item.path("query").asString("");
+            brief.put("seed", Integer.toUnsignedLong(key.hashCode()));
         }
     }
 

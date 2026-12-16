@@ -193,8 +193,9 @@ public record ArticleFormatProfile(String id, String version, String narrative, 
     public ArticleQualityGate.Limits limitsFor(int bodyTarget, int cards) {
         ArticleQualityGate.Limits base = limitsFor(bodyTarget);
         if (cards <= 0) return base;
-        // 下限跟卡走（每卡至少一段），上限仍取档案上限：卡少不等于篇幅必须短，
-        // 一篇文章可以用一张卡展开多段，只要每段有本卡支持的新信息。
+        // 下限跟卡走（每卡至少一段），上限仍取档案上限：卡少不等于篇幅必须短。
+        // 一张卡可以展开多段，前提是每段有本卡支持的新信息；见写稿契约的同一条口径。
+        // 不能把上限也压成 cards×2：标准格式 6 张卡、下限 18 段，两者会互相矛盾。
         int low = Math.min(minParagraphs, cards);
         int high = maxParagraphs;
         if (low > high) low = high;

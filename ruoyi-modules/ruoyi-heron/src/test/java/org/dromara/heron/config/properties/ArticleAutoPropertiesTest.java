@@ -3,6 +3,7 @@ package org.dromara.heron.config.properties;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** 图文自动线图源链契约：通用链与知识链分开配置，留空时互相兜底，避免整条链消失。 */
 class ArticleAutoPropertiesTest {
@@ -25,5 +26,17 @@ class ArticleAutoPropertiesTest {
         properties.setImageProviders("pixabay");
         properties.setImageProvidersKnowledge(" ");
         assertEquals("pixabay", properties.imageProviderKnowledgeChain());
+    }
+
+    @Test
+    void illustrationDefaultsAllowStartupWithoutCredentials() {
+        var properties = new ArticleAutoProperties();
+        assertTrue(properties.isIllustrationEnabled());
+        assertEquals("plain-sketch", properties.getIllustrationStyleCard());
+        assertEquals("cloudflare-workers-ai@flux-2-klein-4b", properties.getIllustrationModels());
+        assertEquals("default", properties.getIllustrationModelFamily());
+        assertEquals(2, properties.getIllustrationCandidates());
+        assertEquals(1, properties.getIllustrationRetries());
+        assertEquals(10000.0, properties.getIllustrationDailyNeurons());
     }
 }

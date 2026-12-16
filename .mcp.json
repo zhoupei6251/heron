@@ -1,7 +1,13 @@
 {
   "mcpServers": {
     "codebase-memory-mcp": {
-      "command": "C:/Users/zhoupei/.local/bin/codebase-memory-mcp.exe"
+      "type": "stdio",
+      "command": "C:/Users/zhoupei/.local/bin/codebase-memory-mcp.exe",
+      "args": [],
+      "env": {
+        "CBM_CACHE_DIR": "C:/Users/zhoupei/.cache/codebase-memory-mcp",
+        "DO_NOT_TRACK": "1"
+      }
     }
   }
 }

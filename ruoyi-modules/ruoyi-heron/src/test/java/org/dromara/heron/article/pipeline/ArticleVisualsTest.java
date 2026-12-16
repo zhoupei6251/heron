@@ -1,9 +1,17 @@
 package org.dromara.heron.article.pipeline;
 
 import org.dromara.heron.article.image.ArticleImageSources;
+import org.dromara.heron.article.image.IllustrationSource;
+import org.dromara.heron.kernel.illustration.IllustrationBrief;
+import org.dromara.heron.kernel.illustration.IllustrationProvenance;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.junit.jupiter.api.Test;
 
+import javax.imageio.ImageIO;
+import java.awt.Color;
+import java.awt.Graphics2D;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
 import java.net.URI;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -11,8 +19,10 @@ import java.util.HashSet;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.*;
 
 class ArticleVisualsTest {
@@ -152,5 +162,114 @@ class ArticleVisualsTest {
     private static ArticleImageSources.Candidate candidate(String provider, String id) {
         return new ArticleImageSources.Candidate(provider, id + provider, "title", "someone", "CC_BY",
             URI.create("https://commons.wikimedia.org/wiki/File:A.jpg"));
+    }
+
+    private static final String BRIEF_JSON = "{\"style_card\":\"plain-sketch\",\"anchor\":\"同步结构\","
+        + "\"structure_type\":\"流程\",\"metaphor\":\"两台设备经中转箭头连接\","
+        + "\"elements\":[\"desktop\",\"tablet\"],\"labels\":[\"本机\",\"云端\"],\"seed\":7}";
+
+    @Test
+    void conceptParagraphUsesGeneratedOfferAndOtherRolesKeepRetrieval() {
+        var illustrations = mock(IllustrationSource.class);
+        var visualsWithIllustration = new ArticleVisuals(images, illustrations);
+        var draft = tools.jackson.databind.json.JsonMapper.builder().build().createObjectNode();
+        var paragraphs = draft.putArray("paragraphs");
+        var concept = paragraphs.addObject().put("text", "抽象的结构对比")
+            .put("image_query", "sync flow").put("image_role", "concept");
+        concept.set("illustration_brief", tools.jackson.databind.json.JsonMapper.builder().build().readTree(BRIEF_JSON));
+        paragraphs.addObject().put("text", "真实场景").put("image_query", "scene photo").put("image_role", "scene");
+        var provenance = new IllustrationProvenance("cloudflare-workers-ai@flux-1-schnell", "cloudflare-workers-ai",
+            "plain-sketch", "1", "prompt", 7L, "2026-12-15T00:00:00Z");
+        var generated = new IllustrationSource.GeneratedIllustration("gen-1", "同步结构", new byte[] {9}, 1920, 1080,
+            List.of("本机"), provenance);
+        when(illustrations.openBudget(1)).thenReturn(null);
+        when(illustrations.generate(any(IllustrationBrief.class), eq("第 1 段"),
+            nullable(IllustrationSource.ArticleBudget.class))).thenReturn(generated);
+        when(illustrations.candidate(generated)).thenReturn(new ArticleImageSources.Candidate("illustration", "gen-1",
+            "同步结构", "AI", "GENERATED", URI.create("urn:test:gen-1")));
+        when(images.search("pexels", "scene photo")).thenReturn(List.of(
+            new ArticleImageSources.Candidate("pexels", "p1", "scene", "Author", "PEXELS",
+                URI.create("https://www.pexels.com/photo/p1/"))));
+
+        var offers = visualsWithIllustration.buildOffers(draft, "pexels");
+
+        assertEquals("illustration", offers.get(1).getFirst().provider());
+        assertEquals("gen-1", offers.get(1).getFirst().id());
+        assertEquals("pexels", offers.get(2).getFirst().provider());
+        verify(illustrations).generate(argThat(brief -> "同步结构".equals(brief.anchor())
+            && brief.labels().equals(List.of("本机", "云端")) && brief.seed() == 7L), eq("第 1 段"),
+            nullable(IllustrationSource.ArticleBudget.class));
+        verify(images, never()).search(anyString(), eq("sync flow"));
+        verify(images).search("pexels", "scene photo");
+    }
+
+    @Test
+    void conceptGenerationFailureFallsBackToRetrievalChain() {
+        var illustrations = mock(IllustrationSource.class);
+        var visualsWithIllustration = new ArticleVisuals(images, illustrations);
+        var draft = tools.jackson.databind.json.JsonMapper.builder().build().createObjectNode();
+        var concept = draft.putArray("paragraphs").addObject().put("text", "抽象的结构对比")
+            .put("image_query", "sync flow").put("image_role", "concept");
+        concept.set("illustration_brief", tools.jackson.databind.json.JsonMapper.builder().build()
+            .readTree(BRIEF_JSON));
+        when(illustrations.openBudget(1)).thenReturn(null);
+        when(illustrations.generate(any(IllustrationBrief.class), eq("第 1 段"),
+            nullable(IllustrationSource.ArticleBudget.class))).thenThrow(
+                new HeronBusinessException(503, "illustration_model_failed", "缺少 CF 凭据"));
+        when(images.search("pixabay", "sync flow")).thenReturn(List.of(pixabay("p1")));
+
+        var offers = visualsWithIllustration.buildOffers(draft, "pixabay,commons");
+
+        assertEquals("pixabay", offers.get(1).getFirst().provider());
+        verify(images).search("pixabay", "sync flow");
+    }
+
+    @Test
+    void generatedCandidateLoadsFromIllustrationSourceWithGeneratedRights() throws Exception {
+        var illustrations = mock(IllustrationSource.class);
+        var visualsWithIllustration = new ArticleVisuals(images, illustrations);
+        var provenance = new IllustrationProvenance("cloudflare-workers-ai@flux-1-schnell", "cloudflare-workers-ai",
+            "plain-sketch", "1", "prompt", 7L, "2026-12-15T00:00:00Z");
+        when(illustrations.load("gen-1")).thenReturn(new ArticleImageSources.VerifiedImage("illustration", "gen-1",
+            "同步结构", "AI", null, URI.create("urn:x"), URI.create("urn:x"), "GENERATED",
+            URI.create("urn:l"), URI.create("urn:e"), "AI 生成", "image/png", png(), provenance));
+
+        var pick = visualsWithIllustration.usablePick(List.of(new ArticleImageSources.Candidate("illustration", "gen-1",
+            "同步结构", "AI", "GENERATED", URI.create("urn:x"))), 1, new HashSet<>(), new ArrayList<>(), 2, List::of);
+
+        assertEquals("illustration", pick.selection().provider());
+        assertEquals("GENERATED", pick.rightsStatus());
+        verify(illustrations).load("gen-1");
+        verify(images, never()).load(anyString(), anyString());
+    }
+
+    @Test
+    void conceptRoleAndFrozenBriefAreRecognized() throws Exception {
+        assertEquals("concept", ArticleVisuals.imageRole(
+            tools.jackson.databind.json.JsonMapper.builder().build().createObjectNode().put("image_role", "concept")));
+        assertEquals("GENERATED", ArticleVisuals.rightsStatus("GENERATED"));
+        var plan = tools.jackson.databind.json.JsonMapper.builder().build().createObjectNode();
+        var intent = plan.putArray("image_intents").addObject().put("section", 2).put("image_role", "concept");
+        intent.set("illustration_brief", tools.jackson.databind.json.JsonMapper.builder().build().readTree(BRIEF_JSON));
+
+        assertEquals("concept", ArticleVisuals.plannedImageRole(plan, 2));
+        assertEquals("同步结构", ArticleVisuals.plannedIllustrationBrief(plan, 2).path("anchor").asString());
+        assertEquals("同步结构", ArticleVisuals.illustrationBrief(intent).anchor());
+    }
+
+    private static byte[] png() throws Exception {
+        BufferedImage image = new BufferedImage(40, 30, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = image.createGraphics();
+        try {
+            g.setColor(Color.WHITE);
+            g.fillRect(0, 0, 40, 30);
+            g.setColor(Color.BLACK);
+            g.fillRect(10, 10, 12, 10);
+        } finally {
+            g.dispose();
+        }
+        var out = new ByteArrayOutputStream();
+        ImageIO.write(image, "png", out);
+        return out.toByteArray();
     }
 }

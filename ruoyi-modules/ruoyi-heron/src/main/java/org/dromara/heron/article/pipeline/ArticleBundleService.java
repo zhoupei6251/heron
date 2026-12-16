@@ -1,15 +1,17 @@
 package org.dromara.heron.article.pipeline;
 
 import org.dromara.heron.article.image.ArticleImageSources;
+import org.dromara.heron.article.image.IllustrationSource;
 import org.dromara.heron.article.workbench.ArticleMarkdown;
 import cn.hutool.crypto.digest.DigestUtil;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.commonmark.parser.Parser;
 import org.commonmark.renderer.html.HtmlRenderer;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.api.contract.ToutiaoArticleContract;
 import org.dromara.heron.kernel.artifact.ImageInspector;
+import org.dromara.heron.kernel.illustration.IllustrationProvenance;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -36,7 +38,6 @@ import java.util.zip.ZipOutputStream;
 /** 将成稿和已核验配图组装成可离线预览的文章包，不登记成可发布作品。 */
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class ArticleBundleService {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final Parser MARKDOWN = Parser.builder().build();
@@ -69,6 +70,19 @@ public class ArticleBundleService {
     private static final int IMAGE_EDGE = 1600;
     private static final int IMAGE_BYTES = 900_000;
     private final ArticleImageSources sources;
+    private final IllustrationSource illustrations;
+
+    /** 单测与只含检索图源的构造：生成图不在装配范围内。 */
+    public ArticleBundleService(ArticleImageSources sources) {
+        this(sources, null);
+    }
+
+    /** Spring 装配入口：检索图走 {@link ArticleImageSources}，生成图走 {@link IllustrationSource}。 */
+    @Autowired
+    public ArticleBundleService(ArticleImageSources sources, IllustrationSource illustrations) {
+        this.sources = sources;
+        this.illustrations = illustrations;
+    }
 
     /** 检查成稿与选图映射，返回 article.md、assets.json、article.html 和图片文件。 */
     public byte[] build(JsonNode article, Map<String, Selection> picks) {
@@ -119,7 +133,7 @@ public class ArticleBundleService {
     /** 组包阶段会再次下载选中的图；图源瞬时断连（如 Wikimedia NoHttpResponseException）只重试一次，版权/格式类拒绝不重试。 */
     private ArticleImageSources.VerifiedImage loadWithRetry(Selection pick) {
         try {
-            return sources.load(pick.provider(), pick.id());
+            return loadOnce(pick);
         } catch (HeronBusinessException e) {
             if (!"article_image_upstream".equals(e.getCode())) throw e;
             log.warn("图文配图下载瞬时失败，1.5 秒后重试一次 provider={} id={} reason={}", pick.provider(), pick.id(), e.getMessage());
@@ -129,8 +143,19 @@ public class ArticleBundleService {
                 Thread.currentThread().interrupt();
                 throw e;
             }
-            return sources.load(pick.provider(), pick.id());
+            return loadOnce(pick);
         }
+    }
+
+    /** 生成图从插画结果缓存读取，检索图回查图库；两种来源不混用。 */
+    private ArticleImageSources.VerifiedImage loadOnce(Selection pick) {
+        if (IllustrationSource.PROVIDER.equalsIgnoreCase(pick.provider())) {
+            if (illustrations == null) {
+                throw new HeronBusinessException(503, "illustration_unavailable", "插画生成源未装配");
+            }
+            return illustrations.load(pick.id());
+        }
+        return sources.load(pick.provider(), pick.id());
     }
 
     private static final Pattern TEXT_PARAGRAPH = Pattern.compile("<p>([^<]+)</p>");
@@ -166,10 +191,11 @@ public class ArticleBundleService {
         return out.toString();
     }
 
-    /** 大图先压到手机可用的边长和体积，避免 30MB 原图把发布包撑爆。 */
+    /** 大图先压到手机可用的边长和体积，避免 30MB 原图把发布包撑爆；生成图已是 16:9 合成稿，体积达标即不重压。 */
     private static PreparedImage prepare(ArticleImageSources.VerifiedImage source) {
         var info = ImageInspector.inspect(source.bytes());
-        if (source.bytes().length <= IMAGE_BYTES && Math.max(info.width(), info.height()) <= IMAGE_EDGE) {
+        boolean withinEdge = Math.max(info.width(), info.height()) <= IMAGE_EDGE || source.generated() != null;
+        if (source.bytes().length <= IMAGE_BYTES && withinEdge) {
             return new PreparedImage(source, info);
         }
         try {
@@ -182,7 +208,7 @@ public class ArticleBundleService {
             }
             var image = new ArticleImageSources.VerifiedImage(source.provider(), source.id(), source.title(),
                 source.creator(), source.creatorUrl(), source.sourcePage(), source.imageUrl(), source.license(),
-                source.licenseUrl(), source.evidence(), source.credit(), "image/jpeg", bytes);
+                source.licenseUrl(), source.evidence(), source.credit(), "image/jpeg", bytes, source.generated());
             return new PreparedImage(image, ImageInspector.inspect(bytes));
         } catch (IOException e) {
             throw conflict("article_image_invalid", "图文组装闸：图片压缩失败");
@@ -278,6 +304,8 @@ public class ArticleBundleService {
             var source = asset.source();
             var info = asset.info();
             int position = slots.get(id);
+            String rightsStatus = ArticleVisuals.rightsStatus(source.license());
+            IllustrationProvenance generated = source.generated();
             var node = list.addObject().put("id", id).put("file", asset.file()).put("cover", id.equals(cover))
                 .put("provider", source.provider()).put("provider_id", source.id()).put("title", source.title())
                 .put("source_url", source.imageUrl().toASCIIString()).put("source_page_url", source.sourcePage().toASCIIString())
@@ -286,8 +314,18 @@ public class ArticleBundleService {
                 .put("sha256", asset.sha256()).put("dhash", "%016x".formatted(info.differenceHash()))
                 .put("width", info.width()).put("height", info.height()).put("media_type", info.mediaType()).put("usage", "illustration")
                 // 商业可用由许可白名单推出：授权状态未知的一律 false，不靠人工填。
-                .put("commercial_allowed", !"UNKNOWN".equals(ArticleVisuals.rightsStatus(source.license())))
+                .put("commercial_allowed", !"UNKNOWN".equals(rightsStatus))
+                .put("rights_status", rightsStatus).put("ai_generated", generated != null)
                 .put("retrieved_at", Instant.now().toString());
+            if (generated != null) {
+                var trace = node.putObject("generated");
+                trace.put("model_id", generated.modelId()).put("vendor", generated.vendor())
+                    .put("style_card", generated.styleCard()).put("style_card_version", generated.styleCardVersion())
+                    .put("prompt", generated.prompt());
+                if (generated.seed() == null) trace.putNull("seed");
+                else trace.put("seed", generated.seed());
+                trace.put("generated_at", generated.generatedAt());
+            }
             if (source.creatorUrl() != null) node.put("creator_url", source.creatorUrl().toASCIIString());
             if (position > 0) node.put("paragraph", position)
                 .put("caption", "资料图：" + article.path("paragraphs").get(position - 1).path("image").path("caption").asString());

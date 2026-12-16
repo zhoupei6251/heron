@@ -33,7 +33,7 @@ public class ArticlePublishAdmissionService {
     private final HeronArticleVisualMapper visuals;
 
     private static final Set<String> PUBLISHABLE_RIGHTS = Set.of(
-        "ALLOWED", "LICENSED", "OWNED", "PUBLIC_DOMAIN", "AUTHORIZED");
+        "ALLOWED", "LICENSED", "OWNED", "PUBLIC_DOMAIN", "AUTHORIZED", "GENERATED");
 
     public AdmissionDecision evaluate(long versionId, String expectedContentSha256, Channel channel) {
         HeronArticleVersion version = versions.selectById(versionId);
