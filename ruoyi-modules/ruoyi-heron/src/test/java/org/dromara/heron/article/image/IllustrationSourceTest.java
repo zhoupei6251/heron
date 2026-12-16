@@ -24,10 +24,10 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.time.Instant;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Deque;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -36,13 +36,15 @@ class IllustrationSourceTest {
 
     private static final String MODEL_ID = "cloudflare-workers-ai@flux-1-schnell";
 
+    /** 桩适配器：候选并发执行，计数与收集都同步；出图结果按 seed 决定，避免依赖调用先后。 */
     private static final class RecordingAdapter implements ImageModelAdapter {
         int calls;
         boolean configured = true;
         final List<Long> seeds = new ArrayList<>();
         final List<String> prompts = new ArrayList<>();
-        final Deque<byte[]> queued = new ArrayDeque<>();
         byte[] fallback;
+        /** 这些 seed 返回空白图，用于稳定地触发机检不过。 */
+        final Set<Long> blankSeeds = new HashSet<>();
 
         @Override
         public String vendor() {
@@ -55,20 +57,77 @@ class IllustrationSourceTest {
         }
 
         @Override
-        public ImageModelResult generate(ImageModelRequest request) {
+        public synchronized ImageModelResult generate(ImageModelRequest request) {
             calls++;
             seeds.add(request.seed());
             prompts.add(request.prompt());
-            byte[] image = queued.isEmpty() ? fallback : queued.poll();
+            byte[] image = blankSeeds.contains(request.seed()) ? blankWhitePngQuietly() : fallback;
             return new ImageModelResult(image, "image/png", request.modelId(), request.seed());
+        }
+
+        synchronized List<Long> sortedSeeds() {
+            List<Long> copy = new ArrayList<>(seeds);
+            copy.sort(Long::compareTo);
+            return copy;
         }
     }
 
     private static IllustrationSource source(RecordingAdapter adapter, ArticleAutoProperties policy) {
-        var registry = new ModelRegistry(List.of(adapter));
+        var registry = new ModelRegistry(List.of(adapter, magpieStub(), stubVendor("agnes"),
+            stubVendor("modelscope"), stubVendor("zhipu")));
         return new IllustrationSource(new StyleCardRegistry(), registry, new ImageModelGateway(registry),
             new IllustrationPromptBuilder(), new IllustrationGate(),
             new CanvasComposer(new Font("SansSerif", Font.PLAIN, 34)), policy, (RedissonClient) null);
+    }
+
+    /** 类路径模型注册表要求每个已登记 vendor 都有适配器；magpie 模型本测试不使用，只占位。 */
+    private static ImageModelAdapter magpieStub() {
+        return new ImageModelAdapter() {
+            @Override
+            public String vendor() {
+                return "magpie";
+            }
+
+            @Override
+            public boolean configured() {
+                return false;
+            }
+
+            @Override
+            public Set<String> supportedOutputFormats() {
+                return Set.of("jpeg", "png");
+            }
+
+            @Override
+            public ImageModelResult generate(ImageModelRequest request) {
+                throw new UnsupportedOperationException("stub");
+            }
+        };
+    }
+
+    /** 只满足注册表「每个已登记厂商都要有适配器」的要求；本测试不使用这些厂商。 */
+    private static ImageModelAdapter stubVendor(String vendor) {
+        return new ImageModelAdapter() {
+            @Override
+            public String vendor() {
+                return vendor;
+            }
+
+            @Override
+            public boolean configured() {
+                return false;
+            }
+
+            @Override
+            public Set<String> supportedOutputFormats() {
+                return Set.of("jpeg", "png");
+            }
+
+            @Override
+            public ImageModelResult generate(ImageModelRequest request) {
+                throw new UnsupportedOperationException("stub");
+            }
+        };
     }
 
     private static ArticleAutoProperties policy() {
@@ -104,7 +163,7 @@ class IllustrationSourceTest {
         assertEquals(42L, generated.provenance().seed());
         assertNotNull(Instant.parse(generated.provenance().generatedAt()));
         assertTrue(generated.provenance().prompt().toLowerCase().contains("no text"));
-        assertEquals(List.of(42L, 43L), adapter.seeds, "2 张候选应使用不同 seed");
+        assertEquals(List.of(42L, 43L), adapter.sortedSeeds(), "2 张候选应使用不同 seed");
         assertEquals(2, adapter.calls);
 
         var loaded = source.load(generated.id());
@@ -123,14 +182,15 @@ class IllustrationSourceTest {
     @Test
     void retriesOnceWithNewSeedWhenGateFails() throws IOException {
         var adapter = new RecordingAdapter();
-        adapter.queued.add(blankWhitePng());
+        adapter.blankSeeds.add(42L);
         adapter.fallback = validRawPng();
         var source = source(adapter, policy());
 
         var generated = source.generate(brief(42L, "重试后通过"), "第 2 段", source.openBudget(1));
 
+        // 候选 0（seed 42）首轮不过闸，重试 seed 1042 通过；候选 1（seed 43）首轮即通过。
         assertEquals(1042L, generated.provenance().seed());
-        assertEquals(List.of(42L, 1042L, 43L), adapter.seeds);
+        assertEquals(List.of(42L, 43L, 1042L), adapter.sortedSeeds());
         assertEquals(3, adapter.calls);
     }
 
@@ -235,6 +295,15 @@ class IllustrationSourceTest {
             g.dispose();
         }
         return png(image);
+    }
+
+    /** 桩适配器内部调用：生成空白图；失败时返回空字节，由机检闸判格式不过。 */
+    private static byte[] blankWhitePngQuietly() {
+        try {
+            return blankWhitePng();
+        } catch (IOException e) {
+            return new byte[0];
+        }
     }
 
     private static byte[] blankWhitePng() throws IOException {

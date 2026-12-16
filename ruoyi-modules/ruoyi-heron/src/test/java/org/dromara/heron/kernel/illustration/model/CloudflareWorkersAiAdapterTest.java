@@ -44,7 +44,8 @@ class CloudflareWorkersAiAdapterTest {
     }
 
     private static ImageModelRequest request(Integer steps, Long seed) {
-        return new ImageModelRequest(MODEL_ID, MODEL, "white background line art", steps, "jpeg", seed);
+        return new ImageModelRequest(MODEL_ID, MODEL, "https://api.cloudflare.com/client/v4",
+            "white background line art", steps, "jpeg", seed);
     }
 
     private static CloudflareWorkersAiAdapter.Response ok(byte[] image) {
@@ -131,7 +132,7 @@ class CloudflareWorkersAiAdapterTest {
         stub.response = ok(new byte[] {7, 8});
         String model = "@cf/black-forest-labs/flux-2-klein-4b";
         adapter(stub).generate(new ImageModelRequest("cloudflare-workers-ai@flux-2-klein-4b", model,
-            "white background line art", null, "jpeg", null));
+            "https://api.cloudflare.com/client/v4", "white background line art", null, "jpeg", null));
 
         assertTrue(stub.headers.get("Content-Type").startsWith("multipart/form-data; boundary="));
         assertTrue(stub.body.contains("name=\"prompt\""));
@@ -215,8 +216,18 @@ class CloudflareWorkersAiAdapterTest {
         StubTransport stub = new StubTransport();
         stub.response = ok(new byte[] {1});
         String prompt = "纯白背景手绘线稿";
-        adapter(stub).generate(new ImageModelRequest(MODEL_ID, MODEL, prompt, null, "jpeg", null));
+        adapter(stub).generate(new ImageModelRequest(MODEL_ID, MODEL, "https://api.cloudflare.com/client/v4",
+            prompt, null, "jpeg", null));
         assertEquals(prompt, JSON.readTree(stub.body).path("prompt").asString());
         assertTrue(stub.body.getBytes(StandardCharsets.UTF_8).length > 0);
+    }
+
+    @Test
+    void rejectsBlankBaseUrl() {
+        StubTransport stub = new StubTransport();
+        HeronBusinessException ex = assertThrows(HeronBusinessException.class,
+            () -> adapter(stub).generate(new ImageModelRequest(MODEL_ID, MODEL, " ", "p", null, "jpeg", null)));
+        assertEquals("illustration_model_upstream", ex.getCode());
+        assertEquals(0, stub.calls);
     }
 }

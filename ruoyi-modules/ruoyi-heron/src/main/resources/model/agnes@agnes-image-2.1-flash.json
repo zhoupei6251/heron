@@ -1,0 +1,46 @@
+{
+  "id": "agnes@agnes-image-2.1-flash",
+  "modality": "image",
+  "vendor": "agnes",
+  "model": "agnes-image-2.1-flash",
+  "baseUrl": "https://apihub.agnes-ai.com/v1",
+  "docs": {
+    "api": "https://wiki.agnes-ai.com/en/docs/agnes-image-21-flash",
+    "pricing": "https://github.com/AgnesAI-Labs/AgnesAI-Models",
+    "verifiedAt": "2026-12-16",
+    "note": "OpenAI 兼容同步接口，size 传 1K/2K 档位、比例走 ratio，response_format 放 extra_body；只回图片地址，需二次下载；实测 1K 约 10 秒"
+  },
+  "capabilities": {
+    "textToImage": true,
+    "referenceImage": false,
+    "maxSteps": null,
+    "outputFormats": [
+      "png",
+      "jpeg"
+    ],
+    "builtInWatermark": false
+  },
+  "defaults": {},
+  "retry": {
+    "maxRetries": 0,
+    "retryableCodes": [
+      "illustration_model_rate_limit"
+    ]
+  },
+  "circuit": {
+    "failureThreshold": 3,
+    "openSeconds": 120
+  },
+  "cost": {
+    "unit": "free-credits",
+    "amount": 0,
+    "currency": "USD"
+  },
+  "quality": {
+    "score": 72,
+    "note": "构图与色彩尚可，无水印；同步返回约 10 秒，图片地址有时效需立即下载",
+    "measuredAt": "2026-12-16"
+  },
+  "enabled": true,
+  "_comment": "defaults.size 留空：注册表只接受 WIDTHxHEIGHT，而 Agnes 用 1K–4K 档位，档位默认值在适配器里给 1K"
+}

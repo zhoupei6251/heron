@@ -33,7 +33,9 @@ class ArticleAutoPropertiesTest {
         var properties = new ArticleAutoProperties();
         assertTrue(properties.isIllustrationEnabled());
         assertEquals("plain-sketch", properties.getIllustrationStyleCard());
-        assertEquals("cloudflare-workers-ai@flux-2-klein-4b", properties.getIllustrationModels());
+        assertEquals("modelscope@qwen-image-2.1-turbo,agnes@agnes-image-2.1-flash,"
+            + "cloudflare-workers-ai@flux-2-klein-4b,magpie@heron-image,zhipu@cogview-3-flash",
+            properties.getIllustrationModels());
         assertEquals("default", properties.getIllustrationModelFamily());
         assertEquals(2, properties.getIllustrationCandidates());
         assertEquals(1, properties.getIllustrationRetries());

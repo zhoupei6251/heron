@@ -3,17 +3,25 @@
   "modality": "image",
   "vendor": "cloudflare-workers-ai",
   "model": "@cf/black-forest-labs/flux-2-klein-9b",
+  "baseUrl": "https://api.cloudflare.com/client/v4",
   "capabilities": {
     "textToImage": true,
     "referenceImage": true,
     "maxSteps": null,
-    "outputFormats": ["jpeg"],
+    "outputFormats": [
+      "jpeg"
+    ],
     "builtInWatermark": false
   },
   "cost": {
     "unit": "neurons-per-image",
     "amount": 1363.64,
     "currency": "neurons"
+  },
+  "quality": {
+    "score": 82,
+    "note": "同族更大参数量，质量更高；待适配器支持参考图后再启用",
+    "measuredAt": "2026-12-16"
   },
   "enabled": false,
   "_comment": "M0 未核实 multipart 输入字段，暂不进链；启用时会按适配器能力重新校验（当前适配器不支持参考图与 multipart）"

@@ -1,0 +1,51 @@
+{
+  "id": "magpie@heron-image",
+  "modality": "image",
+  "vendor": "magpie",
+  "model": "group/heron-image",
+  "baseUrl": "http://127.0.0.1:3425/v1",
+  "docs": {
+    "api": "http://127.0.0.1:3425/v1/images/generations",
+    "pricing": "magpie 路由组按实际命中成员模型计费",
+    "verifiedAt": "2026-12-16",
+    "note": "Magpie 本机网关 OpenAI 兼容图片接口；group/heron-image 按顺序路由 ai-studio/gemini-3.1-flash-lite-image 等成员，返回 data[0].b64_json + mime_type + model；WSL2 生产环境通过 MAGPIE_BASE_URL/MAGPIE_API_KEY 注入宿主网关与 wsl-key"
+  },
+  "capabilities": {
+    "textToImage": true,
+    "referenceImage": false,
+    "maxSteps": null,
+    "outputFormats": [
+      "jpeg",
+      "png"
+    ],
+    "builtInWatermark": false
+  },
+  "defaults": {
+    "size": "1024x1024"
+  },
+  "retry": {
+    "maxRetries": 2,
+    "initialDelayMs": 1500,
+    "backoffMultiplier": 2.0,
+    "maxDelayMs": 10000,
+    "retryableCodes": [
+      "illustration_model_rate_limit",
+      "illustration_model_upstream"
+    ]
+  },
+  "circuit": {
+    "failureThreshold": 3,
+    "openSeconds": 60
+  },
+  "cost": {
+    "unit": "provider-billing",
+    "amount": 0,
+    "currency": "USD"
+  },
+  "quality": {
+    "score": 78,
+    "note": "本机网关路由到 gemini-3.1-flash-lite-image，色彩好但有偶发空出图",
+    "measuredAt": "2026-12-16"
+  },
+  "enabled": true
+}

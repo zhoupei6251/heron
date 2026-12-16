@@ -15,6 +15,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -95,6 +96,7 @@ public class ModelRegistry {
             if (spec.cost() == null) {
                 throw new IllegalStateException("模型 " + spec.id() + " 缺少 cost");
             }
+            validateQuality(spec);
             if ("image".equals(modality)) {
                 ImageModelAdapter adapter = adapterMap.get(spec.vendor());
                 if (adapter == null) {
@@ -183,6 +185,25 @@ public class ModelRegistry {
         return List.copyOf(ids);
     }
 
+    /**
+     * 按模型质量评分从高到低重排一条已校验的模型链；同分保持调用方给定的顺序。
+     *
+     * <p>链的调用顺序由质量决定，而不是配置书写顺序：配置里只表达「用哪几个」，
+     * 质量由模型 JSON 的 {@code quality.score} 人工维护。
+     *
+     * @param ids 模型 id 列表，可含未登记项（按质量最低处理，交由调用方决定是否跳过）
+     * @return 按质量降序的新列表
+     */
+    public List<String> orderByQuality(List<String> ids) {
+        List<String> ordered = new ArrayList<>(ids);
+        // List.sort 是稳定排序，同分保留配置顺序；未登记或未声明质量的模型排最后。
+        ordered.sort(Comparator.comparingInt((String id) -> {
+            IllustrationModelSpec spec = specs.get(id);
+            return spec == null || spec.quality() == null ? Integer.MIN_VALUE : spec.quality().sortScore();
+        }).reversed());
+        return List.copyOf(ordered);
+    }
+
     /** 已登记的模型 id（含未启用），供配置校验与日志。 */
     public Set<String> registeredIds() {
         return Set.copyOf(specs.keySet());
@@ -193,7 +214,20 @@ public class ModelRegistry {
         return adapters.get(vendor);
     }
 
+    /** 质量分只允许 0–100；越界视为配置错误，启动失败而不是静默排到最后。 */
+    private static void validateQuality(IllustrationModelSpec spec) {
+        IllustrationModelSpec.Quality quality = spec.quality();
+        if (quality == null || quality.score() == null) return;
+        if (quality.score() < 0 || quality.score() > 100) {
+            throw new IllegalStateException("模型 " + spec.id() + " 的 quality.score 必须在 0–100，实际="
+                + quality.score());
+        }
+    }
+
     private static void validateImageCapabilities(IllustrationModelSpec spec, ImageModelAdapter adapter) {
+        if (spec.baseUrl() == null || spec.baseUrl().isBlank()) {
+            throw new IllegalStateException("插画模型 " + spec.id() + " 缺少 baseUrl");
+        }
         IllustrationModelSpec.Capabilities capabilities = spec.capabilities();
         if (!Boolean.TRUE.equals(capabilities.textToImage())) {
             throw new IllegalStateException("插画模型 " + spec.id() + " 缺少 capabilities.textToImage=true");
@@ -216,6 +250,63 @@ public class ModelRegistry {
         }
         if (Boolean.TRUE.equals(capabilities.referenceImage()) && !adapter.supportsReferenceImage()) {
             throw new IllegalStateException("插画模型 " + spec.id() + " 声明参考图能力，但适配器 " + adapter.vendor() + " 不支持");
+        }
+        validateDefaults(spec, adapter);
+        validateRetry(spec);
+        validateCircuit(spec);
+    }
+
+    private static void validateDefaults(IllustrationModelSpec spec, ImageModelAdapter adapter) {
+        IllustrationModelSpec.Defaults defaults = spec.defaults();
+        if (defaults == null) return;
+        if (defaults.steps() != null) {
+            Integer maxSteps = spec.capabilities().maxSteps();
+            if (defaults.steps() <= 0) {
+                throw new IllegalStateException("插画模型 " + spec.id() + " 的 defaults.steps 必须为正数");
+            }
+            int limit = maxSteps != null ? maxSteps : adapter.maxSteps();
+            if (defaults.steps() > limit) {
+                throw new IllegalStateException("插画模型 " + spec.id() + " 的 defaults.steps=" + defaults.steps()
+                    + " 超过上限 " + limit);
+            }
+        }
+        if (defaults.size() != null && !defaults.size().isBlank() && !isValidPixelSize(defaults.size())) {
+            throw new IllegalStateException("插画模型 " + spec.id() + " 的 defaults.size 格式无效：" + defaults.size());
+        }
+    }
+
+    private static void validateRetry(IllustrationModelSpec spec) {
+        IllustrationModelSpec.Retry retry = spec.retry();
+        if (retry == null) return;
+        if (retry.maxRetries() != null && retry.maxRetries() < 0) {
+            throw new IllegalStateException("插画模型 " + spec.id() + " 的 retry.maxRetries 不能为负数");
+        }
+        if (retry.initialDelayMs() != null && retry.initialDelayMs() < 0) {
+            throw new IllegalStateException("插画模型 " + spec.id() + " 的 retry.initialDelayMs 不能为负数");
+        }
+        if (retry.maxDelayMs() != null && retry.maxDelayMs() < 0) {
+            throw new IllegalStateException("插画模型 " + spec.id() + " 的 retry.maxDelayMs 不能为负数");
+        }
+        if (retry.backoffMultiplier() != null && retry.backoffMultiplier() <= 0) {
+            throw new IllegalStateException("插画模型 " + spec.id() + " 的 retry.backoffMultiplier 必须大于 0");
+        }
+    }
+
+    private static void validateCircuit(IllustrationModelSpec spec) {
+        IllustrationModelSpec.Circuit circuit = spec.circuit();
+        if (circuit == null) return;
+        if (circuit.openSeconds() != null && circuit.openSeconds() <= 0) {
+            throw new IllegalStateException("插画模型 " + spec.id() + " 的 circuit.openSeconds 必须大于 0");
+        }
+    }
+
+    private static boolean isValidPixelSize(String size) {
+        String[] parts = size.strip().split("x", -1);
+        if (parts.length != 2) return false;
+        try {
+            return Integer.parseInt(parts[0]) > 0 && Integer.parseInt(parts[1]) > 0;
+        } catch (NumberFormatException e) {
+            return false;
         }
     }
 

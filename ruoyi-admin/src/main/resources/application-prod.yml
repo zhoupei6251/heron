@@ -30,6 +30,10 @@ heron:
     # 插画模型凭据由部署注入，不写真实密钥；未配置时模型注册表启动告警，concept 段降级检索链。
     cloudflare-account-id: ${CF_ACCOUNT_ID:}
     cloudflare-api-token: ${CF_AI_TOKEN:}
+    # 智谱 / 魔搭 / Agnes 生图凭据由部署注入；为空则该厂商 configured()=false，链上自动跳过
+    zhipu-api-key: ${ZHIPU_API_KEY:}
+    modelscope-api-key: ${MODELSCOPE_API_KEY:}
+    agnes-api-key: ${AGNES_API_KEY:}
     label-font: data/fonts/NotoSansSC-Regular.otf
   article:
     quality:
@@ -47,7 +51,8 @@ heron:
       # concept 段 AI 插画：缺凭据/闸不过/超预算时该段降级检索链，不影响启动。
       illustration-enabled: ${HERON_ARTICLE_ILLUSTRATION_ENABLED:true}
       illustration-style-card: plain-sketch
-      illustration-models: cloudflare-workers-ai@flux-2-klein-4b
+      # 顺序不决定优先级：运行期按模型 JSON 的 quality.score 从高到低重排
+      illustration-models: modelscope@qwen-image-2.1-turbo,agnes@agnes-image-2.1-flash,cloudflare-workers-ai@flux-2-klein-4b,magpie@heron-image,zhipu@cogview-3-flash
       illustration-model-family: default
       illustration-candidates: 2
       illustration-retries: 1

@@ -35,12 +35,17 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 /**
  * 文章线 AI 插画生成链：与 {@link ImageSourceProvider} 检索链平行，只处理 {@code image_role=concept}。
@@ -60,8 +65,8 @@ public class IllustrationSource {
 
     /** 生成图在发布包与候选里的 provider 键。 */
     public static final String PROVIDER = "illustration";
-    /** 生成链实现版本；进入 visual 阶段缓存键与日志定位。 */
-    public static final String VERSION = "article-illustration/1";
+    /** 生成链实现版本；模型链改按质量排序、候选并发后需让旧阶段缓存失效，因此递增到 /2。 */
+    public static final String VERSION = "article-illustration/2";
     private static final Duration RESULT_TTL = Duration.ofHours(24);
     private static final String RESULT_PREFIX = "heron:article:illustration:image:";
     private static final String DAILY_PREFIX = "heron:article:illustration:neurons:";
@@ -162,7 +167,8 @@ public class IllustrationSource {
             throw new HeronBusinessException(409, "illustration_config_invalid", "未配置默认插画风格卡：" + origin);
         }
         StyleCard card = styles.require(styleCardId);
-        String memoKey = memoKey(card.id(), brief, policy.getIllustrationModels(), effectiveBudget);
+        List<String> chain = models.orderByQuality(chainIds());
+        String memoKey = memoKey(card.id(), brief, String.join(",", chain), effectiveBudget);
         String cachedId = generatedByBrief.get(memoKey);
         if (cachedId != null) {
             StoredResult cached = readStored(cachedId);
@@ -174,28 +180,28 @@ public class IllustrationSource {
         int candidates = effectiveBudget.candidates();
         int retries = effectiveBudget.retries();
         long baseSeed = brief.seed() == null ? stableSeed(brief) : brief.seed();
-        List<PassedCandidate> passed = new ArrayList<>();
+        // 候选彼此独立（不同 seed、各自机检），用虚拟线程并发；候选内部的模型链仍串行降级。
+        List<CandidateResult> results = runCandidates(card, brief, origin, effectiveBudget, baseSeed, candidates, retries,
+            chain);
         List<String> failures = new ArrayList<>();
-        for (int candidate = 0; candidate < candidates; candidate++) {
-            try {
-                CandidateOutcome outcome = runCandidate(card, brief, origin, effectiveBudget, baseSeed, candidate, retries,
-                    failures);
-                if (outcome != null) passed.add(outcome.passed());
-            } catch (HeronBusinessException e) {
-                if (!passed.isEmpty()) {
-                    log.warn("插画后续候选生成失败，使用已通过候选降级完成 origin={} candidate={} reason={}",
-                        origin, candidate + 1, e.getMessage());
-                    break;
-                }
-                throw e;
+        PassedCandidate chosen = null;
+        RuntimeException firstFailure = null;
+        for (CandidateResult result : results) {
+            failures.addAll(result.failures());
+            if (chosen == null && result.passed() != null) {
+                chosen = result.passed();
+            }
+            if (firstFailure == null && result.failure() != null) {
+                firstFailure = result.failure();
             }
         }
-        if (passed.isEmpty()) {
+        if (chosen == null) {
+            // 没有任何候选通过时，优先保留上游/预算异常的可重试语义；只有全是机检不过才报闸拒绝。
+            if (firstFailure != null) throw firstFailure;
             throw new HeronBusinessException(409, "illustration_gate_failed",
                 "插画机检闸拒绝（" + origin + " 风格卡=" + card.id() + "@" + card.version() + "）："
                     + String.join("；", failures));
         }
-        PassedCandidate chosen = passed.getFirst();
         CanvasComposer.ComposedImage composed = composer.compose(chosen.call().result().image(), brief.labels(), card, true);
         IllustrationProvenance provenance = new IllustrationProvenance(chosen.call().modelId(), chosen.call().vendor(),
             card.id(), card.version(), chosen.call().prompt(), chosen.seed(), Instant.now().toString());
@@ -215,12 +221,67 @@ public class IllustrationSource {
         return generate(brief, origin, openBudget(1));
     }
 
+    /**
+     * 并发跑完全部候选，按候选序号返回各自结果。
+     *
+     * <p>候选之间没有共享状态（seed 各自派生、预算消耗由 {@link ArticleBudget} 同步），失败也互不影响；
+     * 用虚拟线程并发只为缩短墙钟时间，不改变「按候选顺序取第一张通过的图」的选择语义。</p>
+     *
+     * @return 与候选序号同序的结果
+     */
+    private List<CandidateResult> runCandidates(StyleCard card, IllustrationBrief brief, String origin,
+                                                ArticleBudget budget, long baseSeed, int candidates, int retries,
+                                                List<String> chain) {
+        List<CandidateResult> results = new ArrayList<>(Collections.nCopies(candidates, null));
+        try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            List<Future<CandidateResult>> futures = new ArrayList<>(candidates);
+            for (int candidate = 0; candidate < candidates; candidate++) {
+                int index = candidate;
+                futures.add(executor.submit(() -> runCandidateSafely(card, brief, origin, budget, baseSeed, index, retries,
+                    chain)));
+            }
+            for (int candidate = 0; candidate < candidates; candidate++) {
+                try {
+                    results.set(candidate, futures.get(candidate).get());
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new HeronBusinessException(503, "illustration_model_failed",
+                        "插画候选生成被中断（" + origin + "）", e);
+                } catch (ExecutionException e) {
+                    results.set(candidate, new CandidateResult(null, List.of(), unwrap(e)));
+                }
+            }
+        }
+        return results;
+    }
+
+    /** 单个候选的失败不外抛，交给调用方按候选顺序统一判定。 */
+    private CandidateResult runCandidateSafely(StyleCard card, IllustrationBrief brief, String origin,
+                                               ArticleBudget budget, long baseSeed, int candidate, int retries,
+                                               List<String> chain) {
+        List<String> failures = new ArrayList<>();
+        try {
+            CandidateOutcome outcome = runCandidate(card, brief, origin, budget, baseSeed, candidate, retries, failures,
+                chain);
+            return new CandidateResult(outcome == null ? null : outcome.passed(), failures, null);
+        } catch (RuntimeException e) {
+            log.warn("插画候选生成异常 origin={} candidate={} reason={}", origin, candidate + 1, e.getMessage());
+            return new CandidateResult(null, failures, e);
+        }
+    }
+
+    private static RuntimeException unwrap(ExecutionException e) {
+        Throwable cause = e.getCause();
+        return cause instanceof RuntimeException runtime ? runtime : new IllegalStateException(cause);
+    }
+
     /** 记录一次候选链结果；没有候选通过返回 null。 */
     private CandidateOutcome runCandidate(StyleCard card, IllustrationBrief brief, String origin, ArticleBudget budget,
-                                          long baseSeed, int candidate, int retries, List<String> failures) {
+                                          long baseSeed, int candidate, int retries, List<String> failures,
+                                          List<String> chain) {
         for (int attempt = 0; attempt <= retries; attempt++) {
             long seed = seedFor(baseSeed, candidate, attempt);
-            ModelCall call = generateWithChain(card, brief, seed, origin, budget);
+            ModelCall call = generateWithChain(card, brief, seed, origin, budget, chain);
             GateReport report = gate.check(call.result().image(), card);
             if (report.passed()) {
                 log.info("插画候选通过机检闸 origin={} card={}@{} model={} seed={} candidate={} attempt={}",
@@ -238,8 +299,7 @@ public class IllustrationSource {
 
     /** 按模型链生成一张原图；链上每个模型失败都记录并继续下一个。 */
     private ModelCall generateWithChain(StyleCard card, IllustrationBrief brief, long seed, String origin,
-                                        ArticleBudget budget) {
-        List<String> chain = chainIds();
+                                        ArticleBudget budget, List<String> chain) {
         RuntimeException last = null;
         for (String modelId : chain) {
             IllustrationModelSpec spec;
@@ -338,7 +398,8 @@ public class IllustrationSource {
         return failed.isEmpty() ? "未知闸失败" : String.join(", ", failed);
     }
 
-    private void checkDailyBudget(double cost, String modelId, String origin) {
+    /** 候选并发运行后，额度「读—比—写」必须串行，否则并发候选会同时通过检查而超支。 */
+    private synchronized void checkDailyBudget(double cost, String modelId, String origin) {
         double limit = policy.getIllustrationDailyNeurons();
         if (limit <= 0 || cost <= 0) return;
         String key = DAILY_PREFIX + LocalDate.now(ZoneOffset.UTC);
@@ -351,7 +412,7 @@ public class IllustrationSource {
         }
     }
 
-    private double readDailySpend(String key) {
+    private synchronized double readDailySpend(String key) {
         try {
             if (redisson != null) {
                 RBucket<String> bucket = redisson.getBucket(key);
@@ -367,7 +428,7 @@ public class IllustrationSource {
         return entry != null && entry.expiresAt().isAfter(Instant.now()) ? entry.spent() : 0.0;
     }
 
-    private void recordDailySpend(double cost) {
+    private synchronized void recordDailySpend(double cost) {
         if (cost <= 0) return;
         String key = DAILY_PREFIX + LocalDate.now(ZoneOffset.UTC);
         double updated;
@@ -577,6 +638,14 @@ public class IllustrationSource {
     private record PassedCandidate(ModelCall call, long seed) { }
 
     private record CandidateOutcome(PassedCandidate passed) { }
+
+    /** 单个候选的执行结果：通过、失败原因，或让上层保留可重试语义的异常。 */
+    private record CandidateResult(PassedCandidate passed, List<String> failures, RuntimeException failure) {
+
+        CandidateResult {
+            failures = failures == null ? List.of() : List.copyOf(failures);
+        }
+    }
 
     private record StoredResult(String id, String title, byte[] png, int width, int height, List<String> labels,
                                 IllustrationProvenance provenance) {

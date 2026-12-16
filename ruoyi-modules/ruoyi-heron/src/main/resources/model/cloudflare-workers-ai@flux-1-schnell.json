@@ -3,17 +3,44 @@
   "modality": "image",
   "vendor": "cloudflare-workers-ai",
   "model": "@cf/black-forest-labs/flux-1-schnell",
+  "baseUrl": "https://api.cloudflare.com/client/v4",
+  "docs": {
+    "api": "https://developers.cloudflare.com/workers-ai/models/flux-1-schnell/",
+    "pricing": "https://developers.cloudflare.com/workers-ai/platform/pricing/",
+    "verifiedAt": "2026-12-15",
+    "note": "JSON 请求 {prompt, steps?}，无宽高参数固定出 1024x1024 JPEG；M0 实测 usage.neurons=172.8"
+  },
   "capabilities": {
     "textToImage": true,
     "referenceImage": false,
     "maxSteps": 8,
-    "outputFormats": ["jpeg"],
+    "outputFormats": [
+      "jpeg"
+    ],
     "builtInWatermark": false
+  },
+  "retry": {
+    "maxRetries": 1,
+    "initialDelayMs": 2000,
+    "backoffMultiplier": 2.0,
+    "maxDelayMs": 10000,
+    "retryableCodes": [
+      "illustration_model_rate_limit"
+    ]
+  },
+  "circuit": {
+    "failureThreshold": 3,
+    "openSeconds": 60
   },
   "cost": {
     "unit": "neurons-per-image",
     "amount": 172.8,
     "currency": "neurons"
+  },
+  "quality": {
+    "score": 55,
+    "note": "最快最便宜，但 8 步上限、画面偏简，适合兜底",
+    "measuredAt": "2026-12-16"
   },
   "enabled": true
 }

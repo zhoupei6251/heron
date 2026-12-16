@@ -39,6 +39,7 @@ class IllustrationModelGatewayTest {
 
     private static IllustrationModelSpec spec(String id, boolean enabled) {
         return new IllustrationModelSpec(id, "image", "cloudflare-workers-ai", "@cf/black-forest-labs/flux-1-schnell",
+            null, "https://api.cloudflare.com/client/v4",
             new IllustrationModelSpec.Capabilities(true, false, 8, Set.of("jpeg"), false),
             new IllustrationModelSpec.Cost("neurons-per-image", 57.6, "neurons"), enabled);
     }
@@ -56,6 +57,7 @@ class IllustrationModelGatewayTest {
         assertEquals(1, adapter.calls);
         assertEquals(MODEL_ID, adapter.last.modelId());
         assertEquals("@cf/black-forest-labs/flux-1-schnell", adapter.last.model());
+        assertEquals("https://api.cloudflare.com/client/v4", adapter.last.baseUrl());
         assertEquals("draw a flow chart", adapter.last.prompt());
         assertEquals(123L, adapter.last.seed());
         assertEquals("jpeg", adapter.last.outputFormat());

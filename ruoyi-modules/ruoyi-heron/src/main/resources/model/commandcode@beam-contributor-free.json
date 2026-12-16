@@ -1,0 +1,26 @@
+{
+  "id": "commandcode@beam-contributor-free",
+  "modality": "text",
+  "vendor": "commandcode",
+  "model": "reflection/beam-contributor:free",
+  "role": "light",
+  "baseUrl": "https://api.commandcode.ai/provider/v1",
+  "docs": {
+    "api": "https://commandcode.ai/docs/provider",
+    "pricing": "https://commandcode.ai/docs/resources/pricing-limits",
+    "verifiedAt": "2026-12-16",
+    "note": "免费模型：每天 1000 次，按账号计，UTC 0 点重置；免费档结束为止；提供方可能留存并拿提示词训练"
+  },
+  "capabilities": {
+    "chatCompletions": true,
+    "responses": true,
+    "contextLength": 1048576
+  },
+  "cost": {
+    "unit": "free-tier",
+    "amount": 0,
+    "currency": "USD"
+  },
+  "enabled": true,
+  "_comment": "Flint 的备选：把 heron.model.light-name 设成 reflection/beam-contributor:free 即切换；1M 上下文，适合超长输入。每两周复核是否仍免费"
+}

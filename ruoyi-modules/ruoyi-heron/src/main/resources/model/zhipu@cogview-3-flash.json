@@ -1,0 +1,47 @@
+{
+  "id": "zhipu@cogview-3-flash",
+  "modality": "image",
+  "vendor": "zhipu",
+  "model": "cogview-3-flash",
+  "baseUrl": "https://open.bigmodel.cn/api/paas/v4",
+  "docs": {
+    "api": "https://docs.bigmodel.cn/cn/guide/models/free/cogview-3-flash",
+    "pricing": "https://docs.bigmodel.cn/cn/guide/models/free/cogview-3-flash",
+    "verifiedAt": "2026-12-16",
+    "note": "官方免费模型；同步接口只回图片地址，需二次下载；实测 1024×1024 返回 JPEG 且文件在 watermark 域名下，按带官方水印处理"
+  },
+  "capabilities": {
+    "textToImage": true,
+    "referenceImage": false,
+    "maxSteps": null,
+    "outputFormats": [
+      "jpeg",
+      "png"
+    ],
+    "builtInWatermark": true
+  },
+  "defaults": {
+    "size": "1024x1024"
+  },
+  "retry": {
+    "maxRetries": 0,
+    "retryableCodes": [
+      "illustration_model_rate_limit"
+    ]
+  },
+  "circuit": {
+    "failureThreshold": 3,
+    "openSeconds": 120
+  },
+  "cost": {
+    "unit": "free-tier",
+    "amount": 0,
+    "currency": "CNY"
+  },
+  "quality": {
+    "score": 45,
+    "note": "出图最快约 7 秒，但官方免费档带水印，排在链尾仅作兜底",
+    "measuredAt": "2026-12-16"
+  },
+  "enabled": true
+}

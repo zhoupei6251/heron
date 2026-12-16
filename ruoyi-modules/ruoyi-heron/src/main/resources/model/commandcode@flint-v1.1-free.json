@@ -1,0 +1,26 @@
+{
+  "id": "commandcode@flint-v1.1-free",
+  "modality": "text",
+  "vendor": "commandcode",
+  "model": "recursive/flint-v1.1:free",
+  "role": "light",
+  "baseUrl": "https://api.commandcode.ai/provider/v1",
+  "docs": {
+    "api": "https://commandcode.ai/docs/provider",
+    "pricing": "https://commandcode.ai/docs/resources/pricing-limits",
+    "verifiedAt": "2026-12-16",
+    "note": "免费模型：每天 1000 次，按账号计，UTC 0 点重置；免费档结束为止，可能随时停"
+  },
+  "capabilities": {
+    "chatCompletions": true,
+    "responses": true,
+    "contextLength": 262144
+  },
+  "cost": {
+    "unit": "free-tier",
+    "amount": 0,
+    "currency": "USD"
+  },
+  "enabled": true,
+  "_comment": "供 heron.model.light-name 使用：application-*.yml 默认写上游 id recursive/flint-v1.1:free，与本文件 model 一致；凭据沿用 heron.model.api-key。每两周按 OpenAiModelClient#chatLight 注释复核是否仍免费"
+}

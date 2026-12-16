@@ -32,8 +32,13 @@ public class ArticleAutoProperties {
     private boolean illustrationEnabled = true;
     /** 默认插画风格卡 id；{@code illustration_brief.style_card} 未指定时使用。 */
     private String illustrationStyleCard = "plain-sketch";
-    /** 插画模型链（逗号分隔，按顺序降级）；链上模型未登记、未启用或调用失败都不阻断文章产出。 */
-    private String illustrationModels = "cloudflare-workers-ai@flux-2-klein-4b";
+    /**
+     * 插画模型链（逗号分隔）；链上模型未登记、未启用或调用失败都不阻断文章产出。
+     *
+     * <p>书写顺序不决定优先级：运行期按模型 JSON 的 {@code quality.score} 从高到低重排，
+     * 这里只列「允许用哪几个」。</p>
+     */
+    private String illustrationModels = "modelscope@qwen-image-2.1-turbo,agnes@agnes-image-2.1-flash,cloudflare-workers-ai@flux-2-klein-4b,magpie@heron-image,zhipu@cogview-3-flash";
     /** 模型族缺省值；modelId 含 flux 时自动按 flux 选风格卡提示词片段。 */
     private String illustrationModelFamily = "default";
     /** 每个 concept 段生成的候选数（不同 seed）。 */

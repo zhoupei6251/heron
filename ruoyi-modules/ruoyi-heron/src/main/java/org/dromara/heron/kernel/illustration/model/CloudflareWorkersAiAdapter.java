@@ -39,7 +39,6 @@ public class CloudflareWorkersAiAdapter implements ImageModelAdapter {
 
     /** 厂商键，与模型定义文件的 {@code vendor} 一致。 */
     public static final String VENDOR = "cloudflare-workers-ai";
-    private static final String BASE_URL = "https://api.cloudflare.com/client/v4";
     private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(10);
     private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(120);
     private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -126,17 +125,22 @@ public class CloudflareWorkersAiAdapter implements ImageModelAdapter {
         if (model.isEmpty()) {
             throw failure(request, 502, "upstream", "illustration_model_upstream", "缺少厂商模型名", null);
         }
-        String url = BASE_URL + "/accounts/" + accountId + "/ai/run/" + model;
+        String baseUrl = trimTrailingSlashes(request.baseUrl());
+        if (baseUrl.isEmpty()) {
+            throw failure(request, 502, "upstream", "illustration_model_upstream", "模型定义缺少 baseUrl", null);
+        }
+        String url = baseUrl + "/accounts/" + accountId + "/ai/run/" + model;
         String prompt = request.prompt() == null ? "" : request.prompt();
         Map<String, String> headers;
         String bodyPayload;
         if (model.startsWith("@cf/black-forest-labs/flux-2")) {
-            // FLUX.2 系（klein/dev）要求 multipart 表单，字段 prompt/width/height；实测 1024×1024 返回 JPEG。
+            // FLUX.2 系（klein/dev）要求 multipart 表单，字段 prompt/width/height；尺寸从模型 defaults.size 读取，缺省 1024×1024。
+            String[] dims = parseDimensions(request.size());
             String boundary = "----ruoyi-illustration-" + Long.toHexString(System.nanoTime());
             headers = Map.of(
                 "Authorization", "Bearer " + apiToken,
                 "Content-Type", "multipart/form-data; boundary=" + boundary);
-            bodyPayload = multipart(boundary, prompt);
+            bodyPayload = multipart(boundary, prompt, dims[0], dims[1]);
         } else {
             ObjectNode payload = JSON.createObjectNode();
             payload.put("prompt", prompt);
@@ -213,18 +217,29 @@ public class CloudflareWorkersAiAdapter implements ImageModelAdapter {
         log.info("插画模型调用成功 vendor={} modelId={} model={} httpStatus={} bytes={}",
             VENDOR, request.modelId(), model, status, image.length);
         // FLUX.1 schnell 不接受 seed 输入；结果原样回传请求 seed 供溯源，未指定则为 null。
-        return new ImageModelResult(image, mediaType, request.modelId(), request.seed());
+        return new ImageModelResult(image, mediaType, request.modelId(), model, request.seed());
     }
 
-    /** FLUX.2 multipart 表单：prompt + width/height（默认 1024×1024）。 */
-    private static String multipart(String boundary, String prompt) {
+    /** 解析 {@code WIDTHxHEIGHT} 尺寸，缺省或非法时回落 {@code 1024×1024}。 */
+    private static String[] parseDimensions(String size) {
+        if (size != null) {
+            String[] parts = size.strip().split("x", -1);
+            if (parts.length == 2 && !parts[0].isEmpty() && !parts[1].isEmpty()) {
+                return parts;
+            }
+        }
+        return new String[] {"1024", "1024"};
+    }
+
+    /** FLUX.2 multipart 表单：prompt + width/height。 */
+    private static String multipart(String boundary, String prompt, String width, String height) {
         return "--" + boundary + "\r\n"
             + "Content-Disposition: form-data; name=\"prompt\"\r\n\r\n"
             + prompt + "\r\n"
             + "--" + boundary + "\r\n"
-            + "Content-Disposition: form-data; name=\"width\"\r\n\r\n1024\r\n"
+            + "Content-Disposition: form-data; name=\"width\"\r\n\r\n" + width + "\r\n"
             + "--" + boundary + "\r\n"
-            + "Content-Disposition: form-data; name=\"height\"\r\n\r\n1024\r\n"
+            + "Content-Disposition: form-data; name=\"height\"\r\n\r\n" + height + "\r\n"
             + "--" + boundary + "--\r\n";
     }
 
@@ -239,6 +254,14 @@ public class CloudflareWorkersAiAdapter implements ImageModelAdapter {
                 HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
             return new Response(response.statusCode(), response.body());
         };
+    }
+
+    private static String trimTrailingSlashes(String value) {
+        String s = value == null ? "" : value.strip();
+        while (s.endsWith("/")) {
+            s = s.substring(0, s.length() - 1);
+        }
+        return s;
     }
 
     private static String errorMessages(JsonNode root) {

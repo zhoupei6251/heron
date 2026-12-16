@@ -3,17 +3,47 @@
   "modality": "image",
   "vendor": "cloudflare-workers-ai",
   "model": "@cf/black-forest-labs/flux-2-klein-4b",
+  "baseUrl": "https://api.cloudflare.com/client/v4",
+  "docs": {
+    "api": "https://developers.cloudflare.com/workers-ai/models/flux-2-klein-4b/",
+    "pricing": "https://developers.cloudflare.com/workers-ai/platform/pricing/",
+    "verifiedAt": "2026-12-15",
+    "note": "multipart 表单传 prompt/width/height，响应无 usage；按 $0.000287/输出片 × 4 = 104.2 neurons/张估算"
+  },
   "capabilities": {
     "textToImage": true,
     "referenceImage": false,
     "maxSteps": null,
-    "outputFormats": ["jpeg"],
+    "outputFormats": [
+      "jpeg"
+    ],
     "builtInWatermark": false
+  },
+  "defaults": {
+    "size": "1024x1024"
+  },
+  "retry": {
+    "maxRetries": 1,
+    "initialDelayMs": 2000,
+    "backoffMultiplier": 2.0,
+    "maxDelayMs": 10000,
+    "retryableCodes": [
+      "illustration_model_rate_limit"
+    ]
+  },
+  "circuit": {
+    "failureThreshold": 3,
+    "openSeconds": 60
   },
   "cost": {
     "unit": "neurons-per-image",
     "amount": 104.2,
     "currency": "neurons"
+  },
+  "quality": {
+    "score": 70,
+    "note": "结构稳定、无水印；4B 档细节与构图一般",
+    "measuredAt": "2026-12-16"
   },
   "enabled": true
 }

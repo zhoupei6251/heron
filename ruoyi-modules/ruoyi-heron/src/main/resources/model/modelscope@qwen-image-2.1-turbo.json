@@ -1,0 +1,48 @@
+{
+  "id": "modelscope@qwen-image-2.1-turbo",
+  "modality": "image",
+  "vendor": "modelscope",
+  "model": "Qwen/Qwen-Image-2.1-Turbo",
+  "baseUrl": "https://api-inference.modelscope.cn/v1",
+  "docs": {
+    "api": "https://www.modelscope.cn/models/Qwen/Qwen-Image-2.1-Turbo",
+    "pricing": "https://www.modelscope.cn/docs/model-service/API-Inference/intro",
+    "verifiedAt": "2026-12-16",
+    "note": "异步 API-Inference：提交拿 task_id，再轮询 /v1/tasks/{id}，结果地址只在首次查询里给一次，拿到立刻下载；每次约 1 魔粒，免费额度约 200~250 次/天；实测 1024 出图约 10 秒"
+  },
+  "capabilities": {
+    "textToImage": true,
+    "referenceImage": false,
+    "maxSteps": null,
+    "outputFormats": [
+      "png",
+      "jpeg"
+    ],
+    "builtInWatermark": false
+  },
+  "defaults": {
+    "size": null
+  },
+  "retry": {
+    "maxRetries": 0,
+    "retryableCodes": [
+      "illustration_model_rate_limit"
+    ]
+  },
+  "circuit": {
+    "failureThreshold": 3,
+    "openSeconds": 120
+  },
+  "cost": {
+    "unit": "free-credits",
+    "amount": 0,
+    "currency": "CNY"
+  },
+  "quality": {
+    "score": 88,
+    "note": "插画与结构理解最好，无水印；异步轮询约 10 秒，免费额度用完会 429",
+    "measuredAt": "2026-12-16"
+  },
+  "enabled": true,
+  "_comment": "defaults.size 留空：接口按提示词默认比例出图，画布合成阶段统一缩到 16:9"
+}
