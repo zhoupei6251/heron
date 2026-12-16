@@ -15,7 +15,7 @@ public class HeronArticleWork extends BaseEntity {
     @TableId
     private Long id;
     private Long candidateId;
-    /** V3 项目工作单归属；自动槽位候选工作单可为空。 */
+    /** 项目工作单归属；自动槽位候选工作单可为空。 */
     private Long projectId;
     private Long ownerId;
     /** 建单瞬间的候选标题，不是文章标题。 */

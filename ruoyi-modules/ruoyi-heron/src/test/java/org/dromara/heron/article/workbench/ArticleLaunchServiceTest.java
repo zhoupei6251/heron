@@ -22,7 +22,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * V3 启动闸：并发控制依赖“锁项目行后再看状态”，不能退回无锁的普通读取。
+ * 启动闸：并发控制依赖“锁项目行后再看状态”，不能退回无锁的普通读取。
  *
  * <p>真正的行锁互斥由 MySQL 保证；这里验证启动服务确实走加锁入口，并在锁后读取到
  * RUNNING 时拒绝创建第二条 Run。真实数据库并发用例见 README 的验收清单。
@@ -41,7 +41,7 @@ class ArticleLaunchServiceTest {
 
         assertThatThrownBy(() -> service.create(2L, command(), 1L))
             .isInstanceOf(HeronBusinessException.class)
-            .hasMessageContaining("已有 V3 执行在途");
+            .hasMessageContaining("已有 执行在途");
 
         verify(projectService).lockForRun(2L, 1L, false);
         verify(tasks, never()).insert(any(HeronProductionTask.class));
@@ -105,6 +105,8 @@ class ArticleLaunchServiceTest {
         verify(tasks).insert(task.capture());
         assertThat(task.getValue().getInputSnapshot())
             .contains("\"datasetId\":\"fx_usd_cny\"")
+            .contains("\"formatProfile\":\"data-story\"")
+            .contains("\"formatSource\":\"selector\"")
             .contains("\"url\":\"\"");
     }
 
@@ -171,6 +173,44 @@ class ArticleLaunchServiceTest {
         ArgumentCaptor<HeronProductionTask> task = ArgumentCaptor.forClass(HeronProductionTask.class);
         verify(tasks).insert(task.capture());
         assertThat(task.getValue().getInputSnapshot()).doesNotContain("\"intent\"");
+    }
+
+    @Test
+    void explicitTopicOverridesAutoRoutingAndIsFrozen() {
+        when(projectService.lockForRun(2L, 1L, false)).thenReturn(project(2L, "DRAFT", 1L));
+        when(tasks.insert(any(HeronProductionTask.class))).thenReturn(1);
+
+        service.create(2L, command().withTopic("comparison"), 1L);
+
+        ArgumentCaptor<HeronProductionTask> task = ArgumentCaptor.forClass(HeronProductionTask.class);
+        verify(tasks).insert(task.capture());
+        assertThat(task.getValue().getInputSnapshot())
+            .contains("\"topic\":\"COMPARISON\"")
+            .contains("\"topicSource\":\"explicit\"");
+    }
+
+    @Test
+    void blankTopicIsAutoRoutedAndFrozen() {
+        when(projectService.lockForRun(2L, 1L, false)).thenReturn(project(2L, "DRAFT", 1L));
+        when(tasks.insert(any(HeronProductionTask.class))).thenReturn(1);
+
+        service.create(2L, command().withIntent("这个设置怎么操作"), 1L);
+
+        ArgumentCaptor<HeronProductionTask> task = ArgumentCaptor.forClass(HeronProductionTask.class);
+        verify(tasks).insert(task.capture());
+        assertThat(task.getValue().getInputSnapshot())
+            .contains("\"topic\":\"PRACTICAL_GUIDE\"")
+            .contains("\"topicSource\":\"auto\"");
+    }
+
+    @Test
+    void unknownExplicitTopicIsRejectedBeforeRun() {
+        when(projectService.lockForRun(2L, 1L, false)).thenReturn(project(2L, "DRAFT", 1L));
+
+        assertThatThrownBy(() -> service.create(2L, command().withTopic("NO_SUCH_TOPIC"), 1L))
+            .isInstanceOf(HeronBusinessException.class)
+            .hasMessageContaining("未登记的图文题材");
+        verify(tasks, never()).insert(any(HeronProductionTask.class));
     }
 
     @Test

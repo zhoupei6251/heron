@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import org.dromara.common.core.utils.StringUtils;
 import org.dromara.heron.article.quality.ArticleFormatProfile;
+import org.dromara.heron.article.strategy.ArticleTopicStrategy;
 import org.dromara.heron.article.workbench.ArticleVoiceService;
 import org.dromara.heron.domain.AccountProfileSnapshot;
 import static org.dromara.heron.article.pipeline.ArticleAutoContent.LEAD_MAX;
@@ -67,6 +68,13 @@ final class ArticlePrompts {
     /** 人工「一句话意图」随策划输入下发：只影响角度与承诺，不替代语料。 */
     static String planInput(String title, String modelSource, String researchBrief, String intent,
                              AccountProfileSnapshot profile, ArticleFormatProfile format) {
+        return planInput(title, modelSource, researchBrief, intent, profile, format, null);
+    }
+
+    /** 带题材策略的策划输入：把编辑目标、叙事、证据/配图要求和禁区一起交给模型。 */
+    static String planInput(String title, String modelSource, String researchBrief, String intent,
+                             AccountProfileSnapshot profile, ArticleFormatProfile format,
+                             ArticleTopicStrategy topicStrategy) {
         Map<String, Object> input = new LinkedHashMap<>();
         input.put("topic", title);
         input.put("body", modelSource);
@@ -90,6 +98,20 @@ final class ArticlePrompts {
             shape.put("paragraphs", format.minParagraphs() + "-" + format.maxParagraphs());
             shape.put("body_chars", format.minBody() + "-" + format.maxBody());
             input.put("format", shape);
+        }
+        if (topicStrategy != null) {
+            Map<String, Object> strategy = new LinkedHashMap<>();
+            strategy.put("id", topicStrategy.id());
+            strategy.put("label", topicStrategy.label());
+            strategy.put("editorial_goal", topicStrategy.editorialGoal());
+            strategy.put("reader", topicStrategy.reader());
+            strategy.put("angle", topicStrategy.angle());
+            strategy.put("narrative", topicStrategy.narrative());
+            strategy.put("evidence", topicStrategy.evidence());
+            strategy.put("images", topicStrategy.images());
+            strategy.put("quality_dimensions", topicStrategy.qualityDimensions());
+            strategy.put("forbidden", topicStrategy.forbidden());
+            input.put("topic_strategy", strategy);
         }
         return JSON.writeValueAsString(input);
     }

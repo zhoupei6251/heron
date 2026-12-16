@@ -59,7 +59,7 @@ import static org.mockito.Mockito.when;
 /**
  * P0 评测基线跑批：按固定选题清单逐题真跑 策划 → 初稿 → 视觉 → 审核 → 组包，产出盲评材料与机器分。
  *
- * <p>走与 V3 六阶段同一组阶段方法，格式按清单显式指定或由 {@link ArticleFormatSelector} 选，
+ * <p>走与 六阶段同一组阶段方法，格式按清单显式指定或由 {@link ArticleFormatSelector} 选，
  * 不经旧的一条命令入口（那条入口固定用默认格式）。不调用头条出口。</p>
  *
  * <p>只在显式打开时执行：

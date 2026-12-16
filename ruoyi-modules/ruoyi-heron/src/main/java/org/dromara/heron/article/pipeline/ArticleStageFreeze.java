@@ -79,18 +79,18 @@ final class ArticleStageFreeze extends ArticleStageSupport {
         if (task.getVersionId() != null) {
             HeronArticleVersion existing = versions.selectById(task.getVersionId());
             if (existing != null) {
-                log.info("图文 V3 冻结重试复用已有版本 projectId={} taskId={} versionId={}",
+                log.info("图文冻结重试复用已有版本 projectId={} taskId={} versionId={}",
                     run.bizId(), run.taskId(), existing.getId());
                 return existingFreeze(existing, run.taskId());
             }
-            log.warn("图文 V3 冻结任务版本指针失效，重新创建 projectId={} taskId={} staleVersionId={}",
+            log.warn("图文冻结任务版本指针失效，重新创建 projectId={} taskId={} staleVersionId={}",
                 run.bizId(), run.taskId(), task.getVersionId());
         }
         long versionId = IdUtil.getSnowflakeNextId();
         long workId = IdUtil.getSnowflakeNextId();
         ObjectNode frozen = ((ObjectNode) input).deepCopy();
         frozen.put("versionId", versionId).put("workId", workId);
-        log.info("图文 V3 冻结开始 projectId={} taskId={} versionId={} workId={}",
+        log.info("图文冻结开始 projectId={} taskId={} versionId={} workId={}",
             run.bizId(), run.taskId(), versionId, workId);
         return persist(run, frozen, versionId, workId);
     }
@@ -100,7 +100,7 @@ final class ArticleStageFreeze extends ArticleStageSupport {
         HeronProductionTask task = productions.selectOne(QueryBuilder.lambda(HeronProductionTask.class)
             .eq(HeronProductionTask::getId, taskId).last("FOR UPDATE").build());
         if (task == null) {
-            throw new HeronBusinessException(404, "article_v3_task_not_found", "图文执行任务不存在：" + taskId);
+            throw new HeronBusinessException(404, "article_task_not_found", "图文执行任务不存在：" + taskId);
         }
         return task;
     }
@@ -134,7 +134,7 @@ final class ArticleStageFreeze extends ArticleStageSupport {
         try {
             return JSON.readTree(new String(artifacts.read(artifact.getId()), StandardCharsets.UTF_8));
         } catch (RuntimeException e) {
-            log.warn("图文 V3 冻结恢复读取产物失败 versionId={} kind={} artifactId={}",
+            log.warn("图文冻结恢复读取产物失败 versionId={} kind={} artifactId={}",
                 versionId, kind, artifact.getId());
             return null;
         }
@@ -144,7 +144,7 @@ final class ArticleStageFreeze extends ArticleStageSupport {
     ProductionResultVo assemble(ProductionRunVo run, JsonNode input) {
         long versionId = input.path("versionId").asLong(0);
         long workId = input.path("workId").asLong(0);
-        if (versionId <= 0 || workId <= 0) throw new HeronBusinessException(409, "article_v3_assemble_ref", "缺少版本引用");
+        if (versionId <= 0 || workId <= 0) throw new HeronBusinessException(409, "article_assemble_ref", "缺少版本引用");
         return persist(run, input, versionId, workId);
     }
 
@@ -194,7 +194,7 @@ final class ArticleStageFreeze extends ArticleStageSupport {
         }
         String authorIdentity = text(input, "authorIdentity");
         if (authorIdentity.isBlank()) {
-            throw new HeronBusinessException(409, "article_v3_author_missing", "缺少生成阶段的作者身份");
+            throw new HeronBusinessException(409, "article_author_missing", "缺少生成阶段的作者身份");
         }
         HeronArticleVersion version = versions.selectById(versionId);
         if (version == null) {
@@ -221,10 +221,10 @@ final class ArticleStageFreeze extends ArticleStageSupport {
             version.setAuthorIdentity(authorIdentity);
             versions.updateById(version);
         } else if (!authorIdentity.equals(version.getAuthorIdentity())) {
-            throw new HeronBusinessException(409, "article_v3_author_changed", "冻结版本作者身份不一致");
+            throw new HeronBusinessException(409, "article_author_changed", "冻结版本作者身份不一致");
         }
         if (!Objects.equals(contentSha, version.getContentSha256())) {
-            throw new HeronBusinessException(409, "article_v3_version_conflict",
+            throw new HeronBusinessException(409, "article_version_conflict",
                 "冻结版本正文与当前审核产物不一致：" + versionId);
         }
 
@@ -239,8 +239,9 @@ final class ArticleStageFreeze extends ArticleStageSupport {
             && semantic.path("contradicted").asInt(1) == 0 && semantic.path("insufficient").asInt(1) == 0
             && expectedClaims > 0 && semantic.path("supported").asInt(0) == expectedClaims
             && semantic.path("claims").size() == expectedClaims;
-        boolean editorialPass = compiled.pass() && semanticAvailable && semanticComplete
-            && semantic.path("editorialPass").asBoolean(false);
+        // 编辑准入以质量闸评分为准；独立语义复核的编辑意见只作审计备注，不把主观建议升级为阻断。
+        boolean editorialGatePass = quality.path("scores").path("pass").asBoolean(false);
+        boolean editorialPass = compiled.pass() && semanticAvailable && semanticComplete && editorialGatePass;
         ObjectNode factIssues = JSON.createObjectNode().put("gate", compiled.gate().summary())
             .put("semanticAvailable", semanticAvailable)
             .put("semanticComplete", semanticComplete)
@@ -284,7 +285,7 @@ final class ArticleStageFreeze extends ArticleStageSupport {
             .put("semanticComplete", semanticComplete)
             .put("semanticReviewedClaims", semantic.path("reviewedClaims").asInt(0))
             .put("semanticExpectedClaims", semantic.path("expectedClaims").asInt(0));
-        log.info("图文 V3 冻结完成 projectId={} taskId={} versionId={} bundleArtifactId={} finalStatus={}",
+        log.info("图文冻结完成 projectId={} taskId={} versionId={} bundleArtifactId={} finalStatus={}",
             projectId, run.taskId(), versionId, bundle.getId(), decision.finalStatus());
         return result(out);
     }
@@ -305,7 +306,7 @@ final class ArticleStageFreeze extends ArticleStageSupport {
         }
         if (picks.isEmpty()) {
             // 纯文字稿没有配图槽位是合法的；真正的槽位缺失由 ArticleBundleService 的契约闸拦截。
-            log.debug("图文 V3 组装没有配图选择 projectId={} versionId={}", projectId, versionId);
+            log.debug("图文 组装没有配图选择 projectId={} versionId={}", projectId, versionId);
         }
         return picks;
     }

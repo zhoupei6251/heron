@@ -7,6 +7,7 @@ import org.dromara.heron.article.claim.ArticleClaimCompiler;
 import org.dromara.heron.article.image.ArticleImageSources;
 import org.dromara.heron.article.image.IllustrationSource;
 import org.dromara.heron.article.quality.ArticleFormatProfile;
+import org.dromara.heron.article.strategy.ArticleTopicStrategy;
 import org.dromara.heron.article.quality.ArticleFormatSelector;
 import org.dromara.heron.article.quality.ArticleQualityGate;
 import org.dromara.heron.article.workbench.ArticleVoiceService;
@@ -50,7 +51,7 @@ class ArticleAutoContent {
     /** 模型请求参数版本；温度、top_p、最大 token 等默认值变化时递增。 */
     static final String MODEL_PARAMS_VERSION = "model-params/default";
     /** 局部修订轮次：每轮只改一处可定位的问题，真实复核常连续暴露新问题，给 5 轮留出收敛空间。 */
-    static final int REPAIR_ROUNDS = 5;
+    static final int REPAIR_ROUNDS = 2;
 
     static final Set<String> TOPICS = Set.of("technology", "life", "knowledge");
     static final Set<String> TITLE_FORMULAS = Set.of(
@@ -77,6 +78,8 @@ class ArticleAutoContent {
     static final Pattern MUST_FIX_RANGE = Pattern.compile("第\\s*(\\d{1,2})\\s*[-–—~～]\\s*(\\d{1,2})\\s*段");
     /** 删并时点名保留的那一段：「保留第 4 段」。 */
     static final Pattern KEEP_PARAGRAPH = Pattern.compile("保留第\\s*(\\d{1,2})\\s*段");
+    /** 审稿 target reason 点名整段删除：「删去第 N 段」。 */
+    static final Pattern DELETE_PARAGRAPH = Pattern.compile("删去第\\s*(\\d{1,2})\\s*段");
     /** 中文双引号里的短语按引语核验，与 V2 Claim 抽取保持同一规则。 */
     static final Pattern QUOTED = Pattern.compile("“([^”\\n]{4,120})”");
     /** V2 正文块编号是 p1..pN，直接映射到第 N 段。 */
@@ -193,7 +196,7 @@ class ArticleAutoContent {
                     String knowledgeProvider, String account) {
         PlanStage planned = planStage(title, evidence, bodySelector, account);
         JsonNode draft = draftStage(title, evidence, planned);
-        // 旧入口仍是一条命令跑完；V3 DAG 会分别调用 planStage/draftStage/visualStage/auditStage。
+        // 旧入口仍是一条命令跑完；六阶段 DAG 会分别调用 planStage/draftStage/visualStage/auditStage。
         VisualPlanner legacyPlanner = new VisualPlanner() {
             @Override
             public Map<Integer, List<ArticleImageSources.Candidate>> acquire(JsonNode d, String p) {
@@ -206,7 +209,7 @@ class ArticleAutoContent {
     /**
      * 策划阶段：冻结账号画像，产出编辑简报。
      *
-     * <p>它不再负责写稿和搜图，V3 的 {@code editorial.plan} 节点直接消费本方法。
+     * <p>它不再负责写稿和搜图，的 {@code editorial.plan} 节点直接消费本方法。
      */
     PlanStage planStage(String title, NewsArticleBody evidence, String selector, String account) {
         return planStage(title, evidence, selector, account, resolveFrozenProfile(account));
@@ -239,7 +242,14 @@ class ArticleAutoContent {
     /** 带人工「一句话意图」的策划：意图参与角度与承诺，事实仍只来自语料。 */
     PlanStage planStage(String title, String source, String researchBrief, String intent, String account,
                         AccountProfileSnapshot frozenProfile, ArticleFormatProfile format) {
-        return planner().planStage(title, source, researchBrief, intent, account, frozenProfile, format);
+        return planStage(title, source, researchBrief, intent, account, frozenProfile, format, null);
+    }
+
+    /** 带题材策略的策划：策略定义随策划输入下发，自动与人工选择走同一入口。 */
+    PlanStage planStage(String title, String source, String researchBrief, String intent, String account,
+                        AccountProfileSnapshot frozenProfile, ArticleFormatProfile format,
+                        ArticleTopicStrategy topicStrategy) {
+        return planner().planStage(title, source, researchBrief, intent, account, frozenProfile, format, topicStrategy);
     }
 
     /**
@@ -439,7 +449,7 @@ class ArticleAutoContent {
         return new ArticleAuditor(model(), images, illustration, quality, compiler, repairRounds, voiceProfiles, v2Policy);
     }
 
-    /** 视觉候选提供者：V3 visual.acquire 与首页审核共用，便于复用已冻结候选。 */
+    /** 视觉候选提供者：visual.acquire 与首页审核共用，便于复用已冻结候选。 */
     @FunctionalInterface
     interface VisualPlanner {
         Map<Integer, List<ArticleImageSources.Candidate>> acquire(JsonNode draft, String provider);

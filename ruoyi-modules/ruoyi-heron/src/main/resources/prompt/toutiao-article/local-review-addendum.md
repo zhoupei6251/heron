@@ -2,7 +2,7 @@
 
 六阶段局部修订：阻断项可以只改一个正文段时，在 quality 中加 repair_targets 数组，
 每项 {"paragraph":2,"reason":"该段哪里未过闸、要怎样调整"}，最多 4 段；同一段只报一项。
-必须改标题、段序、图位，或必须跨段合并、全篇重写才能解决的问题不要给 target，仍写进 must_fix。
+必须改标题、图位，或全篇重写才能解决的问题不要给 target，仍写进 must_fix。需要删掉整段复述时也照常给 target，reason 写明「删去第 N 段：复述第 M 段同一卡的内容」；系统会按删段处理，不会让模型改写它。
 标题本身有问题时，part 必须为 "title"，不要混在正文里报。
 没有阻断项，或没有可定位到单个正文段的阻断项时，省略 repair_targets。润色建议不填入。
 
@@ -18,6 +18,6 @@
 - `required_action`：要达成的结果（如「删掉与其他酶的比较」「按原文恢复其余四种酶参与解毒」），不写成品句。
 - `repair_constraints`：修复时必须保留的东西（如「保留 21 倍这一数字」）。
 - `suggested_repair_strategy`：`L1` 改问题句｜`L2` 按证据重建本段｜`L3` 重组同卡章节。
-- `evidence_insufficient`：`body` 里找不到能支撑你这条结论的原文时为 `true`，`source` 留空。不要编造引文。
+- `evidence_insufficient`：只有必须补充新的外部研究才能修复时才为 `true`（此时 `source` 留空）。如果删去无据断言、或改写为本段证据卡/`body` 已确认的表述即可修复，设为 `false`，在 `required_action` 写清改法并给 `repair_constraints`；单段可改时同时给 `repair_targets`。不要编造引文。
 
 `draft`（即 actual_claim）必须逐字摘自该段；`source`（即 evidence_quote）必须逐字摘自 `body`。判 `FALSE_UNCERTAINTY`、`FACT_STRENGTH_WEAKENING`、`EVIDENCE_CONTRADICTION`、`SOURCE_ATTRIBUTION_ERROR` 时，`source` 必须是原文中明确陈述该事实的句子。同一段有两处独立问题分两条报，不合并成一句。

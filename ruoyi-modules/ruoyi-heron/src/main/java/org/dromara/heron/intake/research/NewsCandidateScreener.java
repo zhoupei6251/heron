@@ -57,7 +57,7 @@ public class NewsCandidateScreener {
         List<HeronNewsCandidate> pool = candidates.stream().limit(SCREEN_LIMIT).toList();
         try {
             Long picked = choose(pool.stream().map(HeronNewsCandidate::getId).toList(),
-                model.chatWithoutUsage(SYSTEM, prompt(pool, recentPerformance())));
+                model.chatLight(SYSTEM, prompt(pool, recentPerformance())));
             return Optional.ofNullable(picked);
         } catch (RuntimeException e) {
             log.warn("选题抽卡失败，退回热度排序: {}", e.getMessage());

@@ -25,7 +25,7 @@ public class TopicConsumerProperties {
 
     /**
      * SHADOW 专属账号白名单；与 TOPIC allowlist 分开，避免“观察”被误当成“切流”。
-     * SHADOW 只并行启动一条 V3 Run 做对照，正式产出仍走 LEGACY。
+     * SHADOW 只并行启动一条 Run 做对照，正式产出仍走 LEGACY。
      */
     private Set<String> articleShadowAccountAllowlist = Set.of();
     private Set<String> vibeShadowAccountAllowlist = Set.of();

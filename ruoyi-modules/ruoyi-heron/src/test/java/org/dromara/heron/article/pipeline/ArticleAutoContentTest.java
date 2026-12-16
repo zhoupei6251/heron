@@ -609,75 +609,39 @@ class ArticleAutoContentTest {
     }
 
     @Test
-    void v3AppliesReviewPolishOnceAfterPassingAndReaudits() {
-        var withPolish = review();
-        ((ObjectNode) withPolish.path("quality")).putArray("polish").add("第 2 段开头与结尾重复，删掉重复判断。");
-        String revised2 = PARAGRAPHS.get(1).replace("先打开设置页核对状态，再判断自己是否在首批范围。",
-            "看完首批范围，再打开设置页确认账号状态。");
-        when(llm.modelName()).thenReturn(ArticleAutoContent.MODEL);
+    void v3KeepsPolishAsAdviceAndLeavesThePassingArticleUnchanged() {
+        var accepted = review();
+        ((ObjectNode) accepted.path("quality")).putArray("polish").add("第 2 段：建议调整节奏。");
         when(llm.chatWithoutUsage(anyString(), anyString(), eq(ArticleAutoContent.MODEL), nullable(Duration.class)))
-            .thenReturn(withPolish.toString(), JSON.createObjectNode().put("text", revised2).toString(), review().toString());
-
-        var result = auditV3(draft(), List.of(SOURCE));
-
-        assertEquals(revised2, result.article().path("paragraphs").get(1).path("text").asString());
-        assertTrue(result.qualityReport().path("polish_applied").asBoolean());
-        assertEquals("POLISH", result.qualityReport().path("local_repairs").get(0).path("kind").asString());
-        verify(llm, times(2)).chatWithoutUsage(contains("paragraph_quotes"), anyString(),
-            eq(ArticleAutoContent.MODEL), nullable(Duration.class));
-    }
-
-    @Test
-    void v3KeepsThePassingDraftWhenPolishReauditFails() {
-        var withPolish = review();
-        ((ObjectNode) withPolish.path("quality")).putArray("polish").add("第 2 段开头与结尾重复，删掉重复判断。");
-        String revised2 = PARAGRAPHS.get(1).replace("先打开设置页核对状态，再判断自己是否在首批范围。",
-            "看完首批范围，再打开设置页确认账号状态。");
-        when(llm.modelName()).thenReturn(ArticleAutoContent.MODEL);
-        when(llm.chatWithoutUsage(anyString(), anyString(), eq(ArticleAutoContent.MODEL), nullable(Duration.class)))
-            .thenReturn(withPolish.toString(), JSON.createObjectNode().put("text", revised2).toString(),
-                reviewRejection(List.of("第 2 段仍然重复")).toString());
+            .thenReturn(accepted.toString());
 
         var result = auditV3(draft(), List.of(SOURCE));
 
         assertEquals(PARAGRAPHS.get(1), result.article().path("paragraphs").get(1).path("text").asString());
         assertFalse(result.qualityReport().path("polish_applied").asBoolean());
-    }
-
-    @Test
-    void v3SplitsLongSentencesAfterPassing() {
-        var longSentence = draft();
-        ((ObjectNode) longSentence.path("paragraphs").get(2)).put("text",
-            PARAGRAPHS.get(2).substring(0, 90)
-                + "这是一句刻意写得很长的话，用来验证成稿过线之后句长闸仍然会驱动一次只拆句、不改事实的段落修订，它不能改变任何已经核实过的数字、日期和结论，也不能新增原文里没有的细节。");
-        when(llm.modelName()).thenReturn(ArticleAutoContent.MODEL);
-        when(llm.chatWithoutUsage(anyString(), anyString(), eq(ArticleAutoContent.MODEL), nullable(Duration.class)))
-            .thenReturn(review().toString(), JSON.createObjectNode().put("text", PARAGRAPHS.get(2)).toString(),
-                review().toString());
-
-        var result = auditV3(longSentence, List.of(SOURCE));
-
-        assertEquals(PARAGRAPHS.get(2), result.article().path("paragraphs").get(2).path("text").asString());
-        verify(llm).chatWithoutUsage(contains("单段编辑修订"), argThat(payload -> payload.contains("句长过长")),
+        assertEquals("第 2 段：建议调整节奏。", result.qualityReport().at("/review/quality/polish/0").asString());
+        assertTrue(result.qualityReport().path("local_repairs").isEmpty());
+        verify(llm, times(1)).chatWithoutUsage(anyString(), anyString(),
             eq(ArticleAutoContent.MODEL), nullable(Duration.class));
     }
 
     @Test
     void v3RepairsStrengthWordIntroducedByWholeDraftFallback() {
+        var draftWithStrength = draft();
+        ((ObjectNode) draftWithStrength.path("paragraphs").get(4)).put("text",
+            PARAGRAPHS.get(4) + "这种情况下用户只能先关闭开关再处理本机内容。");
         var low = review();
         ((ObjectNode) low.path("quality")).put("readability", 5).put("clarity", 6);
-        var bad = draft();
-        ((ObjectNode) bad.path("paragraphs").get(4)).put("text",
-            PARAGRAPHS.get(4) + "这种情况下用户只能先关闭开关再处理本机内容。");
+        var repaired = draft();
+        ((ObjectNode) repaired.path("paragraphs").get(4)).put("text", PARAGRAPHS.get(4));
         when(llm.modelName()).thenReturn(ArticleAutoContent.MODEL);
         when(llm.chatWithoutUsage(anyString(), anyString(), eq(ArticleAutoContent.MODEL), nullable(Duration.class)))
-            .thenReturn(low.toString(), bad.toString(), draft().toString(), review().toString());
+            .thenReturn(low.toString(), repaired.toString(), review().toString());
 
-        var result = auditV3(draft(), List.of(SOURCE));
+        var result = auditV3(draftWithStrength, List.of(SOURCE));
 
         assertFalse(result.article().path("paragraphs").get(4).path("text").asString().contains("只能"));
-        // 一次整稿兜底 + 一次带强度词问题的形状修订。
-        verify(llm, times(2)).chatWithoutUsage(contains("定向修复"), anyString(), eq(ArticleAutoContent.MODEL), nullable(Duration.class));
+        verify(llm, times(1)).chatWithoutUsage(contains("定向修复"), anyString(), eq(ArticleAutoContent.MODEL), nullable(Duration.class));
     }
 
     @Test
@@ -700,28 +664,23 @@ class ArticleAutoContentTest {
         verify(images, never()).search(anyString(), anyString());
     }
 
-    /**
-     * 整稿优化把段落改短到格式下限以下时，放弃这一轮、保留原稿：
-     * 否则模型交回的稿子先被结构闸判短，只能再花一轮补字数，补不上就整篇退稿。
-     */
     @Test
-    void wholeDraftRepairShorterThanTheFloorIsDiscarded() {
+    void discardedRevisionCannotResubmitTheUnchangedArticleForANewScore() {
         var low = review();
         ((ObjectNode) low.path("quality")).put("readability", 5).put("clarity", 6);
         var shrunken = draft();
         for (JsonNode paragraph : shrunken.path("paragraphs")) {
             ((ObjectNode) paragraph).put("text", "太短的一段。");
         }
-        // 评审依次：编辑分低 → 整稿优化交回短稿；短稿被丢掉后按原稿复审，这次通过。
         when(llm.chatWithoutUsage(anyString(), anyString(), eq(ArticleAutoContent.MODEL), nullable(Duration.class)))
             .thenReturn(low.toString(), shrunken.toString(), review().toString());
 
-        var result = auditV3(draft(), List.of(SOURCE));
+        var error = assertThrows(HeronBusinessException.class, () -> auditV3(draft(), List.of(SOURCE)));
 
-        // 短稿没有进入下一轮：成稿仍是原稿，退稿原因不会变成「正文被改短了」。
-        assertEquals(draft().path("paragraphs").get(0).path("text").asString(),
-            result.article().path("paragraphs").get(0).path("text").asString());
-        assertFalse(result.article().toString().contains("太短的一段。"));
+        assertEquals("article_auto_quality", error.getCode());
+        assertTrue(error.getMessage().contains("没有有效修改"));
+        verify(llm, times(2)).chatWithoutUsage(anyString(), anyString(),
+            eq(ArticleAutoContent.MODEL), nullable(Duration.class));
     }
 
     @Test
@@ -806,7 +765,6 @@ class ArticleAutoContentTest {
     @ParameterizedTest
     @ValueSource(strings = {"wrong-paragraph", "duplicate-sentence", "missing-evidence", "duplicate-evidence",
         "overlapping-patches", "no-change", "partial-sentence", "multiple-sentences", "title"})
-    @Test
     void v3DoesNotInferAnEditorialRepairFromTheWeakestParagraphAlone() {
         var rejection = review();
         ((ObjectNode) rejection.path("quality")).put("hook", 2).put("weakest_paragraph", 2);
@@ -952,23 +910,29 @@ class ArticleAutoContentTest {
     @Test
     void v3CountsEveryParagraphRequestAgainstTheAuditBudget() {
         var reviews = new java.util.concurrent.atomic.AtomicInteger();
-        when(llm.chatWithoutUsage(contains("paragraph_quotes"), anyString(), eq(ArticleAutoContent.MODEL), any(Duration.class)))
+        when(llm.chatWithoutUsage(argThat(s -> s != null && s.contains("局部修订")), anyString(), eq(ArticleAutoContent.MODEL), any(Duration.class)))
             .thenAnswer(call -> {
                 int issue = reviews.incrementAndGet();
-                return reviewRejection(java.util.stream.IntStream.rangeClosed(2, 5)
-                    .mapToObj(paragraph -> "第 " + paragraph + " 段：修复审稿问题 " + issue).toList()).toString();
+                var rejection = reviewRejection(java.util.stream.IntStream.rangeClosed(2, 5)
+                    .mapToObj(paragraph -> "第 " + paragraph + " 段：修复审稿问题 " + issue).toList());
+                ((ObjectNode) rejection.path("quality")).put("readability", 5).put("clarity", 5);
+                var targets = ((ObjectNode) rejection.path("quality")).putArray("repair_targets");
+                for (int p = 2; p <= 5; p++) {
+                    targets.addObject().put("paragraph", p).put("reason", "第 " + p + " 段节奏问题 " + issue);
+                }
+                return rejection.toString();
             });
         when(llm.chatWithoutUsage(contains("单段编辑修订"), anyString(), eq(ArticleAutoContent.MODEL), any(Duration.class)))
             .thenAnswer(call -> JSON.createObjectNode().put("text",
                 JSON.readTree((String) call.getArgument(1)).path("text").asString() + "先核对设置页面。").toString());
 
         var failure = assertThrows(HeronBusinessException.class, () -> auditV3(draft(), List.of(SOURCE)));
-        assertEquals("article_auto_model_budget", failure.getCode());
-        assertTrue(failure.getMessage().contains("quality.audit") && failure.getMessage().contains("16"));
-        verify(llm, times(16)).chatWithoutUsage(anyString(), anyString(), eq(ArticleAutoContent.MODEL),
+        assertEquals("article_auto_review_rejected", failure.getCode());
+        assertTrue(failure.getMessage().contains("发布前闸"));
+        // 修补轮数 2：每轮 1 次审核 + 4 次单段修订，第 3 轮审核后到达轮次上限，合计 11 次调用。
+        verify(llm, times(11)).chatWithoutUsage(anyString(), anyString(), eq(ArticleAutoContent.MODEL),
             argThat(left -> !left.isNegative() && left.compareTo(Duration.ofMinutes(40)) <= 0));
-        // 16 次预算：每轮 1 次审核 + 4 次单段修订，第 4 轮审核后修订请求触顶。
-        assertEquals(4, reviews.get());
+        assertEquals(3, reviews.get());
     }
 
     @Test
@@ -1139,6 +1103,56 @@ class ArticleAutoContentTest {
         assertEquals(1, trace.path("rounds_used").asInt());
         assertEquals("FACT", result.qualityReport().path("local_repairs").get(0).path("kind").asString());
         verify(images, never()).search(anyString(), anyString());
+    }
+
+    @Test
+    void v3RepairsEvidenceInsufficientFindingLocallyWhenReviewGivesParagraphTarget() {
+        String before = "联网后再对照另一台设备，是最能避免顺序混乱的一条办法。";
+        var rejection = factRejection(3, before, "", "删去无据判断并改回卡内表述");
+        var finding = (ObjectNode) rejection.path("fact_findings").get(0);
+        finding.put("issue_id", "F1").put("violation_type", "UNSUPPORTED_CLAIM")
+            .put("evidence_insufficient", true).put("evidence_quote", "");
+        ((ObjectNode) rejection.putObject("quality")).putArray("repair_targets")
+            .addObject().put("paragraph", 3).put("reason", "删去无据判断，改回本段证据卡能支持的表述");
+        String revised = PARAGRAPHS.get(2).replace(
+            "把联网状态与本机修改分开检查，问题出在哪个环节会更清楚。",
+            "联网状态和本机修改分开看，问题更容易定位。");
+        when(llm.chatWithoutUsage(argThat(argument -> argument != null && argument.contains("局部修订")),
+            anyString(), eq(ArticleAutoContent.MODEL), any(Duration.class)))
+            .thenReturn(rejection.toString(), review().toString());
+        when(llm.chatWithoutUsage(contains("单段编辑修订"), anyString(),
+            eq(ArticleAutoContent.MODEL), any(Duration.class)))
+            .thenReturn(JSON.createObjectNode().put("text", revised).toString());
+
+        var result = auditV3(draft(), List.of(SOURCE));
+
+        assertEquals(revised, result.article().path("paragraphs").get(2).path("text").asString());
+        verify(llm, never()).chatWithoutUsage(contains("事实修复规划"), anyString(),
+            eq(ArticleAutoContent.MODEL), nullable(Duration.class));
+    }
+
+    @Test
+    void v3DeletesRepetitiveParagraphsWhenReviewNamesThemForDeletion() {
+        String repetitive = "删去第 3 段：复述第 2 段同一卡的内容。";
+        var rejection = reviewRejection(List.of(repetitive));
+        ((ObjectNode) rejection.path("quality")).put("readability", 5).put("clarity", 5);
+        ((ObjectNode) rejection.path("quality")).putArray("repair_targets")
+            .addObject().put("paragraph", 3).put("reason", "删去第 3 段：复述第 2 段同一卡的内容");
+        var accepted = review();
+        accepted.putArray("paragraph_quotes");
+        for (int card = 1; card <= 8; card++) {
+            accepted.withArray("paragraph_quotes").add(QUOTES.get(card - 1));
+        }
+        when(llm.chatWithoutUsage(argThat(system -> system != null && system.contains("局部修订")),
+            anyString(), eq(ArticleAutoContent.MODEL), any(Duration.class)))
+            .thenReturn(rejection.toString(), accepted.toString());
+
+        var result = auditV3(draft(), List.of(SOURCE));
+
+        // 18 段删 1 段后 17 段；复审按卡级引文匹配。删段不调模型。
+        assertEquals(17, result.article().path("paragraphs").size());
+        verify(llm, times(2)).chatWithoutUsage(anyString(), anyString(), eq(ArticleAutoContent.MODEL),
+            nullable(Duration.class));
     }
 
     /** 修订交回原文：NO_EFFECTIVE_CHANGE 立即终止，不再复审，异常带出修复记录。 */

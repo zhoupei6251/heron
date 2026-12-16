@@ -72,7 +72,7 @@ class NewsResearchAdapterTest {
         HeronBusinessException ex = assertThrows(HeronBusinessException.class,
             () -> adapter.resolve(ResearchRef.news("item-3", "https://example.com/a"), input));
 
-        assertEquals("article_v3_shadow_source_changed", ex.getCode());
+        assertEquals("article_shadow_source_changed", ex.getCode());
     }
 
     @Test

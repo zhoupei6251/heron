@@ -90,15 +90,25 @@ final class ArticleDrafter {
     JsonNode ensureDraftShape(JsonNode draft, PlanStage planned, int maxRounds, String repairSystem, ModelBudget budget) {
         ArticleFormatProfile effectiveFormat = planned.format() == null ? ArticleFormatProfile.standard() : planned.format();
         Set<String> seenCandidates = new HashSet<>();
-        for (int round = 0; ; round++) {
+        // 篇幅修复和强度/数字修复常在同轮互相抵消：一轮只修短处，下一轮又把强调词写回来。
+        // 留出一段额外轮次，只用于篇幅类问题，避免合格初稿因“修了 A 又坏 B”整篇退稿。
+        int floorRounds = 0;
+        int round = 0;
+        while (true) {
             try {
                 rejectDraftShape(draft, planned.plan(), planned.source(), effectiveFormat);
                 if (budget != null) budget.remaining();
                 return draft;
             } catch (HeronBusinessException e) {
-                if (round >= maxRounds || !seenCandidates.add(draftFingerprint(draft))
-                    || "article_auto_topic".equals(e.getCode())) throw e;
-                log.info("图文初稿未过闸，进入定向修复 round={} code={} reason={}", round + 1, e.getCode(), e.getMessage());
+                boolean floorIssue = e.getMessage() != null && e.getMessage().contains("正文") && e.getMessage().contains("字");
+                if (floorIssue && floorRounds < 2 && round >= maxRounds) {
+                    floorRounds++;
+                } else if (round >= maxRounds) {
+                    throw e;
+                }
+                if (!seenCandidates.add(draftFingerprint(draft)) || "article_auto_topic".equals(e.getCode())) throw e;
+                round++;
+                log.info("图文初稿未过闸，进入定向修复 round={} code={} reason={}", round, e.getCode(), e.getMessage());
                 var issues = new ArrayList<String>();
                 if (e instanceof DraftParagraphException paragraphErrors) {
                     paragraphErrors.issues().values().forEach(issues::addAll);

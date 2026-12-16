@@ -8,6 +8,7 @@ import java.util.Set;
 import org.dromara.common.core.utils.StringUtils;
 import org.dromara.heron.article.claim.ArticleClaimGate;
 import org.dromara.heron.article.quality.ArticleFormatProfile;
+import org.dromara.heron.article.strategy.ArticleTopicStrategy;
 import org.dromara.heron.article.quality.ArticleQualityGate;
 import org.dromara.heron.config.properties.ArticleClaimProperties;
 import org.dromara.heron.domain.AccountProfileSnapshot;
@@ -65,13 +66,20 @@ final class ArticlePlanner {
     /** 带人工「一句话意图」的策划：意图参与角度与承诺，语料仍是唯一事实来源。 */
     PlanStage planStage(String title, String source, String researchBrief, String intent, String account,
                         AccountProfileSnapshot frozenProfile, ArticleFormatProfile format) {
+        return planStage(title, source, researchBrief, intent, account, frozenProfile, format, null);
+    }
+
+    /** 带题材策略的策划：题材定义进入策划输入，影响角度、叙事、证据与禁区，不替代语料。 */
+    PlanStage planStage(String title, String source, String researchBrief, String intent, String account,
+                        AccountProfileSnapshot frozenProfile, ArticleFormatProfile format,
+                        ArticleTopicStrategy topicStrategy) {
         if (!model.approvedModel()) throw denied("article_auto_model", "自动图文须使用批准的写作模型");
         ArticleFormatProfile effectiveFormat = format == null ? ArticleFormatProfile.standard() : format;
         String modelSource = sourceForModel(source, v2Policy);
         String planSystem = frozenProfile != null ? profileAware(PLAN_SYSTEM, frozenProfile) : PLAN_SYSTEM;
         planSystem = formatAware(planSystem, effectiveFormat);
         JsonNode plan = model.call(planSystem,
-            planInput(title, modelSource, researchBrief, intent, frozenProfile, effectiveFormat));
+            planInput(title, modelSource, researchBrief, intent, frozenProfile, effectiveFormat, topicStrategy));
         dump("plan", plan);
         plan = ensurePlan(plan, source, effectiveFormat, frozenProfile);
         freezeIllustrationBriefs(plan);
@@ -115,6 +123,10 @@ final class ArticlePlanner {
                 JsonNode repaired = model.call(repairSystem, JSON.writeValueAsString(Map.of(
                     "body", source, "brief", plan, "issues", issues)));
                 dump("plan-repair-" + round, repaired);
+                // 模型偶尔把策划包在 {"brief":...} 里；取内层对象，不因此白耗一轮。
+                if (!isPlan(repaired) && isPlan(repaired.path("brief"))) {
+                    repaired = repaired.path("brief");
+                }
                 // 修复必须回一份策划案。模型偶尔把请求体原样回显（body/brief/issues），
                 // 若直接采用，下一轮只会报「字段全空」，真正原因被掩盖；连续两轮拿不到案就具名退稿。
                 if (!isPlan(repaired)) {

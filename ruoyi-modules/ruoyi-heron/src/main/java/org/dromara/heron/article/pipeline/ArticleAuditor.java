@@ -52,16 +52,20 @@ import static org.dromara.heron.article.pipeline.ArticleRepairer.editorialWholeD
 import static org.dromara.heron.article.pipeline.ArticleRepairer.hasHardBlock;
 import static org.dromara.heron.article.pipeline.ArticleRepairer.localRepairStopped;
 import static org.dromara.heron.article.pipeline.ArticleRepairer.localReviewTargets;
+import static org.dromara.heron.article.pipeline.ArticleRepairer.deletionTargets;
 import static org.dromara.heron.article.pipeline.ArticleRepairer.mergeParagraphs;
+import static org.dromara.heron.article.pipeline.ArticleRepairer.polishTargets;
 import static org.dromara.heron.article.pipeline.ArticleRepairer.mergeTarget;
+import static org.dromara.heron.article.pipeline.ArticleRepairer.deleteParagraphs;
 import static org.dromara.heron.article.pipeline.ArticleRepairer.recordLocalRepair;
 import static org.dromara.heron.article.pipeline.ArticleRepairer.repairPayload;
+import static org.dromara.heron.article.pipeline.ArticleRepairer.structuredReviewTargets;
 import static org.dromara.heron.article.pipeline.ArticleRepairer.v2RepairTargets;
 import static org.dromara.heron.article.pipeline.ArticleVisuals.offersPayload;
 import lombok.extern.slf4j.Slf4j;
 
 /**
- * 审稿阶段：事实/编辑审核、质量闸、V2 编译、定向修复循环与过线后润色。
+ * 审稿阶段：事实/编辑审核、质量闸、V2 编译与定向修复。
  *
  * <p>事实闸只认原文引文；编辑闸把“能发”和“有人愿意看”分开度量。
  * 修复轮次内搜图失败按配图闸回收，不当成模型故障。</p>
@@ -85,8 +89,7 @@ final class ArticleAuditor {
         this.model = model;
         this.visuals = new ArticleVisuals(images, illustrations);
         this.drafter = new ArticleDrafter(model, repairRounds, voiceProfiles);
-        this.repairer = new ArticleRepairer(model, visuals, quality, compiler, repairRounds,
-            voiceProfiles, v2Policy);
+        this.repairer = new ArticleRepairer(model, voiceProfiles);
         this.quality = quality;
         this.compiler = compiler;
         this.repairRounds = repairRounds;
@@ -187,11 +190,7 @@ final class ArticleAuditor {
         Set<RepairTarget> previousTargets = Set.of();
         Set<String> seenCandidates = new HashSet<>();
         Set<String> seenTitles = new HashSet<>();
-        // 编辑分不足且没有可定位事实点时走整稿优化。允许跨轮多次，但同一份「问题清单」
-        // 不重复用（seenEditorialFixes），否则模型交回同样的改法会空转；hook 低时也修，
-        // 只要求保留其余结构——以前 hook < 6 直接不放行，等于质量分不够的稿子无路可走。
-        Set<String> seenEditorialFixes = new HashSet<>();
-        boolean hookRepairUsed = false;
+        // 无可定位段落的整体编辑问题按轮次整稿修订，受 repairRounds 与预算限流；同稿由 seenCandidates 拦截。
 
         for (int round = 0; round <= repairRounds; round++) {
             if (localRepairs != null) {
@@ -246,6 +245,13 @@ final class ArticleAuditor {
                             issues.addAll(report.hardViolations());
                             issues.addAll(report.mustFix());
                             issues.addAll(report.repairHints());
+                            // 编辑分未达线时把审稿的润色建议一并交给整稿修复，避免复述、元叙述和笔误拉高分。
+                            JsonNode polish = review.path("quality").path("polish");
+                            if (polish.isArray()) {
+                                for (JsonNode item : polish) {
+                                    if (item.isString() && !item.asString().isBlank()) issues.add(item.asString().strip());
+                                }
+                            }
                         }
                         if (!compiled.pass()) {
                             // 质量分过线但事实链断裂时，用独立错误码把“写得好”与“有依据”分开。
@@ -287,6 +293,29 @@ final class ArticleAuditor {
                 // hook 过低说明开头结构问题，不能靠一次整稿润色推断， weakest_paragraph 也不转成单段修订。
                 // 审稿明确要求删并（「第 4-6 段：保留第 4 段」）而单段修订做不了：先按区间合并，再继续判定。
                 MergeTarget merge = review == null ? null : mergeTarget(review);
+                // 审稿点名「删去第 N 段」的复述段：整段删除，不让模型改写。
+                List<Integer> deletions = review == null ? List.of() : deletionTargets(review);
+                if (!deletions.isEmpty() && numberGate == null && !hasHardBlock(report)) {
+                    JsonNode beforeDelete = draft;
+                    JsonNode deleted = deleteParagraphs((ObjectNode) draft, deletions);
+                    JsonNode deletedDraft = drafter.ensureDraftShape(deleted, planned, 2, repairSystem, budget);
+                    rejectDraftShape(deletedDraft, plan, source, format);
+                    if (seenCandidates.contains(draftFingerprint(deletedDraft))) {
+                        throw localRepairStopped("删段后回到了已经审核过的候选稿");
+                    }
+                    log.info("图文按审稿删除复述段 round={} paragraphs={} draftSha={}",
+                        round + 1, deletions, beforeSha);
+                    draft = deletedDraft;
+                    recordLocalRepair(localRepairs, round + 1, beforeSha,
+                        new LocalRepair((ObjectNode) deletedDraft, "EDITORIAL",
+                            deletions.stream().map(n -> new RepairTarget(n, "delete-paragraph", null))
+                                .collect(java.util.stream.Collectors.toSet())));
+                    dump("draft-review-" + round, draft);
+                    result = null;
+                    report = null;
+                    compiled = null;
+                    continue;
+                }
                 if (merge != null && numberGate == null && !hasHardBlock(report)) {
                     JsonNode merged = mergeParagraphs((ObjectNode) draft, merge);
                     JsonNode mergedDraft = drafter.ensureDraftShape(merged, planned, 2, repairSystem, budget);
@@ -306,32 +335,54 @@ final class ArticleAuditor {
                     compiled = null;
                     continue;
                 }
-                // 两次整稿不能是同一份改法，否则模型交回同样的内容会空转。
-                // hook 正常时（原设计）整稿优化处理句长/可读性类扣分；hook 弱时只有拿到
-                // 具体 must_fix 才动手，否则就是让模型凭空猜开头（单测
-                // v3DoesNotInferAnEditorialRepairFromTheWeakestParagraphAlone）。
-                var mustFix = review == null ? JSON.createArrayNode() : review.path("quality").path("must_fix");
-                String fixes = mustFix.isArray() ? String.join("；", java.util.stream.StreamSupport.stream(
-                    mustFix.spliterator(), false).map(node -> ArticleQualityGate.normalize(node.asString("")))
-                    .filter(text -> !text.isBlank()).toList()) : "";
-                boolean hookOk = review != null && editorialWholeDraftEligible(review);
-                boolean lowHook = review != null && !hookOk;
-                String fixKey = hookOk && fixes.isBlank() ? "editorial:" + round : fixes;
-                boolean editorialAllowed = !lowHook || !hookRepairUsed;
-                if (editorialAllowed && seenEditorialFixes.add(fixKey) && !fixKey.isEmpty()
+                // 必须阻断项（must_fix / repair_targets）优先走自己的局部修复；润色只在没有阻断项时兜底。
+                boolean hasBlocker = review != null && !review.path("quality").path("must_fix").isEmpty();
+                List<ReviewTarget> polishEdits = review == null || report == null || report.pass()
+                    || report.editorialScore() >= report.deterministicScore() || hasHardBlock(report)
+                    || hasBlocker || (reviewTargets != null && !reviewTargets.isEmpty())
+                    ? List.of() : polishTargets(review);
+                if (!polishEdits.isEmpty() && numberGate == null) {
+                    log.info("图文编辑分未过，按审稿建议单段修订 round={} targets={} draftSha={}",
+                        round + 1, polishEdits.size(), beforeSha);
+                    LocalRepair polished = repairer.repairReviewTargets(draft, planned, polishEdits,
+                        previousTargets, budget);
+                    rejectDraftShape(polished.draft(), plan, source, format);
+                    if (seenCandidates.contains(draftFingerprint(polished.draft()))) {
+                        throw localRepairStopped("润色修订回到了已经审核过的候选稿");
+                    }
+                    previousTargets = polished.targets();
+                    draft = polished.draft();
+                    recordLocalRepair(localRepairs, round + 1, beforeSha, polished);
+                    dump("draft-review-" + round, draft);
+                    result = null;
+                    report = null;
+                    compiled = null;
+                    continue;
+                }
+                boolean hasFix = hasBlocker;
+                // 编辑分差一点且审稿建议能定位到段：优先单段修订，不整稿重写（整稿容易压破篇幅下限）。
+                if (review != null && (editorialWholeDraftEligible(review) || hasFix)
                     && numberGate == null && (reviewTargets == null || reviewTargets.isEmpty())
+                    && polishEdits.isEmpty()
                     && !titleRejected && !hasHardBlock(report) && report != null && !report.pass()
-                    && review != null && review.path("pass").asBoolean() && review.path("fact_findings").isEmpty()) {
-                    if (lowHook) hookRepairUsed = true;
-                    log.info("图文编辑分未过，整稿定向修复 round={} combined={} lowHook={} draftSha={}",
-                        round + 1, report.combinedScore(), lowHook, beforeSha);
+                    && review.path("pass").asBoolean() && review.path("fact_findings").isEmpty()) {
+                    log.info("图文编辑分未过，整稿定向修复 round={} combined={} draftSha={}",
+                        round + 1, report.combinedScore(), beforeSha);
                     JsonNode beforeDraft = draft;
                     JsonNode rewritten = model.call(repairSystem,
                         JSON.writeValueAsString(repairPayload(modelSource, plan, draft, issues, review)), budget);
                     // 整稿优化最容易把段落改短：先按篇幅下限守住，再交给结构闸。
                     // 不守的话，模型交回一份合规但短了的稿子，结构闸只能拿修复轮次去补字数，补不上就整篇退稿。
                     draft = ArticleRepairer.guardWholeDraftFloor(rewritten, planned, beforeDraft, beforeSha);
+                    if (seenCandidates.contains(draftFingerprint(draft))) {
+                        throw denied(failureCode, "整稿修订没有有效修改，停止复审；" + failure);
+                    }
                     draft = drafter.ensureDraftShape(draft, planned, 2, repairSystem, budget);
+                    if (seenCandidates.contains(draftFingerprint(draft))) {
+                        throw denied(failureCode, "结构修订没有有效修改，停止复审；" + failure);
+                    }
+                    recordLocalRepair(localRepairs, round + 1, beforeSha,
+                        new LocalRepair((ObjectNode) draft, "EDITORIAL", Set.of()));
                     dump("draft-review-" + round, draft);
                     result = null;
                     report = null;
@@ -348,9 +399,21 @@ final class ArticleAuditor {
                     } else if (titleRejected) {
                         repair = repairer.repairTitle(draft, planned, seenTitles);
                     } else if (factRejection(review)) {
-                        // 事实判负走规划 → 证据修订 → 程序校验；终态直接抛出，不再降级成单段重写。
-                        ObjectNode repaired = factLoop.repair(review, draft, planned, frozenSources, budget);
-                        repair = new LocalRepair(repaired, "FACT", factLoop.lastTargets());
+                        // 事实判负走规划 → 证据修订 → 程序校验；但审稿标了证据不足又给了可定位到段的
+                        // 局部修订目标时，优先按它删改无据句，避免本可删掉一句就被迫整篇终止。
+                        List<ArticleAuditFinding> factFindings = ArticleAuditFinding.parse(review);
+                        List<ReviewTarget> factTargets = structuredReviewTargets(review);
+                        boolean repairableInsufficient = factFindings.stream().anyMatch(ArticleAuditFinding::evidenceInsufficient)
+                            && factFindings.stream().filter(ArticleAuditFinding::evidenceInsufficient)
+                                .allMatch(f -> factTargets.stream().anyMatch(t -> t.paragraph() == f.paragraph()));
+                        if (repairableInsufficient) {
+                            log.info("图文事实阻断标记证据不足，但审稿已给单段目标，转局部修订 round={} targets={}",
+                                round + 1, factTargets.size());
+                            repair = repairer.repairReviewTargets(draft, planned, factTargets, previousTargets, budget);
+                        } else {
+                            ObjectNode repaired = factLoop.repair(review, draft, planned, frozenSources, budget);
+                            repair = new LocalRepair(repaired, "FACT", factLoop.lastTargets());
+                        }
                     } else {
                         throw localRepairStopped("没有可定位到正文单句的事实阻断项");
                     }
@@ -360,13 +423,14 @@ final class ArticleAuditor {
                         throw localRepairStopped("修订回到了已经审核过的候选稿");
                     }
                 } catch (HeronBusinessException e) {
-                    if (e instanceof DraftParagraphException) {
-                        log.info("图文局部修订后成稿契约未过，再走进度修订 round={} reason={}", round + 1, e.getMessage());
+                    if (e instanceof DraftParagraphException || "article_auto_contract".equals(e.getCode())) {
+                        log.info("图文局部修订后成稿契约未过，再走进度修订 round={} code={} reason={}",
+                            round + 1, e.getCode(), e.getMessage());
                         draft = drafter.ensureDraftShape(repairCandidate, planned, 2, repairSystem, budget);
                         continue;
                     }
-                    log.info("图文局部修订停止 round={} gate={} reason={} draftSha={}",
-                        round + 1, failureCode, e.getCode(), beforeSha);
+                    log.info("图文局部修订停止 round={} gate={} reason={} detail={} draftSha={}",
+                        round + 1, failureCode, e.getCode(), e.getMessage(), beforeSha);
                     if (!"article_auto_local_repair".equals(e.getCode())) throw e;
                     throw denied(failureCode, "局部修订停止：" + e.getMessage() + "；" + failure);
                 }
@@ -406,19 +470,7 @@ final class ArticleAuditor {
             throw denied("article_auto_quality", "爆款质量闸：" + reason);
         }
         if (budget != null) budget.remaining();
-        boolean polishApplied = false;
-        if (localRepairs != null) {
-            var refined = repairer.refinePassingDraft(draft, review, report, planned, source, modelSource, offers, provider,
-                knowledgeProvider, knowledgeDefault, title, evidence, format, budget, localRepairs);
-            if (refined != null) {
-                draft = refined.draft();
-                review = refined.review();
-                result = refined.result();
-                report = refined.report();
-                compiled = refined.compiled();
-                polishApplied = true;
-            }
-        }
+        // 达到准入后只保留编辑建议，冻结前仍由独立审稿模型全量核验。
         ObjectNode qualityReport = qualityReport(result.article(), plan, review, report, evidence, title, compiled);
         qualityReport.put("title_score", titleScore(draft.path("title").asString(""),
             draft.path("title_formula").asString(""), review.path("title_quote").asString(""), source));
@@ -428,7 +480,7 @@ final class ArticleAuditor {
         if (localRepairs != null) {
             qualityReport.set("local_repairs", localRepairs);
             qualityReport.put("local_repair_stop", "content_gates_passed");
-            qualityReport.put("polish_applied", polishApplied);
+            qualityReport.put("polish_applied", false);
         }
         if (factLoop != null && factLoop.started()) {
             factLoop.passed();
@@ -499,6 +551,7 @@ final class ArticleAuditor {
         scores.put("editorial", report.editorialScore());
         scores.put("combined", report.combinedScore());
         scores.put("grade", report.grade());
+        scores.put("excellent", report.pass() && "A".equals(report.grade()));
         scores.put("pass", report.pass());
         var dimensions = node.putObject("dimensions");
         report.dimensions().forEach(dimensions::put);

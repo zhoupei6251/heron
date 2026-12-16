@@ -47,7 +47,7 @@ public class NewsResearchAdapter implements TopicSourceAdapter {
         NewsArticleBody body = fetcher.fetchReadable(URI.create(url), selector, MAX_CODE_POINTS);
         String expectedSha = context == null ? "" : context.path("expectedSourceSha256").asString("").strip();
         if (!expectedSha.isEmpty() && !expectedSha.equals(body.htmlSha256())) {
-            throw new HeronBusinessException(409, "article_v3_shadow_source_changed",
+            throw new HeronBusinessException(409, "article_shadow_source_changed",
                 "SHADOW 对照正文已变化：LEGACY 取证哈希与当前响应不一致");
         }
 

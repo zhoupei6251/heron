@@ -111,10 +111,10 @@ public class ArticleArtifactService {
     public HeronArticleArtifact requireRunBundle(long versionId, long taskId) {
         HeronArticleArtifact bundle = latest(versionId, "RENDER");
         if (bundle == null) {
-            throw new HeronBusinessException(409, "article_v3_bundle_missing", "冻结包闸：版本 " + versionId + " 缺少 RENDER 产物");
+            throw new HeronBusinessException(409, "article_bundle_missing", "冻结包闸：版本 " + versionId + " 缺少 RENDER 产物");
         }
         if (!java.util.Objects.equals(bundle.getTaskId(), taskId) || !java.util.Objects.equals(bundle.getVersionId(), versionId)) {
-            throw new HeronBusinessException(409, "article_v3_bundle_identity", "冻结包闸：版本 " + versionId + " 的包不属于 Run " + taskId);
+            throw new HeronBusinessException(409, "article_bundle_identity", "冻结包闸：版本 " + versionId + " 的包不属于 Run " + taskId);
         }
         return bundle;
     }

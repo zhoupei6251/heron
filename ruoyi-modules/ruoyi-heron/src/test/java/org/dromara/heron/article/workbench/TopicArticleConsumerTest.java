@@ -62,7 +62,7 @@ class TopicArticleConsumerTest {
             ArgumentCaptor.forClass(TopicArticleLaunchService.Command.class);
         verify(launch).launchShadow(org.mockito.ArgumentMatchers.eq(22L), command.capture(),
             org.mockito.ArgumentMatchers.eq(1L));
-        // V3 Run 用 LEGACY 的标题作为编辑输入；项目身份仍是 Topic，两者不在这里混用。
+        // Run 用 LEGACY 的标题作为编辑输入；项目身份仍是 Topic，两者不在这里混用。
         assertThat(command.getValue().title()).isEqualTo("LEGACY 编辑标题");
         assertThat(command.getValue().expectedSourceSha256()).isEqualTo("a".repeat(64));
         assertThat(command.getValue().url()).isEqualTo("https://example.com/same");

@@ -33,7 +33,7 @@ import static org.mockito.Mockito.mock;
  * 项目行锁的真库验证：第二个启动请求必须等第一个提交后看到 RUNNING。
  *
  * <p>Mock 一个 lockById 只能证明“我调用了它”，证明不了 MySQL 真的阻塞；
- * 这条链失效时，两个 V3 Run 会同时启动，版本号与执行归属都会撞车。
+ * 这条链失效时，两个 Run 会同时启动，版本号与执行归属都会撞车。
  */
 @Tag("mysql")
 @DisplayName("图文项目启动锁：并发请求只有一个能通过状态检查")

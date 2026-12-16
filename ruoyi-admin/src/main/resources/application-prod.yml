@@ -26,6 +26,10 @@ sa-token:
 
 --- # 头条文章线：北京时间 11:00、17:00 各一个槽位；真实发布另由独立开关控制
 heron:
+  model:
+    # 轻量选择调用用的 CommandCode 免费模型；备选 reflection/beam-contributor:free。
+    # 免费档会到期：每两周按 OpenAiModelClient#chatLight 注释复核（2026-12-16 最近核实）；停用把参数表 light-name 设成主模型名。
+    light-name: ${HERON_LIGHT_MODEL:recursive/flint-v1.1:free}
   illustration:
     # 插画模型凭据由部署注入，不写真实密钥；未配置时模型注册表启动告警，concept 段降级检索链。
     cloudflare-account-id: ${CF_ACCOUNT_ID:}
@@ -34,6 +38,10 @@ heron:
     zhipu-api-key: ${ZHIPU_API_KEY:}
     modelscope-api-key: ${MODELSCOPE_API_KEY:}
     agnes-api-key: ${AGNES_API_KEY:}
+    # 生产跑在 WSL2（NAT 模式）：127.0.0.1:3425 到不了 Windows 上的 Magpie，须注入宿主 vEthernet 网关地址
+    # （如 http://172.27.96.1:3425/v1）与 Windows ~/.config/magpie/wsl-key 作为密钥；未注入时替补模型按上游失败跳过
+    magpie-base-url: ${MAGPIE_BASE_URL:}
+    magpie-api-key: ${MAGPIE_API_KEY:}
     label-font: data/fonts/NotoSansSC-Regular.otf
   article:
     quality:

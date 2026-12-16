@@ -20,6 +20,7 @@ import org.dromara.heron.intake.research.ArticleResearchPackage;
 import org.dromara.heron.intake.research.ResearchFetchService;
 import org.dromara.heron.intake.research.ResearchOutcome;
 import org.dromara.heron.intake.research.ResearchRef;
+import org.dromara.heron.kernel.support.OpenAiModelClient;
 import org.dromara.heron.domain.HeronArticleArtifact;
 import org.dromara.heron.domain.HeronArticleVersion;
 import org.dromara.heron.domain.HeronBusinessException;
@@ -149,7 +150,7 @@ class ArticleStageServiceTest {
         when(artifacts.storeText(anyLong(), any(), anyLong(), any(), eq("PLAN"), anyString(), anyString(), anyLong()))
             .thenReturn(artifact(99L));
         var planNode = JSON.createObjectNode().put("category", "knowledge");
-        when(content.planStage(anyString(), anyString(), anyString(), anyString(), anyString(), any(), eq(format)))
+        when(content.planStage(anyString(), anyString(), anyString(), anyString(), anyString(), any(), eq(format), any()))
             .thenReturn(new ArticleAutoContent.PlanStage(planNode, null, "acct", evidence, evidence, format));
         when(content.sourceForModel(anyString())).thenReturn(evidence);
         var service = service(content, cache, artifacts, mock(HeronProductionTaskMapper.class),
@@ -164,12 +165,13 @@ class ArticleStageServiceTest {
         var output = JSON.readTree(service.executeStage(run(), ArticleStageService.NODE_PLAN, input.toString()).resultJson());
 
         assertThat(output.path("planArtifactId").asLong()).isEqualTo(99L);
-        verify(content).planStage(eq("样本"), eq(evidence), anyString(), eq(""), eq("acct"), any(), eq(format));
+        verify(content).planStage(eq("样本"), eq(evidence), anyString(), eq(""), eq("acct"), any(), eq(format), any());
     }
 
     @Test
     void researchFreezesCrawl4aiBody() {
-        var content = mock(ArticleAutoContent.class);
+        var llm = mock(OpenAiModelClient.class);
+        var content = new ArticleAutoContent(llm, null);
         var artifacts = mock(ArticleArtifactService.class);
         var fetch = mock(ResearchFetchService.class);
         String source = "可核对的正文内容。".repeat(50);
@@ -179,8 +181,11 @@ class ArticleStageServiceTest {
         var pkg = ArticleResearchPackage.news(ref, "样本", html, ArticleResearchPackage.BODY_FETCHED,
             null, null, List.of(), null);
         when(fetch.fetchFromInput(any())).thenReturn(new ResearchOutcome(pkg, null, List.of()));
-        when(content.source(any(), anyString())).thenCallRealMethod();
-        when(content.researchBriefStage(anyString(), eq(1))).thenReturn("{}");
+        String brief = """
+            {"confirmed_facts":[{"fact":"可核对的正文内容。","sources":[1]}],"conflicts":[],
+            "new_information":[],"background":[],"inferences":[],"gaps":[]}""";
+        when(llm.chatApproved(eq(run()), eq(ArticleStageService.NODE_RESEARCH), eq(ArticleAutoContent.MODEL),
+            anyString(), anyString(), any())).thenReturn(brief).thenThrow(new HeronBusinessException(503, "model_failed", "失败"));
         when(artifacts.storeText(anyLong(), any(), anyLong(), any(), anyString(), anyString(), anyString(), anyLong()))
             .thenReturn(artifact(91L), artifact(92L), artifact(93L));
         var service = service(content, mock(ArticleStageCacheService.class), artifacts, mock(HeronProductionTaskMapper.class),
@@ -196,6 +201,12 @@ class ArticleStageServiceTest {
         verify(artifacts).storeText(anyLong(), any(), anyLong(), any(), eq("RESEARCH_CORPUS"), corpus.capture(),
             anyString(), anyLong());
         assertThat(ArticleSourceCorpus.read(corpus.getValue()).text()).isEqualTo(source);
+
+        // 同一工作线程上一次失败不能让下一次离线生成误记进原任务。
+        assertThatThrownBy(() -> service.executeStage(run(), ArticleStageService.NODE_RESEARCH, input.toString()))
+            .isInstanceOf(HeronBusinessException.class).hasMessage("失败");
+        when(llm.chatWithoutUsage(anyString(), anyString(), eq(ArticleAutoContent.MODEL), any())).thenReturn(brief);
+        assertThat(content.researchBriefStage(source, 1)).contains("可核对的正文内容");
     }
 
     @Test
@@ -313,7 +324,7 @@ class ArticleStageServiceTest {
         verifyNoInteractions(content, cache);
 
         // 原包不存在、属于其他 Run 或与版本指纹不符时，恢复必须失败，不能再声明成功。
-        org.mockito.Mockito.doThrow(new HeronBusinessException(409, "article_v3_bundle_missing", "缺少包"))
+        org.mockito.Mockito.doThrow(new HeronBusinessException(409, "article_bundle_missing", "缺少包"))
             .when(artifacts).requireRunBundle(77L, 1L);
         assertThatThrownBy(() -> service.executeStage(run(), ArticleStageService.NODE_FREEZE, "{\"ownerId\":1}"))
             .isInstanceOf(HeronBusinessException.class)

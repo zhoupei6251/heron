@@ -1,5 +1,6 @@
 package org.dromara.heron.kernel.run;
 
+import org.dromara.heron.domain.HeronProductionTask;
 import org.dromara.heron.domain.enums.ProductionBizType;
 
 /**
@@ -23,4 +24,9 @@ public interface RunProjectAccessResolver {
      * @param permission 动作权限串
      */
     void require(long projectId, String permission);
+
+    /** 校验重试权限；需要重新占用项目的业务线在重试事务内处理。 */
+    default void requireForRetry(HeronProductionTask run, String permission) {
+        require(run.getProjectId(), permission);
+    }
 }

@@ -237,6 +237,8 @@ public class ProductionExecutionServiceImpl implements IProductionExecutionServi
         }
         domain.complete(task, result);
         finishRunningSteps(run, ProductionStatus.succeeded, now);
+        // complete 校验执行中的快照，release 则必须看到已经写回的终态。
+        task.setStatus(ProductionStatus.succeeded.name());
         domain.release(task);
         notifications.terminal(task.getId(), run.bizType(), task.getActorId(), task.getOwnerId(),
             ProductionStatus.succeeded);
@@ -292,6 +294,7 @@ public class ProductionExecutionServiceImpl implements IProductionExecutionServi
                 .update();
         }
         finishRunningSteps(run, ProductionStatus.failed, now);
+        task.setStatus(ProductionStatus.failed.name());
         domain.release(task);
         notifications.terminal(task.getId(), run.bizType(), task.getActorId(), task.getOwnerId(),
             ProductionStatus.failed);
@@ -336,6 +339,7 @@ public class ProductionExecutionServiceImpl implements IProductionExecutionServi
             throw new HeronBusinessException(409, "production_state_changed", "执行归属或任务状态已变化");
         }
         finishRunningSteps(run, terminal, now);
+        task.setStatus(terminal.name());
         domain.release(task);
         notifications.terminal(task.getId(), run.bizType(), task.getActorId(), task.getOwnerId(), terminal);
         return true;
@@ -394,6 +398,7 @@ public class ProductionExecutionServiceImpl implements IProductionExecutionServi
             return false;
         }
         finishRunningSteps(run, ProductionStatus.failed, now);
+        task.setStatus(ProductionStatus.failed.name());
         domain(run.bizType()).release(task);
         notifications.terminal(task.getId(), run.bizType(), task.getActorId(), task.getOwnerId(),
             ProductionStatus.failed);

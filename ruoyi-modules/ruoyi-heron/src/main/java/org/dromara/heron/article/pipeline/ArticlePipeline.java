@@ -10,7 +10,7 @@ import org.springframework.stereotype.Component;
 import java.util.List;
 
 /**
- * 图文 V3 流水线 Bean。
+ * 图文流水线 Bean。
  *
  * <p>正式执行走 DAG Worker 的六阶段执行；本 Bean 只保留整条执行的兜底能力，
  * 便于测试和“一次性重跑”场景，不参与正常任务推进。
@@ -32,7 +32,7 @@ public class ArticlePipeline implements IProductionPipeline {
     @Override
     public ProductionResultVo execute(ProductionRunVo run) {
         if (run.inputJson() == null || run.inputJson().isBlank()) {
-            throw new HeronBusinessException(409, "article_v3_input_missing", "图文 V3 缺少冻结输入");
+            throw new HeronBusinessException(409, "article_input_missing", "图文缺少冻结输入");
         }
         String input = run.inputJson();
         ProductionResultVo last = null;

@@ -305,6 +305,7 @@ public class ProductionServiceImpl implements IProductionService {
                 throw new org.dromara.heron.domain.HeronBusinessException(409, "production_state_changed",
                     "任务状态已变化");
             }
+            task.setStatus(ProductionStatus.cancelled.name());
             domain.release(task);
             notifications.terminal(task.getId(), type, task.getActorId(), task.getOwnerId(),
                 ProductionStatus.cancelled);

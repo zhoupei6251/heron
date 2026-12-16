@@ -212,7 +212,7 @@ public class ArticleAutoRunner {
                 throw rejected("article_auto_source_url", "正文取证闸：来源没有可追溯的 HTTPS 正文地址");
             }
             // SHADOW 必须在 LEGACY 取证之后启动：两边绑定同一 URL、同一 HTML 哈希、
-            // 同一选择器与同一编辑标题，否则不同选题/不同页面会被误读成 V3 与 LEGACY 的内容差异。
+            // 同一选择器与同一编辑标题，否则不同选题/不同页面会被误读成 与 LEGACY 的内容差异。
             dispatchShadow(run, hit, evidence.url(), evidence.htmlSha256());
             var draft = content.generate(hit.candidate().getTitle(), evidence, hit.selector(),
                 policy.imageProviderChain(), policy.imageProviderKnowledgeChain(), policy.getAccount());
@@ -233,7 +233,7 @@ public class ArticleAutoRunner {
         }
     }
 
-    /** 从 Topic 冻结 Decision 启动共享 V3 Run，并把预约与执行 ID 写回自动槽位。 */
+    /** 从 Topic 冻结 Decision 启动共享 Run，并把预约与执行 ID 写回自动槽位。 */
     private void dispatchTopic(HeronArticleAutoRun run) {
         var dispatch = topicConsumer.dispatch(run.getAccount(), policy.getOwnerId(), policy.imageProviderChain(), policy.getSources());
         if (dispatch == null) {
@@ -261,7 +261,7 @@ public class ArticleAutoRunner {
     }
 
     /**
-     * SHADOW：用 LEGACY 刚取到的同一 URL/HTML 哈希、同一选择器、同一编辑标题启动 V3 对照，
+     * SHADOW：用 LEGACY 刚取到的同一 URL/HTML 哈希、同一选择器、同一编辑标题启动 对照，
      * 不改变本槽位产出与发布路径。任一冻结输入对不上就跳过并记账，不制造“伪严格”样本。
      */
     private void dispatchShadow(HeronArticleAutoRun run, Hit hit, String sourceUrl, String sourceSha256) {

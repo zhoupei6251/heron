@@ -3,7 +3,9 @@ package org.dromara.heron.article.pipeline;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.function.Supplier;
 import org.dromara.heron.domain.HeronBusinessException;
+import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.kernel.support.ModelJson;
 import org.dromara.heron.kernel.support.OpenAiModelClient;
 import tools.jackson.core.JacksonException;
@@ -20,6 +22,25 @@ import lombok.extern.slf4j.Slf4j;
  */
 @Slf4j(topic = "org.dromara.heron.article.pipeline.ArticleAutoContent")
 final class ArticleModelCall {
+
+    private record Stage(ProductionRunVo run, String nodeKey) { }
+
+    /** 阶段内的模型调用同步执行；只在本次工作线程内绑定账本，单篇离线评测没有 Run。 */
+    private static final ThreadLocal<Stage> CURRENT = new ThreadLocal<>();
+
+    static <T> T inStage(ProductionRunVo run, String nodeKey, Supplier<T> action) {
+        Stage previous = CURRENT.get();
+        CURRENT.set(new Stage(run, nodeKey));
+        try {
+            return action.get();
+        } finally {
+            if (previous == null) {
+                CURRENT.remove();
+            } else {
+                CURRENT.set(previous);
+            }
+        }
+    }
 
     private final OpenAiModelClient llm;
 
@@ -40,13 +61,20 @@ final class ArticleModelCall {
         return call(system, input, null);
     }
 
+    /** 供应商偶发把乱码混进 JSON（实测 research.fetch 出现过），多给一次重试；预算仍由调用方统一限流。 */
+    private static final int ATTEMPTS = 3;
+
     JsonNode call(String system, String input, ModelBudget budget) {
-        for (int attempt = 0; attempt < 2; attempt++) {
+        Stage stage = CURRENT.get();
+        for (int attempt = 0; attempt < ATTEMPTS; attempt++) {
             Duration remaining = budget == null ? null : budget.nextCall();
-            String answer = llm.chatWithoutUsage(system, attempt == 0 ? input : input + "\n\n只输出 JSON，不要解释。", MODEL, remaining);
+            String prompt = attempt == 0 ? input : input + "\n\n只输出 JSON，不要解释。";
+            String answer = stage == null
+                ? llm.chatWithoutUsage(system, prompt, MODEL, remaining)
+                : llm.chatApproved(stage.run(), stage.nodeKey(), MODEL, system, prompt, remaining);
             if (budget != null) budget.remaining();
             if (answer == null || answer.isBlank() || answer.length() > 32000) {
-                if (attempt == 0) {
+                if (attempt < ATTEMPTS - 1) {
                     log.warn("图文模型返回空或超限，重试一次");
                     continue;
                 }
@@ -55,7 +83,7 @@ final class ArticleModelCall {
             try {
                 return JSON.readTree(ModelJson.unwrap(answer));
             } catch (JacksonException e) {
-                if (attempt == 0) {
+                if (attempt < ATTEMPTS - 1) {
                     log.warn("图文模型返回不是合法 JSON，重试一次");
                     continue;
                 }

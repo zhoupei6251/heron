@@ -64,6 +64,7 @@ Heron 业务管理系统，基座 RuoYi-Vue-Plus 6.1.0（Spring Boot 4.1.2 / JDK
 - 新闻线渲染前提：**Node ≥ 22**，且 `cd data/tools && npm ci`（`node_modules` 不进仓库，靠 `package-lock.json` 还原）。模板、字体、音效与 BGM 已进 git，clone 后无需另外下载
 - 渲染相关路径用 `HERON_NODE` / `HERON_HYPERFRAMES` / `HERON_NEWS_TEMPLATE` 覆盖，默认相对仓库根 `./data/...`，从 `heron/` 目录启动
 - 格式：UTF-8、LF、4 空格（JSON/YAML 2 空格）
+- 修 bug 必须带 `*RegressionTest` 或 `*GuardTest`（命名即约定）；`script/bin/guard-tests.sh` 只跑这一子集，合并前跑一遍；`script/bin/check-migration-versions.sh` 检查迁移撞号、改写与命名
 
 ## 边界
 

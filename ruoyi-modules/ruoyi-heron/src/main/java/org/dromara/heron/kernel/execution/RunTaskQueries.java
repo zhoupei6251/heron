@@ -29,9 +29,9 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
-import static org.dromara.heron.kernel.execution.RunTaskSupport.generatePermission;
 import static org.dromara.heron.kernel.execution.RunTaskSupport.queryPermission;
 import static org.dromara.heron.kernel.execution.RunTaskSupport.retryable;
 import static org.dromara.heron.kernel.execution.RunTaskSupport.runType;
@@ -132,12 +132,17 @@ final class RunTaskQueries {
     }
 
     RunTaskVo retry(long taskId) {
-        HeronRunTask task = runTasks.lockById(taskId);
-        if (task == null) {
+        HeronRunTask snapshot = runTasks.selectById(taskId);
+        if (snapshot == null) {
             throw new HeronAccessException();
         }
-        HeronProductionTask run = support.requireRun(task.getRunId());
-        support.requireProject(task.getProjectId(), runType(run), generatePermission(runType(run)));
+        HeronProductionTask run = support.requireRun(snapshot.getRunId());
+        if (!Objects.equals(snapshot.getProjectId(), run.getProjectId())) {
+            throw new HeronAccessException();
+        }
+        // 先取得项目锁，再写 Run 和 Task；避免重试与新建、终结交叉持锁。
+        support.requireForRetry(run);
+        HeronRunTask task = runTasks.lockById(taskId);
         if (!Boolean.TRUE.equals(retryable(task))) {
             throw new HeronBusinessException(409, "run_task_not_retryable", "任务不满足重试条件");
         }

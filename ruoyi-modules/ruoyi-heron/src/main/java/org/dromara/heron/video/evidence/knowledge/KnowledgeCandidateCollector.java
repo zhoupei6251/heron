@@ -73,7 +73,7 @@ public class KnowledgeCandidateCollector {
         }
         String reply;
         try {
-            reply = model.chatWithoutUsage(SYSTEM, prompt(pack, slice(pack)));
+            reply = model.chatLight(SYSTEM, prompt(pack, slice(pack)));
         } catch (RuntimeException e) {
             log.warn("知识选题模型调用失败 source={}: {}", sourceKey, e.getMessage());
             return 0;

@@ -117,7 +117,7 @@ public class TopicController {
 
     @PostMapping("/decisions/{id}/article-runs")
     @SaCheckPermission(value = {"heron:topic:reserve", "heron:articleProject:generate"}, mode = SaMode.AND)
-    @Log(title = "Topic 启动图文 V3", businessType = BusinessType.INSERT)
+    @Log(title = "Topic 启动图文", businessType = BusinessType.INSERT)
     public R<TopicArticleLaunchService.Launch> launchArticle(@PathVariable long id,
                                                              @Valid @RequestBody(required = false) LaunchRequest input) {
         return R.ok(articleLaunches.launch(id, new TopicArticleLaunchService.Command(

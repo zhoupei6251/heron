@@ -121,7 +121,7 @@ public class ArticleProjectService {
 
     @Transactional(rollbackFor = Exception.class)
     public HeronArticleProject attachVersion(long projectId, long versionId, long actor) {
-        // 项目行锁 + versionNo 单调：两个 V3 Run 并发收口时，旧 Run 不能把最新指针回退。
+        // 项目行锁 + versionNo 单调：两个 Run 并发收口时，旧 Run 不能把最新指针回退。
         HeronArticleProject project = projects.lockById(projectId);
         if (project == null) throw new HeronBusinessException(404, "article_project_not_found", "图文项目不存在");
         HeronArticleVersion next = versions.selectById(versionId);

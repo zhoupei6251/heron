@@ -39,6 +39,11 @@ final class RunTaskSupport {
         projectAccess.require(projectId, type, permission);
     }
 
+    void requireForRetry(HeronProductionTask run) {
+        ProductionBizType type = runType(run);
+        projectAccess.requireForRetry(run, type, generatePermission(type));
+    }
+
     ProductionBizType runType(long runId) {
         return runType(requireRun(runId));
     }

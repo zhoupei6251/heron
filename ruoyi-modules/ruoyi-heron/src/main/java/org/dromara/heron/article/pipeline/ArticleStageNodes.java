@@ -17,6 +17,7 @@ import org.dromara.heron.article.image.ArticleImageSources;
 import org.dromara.heron.article.image.IllustrationSource;
 import org.dromara.heron.article.quality.ArticleFormatProfile;
 import org.dromara.heron.article.quality.ArticleQualityGate;
+import org.dromara.heron.article.strategy.ArticleTopicStrategy;
 import org.dromara.heron.article.workbench.ArticleArtifactService;
 import org.dromara.heron.article.workbench.ArticleQualityReviewService;
 import org.dromara.heron.article.workbench.ArticleStageCacheService;
@@ -44,7 +45,7 @@ import static org.dromara.heron.article.pipeline.ArticleStageService.NODE_AUDIT;
 import static org.dromara.heron.article.pipeline.ArticleStageService.AUDIT_CHECKPOINT;
 
 /**
- * V3 六个业务阶段的实现：取证、策划、初稿、视觉候选、质量审核与旧版一次性生成。
+ * 六个业务阶段的实现：取证、策划、初稿、视觉候选、质量审核与旧版一次性生成。
  */
 @Slf4j(topic = "org.dromara.heron.article.pipeline.ArticleStageService")
 final class ArticleStageNodes extends ArticleStageSupport {
@@ -79,13 +80,13 @@ final class ArticleStageNodes extends ArticleStageSupport {
         if (SourceType.isNews(pkg.sourceType())) {
             String selector = text(input, "selector");
             if (text(input, "title").isBlank() || pkg.ref().url() == null || selector.isBlank()) {
-                throw new HeronBusinessException(400, "article_v3_research_input", "取证缺少 title/url/selector");
+                throw new HeronBusinessException(400, "article_research_input", "取证缺少 title/url/selector");
             }
             if (!pkg.newsBodyReadable()) {
-                throw new HeronBusinessException(409, "article_v3_source_empty", "正文取证为空");
+                throw new HeronBusinessException(409, "article_source_empty", "正文取证为空");
             }
             if (!"https".equals(URI.create(pkg.ref().url()).getScheme())) {
-                throw new HeronBusinessException(409, "article_v3_source_url", "正文取证闸：来源没有 HTTPS 正文地址");
+                throw new HeronBusinessException(409, "article_source_url", "正文取证闸：来源没有 HTTPS 正文地址");
             }
         }
 
@@ -163,7 +164,7 @@ final class ArticleStageNodes extends ArticleStageSupport {
             out.put("conflictCount", brief.path("conflicts").size());
         }
         out.set("researchRef", pkg.ref().toJson());
-        log.info("图文 V3 取证完成 projectId={} taskId={} sourceType={} sourceArtifactId={} sourceCount={} publishers={}",
+        log.info("图文取证完成 projectId={} taskId={} sourceType={} sourceArtifactId={} sourceCount={} publishers={}",
             projectId, run.taskId(), pkg.sourceType(), raw.getId(),
             corpus == null ? 1 : corpus.sourceCount(), corpus == null ? 1 : corpus.publisherCount());
         return result(out);
@@ -230,12 +231,15 @@ final class ArticleStageNodes extends ArticleStageSupport {
         ArticleFormatProfile format = format(text(input, "formatProfile").isBlank() && run.inputJson() != null
             && !run.inputJson().isBlank() ? readObject(run.inputJson(), "Run 冻结输入不可读") : input);
         String researchBrief = researchBrief(input);
+        String topic = text(input, "topic");
+        ArticleTopicStrategy topicStrategy = topic.isBlank() ? null : ArticleTopicStrategy.require(topic);
         String inputHash = cacheInputHash(run, input);
         String configHash = configHash(NODE_PLAN, ArticleAutoContent.planPromptVersion(),
             ArticleAutoContent.MODEL, ArticleAutoContent.MODEL_PARAMS_VERSION,
             ArticleAutoContent.RESEARCH_BRIEF_PROMPT_VERSION,
             value(profile == null ? "" : profile.version()),
-            value(profile == null ? "" : profile.contentHash()), format.contentHash(), v2PolicyFingerprint());
+            value(profile == null ? "" : profile.contentHash()), format.contentHash(),
+            topicStrategy == null ? "" : topicStrategy.id(), v2PolicyFingerprint());
         Optional<ArticleStageCacheService.Hit> cached = stageCache.find(projectId, NODE_PLAN, inputHash, configHash);
         if (cached.isPresent()) {
             return result(cached.get().outputJson());
@@ -246,7 +250,7 @@ final class ArticleStageNodes extends ArticleStageSupport {
         // 人工一句话意图只在建 Run 时冻结一次，跟着策划走；语料与闸不因它放宽。
         String intent = text(input, "intent");
         ArticleAutoContent.PlanStage stage = content.planStage(title, source, researchBrief, intent, account,
-            profile, format);
+            profile, format, topicStrategy);
         String payload = stage.plan().toString();
         ObjectNode metadata = JSON.createObjectNode()
             .put("schema", ArticlePlan.SCHEMA)
@@ -255,6 +259,9 @@ final class ArticleStageNodes extends ArticleStageSupport {
             .put("formatProfile", format.id())
             .put("formatProfileVersion", format.version())
             .put("formatProfileHash", format.contentHash());
+        if (topicStrategy != null) {
+            metadata.put("topic", topicStrategy.id());
+        }
         if (profile != null) {
             metadata.put("accountProfileVersion", profile.version()).put("accountProfileHash", profile.contentHash());
         }
@@ -272,7 +279,7 @@ final class ArticleStageNodes extends ArticleStageSupport {
         out.put("accountProfileHash", profile == null ? "" : value(profile.contentHash()));
         String json = out.toString();
         stageCache.put(projectId, NODE_PLAN, inputHash, configHash, artifact.getId(), json, actor);
-        log.info("图文 V3 策划完成 projectId={} taskId={} planArtifactId={} profile={} format={}",
+        log.info("图文策划完成 projectId={} taskId={} planArtifactId={} profile={} format={}",
             projectId, run.taskId(), artifact.getId(), profile == null ? "none" : profile.version(), format.id());
         return result(json);
     }
@@ -319,7 +326,7 @@ final class ArticleStageNodes extends ArticleStageSupport {
         out.put("accountProfileHash", profile == null ? "" : value(profile.contentHash()));
         String json = out.toString();
         stageCache.put(projectId, NODE_DRAFT, inputHash, configHash, artifact.getId(), json, actor);
-        log.info("图文 V3 初稿完成 projectId={} taskId={} draftArtifactId={}",
+        log.info("图文初稿完成 projectId={} taskId={} draftArtifactId={}",
             projectId, run.taskId(), artifact.getId());
         return result(json);
     }
@@ -360,7 +367,7 @@ final class ArticleStageNodes extends ArticleStageSupport {
         out.put("planSha256", value(input.path("planSha256").asString("")));
         String json = out.toString();
         stageCache.put(projectId, NODE_VISUAL, inputHash, configHash, artifact.getId(), json, actor);
-        log.info("图文 V3 视觉候选完成 projectId={} taskId={} visualArtifactId={} offers={}",
+        log.info("图文视觉候选完成 projectId={} taskId={} visualArtifactId={} offers={}",
             projectId, run.taskId(), artifact.getId(), offers.size());
         return result(json);
     }
@@ -402,7 +409,7 @@ final class ArticleStageNodes extends ArticleStageSupport {
             if (!sha(document.toString()).equals(out.path("contentSha256").asString(""))
                 || !sha(snapshot.toString()).equals(out.path("snapshotSha256").asString(""))
                 || !sha(audit.toString()).equals(out.path("auditSha256").asString(""))) {
-                throw new HeronBusinessException(409, "article_v3_audit_checkpoint_hash", "内容质审检查点：成稿、证据或 Claim 审计指纹不一致");
+                throw new HeronBusinessException(409, "article_audit_checkpoint_hash", "内容质审检查点：成稿、证据或 Claim 审计指纹不一致");
             }
             compiled = ArticleClaimCompiler.Compiled.restore(ArticleDocument.fromLegacy(document), snapshot, audit.path("claims"), audit);
         } else {
@@ -420,7 +427,7 @@ final class ArticleStageNodes extends ArticleStageSupport {
         if (semantic.failedBatches() > 0) {
             log.warn("图文独立复核批次失败 projectId={} taskId={} semanticArtifactId={} failedBatches={}",
                 projectId, run.taskId(), semanticArtifact.getId(), semantic.failedBatches());
-            throw new HeronBusinessException(503, "article_v3_semantic_retry_required", "独立语义复核闸："
+            throw new HeronBusinessException(503, "article_semantic_retry_required", "独立语义复核闸："
                 + semantic.failedBatches() + " 个批次未完成；复核记录 " + semanticArtifact.getId() + "，重试 quality.audit");
         }
         out.put("semanticArtifactId", semanticArtifact.getId());
@@ -440,7 +447,7 @@ final class ArticleStageNodes extends ArticleStageSupport {
         if (semantic.available() && semantic.complete()) {
             stageCache.put(projectId, NODE_AUDIT, inputHash, configHash, out.path("documentArtifactId").asLong(), json, actor);
         }
-        log.info("图文 V3 审核完成 projectId={} taskId={} gatePass={} semantic={}/{} complete={} batches={} failed={}",
+        log.info("图文审核完成 projectId={} taskId={} gatePass={} semantic={}/{} complete={} batches={} failed={}",
             projectId, run.taskId(), compiled.pass(), semantic.reviewedClaims(), semantic.expectedClaims(),
             semantic.complete(), semantic.batchCount(), semantic.failedBatches());
         return result(json);
@@ -485,13 +492,13 @@ final class ArticleStageNodes extends ArticleStageSupport {
             // 节点失败时 output_snapshot 不落库：每轮版本、计划、模型输出和校验结果单独存成产物，失败原因里给出产物号。
             HeronArticleArtifact trace = artifacts.storeText(projectId, null, run.taskId(), null, "REPAIR_TRACE",
                 e.trace().toString(), "{\"schema\":\"" + ArticleFactRepairLoop.TRACE_SCHEMA + "\"}", actor);
-            log.info("图文 V3 事实修复终止 projectId={} taskId={} state={} repairTraceArtifactId={}",
+            log.info("图文 事实修复终止 projectId={} taskId={} state={} repairTraceArtifactId={}",
                 projectId, run.taskId(), e.trace().path("state").asString(""), trace.getId());
             // 产物号放在最前：失败原因落库会截断到 2000 字。
             throw new HeronBusinessException(409, e.getCode(), "修复记录 " + trace.getId() + "；" + e.getMessage());
         }
         if (audited.v2() == null) {
-            throw new HeronBusinessException(409, "article_v3_compile_missing", "生成结果缺少 V2 编译账本");
+            throw new HeronBusinessException(409, "article_compile_missing", "生成结果缺少 V2 编译账本");
         }
         String documentJson = audited.article().toString();
         String qualityJson = audited.qualityReport().toString();
@@ -538,18 +545,18 @@ final class ArticleStageNodes extends ArticleStageSupport {
         long projectId = run.bizId();
         String sourceType = SourceType.normalize(input.path("sourceType").asString(SourceType.NEWS));
         if (!SourceType.isNews(sourceType)) {
-            throw new HeronBusinessException(409, "article_v3_source_unsupported:" + sourceType,
+            throw new HeronBusinessException(409, "article_source_unsupported:" + sourceType,
                 "该来源类型的正文写作证据闸尚未落地: " + sourceType);
         }
         long sourceArtifactId = input.path("sourceArtifactId").asLong(0);
-        if (sourceArtifactId <= 0) throw new HeronBusinessException(409, "article_v3_research_missing", "缺少取证产物");
+        if (sourceArtifactId <= 0) throw new HeronBusinessException(409, "article_research_missing", "缺少取证产物");
         long actor = input.path("ownerId").asLong(0);
         NewsArticleBody body = body(input, sourceArtifactId);
         ArticleAutoContent.Result draft = content.generate(input.path("title").asString(), body,
             ArticleResearchBodyFetcher.bodySelector(body.html(), input.path("selector").asString()),
             input.path("provider").asString(), input.path("knowledgeProvider").asString(), text(input, "accountId"));
         if (draft.v2() == null) {
-            throw new HeronBusinessException(409, "article_v3_compile_missing", "生成结果缺少 V2 编译账本");
+            throw new HeronBusinessException(409, "article_compile_missing", "生成结果缺少 V2 编译账本");
         }
         long versionId = IdUtil.getSnowflakeNextId();
         long workId = IdUtil.getSnowflakeNextId();
@@ -590,7 +597,7 @@ final class ArticleStageNodes extends ArticleStageSupport {
             .put("gatePass", draft.v2().pass());
         ObjectNode picks = out.putObject("picks");
         draft.picks().forEach((slot, pick) -> picks.putObject(slot).put("provider", pick.provider()).put("id", pick.id()));
-        log.info("图文 V3 生成完成 projectId={} taskId={} versionId={} gatePass={}",
+        log.info("图文生成完成 projectId={} taskId={} versionId={} gatePass={}",
             projectId, run.taskId(), versionId, draft.v2().pass());
         return result(out);
     }

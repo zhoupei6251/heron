@@ -222,8 +222,9 @@ public class DagRunWorker {
 
         boolean applied = false;
         HeronRunTask task = first;
-        String priorState = priorState(run, task);
         try {
+            // 恢复首节点的读库或解析失败也必须关闭心跳，否则已退出的 Worker 会无限续租。
+            String priorState = priorState(run, task);
             while (task != null) {
                 String nodeKey = task.getNodeKey();
                 boolean legacy = "run.pipeline".equals(nodeKey);

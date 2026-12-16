@@ -61,7 +61,7 @@ public class TopicArticleConsumer {
         return policy.articleTopicEnabled(account);
     }
 
-    /** SHADOW 只允许并行观察，不代表该账号已经切到 V3 生产。 */
+    /** SHADOW 只允许并行观察，不代表该账号已经切到 生产。 */
     public boolean shadowEnabled(String account) {
         return policy.articleShadowEnabled(account);
     }
@@ -234,9 +234,9 @@ public class TopicArticleConsumer {
      *
      * @param account         账号别名
      * @param sourceUrl       LEGACY 已取证的正文地址
-     * @param sourceHtmlSha256 LEGACY 取证响应哈希；V3 抓取不一致时直接失败
+     * @param sourceHtmlSha256 LEGACY 取证响应哈希；抓取结果不一致时直接失败
      * @param selector        正文 CSS 选择器
-     * @param editorialTitle  LEGACY 采用的编辑标题；V3 Run 使用同一标题
+     * @param editorialTitle  LEGACY 采用的编辑标题；生产 Run 使用同一标题
      * @param imageProvider   图片提供方
      * @param formatProfile   格式契约标识；当前固定 default-v1
      * @param sourceId        LEGACY 命中的来源 ID，仅用于诊断

@@ -106,12 +106,23 @@ public class ProductionUsageService {
      * @throws IllegalArgumentException 参数不合法
      */
     public boolean fail(ProductionRunVo run, String callId, String errorCode, long elapsedMs) {
-        if (run == null || blank(callId) || tooLong(errorCode, ERROR_CODE_LIMIT)) {
+        return fail(run, callId, errorCode, null, null, null, elapsedMs);
+    }
+
+    /** 模型输出失败也可能已计费，保留供应商回传的调用编号和用量。 */
+    public boolean fail(ProductionRunVo run, String callId, String errorCode, String providerCallId,
+                        Long inputTokens, Long outputTokens, long elapsedMs) {
+        if (run == null || blank(callId) || tooLong(errorCode, ERROR_CODE_LIMIT)
+            || tooLong(providerCallId, PROVIDER_CALL_ID_LIMIT)) {
             throw new IllegalArgumentException("用量失败参数不合法");
         }
         boolean failed = usageMapper.lambda()
             .set(HeronUsageRecord::getStatus, FAILED)
             .set(errorCode != null && !errorCode.isBlank(), HeronUsageRecord::getErrorCode, errorCode)
+            .set(providerCallId != null && !providerCallId.isBlank(),
+                HeronUsageRecord::getProviderCallId, providerCallId)
+            .set(inputTokens != null, HeronUsageRecord::getInputTokens, inputTokens)
+            .set(outputTokens != null, HeronUsageRecord::getOutputTokens, outputTokens)
             .set(HeronUsageRecord::getElapsedMs, Math.max(elapsedMs, 0))
             .eq(HeronUsageRecord::getTaskId, run.taskId())
             .eq(HeronUsageRecord::getAttemptNo, run.attemptNo())

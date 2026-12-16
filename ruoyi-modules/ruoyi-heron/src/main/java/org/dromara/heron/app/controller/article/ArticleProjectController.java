@@ -12,6 +12,8 @@ import org.dromara.common.log.annotation.Log;
 import org.dromara.common.log.enums.BusinessType;
 import org.dromara.common.mybatis.core.page.PageQuery;
 import org.dromara.common.satoken.utils.LoginHelper;
+import org.dromara.heron.article.quality.ArticleFormatProfile;
+import org.dromara.heron.article.strategy.ArticleTopicStrategy;
 import org.dromara.heron.article.workbench.ArticleLaunchService;
 import org.dromara.heron.article.workbench.ArticleProjectService;
 import org.dromara.heron.article.workbench.ArticleRunService;
@@ -38,7 +40,7 @@ public class ArticleProjectController {
 
     private final ArticleProjectService projects;
     private final ArticleRunService runs;
-    private final ArticleLaunchService v3Runs;
+    private final ArticleLaunchService productionLaunches;
     private final TopicReservationService reservations;
     private final IProductionService productionService;
     private final HeronAccessService access;
@@ -76,14 +78,14 @@ public class ArticleProjectController {
     }
 
     /**
-     * 图文项目下的 V3 生产 Run 列表。
+     * 图文项目下的 生产 Run 列表。
      *
-     * <p>旧 {@code /runs} 是七阶段遗留账本；V3 六阶段任务在 production_task/run_task。
+     * <p>旧 {@code /runs} 是七阶段遗留账本；六阶段生产任务在 production_task/run_task。
      * 前端据此展示后端下发阶段，而不是在页面硬编码阶段数量和名称。</p>
      */
-    @GetMapping("/projects/{id}/v3-runs")
+    @GetMapping("/projects/{id}/production-runs")
     @SaCheckPermission("heron:articleProject:query")
-    public R<List<ProductionTaskVo>> projectV3Runs(@PathVariable long id) {
+    public R<List<ProductionTaskVo>> projectProductionRuns(@PathVariable long id) {
         long actor = access.requireActor();
         projects.get(id, actor, LoginHelper.isSuperAdmin(actor));
         ProductionQueryBo query = new ProductionQueryBo();
@@ -101,17 +103,36 @@ public class ArticleProjectController {
         return R.ok(runs.create(id, input.triggerType(), input.inputHash(), actor));
     }
 
-    @PostMapping("/projects/{id}/v3-runs")
+    /** 仅返回编辑可选的档案与写作方向，分值和阈值由服务端控制。 */
+    /** 图文题材策略定义列表：供前端展示与人工指定，自动路由用同一份定义。 */
+    @GetMapping("/topic-strategies")
+    @SaCheckPermission("heron:articleProject:query")
+    public R<List<ArticleTopicStrategy>> topicStrategies() {
+        return R.ok(ArticleTopicStrategy.all());
+    }
+
+    @GetMapping("/format-profiles")
+    @SaCheckPermission("heron:articleProject:query")
+    public R<List<FormatOption>> formatProfiles() {
+        return R.ok(ArticleFormatProfile.ids().stream().map(ArticleFormatProfile::resolve)
+            .map(profile -> new FormatOption(profile.id(), profile.narrative())).toList());
+    }
+
+    public record FormatOption(String id, String narrative) { }
+
+    @PostMapping("/projects/{id}/production-runs")
     @SaCheckPermission("heron:articleProject:generate")
-    @Log(title = "图文 V3 Run 创建", businessType = BusinessType.INSERT)
-    public R<ArticleLaunchService.Receipt> createV3Run(@PathVariable long id,
-                                                      @Valid @RequestBody V3RunCreate input) {
+    @Log(title = "图文 Run 创建", businessType = BusinessType.INSERT)
+    public R<ArticleLaunchService.Receipt> createProductionRun(@PathVariable long id,
+                                                      @Valid @RequestBody ProductionRunCreate input) {
         long actor = access.requireActor();
-        return R.ok(v3Runs.create(id, new ArticleLaunchService.Command(input.title(), input.url(),
+        return R.ok(productionLaunches.create(id, new ArticleLaunchService.Command(input.title(), input.url(),
             input.selector(), input.sourceId(), input.accountId(), input.provider(), null,
-            input.formatProfile(), input.supplementarySources().stream()
+            input.formatProfile(), null, input.supplementarySources().stream()
                 .map(source -> new ArticleLaunchService.SourceSpec(source.url(), source.selector(),
-                    source.sourceId(), source.publisher())).toList()), actor));
+                    source.sourceId(), source.publisher())).toList(),
+            input.sourceType(), input.evidenceKey(), input.intent(), input.entryIds(), input.evidenceVersion())
+            .withTopic(input.topic()), actor));
     }
 
     @GetMapping("/runs/{id}")
@@ -154,21 +175,27 @@ public class ArticleProjectController {
                             @NotBlank @Pattern(regexp = "[0-9a-f]{64}") String inputHash) {
     }
 
-    public record V3RunCreate(@Size(max = 300) String title,
-                              @NotBlank @Size(max = 2000) String url,
-                              @NotBlank @Size(max = 300) String selector,
+    public record ProductionRunCreate(@Size(max = 300) String title,
+                              @Size(max = 2000) String url,
+                              @Size(max = 300) String selector,
                               Long sourceId,
                               @Size(max = 64) String accountId,
                               @Size(max = 64) String provider,
                               @Size(max = 32) String formatProfile,
-                              @Size(max = 2) List<V3SupplementarySource> supplementarySources) {
-        public V3RunCreate {
+                              @Size(max = 2) List<@jakarta.validation.constraints.NotNull @Valid SupplementarySource> supplementarySources,
+                              @Size(max = 32) String sourceType,
+                              @Size(max = 128) String evidenceKey,
+                              @Size(max = 500) String intent,
+                              @Size(max = 50) List<@NotBlank @Size(max = 128) String> entryIds,
+                              @Size(max = 128) String evidenceVersion,
+                              @Size(max = 32) String topic) {
+        public ProductionRunCreate {
             supplementarySources = supplementarySources == null ? List.of() : supplementarySources;
         }
     }
 
     /** 补充研究来源：URL 与正文选择器必填；最多两条，服务层再做去重与协议校验。 */
-    public record V3SupplementarySource(@Size(max = 2000) String url, @Size(max = 300) String selector,
+    public record SupplementarySource(@Size(max = 2000) String url, @Size(max = 300) String selector,
                                         Long sourceId, @Size(max = 128) String publisher) {
     }
 

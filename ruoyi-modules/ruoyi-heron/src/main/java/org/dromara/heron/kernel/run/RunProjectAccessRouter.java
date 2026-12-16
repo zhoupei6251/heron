@@ -1,6 +1,7 @@
 package org.dromara.heron.kernel.run;
 
 import org.dromara.heron.domain.HeronAccessException;
+import org.dromara.heron.domain.HeronProductionTask;
 import org.dromara.heron.domain.enums.ProductionBizType;
 import org.springframework.stereotype.Component;
 
@@ -24,10 +25,18 @@ public class RunProjectAccessRouter {
      * @param permission 动作权限
      */
     public void require(long projectId, ProductionBizType type, String permission) {
+        resolver(type).require(projectId, permission);
+    }
+
+    /** 在重试事务中校验项目权限并取得本次执行权。 */
+    public void requireForRetry(HeronProductionTask run, ProductionBizType type, String permission) {
+        resolver(type).requireForRetry(run, permission);
+    }
+
+    private RunProjectAccessResolver resolver(ProductionBizType type) {
         for (RunProjectAccessResolver resolver : resolvers) {
             if (resolver.supports(type)) {
-                resolver.require(projectId, permission);
-                return;
+                return resolver;
             }
         }
         throw new HeronAccessException();

@@ -29,7 +29,7 @@ import tools.jackson.databind.node.ObjectNode;
 import lombok.extern.slf4j.Slf4j;
 
 /**
- * V3 阶段执行的共享支撑：产物读取、身份与格式冻结校验、缓存键与输出壳。
+ * 阶段执行的共享支撑：产物读取、身份与格式冻结校验、缓存键与输出壳。
  */
 @Slf4j(topic = "org.dromara.heron.article.pipeline.ArticleStageService")
 abstract class ArticleStageSupport {
@@ -51,7 +51,7 @@ abstract class ArticleStageSupport {
 
     NewsArticleBody body(JsonNode input, long sourceArtifactId) {
         if (sourceArtifactId <= 0) {
-            throw new HeronBusinessException(409, "article_v3_research_missing", "缺少取证产物");
+            throw new HeronBusinessException(409, "article_research_missing", "缺少取证产物");
         }
         String html = new String(artifacts.read(sourceArtifactId), StandardCharsets.UTF_8);
         LocalDateTime fetchedAt = LocalDateTime.now(ZoneOffset.UTC);
@@ -70,7 +70,7 @@ abstract class ArticleStageSupport {
     /** 新闻读 HTML 正文；非新闻读冻结语料或把研究包渲染成与 {@link ArticleEvidenceText} 一致的写作证据。 */
     NewsArticleBody evidenceBody(JsonNode input, long sourceArtifactId) {
         if (sourceArtifactId <= 0) {
-            throw new HeronBusinessException(409, "article_v3_research_missing", "缺少取证产物");
+            throw new HeronBusinessException(409, "article_research_missing", "缺少取证产物");
         }
         String sourceType = SourceType.normalize(input.path("sourceType").asString(SourceType.NEWS));
         if (SourceType.isNews(sourceType)) {
@@ -87,7 +87,7 @@ abstract class ArticleStageSupport {
         } catch (HeronBusinessException e) {
             throw e;
         } catch (RuntimeException e) {
-            throw new HeronBusinessException(422, "article_v3_evidence_render", "非新闻取证产物无法渲染为写作证据", e);
+            throw new HeronBusinessException(422, "article_evidence_render", "非新闻取证产物无法渲染为写作证据", e);
         }
     }
 
@@ -143,7 +143,7 @@ abstract class ArticleStageSupport {
         if (expected.isBlank()) expected = text(plan, "account_profile_hash");
         AccountProfileSnapshot snapshot = profile(account, version);
         if (!expected.isBlank() && (snapshot == null || !expected.equals(snapshot.contentHash()))) {
-            throw new HeronBusinessException(409, "article_v3_profile_drift",
+            throw new HeronBusinessException(409, "article_profile_drift",
                 "账号画像与 Run 冻结指纹不一致：" + account + "@" + version);
         }
         return snapshot;
@@ -158,7 +158,7 @@ abstract class ArticleStageSupport {
         AccountProfileSnapshot snapshot = version == null
             ? accountProfiles.resolveActive(account) : accountProfiles.resolve(account, version);
         if (snapshot == null && version != null) {
-            throw new HeronBusinessException(409, "article_v3_profile_missing",
+            throw new HeronBusinessException(409, "article_profile_missing",
                 "冻结账号画像不存在，不能按当前画像重写：" + account + "@" + version);
         }
         return snapshot;
@@ -172,7 +172,7 @@ abstract class ArticleStageSupport {
         ArticleFormatProfile format = ArticleFormatProfile.resolve(input.path("formatProfile").asString(""));
         String expected = input.path("formatProfileHash").asString("");
         if (!expected.isBlank() && !expected.equals(format.contentHash())) {
-            throw new HeronBusinessException(409, "article_v3_format_drift",
+            throw new HeronBusinessException(409, "article_format_drift",
                 "文章格式档案与 Run 冻结版本不一致：" + format.id());
         }
         return format;
@@ -181,17 +181,17 @@ abstract class ArticleStageSupport {
     void requireNews(JsonNode input) {
         String sourceType = SourceType.normalize(input.path("sourceType").asString(SourceType.NEWS));
         if (!SourceType.isNews(sourceType)) {
-            throw new HeronBusinessException(409, "article_v3_source_unsupported:" + sourceType,
+            throw new HeronBusinessException(409, "article_source_unsupported:" + sourceType,
                 "该来源类型的正文写作证据闸尚未落地: " + sourceType);
         }
     }
 
     JsonNode readArtifactJson(long artifactId, String label) {
-        if (artifactId <= 0) throw new HeronBusinessException(409, "article_v3_artifact_missing", "缺少" + label + "产物");
+        if (artifactId <= 0) throw new HeronBusinessException(409, "article_artifact_missing", "缺少" + label + "产物");
         try {
             return JSON.readTree(new String(artifacts.read(artifactId), StandardCharsets.UTF_8));
         } catch (RuntimeException e) {
-            throw new HeronBusinessException(422, "article_v3_artifact_invalid", label + "产物不可读", e);
+            throw new HeronBusinessException(422, "article_artifact_invalid", label + "产物不可读", e);
         }
     }
 
@@ -284,15 +284,15 @@ abstract class ArticleStageSupport {
     }
 
     static JsonNode readObject(String json, String message) {
-        if (json == null || json.isBlank()) throw new HeronBusinessException(409, "article_v3_input_missing", message);
+        if (json == null || json.isBlank()) throw new HeronBusinessException(409, "article_input_missing", message);
         try {
             JsonNode node = JSON.readTree(json);
-            if (!node.isObject()) throw new HeronBusinessException(422, "article_v3_input_invalid", message);
+            if (!node.isObject()) throw new HeronBusinessException(422, "article_input_invalid", message);
             return node;
         } catch (HeronBusinessException e) {
             throw e;
         } catch (RuntimeException e) {
-            throw new HeronBusinessException(422, "article_v3_input_invalid", message, e);
+            throw new HeronBusinessException(422, "article_input_invalid", message, e);
         }
     }
 

@@ -2,6 +2,8 @@ package org.dromara.heron.article.workbench;
 
 import org.dromara.heron.article.image.ArticleImageSources;
 import org.dromara.heron.article.quality.ArticleFormatProfile;
+import org.dromara.heron.article.quality.ArticleFormatSelector;
+import org.dromara.heron.article.strategy.ArticleTopicStrategy;
 import cn.hutool.core.util.IdUtil;
 import cn.hutool.crypto.digest.DigestUtil;
 import lombok.RequiredArgsConstructor;
@@ -31,7 +33,7 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * 图文 V3 启动入口：直接创建共享 Run 与三节点任务，不再经过 Video 的 7 段占位链。
+ * 图文 启动入口：直接创建共享 Run 与阶段任务，不再经过 Video 的 7 段占位链。
  *
  * <p>输入在这里冻结：标题、正文地址、选择器、来源与归属账号。执行器只认这份输入，
  * 后续修改项目配置不会改变已排队 Run 的行为。
@@ -63,7 +65,7 @@ public class ArticleLaunchService {
         // 而不是各自读到 DRAFT 后都创建 Run。权限在锁内重新判断，不绕过原有访问控制。
         HeronArticleProject project = projectService.lockForRun(projectId, actor, LoginHelper.isSuperAdmin(actor));
         if ("RUNNING".equals(project.getStatus())) {
-            throw new HeronBusinessException(409, "article_v3_project_busy", "图文项目已有 V3 执行在途");
+            throw new HeronBusinessException(409, "article_project_busy", "图文项目已有 执行在途");
         }
         Command effective = command == null ? null : command.withTitle(
             command.title() == null || command.title().isBlank() ? project.getTitle() : command.title());
@@ -79,7 +81,7 @@ public class ArticleLaunchService {
         task.setProjectType("ARTICLE");
         task.setBizId(projectId);
         task.setProjectId(projectId);
-        // uk_task_version 按 (biz_type, version_id) 全局唯一；V3 还没有独立版本表，
+        // uk_task_version 按 (biz_type, version_id) 全局唯一；当前还没有独立版本表，
         // 用任务雪花 ID 占位，避免第二条 article_v3 Run 因固定 0 撞唯一键。
         task.setVersionId(task.getId());
         task.setOwnerId(project.getCreateBy());
@@ -96,7 +98,7 @@ public class ArticleLaunchService {
         task.setCreateTime(now);
         task.setUpdateTime(now);
         if (tasks.insert(task) != 1) {
-            throw new HeronBusinessException(500, "article_v3_run_insert", "图文 V3 Run 写入失败");
+            throw new HeronBusinessException(500, "article_run_insert", "图文 Run 写入失败");
         }
         runTasks.planPipelineTask(task);
 
@@ -106,13 +108,16 @@ public class ArticleLaunchService {
         project.setUpdateTime(now);
         projects.updateById(project);
 
-        log.info("图文 V3 已入队 projectId={} runId={} actor={} sourceUrl={}",
+        log.info("图文 已入队 projectId={} runId={} actor={} sourceUrl={}",
             projectId, task.getId(), actor, effective.url());
         return new Receipt(task.getId(), ProductionBizType.article_v3, projectId, task.getStatus());
     }
 
     private String inputJson(long projectId, HeronArticleProject project, Command command, long actor) {
-        ArticleFormatProfile format = ArticleFormatProfile.resolve(command.formatProfile());
+        boolean automatic = command.formatProfile() == null || command.formatProfile().isBlank();
+        ArticleFormatProfile format = ArticleFormatProfile.resolve(automatic
+            ? ArticleFormatSelector.select(command.title(), null, command.intent(), command.normalizedSourceType())
+            : command.formatProfile());
         ObjectNode node = JSON.createObjectNode();
         node.put("kind", "article");
         node.put("projectId", projectId);
@@ -150,6 +155,13 @@ public class ArticleLaunchService {
         node.put("formatProfileVersion", format.version());
         node.put("formatProfileHash", format.contentHash());
         node.put("formatSource", formatSource(command));
+        ArticleTopicStrategy.Selection topic = ArticleTopicStrategy.resolve(command.topic(), command.title(),
+            command.intent(), command.normalizedSourceType());
+        node.put("topic", topic.topicId());
+        node.put("topicSource", topic.topicSource());
+        if (automatic) {
+            node.put("formatSelectorVersion", ArticleFormatSelector.VERSION);
+        }
         ArrayNode supplements = node.putArray("supplementarySources");
         for (SourceSpec source : command.supplementarySources()) {
             supplements.addObject()
@@ -180,7 +192,7 @@ public class ArticleLaunchService {
             images.requireChain(providerOf(command), "Run 输入 provider");
             images.requireChain(knowledgeProviderOf(command), "Run 输入 knowledgeProvider");
         } catch (IllegalArgumentException | IllegalStateException e) {
-            throw new HeronBusinessException(400, "article_v3_provider", e.getMessage());
+            throw new HeronBusinessException(400, "article_provider", e.getMessage());
         }
     }
 
@@ -189,45 +201,45 @@ public class ArticleLaunchService {
         if (command.formatSource() != null && !command.formatSource().isBlank()) {
             return command.formatSource().strip();
         }
-        return command.formatProfile() == null || command.formatProfile().isBlank() ? "default" : "explicit";
+        return command.formatProfile() == null || command.formatProfile().isBlank() ? "selector" : "explicit";
     }
 
     private static void validate(Command command) {
         if (command == null || command.title() == null || command.title().isBlank()
             || command.title().strip().length() > MAX_TITLE) {
-            throw new HeronBusinessException(400, "article_v3_title", "标题不能为空且不超过 " + MAX_TITLE + " 字");
+            throw new HeronBusinessException(400, "article_title", "标题不能为空且不超过 " + MAX_TITLE + " 字");
         }
         String sourceType = command.normalizedSourceType();
         if (SourceType.isNews(sourceType)) {
             if (command.url() == null || !command.url().strip().matches("https://\\S+")) {
-                throw new HeronBusinessException(400, "article_v3_url", "正文地址必须是 HTTPS");
+                throw new HeronBusinessException(400, "article_url", "正文地址必须是 HTTPS");
             }
             if (command.selector() == null || command.selector().isBlank()
                 || command.selector().strip().length() > MAX_SELECTOR) {
-                throw new HeronBusinessException(400, "article_v3_selector", "正文选择器不能为空且不超过 " + MAX_SELECTOR + " 字符");
+                throw new HeronBusinessException(400, "article_selector", "正文选择器不能为空且不超过 " + MAX_SELECTOR + " 字符");
             }
         } else if (command.evidenceKey() == null || command.evidenceKey().isBlank()) {
             // 数据/趋势要数据集键，知识包要包 id；没有证据定位就不建 Run，不让执行期去猜。
-            throw new HeronBusinessException(400, "article_v3_evidence_key",
+            throw new HeronBusinessException(400, "article_evidence_key",
                 sourceType + " 取证缺少证据定位（数据集键或知识包 id）");
         } else if (command.url() != null && !command.url().isBlank() && !command.url().strip().matches("https://\\S+")) {
             // 非新闻的 URL 可空，但给了就必须是 HTTPS 引用地址，不把非法地址带进 Run。
-            throw new HeronBusinessException(400, "article_v3_url", "引用地址必须是 HTTPS");
+            throw new HeronBusinessException(400, "article_url", "引用地址必须是 HTTPS");
         } else if (SourceType.KNOWLEDGE_PACK.equals(sourceType) && command.entryIds().isEmpty()) {
             // 整包不能当证据：没有任何条目就没法逐条核验引用，建 Run 前就拒。
-            throw new HeronBusinessException(400, "article_v3_knowledge_entries",
+            throw new HeronBusinessException(400, "article_knowledge_entries",
                 "知识包取证缺少选定条目：" + command.evidenceKey() + "；先选定条目再启动");
         }
         String expected = command.expectedSourceSha256();
         if (expected != null && !expected.isBlank() && !expected.strip().matches("[0-9a-f]{64}")) {
-            throw new HeronBusinessException(400, "article_v3_expected_source_sha",
+            throw new HeronBusinessException(400, "article_expected_source_sha",
                 "对照来源哈希必须是 64 位小写 SHA-256");
         }
         // 未知格式在建 Run 前就拒绝，不把 400 留到执行期。
         ArticleFormatProfile.resolve(command.formatProfile());
         List<SourceSpec> supplements = command.supplementarySources();
         if (supplements.size() > 2) {
-            throw new HeronBusinessException(400, "article_v3_supplementary_limit",
+            throw new HeronBusinessException(400, "article_supplementary_limit",
                 "补充来源最多 2 个：多来源研究先保证每篇都能被核验，不追求数量");
         }
         // 非新闻来源的 URL 只是引用地址、可以为空；只有非空才进重复校验，否则 url.strip() 会空指针。
@@ -236,15 +248,15 @@ public class ArticleLaunchService {
         if (!primaryUrl.isEmpty()) urls.add(primaryUrl);
         for (SourceSpec source : supplements) {
             if (source == null || source.url() == null || !source.url().strip().matches("https://\\S+")) {
-                throw new HeronBusinessException(400, "article_v3_supplementary_url", "补充来源必须是 HTTPS");
+                throw new HeronBusinessException(400, "article_supplementary_url", "补充来源必须是 HTTPS");
             }
             if (source.selector() == null || source.selector().isBlank()
                 || source.selector().strip().length() > MAX_SELECTOR) {
-                throw new HeronBusinessException(400, "article_v3_supplementary_selector",
+                throw new HeronBusinessException(400, "article_supplementary_selector",
                     "补充来源必须提供正文选择器");
             }
             if (!urls.add(source.url().strip())) {
-                throw new HeronBusinessException(400, "article_v3_supplementary_duplicate",
+                throw new HeronBusinessException(400, "article_supplementary_duplicate",
                     "补充来源与主来源或其他补充来源重复：" + source.url());
             }
         }
@@ -258,7 +270,7 @@ public class ArticleLaunchService {
      * @param accountId 归属账号；空时用项目账号
      * @param provider  指定模型提供方；可空
      * @param expectedSourceSha256 SHADOW 对照要求同一份正文响应哈希；普通 Run 为空
-     * @param formatProfile 文章格式档案；空时用默认 standard
+     * @param formatProfile 文章格式档案；空时按来源、标题和意图选档
      * @param supplementarySources 补充来源（最多 2 个）；空表示单来源
      * @param sourceType   取证来源类型；空按 news 兼容，另见 {@link org.dromara.heron.intake.research.SourceType}
      * @param evidenceKey  非新闻来源的证据定位：数据集键（dataset/trend）或知识包 id；新闻为空
@@ -268,7 +280,17 @@ public class ArticleLaunchService {
     public record Command(String title, String url, String selector, Long sourceId, String accountId, String provider,
                           String expectedSourceSha256, String formatProfile, String formatSource,
                           List<SourceSpec> supplementarySources, String sourceType, String evidenceKey,
-                          String intent, List<String> entryIds, String evidenceVersion, String knowledgeProvider) {
+                          String intent, List<String> entryIds, String evidenceVersion, String knowledgeProvider,
+                          String topic) {
+        /** 保持 16 参签名兼容旧调用方；未指定题材时自动路由。 */
+        public Command(String title, String url, String selector, Long sourceId, String accountId, String provider,
+                       String expectedSourceSha256, String formatProfile, String formatSource,
+                       List<SourceSpec> supplementarySources, String sourceType, String evidenceKey,
+                       String intent, List<String> entryIds, String evidenceVersion, String knowledgeProvider) {
+            this(title, url, selector, sourceId, accountId, provider, expectedSourceSha256, formatProfile, formatSource,
+                supplementarySources, sourceType, evidenceKey, intent, entryIds, evidenceVersion, knowledgeProvider, null);
+        }
+
         /** 不带知识链的调用方保持原签名，按默认知识链执行。 */
         public Command(String title, String url, String selector, Long sourceId, String accountId, String provider,
                        String expectedSourceSha256, String formatProfile, String formatSource,
@@ -286,7 +308,7 @@ public class ArticleLaunchService {
         public Command withEntryIds(List<String> entryIds, String evidenceVersion) {
             return new Command(title, url, selector, sourceId, accountId, provider, expectedSourceSha256,
                 formatProfile, formatSource, supplementarySources, sourceType, evidenceKey, intent, entryIds,
-                evidenceVersion, knowledgeProvider);
+                evidenceVersion, knowledgeProvider, topic);
         }
 
         /** 归一化来源类型；空值按新闻兼容，未登记取值在这里就以具名错误码拒绝。 */
@@ -298,28 +320,35 @@ public class ArticleLaunchService {
         public Command withTitle(String title) {
             return new Command(title, url, selector, sourceId, accountId, provider, expectedSourceSha256,
                 formatProfile, formatSource, supplementarySources, sourceType, evidenceKey, intent, entryIds,
-                evidenceVersion, knowledgeProvider);
+                evidenceVersion, knowledgeProvider, topic);
         }
 
         /** 补上证据类型与定位；新闻保持为空。 */
         public Command withEvidence(String sourceType, String evidenceKey) {
             return new Command(title, url, selector, sourceId, accountId, provider, expectedSourceSha256,
                 formatProfile, formatSource, supplementarySources, sourceType, evidenceKey, intent, entryIds,
-                evidenceVersion, knowledgeProvider);
+                evidenceVersion, knowledgeProvider, topic);
         }
 
         /** 补上知识图源链；空时由 Run 输入按默认链冻结。 */
         public Command withKnowledgeProvider(String knowledgeProvider) {
             return new Command(title, url, selector, sourceId, accountId, provider, expectedSourceSha256,
                 formatProfile, formatSource, supplementarySources, sourceType, evidenceKey, intent, entryIds,
-                evidenceVersion, knowledgeProvider);
+                evidenceVersion, knowledgeProvider, topic);
+        }
+
+        /** 指定题材策略；空表示自动路由，人工指定优先。 */
+        public Command withTopic(String topic) {
+            return new Command(title, url, selector, sourceId, accountId, provider, expectedSourceSha256,
+                formatProfile, formatSource, supplementarySources, sourceType, evidenceKey, intent, entryIds,
+                evidenceVersion, knowledgeProvider, topic);
         }
 
         /** 补上人工「一句话意图」；空表示没有编辑意图，策划按语料自行定角度。 */
         public Command withIntent(String intent) {
             return new Command(title, url, selector, sourceId, accountId, provider, expectedSourceSha256,
                 formatProfile, formatSource, supplementarySources, sourceType, evidenceKey, intent, entryIds,
-                evidenceVersion, knowledgeProvider);
+                evidenceVersion, knowledgeProvider, topic);
         }
 
         /** 未指定格式与补充来源的调用方保持原签名。 */

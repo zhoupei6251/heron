@@ -40,7 +40,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 
-/** V3 在生产管线中的实际窗口、额外 ffmpeg 输入、SKIP 序列化与三路混音。 */
+/** 在生产管线中的实际窗口、额外 ffmpeg 输入、SKIP 序列化与三路混音。 */
 @DisplayName("生产管线：V3 声音层集成")
 class NewsProductionPipelineSoundIntegrationTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();

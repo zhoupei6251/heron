@@ -10,21 +10,16 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import org.dromara.heron.api.contract.NewsArticleBody;
 import org.dromara.heron.article.claim.ArticleClaim;
 import org.dromara.heron.article.claim.ArticleClaimCompiler;
-import org.dromara.heron.article.claim.ArticleClaimGate;
 import org.dromara.heron.article.claim.NumericTokens;
-import org.dromara.heron.article.image.ArticleImageSources;
 import org.dromara.heron.article.quality.ArticleFormatProfile;
 import org.dromara.heron.article.quality.ArticleQualityGate;
 import org.dromara.heron.article.workbench.ArticleVoiceService;
-import org.dromara.heron.config.properties.ArticleClaimProperties;
 import org.dromara.heron.domain.HeronBusinessException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
-import org.dromara.heron.article.pipeline.ArticleAutoContent.DraftResult;
 import org.dromara.heron.article.pipeline.ArticleAutoContent.LocalRepair;
 import org.dromara.heron.article.pipeline.ArticleAutoContent.NumberGateException;
 import org.dromara.heron.article.pipeline.ArticleAutoContent.PlanStage;
@@ -33,26 +28,22 @@ import org.dromara.heron.article.pipeline.ArticleAutoContent.ReviewTarget;
 import org.dromara.heron.article.pipeline.ArticleAutoContent.SentencePatch;
 import org.dromara.heron.article.pipeline.ArticleModelCall.ModelBudget;
 import static org.dromara.heron.article.pipeline.ArticleAutoContent.BLOCK_PARAGRAPH;
-import static org.dromara.heron.article.pipeline.ArticleAutoContent.MUST_FIX_PARAGRAPH;
+import static org.dromara.heron.article.pipeline.ArticleAutoContent.DELETE_PARAGRAPH;
 import static org.dromara.heron.article.pipeline.ArticleAutoContent.KEEP_PARAGRAPH;
+import static org.dromara.heron.article.pipeline.ArticleAutoContent.MUST_FIX_PARAGRAPH;
 import static org.dromara.heron.article.pipeline.ArticleAutoContent.MUST_FIX_RANGE;
 import static org.dromara.heron.article.pipeline.ArticleAutoContent.TITLE_FORMULAS;
 import static org.dromara.heron.article.pipeline.ArticleDrafter.paragraphTextIssues;
 import static org.dromara.heron.article.pipeline.ArticleDrafter.cardsOf;
-import static org.dromara.heron.article.pipeline.ArticleDrafter.rejectDraftShape;
 import static org.dromara.heron.article.pipeline.ArticleModelCall.JSON;
 import static org.dromara.heron.article.pipeline.ArticleModelCall.denied;
-import static org.dromara.heron.article.pipeline.ArticlePlanner.v2Options;
 import static org.dromara.heron.article.pipeline.ArticlePrompts.LOCAL_EDITORIAL_REPAIR_SYSTEM;
 import static org.dromara.heron.article.pipeline.ArticlePrompts.LOCAL_NUMBER_REPAIR_SYSTEM;
-import static org.dromara.heron.article.pipeline.ArticlePrompts.localReviewSystem;
 import static org.dromara.heron.article.pipeline.ArticlePrompts.profileAware;
-import static org.dromara.heron.article.pipeline.ArticlePrompts.voiceAware;
-import static org.dromara.heron.article.pipeline.ArticleVisuals.offersPayload;
 import lombok.extern.slf4j.Slf4j;
 
 /**
- * 修稿阶段：事实账本驱动的单段/整稿定向修订与过线后润色。
+ * 修稿阶段：事实账本驱动的单段/整稿定向修订。
  *
  * <p>事实判负由 {@link ArticleFactRepairLoop} 规划并按证据修订；这里保留数字、编辑、标题与删并类修订。
  * 每条修订都要有可定位目标与进度指纹，回到已审候选稿即停止。</p>
@@ -61,32 +52,15 @@ import lombok.extern.slf4j.Slf4j;
 final class ArticleRepairer {
 
     private final ArticleModelCall model;
-    private final ArticleVisuals visuals;
-    private final ArticleQualityGate quality;
-    private final ArticleClaimCompiler compiler;
-    private final int repairRounds;
     private final ArticleVoiceService voiceProfiles;
-    private final ArticleClaimProperties v2Policy;
 
-    ArticleRepairer(ArticleModelCall model, ArticleVisuals visuals, ArticleQualityGate quality,
-                    ArticleClaimCompiler compiler, int repairRounds,
-                    ArticleVoiceService voiceProfiles, ArticleClaimProperties v2Policy) {
+    ArticleRepairer(ArticleModelCall model, ArticleVoiceService voiceProfiles) {
         this.model = model;
-        this.visuals = visuals;
-        this.quality = quality;
-        this.compiler = compiler;
-        this.repairRounds = repairRounds;
         this.voiceProfiles = voiceProfiles;
-        this.v2Policy = v2Policy;
     }
 
     private String voiceAware(String system, String account) {
         return ArticlePrompts.voiceAware(system, account, voiceProfiles);
-    }
-
-    private ArticleClaimGate.Options v2Options(ArticleFormatProfile format, JsonNode plan) {
-        return ArticlePlanner.v2Options(format, v2Policy, plan.path("body_target").asInt(0),
-            ArticleDrafter.cardsOf(plan));
     }
 
     ObjectNode paragraphRepairInput(JsonNode draft, PlanStage planned, int paragraph, String issue) {
@@ -182,6 +156,20 @@ final class ArticleRepairer {
      * <p>优先读审稿给出的结构化 repair_targets；没有时退回 must_fix 里以“第 N 段”开头的条目。
      * 标题、段序、图位或全篇性问题没有段号，保持阻塞，不在这里硬拗。</p>
      */
+    /** 只读审稿给出的结构化单段目标；事实阻断标记证据不足但审稿已定位到段时作为局部修订回退。 */
+    static List<ReviewTarget> structuredReviewTargets(JsonNode review) {
+        if (review == null) return List.of();
+        var targets = new ArrayList<ReviewTarget>();
+        var structured = review.path("quality").path("repair_targets");
+        if (structured.isArray() && !structured.isEmpty()) {
+            for (JsonNode item : structured) {
+                if (targets.size() >= 4) break;
+                addTarget(targets, item);
+            }
+        }
+        return targets;
+    }
+
     static List<ReviewTarget> localReviewTargets(JsonNode review) {
         if (review == null || !review.path("fact_findings").isEmpty()
             || Set.of("title", "image").contains(review.path("part").asString(""))) {
@@ -216,11 +204,83 @@ final class ArticleRepairer {
         return targets;
     }
 
+    /**
+     * 编辑分只差一点且没有阻断项时，把审稿 polish 里可定位到段的建议转成单段修订目标。
+     * 每段只取第一条建议，最多 4 段；改不了整段删除/重排，不硬拗。
+     */
+    static List<ReviewTarget> polishTargets(JsonNode review) {
+        if (review == null) return List.of();
+        var targets = new ArrayList<ReviewTarget>();
+        var polish = review.path("quality").path("polish");
+        if (!polish.isArray()) return targets;
+        for (JsonNode item : polish) {
+            if (targets.size() >= 4) break;
+            String value = item.isString() ? item.asString().strip() : "";
+            var matcher = MUST_FIX_PARAGRAPH.matcher(value);
+            if (!matcher.find()) continue;
+            int paragraph = Integer.parseInt(matcher.group(1));
+            if (hasTarget(targets, paragraph)) continue;
+            targets.add(new ReviewTarget(paragraph, truncatedReason(value)));
+        }
+        return targets;
+    }
+
     static void addTarget(List<ReviewTarget> targets, JsonNode item) {
         int paragraph = item.path("paragraph").isIntegralNumber() ? item.path("paragraph").asInt() : 0;
         String reason = repairText(item.path("reason")).strip();
         if (paragraph < 1 || reason.isBlank() || hasTarget(targets, paragraph)) return;
         targets.add(new ReviewTarget(paragraph, truncatedReason(reason)));
+    }
+
+    /** 审稿在 target reason 里点名「删去第 N 段」时按整段删除处理；多条时一次删完再复审。 */
+    static List<Integer> deletionTargets(JsonNode review) {
+        List<Integer> deletions = new ArrayList<>();
+        if (review == null) return deletions;
+        var structured = review.path("quality").path("repair_targets");
+        if (structured.isArray()) {
+            for (JsonNode item : structured) {
+                String reason = repairText(item.path("reason"));
+                var matcher = DELETE_PARAGRAPH.matcher(reason);
+                if (matcher.find()) {
+                    int paragraph = Integer.parseInt(matcher.group(1));
+                    if (!deletions.contains(paragraph)) deletions.add(paragraph);
+                }
+            }
+        }
+        // 阻断项写「第 N 段：整段复述…删去该段」同样按整段删除处理，不让模型改写它。
+        var fixes = review.path("quality").path("must_fix");
+        if (fixes.isArray()) {
+            for (JsonNode fix : fixes) {
+                if (!fix.isString()) continue;
+                String value = fix.asString().strip();
+                if (!(value.contains("整段复述") || value.contains("删去该段") || value.contains("整段删")
+                    || value.contains("并入第"))) continue;
+                var matcher = MUST_FIX_PARAGRAPH.matcher(value);
+                if (!matcher.find()) continue;
+                int paragraph = Integer.parseInt(matcher.group(1));
+                if (!deletions.contains(paragraph)) deletions.add(paragraph);
+            }
+        }
+        return deletions;
+    }
+
+    /** 按审稿意见整段删除复述段：纯确定性操作，只删点名段，卡号单调性由复审的结构闸兜底。 */
+    static ObjectNode deleteParagraphs(ObjectNode draft, List<Integer> paragraphs) {
+        var parts = draft.path("paragraphs");
+        if (!parts.isArray()) {
+            throw localRepairStopped("删段失败：初稿没有段落数组");
+        }
+        if (parts.size() <= paragraphs.size()) {
+            throw localRepairStopped("删段失败：删后没有剩余段落");
+        }
+        // 倒序删除，段号不会漂移。
+        for (int paragraph : paragraphs.stream().sorted(Comparator.reverseOrder()).toList()) {
+            if (paragraph < 1 || paragraph > parts.size()) {
+                throw localRepairStopped("删段失败：段号 " + paragraph + " 越界");
+            }
+            ((ArrayNode) parts).remove(paragraph - 1);
+        }
+        return draft;
     }
 
     /**
@@ -547,124 +607,6 @@ final class ArticleRepairer {
     static HeronBusinessException localRepairStopped(String reason) {
         return denied("article_auto_local_repair", reason);
     }
-
-    static final int MAX_SENTENCE_CHARS = 65;
-    static final int MAX_PARAGRAPH_AVERAGE = 34;
-    static final int POLISH_TARGETS = 4;
-
-    /**
-     * 成稿已过闸后的一次润色：句长过长的段落与审稿 polish 里定位到段落的建议，转成单段修订。
-     * 润色稿必须重新通过事实审核、质量闸和 V2 门禁才采用，否则保留原过线稿。
-     */
-    Refined refinePassingDraft(JsonNode draft, JsonNode review, ArticleQualityGate.Report report,
-                                       PlanStage planned, String source,
-                                       String modelSource, Map<Integer, List<ArticleImageSources.Candidate>> offers,
-                                       String provider, String title, NewsArticleBody evidence,
-                                       ArticleFormatProfile format, ModelBudget budget, ArrayNode localRepairs) {
-        return refinePassingDraft(draft, review, report, planned, source, modelSource, offers, provider, null,
-            title, evidence, format, budget, localRepairs);
-    }
-
-    /** 带知识链的整稿润色：段落按用途选图，润色后重新装配时仍走同两条链。 */
-    Refined refinePassingDraft(JsonNode draft, JsonNode review, ArticleQualityGate.Report report,
-                                       PlanStage planned, String source,
-                                       String modelSource, Map<Integer, List<ArticleImageSources.Candidate>> offers,
-                                       String provider, String knowledgeProvider, String title, NewsArticleBody evidence,
-                                       ArticleFormatProfile format, ModelBudget budget, ArrayNode localRepairs) {
-        return refinePassingDraft(draft, review, report, planned, source, modelSource, offers, provider,
-            knowledgeProvider, false, title, evidence, format, budget, localRepairs);
-    }
-
-    /** 带知识链与整篇默认的整稿润色：润色后重新装配时沿用同一套段落分流规则。 */
-    Refined refinePassingDraft(JsonNode draft, JsonNode review, ArticleQualityGate.Report report,
-                                       PlanStage planned, String source,
-                                       String modelSource, Map<Integer, List<ArticleImageSources.Candidate>> offers,
-                                       String provider, String knowledgeProvider, boolean knowledgeDefault,
-                                       String title, NewsArticleBody evidence,
-                                       ArticleFormatProfile format, ModelBudget budget, ArrayNode localRepairs) {
-        JsonNode plan = planned.plan();
-        // 只有整篇句长落在最差档时才值得逐段拆句；0.6 档已经可读，不为它多花一次模型往返。
-        boolean rhythm = report.checks().stream()
-            .anyMatch(check -> "sentence_length".equals(check.id()) && check.value() == 0);
-        List<ReviewTarget> targets = new ArrayList<>(rhythm ? rhythmTargets(draft) : List.of());
-        for (ReviewTarget target : polishTargets(review)) {
-            if (targets.size() >= POLISH_TARGETS) break;
-            if (!hasTarget(targets, target.paragraph())) targets.add(target);
-        }
-        if (targets.isEmpty()) return null;
-        String beforeSha = DigestUtil.sha256Hex(draft.toString());
-        try {
-            LocalRepair repair = repairReviewTargets(draft, planned, targets, Set.of(), budget);
-            rejectDraftShape(repair.draft(), plan, source, format);
-            if (draftFingerprint(repair.draft()).equals(draftFingerprint(draft))) return null;
-            JsonNode nextReview = model.call(localReviewSystem(format), JSON.writeValueAsString(Map.of(
-                "body", modelSource, "brief", plan, "draft", repair.draft(), "offers", offersPayload(offers))), budget);
-            if (!nextReview.path("pass").isBoolean() || !nextReview.path("pass").asBoolean()
-                || !nextReview.path("fact_findings").isEmpty()) {
-                log.info("成稿润色未采用：复审未通过 draftSha={}", beforeSha);
-                return null;
-            }
-            DraftResult nextResult = visuals.materialize(repair.draft(), plan, nextReview, source, offers, provider,
-                knowledgeProvider, knowledgeDefault, format);
-            var nextReport = quality.evaluate(nextResult.article(), plan, source, nextReview, title,
-                format.limitsFor(plan.path("body_target").asInt(0), cardsOf(plan)), format.gate());
-            var nextCompiled = compiler.compile(evidence.url(), source, nextResult.article(), plan,
-                v2Options(format, plan));
-            if (!nextReport.pass() || !nextCompiled.pass()) {
-                log.info("成稿润色未采用：复审后未过闸 report={} v2={}",
-                    nextReport.summary(), nextCompiled.gate().summary());
-                return null;
-            }
-            recordLocalRepair(localRepairs, repairRounds + 1, beforeSha,
-                new LocalRepair(repair.draft(), "POLISH", repair.targets()));
-            return new Refined(repair.draft(), nextReview, nextResult, nextReport, nextCompiled);
-        } catch (HeronBusinessException e) {
-            log.info("成稿润色未采用 reason={}", e.getMessage());
-            return null;
-        }
-    }
-
-    /**
-     * 最长句超过最差档边界的段落，转成“只拆句、不改事实”的单段修订目标；先修最长的那几段。
-     *
-     * <p>只按最长句判定：平均句长偏高在短段结构里很常见，逐段返工既贵又会把正常段落改乱。</p>
-     */
-    static List<ReviewTarget> rhythmTargets(JsonNode draft) {
-        var candidates = new ArrayList<Map.Entry<ReviewTarget, Integer>>();
-        var paragraphs = draft.path("paragraphs");
-        for (int i = 0; i < paragraphs.size(); i++) {
-            List<Integer> lengths = ArticleQualityGate.sentenceLengths(paragraphs.get(i).path("text").asString(""));
-            if (lengths.isEmpty()) continue;
-            int max = lengths.stream().mapToInt(Integer::intValue).max().orElse(0);
-            if (max <= MAX_SENTENCE_CHARS) continue;
-            int average = (int) Math.round(lengths.stream().mapToInt(Integer::intValue).average().orElse(0));
-            String reason = "第 " + (i + 1) + " 段句长过长（平均 " + average + " 字，最长 " + max + " 字）："
-                + "把长句拆成短句，一句只说一件事；不新增、不删除事实、数字和引语，不改变结论强度";
-            candidates.add(Map.entry(new ReviewTarget(i + 1, truncatedReason(reason)), max));
-        }
-        candidates.sort(Map.Entry.<ReviewTarget, Integer>comparingByValue().reversed());
-        return candidates.stream().limit(POLISH_TARGETS).map(Map.Entry::getKey).toList();
-    }
-
-    /** 审稿 polish 里以「第 N 段」开头的建议可以单独修一段；其余建议不猜位置。 */
-    static List<ReviewTarget> polishTargets(JsonNode review) {
-        var targets = new ArrayList<ReviewTarget>();
-        if (review == null) return targets;
-        for (JsonNode item : review.path("quality").path("polish")) {
-            if (targets.size() >= POLISH_TARGETS) break;
-            String value = item.isString() ? item.asString().strip() : "";
-            var matcher = MUST_FIX_PARAGRAPH.matcher(value);
-            if (!matcher.find()) continue;
-            int paragraph = Integer.parseInt(matcher.group(1));
-            if (hasTarget(targets, paragraph)) continue;
-            targets.add(new ReviewTarget(paragraph, truncatedReason(
-                "润色：" + value + "；只调整措辞、断句和节奏，不改事实、数字与结论")));
-        }
-        return targets;
-    }
-
-    record Refined(JsonNode draft, JsonNode review, DraftResult result,
-                           ArticleQualityGate.Report report, ArticleClaimCompiler.Compiled compiled) { }
 
     static void recordLocalRepair(ArrayNode trace, int round, String beforeSha, LocalRepair repair) {
         String afterSha = DigestUtil.sha256Hex(repair.draft().toString());

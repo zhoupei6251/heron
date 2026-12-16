@@ -20,8 +20,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-/** 图文 V3 六节点：质量审核未通过时 bundle.freeze 不可能就绪。 */
-@DisplayName("图文 V3：审核失败阻断成稿冻结")
+/** 图文 六节点：质量审核未通过时 bundle.freeze 不可能就绪。 */
+@DisplayName("图文：审核失败阻断成稿冻结")
 class ArticleRunConvergenceTest {
 
     private static final long RUN = 2132764811564560384L;

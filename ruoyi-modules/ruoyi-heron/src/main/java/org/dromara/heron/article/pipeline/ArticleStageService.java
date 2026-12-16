@@ -33,7 +33,7 @@ import tools.jackson.databind.JsonNode;
 import java.util.Objects;
 
 /**
- * 图文 V3 阶段执行器。
+ * 图文 阶段执行器。
  *
  * <p>节点只通过直接上游的 output_snapshot 传递身份和产物引用，不传大对象；正文、计划、初稿、
  * 视觉候选、文档、证据和冻结包都按 SHA 内容寻址。进程退出后可从任务产物恢复，不重新生成副本。</p>
@@ -80,7 +80,7 @@ public class ArticleStageService {
     public ProductionResultVo executeStage(ProductionRunVo run, String nodeKey, String inputJson) {
         ArticleStageNodes nodes = nodes();
         JsonNode input = ArticleStageSupport.unwrap(ArticleStageSupport.readObject(inputJson, "阶段输入不是 JSON 对象"));
-        return switch (nodeKey) {
+        return ArticleModelCall.inStage(run, nodeKey, () -> switch (nodeKey) {
             case NODE_RESEARCH -> nodes.research(run, input);
             case NODE_GENERATE -> nodes.generate(run, input);
             case NODE_ASSEMBLE -> inTransaction(() -> freeze().assemble(run, input));
@@ -89,8 +89,8 @@ public class ArticleStageService {
             case NODE_VISUAL -> nodes.visual(run, input);
             case NODE_AUDIT -> nodes.audit(run, input);
             case NODE_FREEZE -> inTransaction(() -> freeze().freeze(run, input));
-            default -> throw new HeronBusinessException(400, "article_v3_stage_unknown", "未知图文阶段：" + nodeKey);
-        };
+            default -> throw new HeronBusinessException(400, "article_stage_unknown", "未知图文阶段：" + nodeKey);
+        });
     }
 
     private ProductionResultVo inTransaction(StageCall call) {
