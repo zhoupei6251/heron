@@ -1,0 +1,10 @@
+{
+  "enableAllProjectMcpServers": true,
+  "enabledMcpjsonServers": ["codebase-memory-mcp"],
+  "permissions": {
+    "allow": [
+      "mcp__codebase-memory-mcp__*",
+      "mcp__codebase_memory__*"
+    ]
+  }
+}
