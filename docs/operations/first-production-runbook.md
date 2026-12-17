@@ -11,7 +11,7 @@
 | --- | --- | --- |
 | JDK 21、Maven 3.9+ | 后端构建与启动 | `mvn -v` |
 | MySQL 8（开发 `3307`，库 `heron_dev`；生产 `3307`，库 `heron_prod`） | 业务与 Run/Task/产物元数据 | `mysql -h 127.0.0.1 -P 3307 -u root -p -e "select 1"` |
-| Redis（开发默认 6379；生产 db 1） | Sa-Token / Redisson / 发布租约 | `redis-cli ping` |
+| Redis（`application-dev.yml` 端口 `6380`；生产 db 1，继承同端口） | Sa-Token / Redisson / 发布租约 / 配置缓存 | `redis-cli -p 6380 -a $HERON_PASSWORD ping` |
 | Node ≥ 22、FFmpeg、FFprobe | 新闻图文渲染、Vibe 视频渲染 | `node -v`、`ffmpeg -version` |
 | `data/tools` 依赖 | HyperFrames 等本地渲染工具 | `npm --prefix data/tools ci` |
 | `heron-ui` 依赖 | 前端开发与类型检查 | `cd ../heron-ui && pnpm install` |
@@ -27,7 +27,7 @@
 - 可选：`HERON_FIRECRAWL_API_KEY`、`HERON_CRAWL4AI_API_KEY`（正文抓取兜底）；`HERON_JEV_API_KEY` / `HERON_JEV_MODEL`（结构判断，停用时启动加 `--heron.jev.enabled=false`）。
 - AI 插画（可缺省，缺省该段降级检索链）：`ZHIPU_API_KEY`、`MODELSCOPE_API_KEY`、`AGNES_API_KEY`、`CF_ACCOUNT_ID` + `CF_AI_TOKEN`、`MAGPIE_BASE_URL` + `MAGPIE_API_KEY`。
 
-**Vibe 最小可用集**：上述模型与 `HERON_REAL_MODEL_*` 必填；Node/FFmpeg/FFprobe + `data/tools`；`HERON_HYPERFRAMES` 默认 `./data/tools/node_modules/hyperframes/bin/hyperframes.mjs`（以 `heron.production.hyperframes` 为准）。开发机 Windows 直跑时 `heron.production.guard-enabled=false` 已设；生产 Linux 保持 `true`。
+**Vibe 最小可用集**：上述模型与 `HERON_REAL_MODEL_*` 必填；Node/FFmpeg/FFprobe + `data/tools`；`HERON_HYPERFRAMES` 默认 `./data/tools/node_modules/hyperframes/bin/hyperframes.mjs`（以 `heron.production.hyperframes` 为准）。开发机 Windows 直跑时 `heron.production.guard-enabled=false` 已设；生产 Linux 保持 `true`。**镜头生产还需启动加 `--heron.agent.enabled=true`**（装配 AgentScope 镜头 Agent，使用 `heron.model.*` 即作者模型）；创意视觉审稿另需系统配置 `heron.model.quality-vision-name` 指向**已获用户白名单授权的视觉模型**，否则 `creative_review_unavailable`；不要使用未授权模型，也不要重启带活跃 Run 的服务（会落 `external_outcome_unknown`）。
 
 **真实发布最小可用集**（今日头条图文）：`SA_TOKEN_JWT_SECRET`（生产必填）；发布账号在系统内 `bootstrap` + 人工审批 + 激活登录态；`heron.publish.toutiao.enabled=true`、`live-enabled` 与 `HERON_TOUTIAO_MANUAL_LIVE_ENABLED` / 自动线 `HERON_TOUTIAO_AUTO_ENABLED` 按需显式开启；`heron.article.quality.publish-gate-mode=ENFORCE`（生产已设）。
 
@@ -41,6 +41,8 @@
 | `heron.production.dag-enabled` | 跟随 worker | `true` | 继承 `true` | DAG 调度 |
 | `heron.production.creative-engine-enabled` | `false` | `true` | 继承 `true` | 视频新任务入 `vibe_video` |
 | `heron.vibe.pipeline-enabled` | `false` | `true` | 继承 `true` | 视频流水线与 5 个 pipeline bean |
+| `heron.agent.enabled` | 无（`AgentRuntimeConfig` 条件装配，默认不装配） | 未设（默认 `false`；跑视频镜头需启动加 `--heron.agent.enabled=true`） | 按需显式开启 | 开启后装配 AgentScope `Model`（读 `heron.model.*`）；未开时 `opening.render` 报 `creative_scene_unavailable` |
+| `heron.model.quality-vision-name`（`sys_config`） | 无默认 | 开发库有旧值（`deepseek/deepseek-v4-flash-vision-exp`，**不在已批准模型白名单内，需用户授权后才能用**） | 以部署配置为准 | 创意审稿视觉模型；缓存是 Redis 哈希 `sys_config` 的 field，改库后须同步清该 field |
 | `heron.vibe.auto.enabled` | `false` | `false` | 继承 `false` | Vibe 自动槽位（需 cron 列表） |
 | `heron.vibe.knowledge-sources[].auto` | 全 `false` | `how-to-live-better=true` | 继承 `false`？见下 | 逐源准入，仍受 `auto.enabled` 控制 |
 | `heron.news.auto.enabled` | 无 | `false` | `${HERON_TOUTIAO_AUTO_ENABLED:false}` + cron 11/17 点 | 图文自动线 |
@@ -66,6 +68,9 @@ java -jar ruoyi-admin/target/heron.jar
 
 后端监听 `http://localhost:8085`，数据源指向 `heron_dev`（3307），Flyway 启动时自动执行未应用的迁移（不要手改已应用迁移）。前端 `cd ../heron-ui && pnpm dev`，`/dev-api` 代理到 8085；登录 `admin` 凭据见本机 `.env`/开发记录。
 
+- 跑 Vibe 视频镜头阶段时加 `--heron.agent.enabled=true`（见 §1.2/§4.2）。
+- **有活跃 Run 时不要停服/重启**：中断中的调用会被记为未知，任务按 `external_outcome_unknown` 失败且不可重试。
+
 ### 3.2 生产（WSL2 + Cloudflare 隧道，当前部署约定）
 
 - 切到 `prod` profile；`heron_prod` 库、Redis db 1，`SA_TOKEN_JWT_SECRET` 由部署注入，`spring.servlet.multipart.location` 指向 `/heron/server/temp`，渲染相对路径以 `/heron` 目录为工作目录。
@@ -83,6 +88,7 @@ java -jar ruoyi-admin/target/heron.jar
 
 ### 4.2 Vibe 视频线
 
+0. **启动前提**：进程以 `--heron.agent.enabled=true` 启动；创意视觉审稿需要 `heron.model.quality-vision-name` 指向**用户已批准的视觉模型**（调用前先核对白名单，未授权立即停下并说明）。真实验证走项目化入口 `POST /heron/projects/{id}/runs`；旧 `POST /heron/auto/run` 不建项目，只留作历史入口。
 1. **人工**：视频工作台/项目页创建题目并运行（按当前版本 `kind` 选证据来源）；或选题雷达对 `VIDEO` Decision 点「启动 Vibe」→ 弹窗可选视频题材（留空按冻结来源类型路由；来源：NEWS→NEWS_EXPLAINER、DATASET→DATA_BOARD、TREND→TREND_INSIGHT、KNOWLEDGE_PACK→KNOWLEDGE_EXPLAINER）。
 2. **选题池自动**：`heron.topic.engine.vibe-consumer-mode=TOPIC` + `vibe-account-allowlist`。
 3. **槽位自动**：`heron.vibe.auto.enabled=true` + `slots`（cron，秒开头 6 段）+ 需要的 `heron.vibe.knowledge-sources[].auto=true`；`confirm-enabled=false` 保持在待确认，人工审片后发布。
@@ -108,6 +114,15 @@ java -jar ruoyi-admin/target/heron.jar
 | `article_publish_quality_not_ready` / `article_publish_review_not_independent` | 发布准入未过 | 补齐独立审稿模型/人工审稿与质量决策 |
 | `brief_evidence_pending` / `news_script_source` | 视频制作单证据未齐或选中的正文定位不到 | 按视频工作台「待补证」提示补来源或正文 |
 | `duplicate_topic` | 与近期已发布作品重复 | 换选题或按策略窗口处理 |
+| `article_auto_plan` | 策划输出不合规（`cover_brief.promise/visual/avoid` 等） | 不合规字段已先归一化；仍报错时看逐字段原因（长度 8–60、`visual` 须 2–5 个英文/数字检索词）重跑 `editorial.plan` |
+| `article_auto_visual_gate_failed` | 程序化视觉含未绑定数字、排版溢出/裁切或渲染质量未过 | 数字须显式出现在标题/标注或与证据同量纲（正号 `+` 容差）；仅显示元素进数字闸；`textKind` 只排 `labels`；溢出来自 `visual_title`/标签长度 |
+| `article_auto_image_missing` | 某段候选图不可读或与已选图重复 | 程序化配图（`provider=programmatic`）免感知 dHash 去重、封面可复用唯一候选；正文槽位仍须互异，其余图源按 dHash ≤6 判重 |
+| `creative_scene_unavailable` (503) | 镜头生产需要的镜头 Agent / `Model` Bean 未装配 | 启动加 `--heron.agent.enabled=true` 后重试 `opening.render`（保持 `heron.model.*` 在白名单内） |
+| `creative_review_unavailable` (503) | 缺视觉审稿模型（或审稿图缺失） | 配置已获授权的 `heron.model.quality-vision-name`；未授权时不要绕过闸门 |
+| `creative_review_invalid` | 视觉评委结论多次解析不合格 | 按 `review_parse_failure` 失败关闭处理，重试/换授权模型；不烧镜头返工预算 |
+| `creative_contract_invalid`（`EvidenceLedger: 列表为空`） | 旧手工证据缺 `contentSha256` 等现行冻结契约字段 | 使用带正文的候选/冻结证据；旧 2026-12-03 夹具需补数据后才可用 |
+| `news_audio_failed`（拼轨实测与逐句累加偏差超 200ms） | 讲解音轨补窗/拼接不正确 | 已按逐句窗口 `endMs-startMs` 补窗后再 `concat`；重试 `director.main` |
+| `run_task_missing` | 旧 `POST /heron/auto/run` 入口没有项目，`projectId` 为空 | 改用项目化入口 `POST /heron/projects/{id}/runs` |
 
 ## 6. 验证命令（交付前必跑）
 
