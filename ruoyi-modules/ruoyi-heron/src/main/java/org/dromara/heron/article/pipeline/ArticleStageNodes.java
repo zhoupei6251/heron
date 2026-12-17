@@ -59,9 +59,9 @@ final class ArticleStageNodes extends ArticleStageSupport {
     ArticleStageNodes(ResearchFetchService researchFetch, ArticleResearchBodyFetcher sourceFetcher,
                       ArticleAutoContent content, ArticleArtifactService artifacts,
                       ArticleStageCacheService stageCache, AccountProfileService accountProfiles,
-                      ArticlePipelineProperties v3Policy, ArticleClaimProperties v2Policy,
+                      ArticlePipelineProperties pipelinePolicy, ArticleClaimProperties claimPolicy,
                       ArticleQualityReviewService qualityReview, ArticleQualityProperties qualityPolicy) {
-        super(content, artifacts, accountProfiles, v3Policy, v2Policy);
+        super(content, artifacts, accountProfiles, pipelinePolicy, claimPolicy);
         this.researchFetch=researchFetch; this.sourceFetcher=sourceFetcher;
         this.stageCache=stageCache; this.qualityReview=qualityReview; this.qualityPolicy=qualityPolicy;
     }
@@ -255,7 +255,7 @@ final class ArticleStageNodes extends ArticleStageSupport {
             ArticleAutoContent.RESEARCH_BRIEF_PROMPT_VERSION,
             value(profile == null ? "" : profile.version()),
             value(profile == null ? "" : profile.contentHash()), format.contentHash(),
-            topicStrategy == null ? "" : topicStrategy.id(), v2PolicyFingerprint());
+            topicStrategy == null ? "" : topicStrategy.id(), claimPolicyFingerprint());
         Optional<ArticleStageCacheService.Hit> cached = stageCache.find(projectId, NODE_PLAN, inputHash, configHash);
         if (cached.isPresent()) {
             return result(cached.get().outputJson());
@@ -323,7 +323,7 @@ final class ArticleStageNodes extends ArticleStageSupport {
         String inputHash = cacheInputHash(run, input);
         String configHash = configHash(NODE_DRAFT, ArticleAutoContent.draftPromptVersion(),
             ArticleAutoContent.MODEL, ArticleAutoContent.MODEL_PARAMS_VERSION,
-            String.valueOf(content.repairRounds()), v2PolicyFingerprint(),
+            String.valueOf(content.repairRounds()), claimPolicyFingerprint(),
             input.path("accountProfileHash").asString(""), input.path("formatProfileHash").asString(""));
         Optional<ArticleStageCacheService.Hit> cached = stageCache.find(projectId, NODE_DRAFT, inputHash, configHash);
         if (cached.isPresent()) {
@@ -398,7 +398,7 @@ final class ArticleStageNodes extends ArticleStageSupport {
         boolean knowledgeDefault = SourceType.KNOWLEDGE_PACK.equals(
             SourceType.normalize(input.path("sourceType").asString(SourceType.NEWS)));
         String inputHash = cacheInputHash(run, input);
-        String configHash = configHash(NODE_VISUAL, ArticleImageSources.VERSION, IllustrationSource.VERSION, "visual-v3",
+        String configHash = configHash(NODE_VISUAL, ArticleImageSources.VERSION, IllustrationSource.VERSION, "visual-acquire",
             provider, knowledgeProvider, String.valueOf(knowledgeDefault));
         Optional<ArticleStageCacheService.Hit> cached = stageCache.find(projectId, NODE_VISUAL, inputHash, configHash);
         if (cached.isPresent()) {
@@ -430,7 +430,7 @@ final class ArticleStageNodes extends ArticleStageSupport {
     }
 
     /**
-     * 质量审核：独立事实审核 + 编辑质量评分 + V2 编译 + 全量 Claim 语义复核。
+     * 质量审核：独立事实审核 + 编辑质量评分 + Claim 编译 + 全量 Claim 语义复核。
      *
      * <p>同一初稿复用 visual.acquire 的候选；定向修复改动 image_query 时才重新搜图。
      */
@@ -447,7 +447,7 @@ final class ArticleStageNodes extends ArticleStageSupport {
             value(qualityPolicy.getSemanticPromptVersion()), String.valueOf(qualityPolicy.getSemanticBatchSize()),
             String.valueOf(qualityPolicy.getSemanticBatchAttempts()),
             String.valueOf(qualityPolicy.getMaxSemanticClaims()), value(qualityPolicy.getPublishGateMode()),
-            v2PolicyFingerprint(), input.path("accountProfileHash").asString(""),
+            claimPolicyFingerprint(), input.path("accountProfileHash").asString(""),
             input.path("formatProfileHash").asString(""));
         Optional<ArticleStageCacheService.Hit> cached = stageCache.find(projectId, NODE_AUDIT, inputHash, configHash);
         if (cached.isPresent()) {
@@ -462,7 +462,7 @@ final class ArticleStageNodes extends ArticleStageSupport {
             out = (ObjectNode) readObject(checkpoint.get().outputJson(), "内容质审检查点不可读");
             JsonNode document = readArtifactJson(out.path("documentArtifactId").asLong(), "成稿");
             JsonNode snapshot = readArtifactJson(out.path("snapshotArtifactId").asLong(), "证据快照");
-            JsonNode audit = readArtifactJson(out.path("auditArtifactId").asLong(), "V2 审计");
+            JsonNode audit = readArtifactJson(out.path("auditArtifactId").asLong(), "Claim 审计");
             if (!sha(document.toString()).equals(out.path("contentSha256").asString(""))
                 || !sha(snapshot.toString()).equals(out.path("snapshotSha256").asString(""))
                 || !sha(audit.toString()).equals(out.path("auditSha256").asString(""))) {
@@ -554,21 +554,21 @@ final class ArticleStageNodes extends ArticleStageSupport {
             // 产物号放在最前：失败原因落库会截断到 2000 字。
             throw new HeronBusinessException(409, e.getCode(), "修复记录 " + trace.getId() + "；" + e.getMessage());
         }
-        if (audited.v2() == null) {
-            throw new HeronBusinessException(409, "article_compile_missing", "生成结果缺少 V2 编译账本");
+        if (audited.claim() == null) {
+            throw new HeronBusinessException(409, "article_compile_missing", "生成结果缺少 Claim 编译账本");
         }
         String documentJson = audited.article().toString();
         String qualityJson = audited.qualityReport().toString();
-        String snapshotJson = audited.v2().snapshotJson().toString();
-        String auditJson = audited.v2().auditJson().toString();
+        String snapshotJson = audited.claim().snapshotJson().toString();
+        String auditJson = audited.claim().auditJson().toString();
         HeronArticleArtifact documentArtifact = artifacts.storeText(projectId, null, run.taskId(), null, "DOCUMENT",
             documentJson, "{\"schema\":\"" + ArticleDocument.SCHEMA + "\"}", actor);
         HeronArticleArtifact qualityArtifact = artifacts.storeText(projectId, null, run.taskId(), null, "QUALITY",
             qualityJson, "{\"schema\":\"heron-article-quality/1\"}", actor);
         HeronArticleArtifact snapshotArtifact = artifacts.storeText(projectId, null, run.taskId(), null, "EVIDENCE_SNAPSHOT",
-            snapshotJson, "{\"segmenterVersion\":\"article-v3\"}", actor);
+            snapshotJson, "{\"segmenterVersion\":\"article-line\"}", actor);
         HeronArticleArtifact auditArtifact = artifacts.storeText(projectId, null, run.taskId(), null, "REVIEW",
-            auditJson, "{\"schema\":\"article-v2-audit\"}", actor);
+            auditJson, "{\"schema\":\"article-claim-audit\"}", actor);
 
         ObjectNode out = base(input);
         out.put("planArtifactId", planArtifactId);
@@ -597,7 +597,7 @@ final class ArticleStageNodes extends ArticleStageSupport {
         out.put("qualitySha256", sha(qualityJson));
         out.put("snapshotSha256", sha(snapshotJson));
         out.put("auditSha256", sha(auditJson));
-        out.put("gatePass", audited.v2().pass());
+        out.put("gatePass", audited.claim().pass());
         out.put("authorIdentity", audited.authorIdentity());
         if (input.has("reworkActorId")) out.put("authorIdentity", "user:" + input.path("reworkActorId").asLong());
         out.put("reviewQuote", audited.reviewQuote());
@@ -605,10 +605,10 @@ final class ArticleStageNodes extends ArticleStageSupport {
         out.put("accountProfileHash", profile == null ? "" : value(profile.contentHash()));
         ObjectNode picks = out.putObject("picks");
         audited.picks().forEach((slot, pick) -> pick.writeTo(picks.putObject(slot)));
-        return new AuditContent(out, audited.v2());
+        return new AuditContent(out, audited.claim());
     }
 
-    /** 生成：过渡图 v1 的一次性生成阶段；新图不再使用。 */
+    /** 生成：过渡图 article-legacy 的一次性生成阶段；新图不再使用。 */
     ProductionResultVo generate(ProductionRunVo run, JsonNode input) {
         long projectId = run.bizId();
         String sourceType = SourceType.normalize(input.path("sourceType").asString(SourceType.NEWS));
@@ -623,8 +623,8 @@ final class ArticleStageNodes extends ArticleStageSupport {
         ArticleAutoContent.Result draft = content.generate(input.path("title").asString(), body,
             ArticleResearchBodyFetcher.bodySelector(body.html(), input.path("selector").asString()),
             input.path("provider").asString(), input.path("knowledgeProvider").asString(), text(input, "accountId"));
-        if (draft.v2() == null) {
-            throw new HeronBusinessException(409, "article_compile_missing", "生成结果缺少 V2 编译账本");
+        if (draft.claim() == null) {
+            throw new HeronBusinessException(409, "article_compile_missing", "生成结果缺少 Claim 编译账本");
         }
         long versionId = IdUtil.getSnowflakeNextId();
         long workId = IdUtil.getSnowflakeNextId();
@@ -636,12 +636,12 @@ final class ArticleStageNodes extends ArticleStageSupport {
         HeronArticleArtifact qualityArtifact = artifacts.storeText(projectId, null, run.taskId(), versionId,
             "QUALITY", draft.qualityReport().toString(), "{\"schema\":\"heron-article-quality/1\"}", actor);
         HeronArticleArtifact snapshotArtifact = artifacts.storeText(projectId, null, run.taskId(), versionId,
-            "EVIDENCE_SNAPSHOT", draft.v2().snapshotJson().toString(),
-            "{\"segmenterVersion\":\"article-v3\"}", actor);
+            "EVIDENCE_SNAPSHOT", draft.claim().snapshotJson().toString(),
+            "{\"segmenterVersion\":\"article-line\"}", actor);
         HeronArticleArtifact auditArtifact = artifacts.storeText(projectId, null, run.taskId(), versionId,
-            "REVIEW", draft.v2().auditJson().toString(), "{\"schema\":\"article-v2-audit\"}", actor);
-        ArticleQualityReviewService.Result semantic = qualityReview.review(run, draft.v2().document(),
-            draft.v2().ledger(), draft.v2().snapshot());
+            "REVIEW", draft.claim().auditJson().toString(), "{\"schema\":\"article-claim-audit\"}", actor);
+        ArticleQualityReviewService.Result semantic = qualityReview.review(run, draft.claim().document(),
+            draft.claim().ledger(), draft.claim().snapshot());
         HeronArticleArtifact semanticArtifact = artifacts.storeText(projectId, null, run.taskId(), versionId,
             "SEMANTIC", semantic.json().toString(), "{\"schema\":\"" + ArticleQualityReviewService.SCHEMA + "\"}", actor);
 
@@ -662,11 +662,11 @@ final class ArticleStageNodes extends ArticleStageSupport {
             .put("contentSha256", DigestUtil.sha256Hex(snapshot.getBytes(StandardCharsets.UTF_8)))
             .put("authorIdentity", draft.authorIdentity())
             .put("reviewQuote", draft.reviewQuote())
-            .put("gatePass", draft.v2().pass());
+            .put("gatePass", draft.claim().pass());
         ObjectNode picks = out.putObject("picks");
         draft.picks().forEach((slot, pick) -> pick.writeTo(picks.putObject(slot)));
         log.info("图文生成完成 projectId={} taskId={} versionId={} gatePass={}",
-            projectId, run.taskId(), versionId, draft.v2().pass());
+            projectId, run.taskId(), versionId, draft.claim().pass());
         return result(out);
     }
 }

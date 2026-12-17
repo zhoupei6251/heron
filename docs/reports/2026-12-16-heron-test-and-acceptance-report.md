@@ -10,7 +10,7 @@
 - 同篇修订：`POST /heron/article/projects/{id}/production-runs/{runId}/rework`，校验最新冻结版本、段落数量/长度与必须变化，沿原 Run 冻结证据重跑正文/审核并写 `previousVersionId` 谱系（`ArticleProjectController`、`ArticleLaunchService`、`ArticleStageNodes`、`ArticleStageFreeze`、`ArticleStageSupport`）。
 - 冻结包图片内联预览：`GET /heron/article/versions/{versionId}/preview-images`，仅读取当前版本与当前生产任务的 RENDER ZIP 并校验指纹/归属/大小（`ArticleStudioController`、`ArticleVisualService`、`ArticleSandboxPublisher.validatedImages`）。
 - 图片审核到组包指纹传递：`ArticleImageSources.VerifiedImage.verificationSha256()`、`ArticleImageSources.retain/loadVerified`、`ArticleBundleService.Selection`、`ArticleVisuals`；`assets.json` 写入 `retrieved_at`，发布前校验 `rights_status` 和 MIME。
-- 语义复核 v3 全文覆盖：`ArticleQualityReviewService`（`heron-article-semantic/3`，fullReview 附带来源全文、`editorialSuggestions` 与严格结构校验）、`semantic-review.md`、`ArticleQualityProperties`。
+- 语义复核全文覆盖（`heron-article-semantic/3`）：`ArticleQualityReviewService`（`heron-article-semantic/3`，fullReview 附带来源全文、`editorialSuggestions` 与严格结构校验）、`semantic-review.md`、`ArticleQualityProperties`。
 - 局部修复与审核结果：`ArticleAuditor` / `ArticleAutoContent` 的 `reviewedDraft` / `reviewedOffers`、`ArticleDrafter.registerExactQuotes`。
 - 视频交付闸契约：`VibeFinalStages` 使用冻结 `plan` 的 `coverBrief`；`VideoDeliveryOrchestrator.coverBrief` 可见性调整；`VideoProductionChecks.validMeasurement` 按字段校验 `video_signal` / `narration_mode` / `cover`（支持旧计数与新 `freezeSpans(startSec/endSec/shotIds)`，非法结构报 `news_checks_invalid`）；`VideoProductionDomain` 配套字段。
 - 回归测试：新增 `ArticleReworkRegressionTest`（4）、`ArticleImageHandoffRegressionTest`（5）、`ArticleSemanticCoverageRegressionTest`（4）、`VideoDeliveryChecksRegressionTest`（5）；更新 `ArticleAutoContentTest`、`ArticleBundleServiceTest`、`ArticleVisualsTest`、`ArticleLaunchServiceTest`、`ArticleQualityReviewServiceTest`。
@@ -113,3 +113,48 @@ pnpm exec vitest run src
 pnpm lint
 pnpm build
 ```
+
+## 7. 2026-12-17 追加验证（文体闸修复、命名清理与 dev 真实重试）
+
+> 同样只在本地 dev 8085 + `heron_dev` 执行，未触碰生产。
+
+### 7.1 文体闸（`ai_slop`）修复闭环
+
+- 根因：首轮真实 Run 的 `quality.audit` 因 3 处 `ai_slop` 命中（阈值 2）失败；旧 `v2RepairTargets` 只映射无据事实 Claim，3 条 `BLOCK_COVERAGE` 不驱动改写，导致无修复目标直接终止。
+- 修复：`ArticleClaimGate` 逐段记录 `SlopHit(paragraph, matched, pattern)` 并写入 audit JSON 的 `slopHits`；`ArticleRepairer.claimRepairTargets` 保留无据事实 Claim 优先（最多 4 个目标），再把 `ai_slop` 命中按段落聚成单段 `ReviewTarget`（如「文体闸命中『这意味着』2 处」），复用既有 `repairReviewTargets → 复审` 循环、预算与同项去重；阈值/词表未改。新增 `ArticleStyleGateRepairRegressionTest`（3 个用例）。
+
+### 7.2 命名清理与数据库迁移
+
+- 代码/配置/前端/脚本：移除 Heron 自有的 `v2/v3` 后缀命名，统一为当前语义名：图版本 `article-dag`/`article-legacy`，缓存 `article-stage-cache`，业务线 `article_line`，图版/审计/评测标识 `article-claim-*`、`baselineVersionId`/`candidateVersionId`、`BASELINE/CANDIDATE`，Topic `article_line:article`/`topic`/`topic-ingest`；`script/dev/topic-launch-v3.mjs` → `script/dev/topic-launch.mjs`；本地产物目录 `data/article-v2` → `data/article-artifacts`。
+- 迁移：`V20261217033139736__rename_article_contract_names.sql`，重命名的结构与值见[交付架构 §4](../architecture/2026-12-16-article-video-delivery-architecture.md#4-统一项目--run--task-与产品化)。首次执行因新 CHECK 名 `ck_article_claim_status` 与库内既有同名约束冲突失败；还原该迁移已执行的部分 DDL、删除失败历史行并将约束名改为 `ck_article_claim_audit_status` 后，Flyway 在 dev 重新应用成功（同时应用了并行工作区的 `V20261217033406755__drop_heron_reference_card.sql`）。
+- dev 库应用后核对：`heron_article_claim_audit` 9 行 `schema_version=heron-article-claim-report` 且报告 JSON `schema` 同步；评测表列已为 `baseline_version_id`/`candidate_version_id`；任务 `biz_type=article_line` 64 行、`graph_version=article-dag` 60 / `article-legacy` 4；生产线 lane 1 行；决策 `route_key=article_line:article` 52 行；快照 `strategy_version=topic` 38 行；信号 `topic-ingest` 2 行；工件 metadata 与视觉 spec 模板版本已更新。历史冻结 `input_json`、`sys_oper_log`、历史 `heron_task_attempt.error_code=article_auto_v2_gate` 2 行按审计证据保留未改写。
+- 文档：更新[双线生产交付架构](../architecture/2026-12-16-article-video-delivery-architecture.md)与[Vibe 交付参考对照](../architecture/vibe-reference-evidence.md)中的当前名；历史计划文档及其文件名保留，作为带日期的历史记录。
+
+### 7.3 验证命令与结果
+
+| 项目 | 命令 | 结果 |
+| --- | --- | --- |
+| 迁移守卫 | `bash script/bin/check-migration-versions.sh origin/main` | 通过：62 个脚本，无撞号/改写 |
+| 后端定向回归 | `mvn -B -q -pl ruoyi-modules/ruoyi-heron -am -Dtest='ArticleStyleGateRepairRegressionTest,ArticleAutoContentTest,ArticleStageServiceTest,ArticleClaimProjectionServiceTest,ProductionBriefTest,NewsScriptContractTest,StoryPlanContractTest,ArticleRunPlanProviderTest,ArticleClaimAuditServiceTest,ArticleVisualServiceTest,TopicDecisionServiceTest,ArticleMetricServiceIdempotencyTest' -Dsurefire.failIfNoSpecifiedTests=false test` | 退出码 0 |
+| 护栏/回归子集 | `bash script/bin/guard-tests.sh` | **BUILD SUCCESS**；63 tests, 0 failures, 0 errors |
+| 后端全量测试 | `mvn -B -pl ruoyi-modules/ruoyi-heron -am test` | 2069 tests, **1 failure**, 9 skipped；唯一失败为 `PromptGoldenContractTest.productionPromptsAreWellFormedMarkdown:173 reference-cards/video/heron-kit/backdrop.md 应以 Markdown 标题开头`，来自并行工作区未提交的参考卡提示词文件，不是本次清理/修复引入；其余 2068 项通过 |
+| 后端打包 | `mvn -B -q -pl ruoyi-admin -am -Pdev -DskipTests clean package` | 退出码 0，生成 `ruoyi-admin/target/heron.jar` |
+| 前端类型检查 | `pnpm exec vue-tsc --noEmit` | 退出码 0 |
+| 前端 lint | `pnpm lint` | 退出码 0 |
+| 前端单测 | `pnpm exec vitest run src` | 12 files passed, 59 tests passed |
+| 前端构建 | `pnpm build` | 退出码 0 |
+
+补充：本地 `ruoyi-admin/target` 原先残留已删除的 `ReferenceCardController/ReferenceCardManagementService` class，导致一次启动失败；执行 `clean package` 后重新打包解决（并行工作区已删除这些类）。启动时 `PublisherCapabilityProbe` 的 ERROR 是 dev 环境浏览器 profile 未配置的自检日志，未阻断启动与图文 Run。
+
+### 7.4 dev 真实重试结果（8085 / `heron_dev`）
+
+- 重试入口：`node script/dev/topic-launch.mjs --retry 2133382617486217216`。首次重试因产物目录仍为 `data/article-v2` 而报 `article_artifact_invalid`（策划产物不可读）；将目录更名为 `data/article-artifacts` 后再次重试成功进入 `quality.audit`。前两次失败是路径迁移遗漏，不是闸放宽。
+- 日志证据（本次真实运行，2026-12-17）：
+  - `图文证据门禁未过 issues=[模板腔/空话命中 3 处，上限 2]`；
+  - `图文文体闸修复目标 paragraphs=[1, 3, 13] hits=3 targets=3`；
+  - 3 次单段修订调用（12.2s / 8.8s / 6.1s）后 `图文局部修订待复审 round=1 kind=EDITORIAL paragraphs=[1, 3, 13]`；
+  - 复审与门禁通过后全量语义复核 `semantic=19/19 complete=true batches=1 failed=0`；
+  - `图文冻结完成 versionId=2133419041594007552 bundleArtifactId=2133419044886536192 finalStatus=PUBLISH_READY`；
+  - `Run 已成功收口 taskId=2133382617238753280 attempt=3 node=bundle.freeze`，Run `2133382617238753280` 状态 `succeeded`、progress 100。
+- 落库核对：节点任务 `research.fetch → editorial.plan → draft.compose → visual.acquire → quality.audit → bundle.freeze` 全部 `succeeded`，`quality.audit` `attempt_count=3`；新版本 `review_status=pending`；`heron_article_claim_audit` `version_id=2133419041594007552`、`status=PASS`、`schema_version=heron-article-claim-report`；最终稿正文中「这意味着」「不是单年促销」「而是」「值得注意的是」均为 0 处。
+- 运行结束后出现一条 `ProductionArtifactService.clearStageWorkDirectory` 清理阶段工作目录的告警（Run 已成功收口之后），未影响成功状态；本次未改动该内核清理逻辑。

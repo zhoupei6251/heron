@@ -51,7 +51,7 @@ class ProductionTerminalStateTest {
     })
     @SuppressWarnings("unchecked")
     void releaseSeesTerminalStatus(String initial, String action, String expected) {
-        var run = new ProductionRunVo(10L, ProductionBizType.article_v3, 20L, 10L, 1, "token", "{}", true);
+        var run = new ProductionRunVo(10L, ProductionBizType.article_line, 20L, 10L, 1, "token", "{}", true);
         var task = new HeronProductionTask();
         task.setId(run.taskId());
         task.setBizId(run.bizId());

@@ -80,9 +80,9 @@ class ArticleAutoContent {
     static final Pattern KEEP_PARAGRAPH = Pattern.compile("保留第\\s*(\\d{1,2})\\s*段");
     /** 审稿 target reason 点名整段删除：「删去第 N 段」。 */
     static final Pattern DELETE_PARAGRAPH = Pattern.compile("删去第\\s*(\\d{1,2})\\s*段");
-    /** 中文双引号里的短语按引语核验，与 V2 Claim 抽取保持同一规则。 */
+    /** 中文双引号里的短语按引语核验，与 Claim 抽取保持同一规则。 */
     static final Pattern QUOTED = Pattern.compile("“([^”\\n]{4,120})”");
-    /** V2 正文块编号是 p1..pN，直接映射到第 N 段。 */
+    /** 正文块编号是 p1..pN，直接映射到第 N 段。 */
     static final Pattern BLOCK_PARAGRAPH = Pattern.compile("^p(\\d{1,2})$");
     static final Pattern IMAGE_QUERY = Pattern.compile("[a-z0-9][a-z0-9 -]{2,79}");
     /** 事实强度词：草稿出现而证据卡 claim 没有时，说明把原文说满或说偏。 */
@@ -98,7 +98,7 @@ class ArticleAutoContent {
     private final ArticleClaimCompiler compiler = new ArticleClaimCompiler();
     /** 单测直接 new 时没有 Spring 配置，按默认窗口运行。 */
     @Autowired(required = false)
-    private ArticleClaimProperties v2Policy;
+    private ArticleClaimProperties claimPolicy;
     /** 账号文风只在配置了 ACTIVE 版本时注入提示词；单测不注入。 */
     @Autowired(required = false)
     private ArticleVoiceService voiceProfiles;
@@ -344,7 +344,7 @@ class ArticleAutoContent {
 
     /** 模型上下文窗口策略；只影响提示词，不影响 Claim 和审计用的完整正文。 */
     String sourceForModel(String source) {
-        return ArticlePlanner.sourceForModel(source, v2Policy);
+        return ArticlePlanner.sourceForModel(source, claimPolicy);
     }
 
     /** 解析本次 Run 冻结的账号画像；服务缺失、账号为空或读取异常时返回 null，行为退回旧链路。 */
@@ -406,9 +406,9 @@ class ArticleAutoContent {
         return ArticleVisuals.rightsStatus(license);
     }
 
-    /** 把 V2 无据 Claim 按块号映射成单段修复目标；块级覆盖 Claim 属于覆盖指标，不驱动改写。 */
-    static List<ReviewTarget> v2RepairTargets(ArticleClaimCompiler.Compiled compiled) {
-        return ArticleRepairer.v2RepairTargets(compiled);
+    /** 把 无据 Claim 与文体闸的模板腔命中映射成单段修复目标；块级覆盖 Claim 属于覆盖指标，不驱动改写。 */
+    static List<ReviewTarget> claimRepairTargets(ArticleClaimCompiler.Compiled compiled) {
+        return ArticleRepairer.claimRepairTargets(compiled);
     }
 
     /** 提示词指纹进入阶段缓存键；提示词文件变化时自动失效，不依赖人工改版本号。 */
@@ -434,7 +434,7 @@ class ArticleAutoContent {
     }
 
     private ArticlePlanner planner() {
-        return new ArticlePlanner(model(), v2Policy);
+        return new ArticlePlanner(model(), claimPolicy);
     }
 
     private ArticleDrafter drafter() {
@@ -446,7 +446,7 @@ class ArticleAutoContent {
     }
 
     private ArticleAuditor auditor() {
-        return new ArticleAuditor(model(), images, illustration, quality, compiler, repairRounds, voiceProfiles, v2Policy);
+        return new ArticleAuditor(model(), images, illustration, quality, compiler, repairRounds, voiceProfiles, claimPolicy);
     }
 
     /** 视觉候选提供者：visual.acquire 与首页审核共用，便于复用已冻结候选。 */
@@ -490,14 +490,14 @@ class ArticleAutoContent {
     }
 
     record Result(ObjectNode article, Map<String, ArticleBundleService.Selection> picks, String reviewQuote,
-                  ObjectNode qualityReport, ArticleClaimCompiler.Compiled v2, JsonNode reviewedDraft,
+                  ObjectNode qualityReport, ArticleClaimCompiler.Compiled claim, JsonNode reviewedDraft,
                   Map<Integer, List<ArticleImageSources.Candidate>> reviewedOffers) {
         /** 本实现每次请求都显式使用 MODEL，没有静默 fallback。 */
         String authorIdentity() {
             return "model:" + MODEL;
         }
 
-        /** 兼容只关心发布物与质量报告的调用方；V2 编译结果可为空。 */
+        /** 兼容只关心发布物与质量报告的调用方；Claim 编译结果可为空。 */
         Result(ObjectNode article, Map<String, ArticleBundleService.Selection> picks, String reviewQuote,
                ObjectNode qualityReport) {
             this(article, picks, reviewQuote, qualityReport, null, null, Map.of());

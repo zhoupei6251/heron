@@ -11,7 +11,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * V2 确定性门禁：结构、篇幅、Claim、视觉和明显的模板腔。
+ * 证据门禁：结构、篇幅、Claim、视觉和明显的模板腔。
  *
  * <p>门禁只输出可复现的检查结果；编辑质量分、传播预测和人工判断不在这里冒充事实。
  */
@@ -30,7 +30,7 @@ public final class ArticleClaimGate {
         Pattern.compile("说到底"), Pattern.compile("专家指出"), Pattern.compile("研究表明"),
         Pattern.compile("很多人说"), Pattern.compile("业内人士"), Pattern.compile("毋庸置疑"),
         Pattern.compile("不是[^。！？；\\n]{1,20}而是"), Pattern.compile("你以为[^。！？；\\n]{1,20}其实"));
-    /** 与策划提示词和 ArticleAutoContent 的骨架白名单保持一致；少一种会让合法策划在 V2 恒定失败。 */
+    /** 与策划提示词和 ArticleAutoContent 的骨架白名单保持一致；少一种会让合法策划在证据门禁恒定失败。 */
     private static final Set<String> SKELETONS = Set.of(
         "热点解读", "对比拆解", "清单指南", "痛点解法", "反差悬念", "机制解释", "冲突推进", "判断分析");
     private static final Set<String> TOPICS = Set.of("technology", "life", "knowledge");
@@ -76,13 +76,17 @@ public final class ArticleClaimGate {
             }
         }
 
-        String allText = body.stream().map(ArticleDocument.ArticleBlock::text)
-            .reduce("", (left, right) -> left + "\n" + right);
-        int slop = 0;
-        for (Pattern pattern : AI_SLOP) {
-            Matcher matcher = pattern.matcher(allText);
-            while (matcher.find()) slop++;
+        List<SlopHit> slopHits = new ArrayList<>();
+        for (int i = 0; i < body.size(); i++) {
+            String text = body.get(i).text();
+            for (Pattern pattern : AI_SLOP) {
+                Matcher matcher = pattern.matcher(text);
+                while (matcher.find()) {
+                    slopHits.add(new SlopHit(i + 1, matcher.group(), pattern.pattern()));
+                }
+            }
         }
+        int slop = slopHits.size();
         check(checks, issues, "ai_slop", slop <= MAX_AI_SLOP, "模板腔/空话命中 " + slop + " 处，上限 " + MAX_AI_SLOP);
 
         if (snapshot.normalizedText().codePointCount(0, snapshot.normalizedText().length()) < options.minSourceChars()) {
@@ -122,7 +126,8 @@ public final class ArticleClaimGate {
         }
 
         return new Report(issues.isEmpty(), List.copyOf(issues), List.copyOf(checks),
-            ledger.supportedClaims(), ledger.unsupportedClaims(), ledger.coveredBlocks(), ledger.totalBodyBlocks());
+            ledger.supportedClaims(), ledger.unsupportedClaims(), ledger.coveredBlocks(), ledger.totalBodyBlocks(),
+            slopHits);
     }
 
     private static boolean leadIsConcrete(String title) {
@@ -183,6 +188,9 @@ public final class ArticleClaimGate {
 
     public record Check(String id, boolean pass, String detail) { }
 
+    /** 一条模板腔/空话命中：段号从 1 开始，供单段修复定位；不影响门禁原有计数规则。 */
+    public record SlopHit(int paragraph, String matched, String pattern) { }
+
     /** 由配置映射；默认值保证离线单测和未加载 Spring 的场景行为一致。 */
     public record Options(int minBodyChars, int maxBodyChars, int minTitleChars, int maxTitleChars,
                           int minSourceChars, int minParagraphs, int maxParagraphs) {
@@ -207,13 +215,21 @@ public final class ArticleClaimGate {
     }
 
     public record Report(boolean pass, List<String> issues, List<Check> checks,
-                         int supportedClaims, int unsupportedClaims, int coveredBlocks, int totalBodyBlocks) {
+                         int supportedClaims, int unsupportedClaims, int coveredBlocks, int totalBodyBlocks,
+                         List<SlopHit> slopHits) {
         public Report {
             issues = issues == null ? List.of() : List.copyOf(issues);
             checks = checks == null ? List.of() : List.copyOf(checks);
+            slopHits = slopHits == null ? List.of() : List.copyOf(slopHits);
         }
 
-        /** 从 auditJson 还原门禁结论；只用于已持久化的同一份编译结果。 */
+        /** 兼容不关心命中位置的调用方与旧构造。 */
+        public Report(boolean pass, List<String> issues, List<Check> checks,
+                      int supportedClaims, int unsupportedClaims, int coveredBlocks, int totalBodyBlocks) {
+            this(pass, issues, checks, supportedClaims, unsupportedClaims, coveredBlocks, totalBodyBlocks, List.of());
+        }
+
+        /** 从 auditJson 还原门禁结论；只用于已持久化的同一份编译结果。旧审计没有 slopHits 时为空列表。 */
         public static Report fromJson(tools.jackson.databind.JsonNode node) {
             if (node == null || !node.isObject()) {
                 throw new IllegalArgumentException("gate report 不是 JSON 对象");
@@ -225,13 +241,18 @@ public final class ArticleClaimGate {
                 checks.add(new Check(item.path("id").asString(), item.path("pass").asBoolean(),
                     item.path("detail").asString()));
             }
+            List<SlopHit> slopHits = new java.util.ArrayList<>();
+            for (tools.jackson.databind.JsonNode item : node.path("slopHits")) {
+                slopHits.add(new SlopHit(item.path("paragraph").asInt(), item.path("matched").asString(),
+                    item.path("pattern").asString()));
+            }
             return new Report(node.path("pass").asBoolean(), issues, checks,
                 node.path("supportedClaims").asInt(), node.path("unsupportedClaims").asInt(),
-                node.path("coveredBlocks").asInt(), node.path("totalBodyBlocks").asInt());
+                node.path("coveredBlocks").asInt(), node.path("totalBodyBlocks").asInt(), slopHits);
         }
 
         public String summary() {
-            return "V2 门禁" + (pass ? "通过" : "未通过")
+            return "证据门禁" + (pass ? "通过" : "未通过")
                 + "：Claim " + supportedClaims + " 条有据，"
                 + unsupportedClaims + " 条无据，段落覆盖 "
                 + coveredBlocks + "/" + totalBodyBlocks;

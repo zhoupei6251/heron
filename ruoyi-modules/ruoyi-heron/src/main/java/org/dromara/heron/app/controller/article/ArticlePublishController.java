@@ -42,7 +42,7 @@ public class ArticlePublishController {
         long actor = access.requireActor();
         var version = versions.get(versionId);
         if (version.getProjectId() == null) {
-            throw new org.dromara.heron.domain.HeronBusinessException(409, "article_publish_project", "旧版稿件没有 V2 项目");
+            throw new org.dromara.heron.domain.HeronBusinessException(409, "article_publish_project", "旧版稿件没有 图文项目");
         }
         projects.get(version.getProjectId(), actor, LoginHelper.isSuperAdmin(actor));
         return R.ok(publish.prepare(versionId, request.accountAlias(), actor));

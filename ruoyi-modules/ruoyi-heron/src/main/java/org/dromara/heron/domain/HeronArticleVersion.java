@@ -29,7 +29,7 @@ public class HeronArticleVersion extends BaseEntity {
     private Long reviewBy;
     private LocalDateTime reviewAt;
     private String reviewReason;
-    /** V2 项目与派生关系；旧版本为 null。 */
+    /** 图文项目与派生关系；旧版本为 null。 */
     private Long projectId;
     /** 生成该版本的执行任务；用于冻结阶段重试幂等。 */
     private Long productionTaskId;

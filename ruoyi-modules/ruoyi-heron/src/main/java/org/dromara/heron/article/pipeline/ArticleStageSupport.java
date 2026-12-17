@@ -39,14 +39,14 @@ abstract class ArticleStageSupport {
     final ArticleAutoContent content;
     final ArticleArtifactService artifacts;
     final AccountProfileService accountProfiles;
-    final ArticlePipelineProperties v3Policy;
-    final ArticleClaimProperties v2Policy;
+    final ArticlePipelineProperties pipelinePolicy;
+    final ArticleClaimProperties claimPolicy;
 
     ArticleStageSupport(ArticleAutoContent content, ArticleArtifactService artifacts,
-                        AccountProfileService accountProfiles, ArticlePipelineProperties v3Policy,
-                        ArticleClaimProperties v2Policy) {
+                        AccountProfileService accountProfiles, ArticlePipelineProperties pipelinePolicy,
+                        ArticleClaimProperties claimPolicy) {
         this.content=content; this.artifacts=artifacts; this.accountProfiles=accountProfiles;
-        this.v3Policy=v3Policy; this.v2Policy=v2Policy;
+        this.pipelinePolicy=pipelinePolicy; this.claimPolicy=claimPolicy;
     }
 
     NewsArticleBody body(JsonNode input, long sourceArtifactId) {
@@ -242,21 +242,21 @@ abstract class ArticleStageSupport {
     }
 
     String configHash(String stage, String... parts) {
-        StringBuilder builder = new StringBuilder(v3Policy == null
-            ? "article-v3-stage-cache/2" : value(v3Policy.getStageCacheSchemaVersion()))
+        StringBuilder builder = new StringBuilder(pipelinePolicy == null
+            ? "article-stage-cache" : value(pipelinePolicy.getStageCacheSchemaVersion()))
             .append('|').append(stage)
-            .append("|graph=").append(v3Policy == null ? "" : v3Policy.getGraphVersion());
+            .append("|graph=").append(pipelinePolicy == null ? "" : pipelinePolicy.getGraphVersion());
         for (String part : parts) {
             builder.append('|').append(value(part));
         }
         return sha(builder.toString());
     }
 
-    String v2PolicyFingerprint() {
-        if (v2Policy == null) return "default";
-        return v2Policy.getMinBodyChars() + "-" + v2Policy.getMaxBodyChars() + ":"
-            + v2Policy.getMinTitleChars() + "-" + v2Policy.getMaxTitleChars() + ":"
-            + v2Policy.getMinSourceChars() + ":" + v2Policy.getMaxModelSourceChars();
+    String claimPolicyFingerprint() {
+        if (claimPolicy == null) return "default";
+        return claimPolicy.getMinBodyChars() + "-" + claimPolicy.getMaxBodyChars() + ":"
+            + claimPolicy.getMinTitleChars() + "-" + claimPolicy.getMaxTitleChars() + ":"
+            + claimPolicy.getMinSourceChars() + ":" + claimPolicy.getMaxModelSourceChars();
     }
 
     static ObjectNode base(JsonNode input) {

@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.Set;
 import org.dromara.heron.article.claim.ArticleClaim;
 import org.dromara.heron.article.claim.ArticleClaimCompiler;
+import org.dromara.heron.article.claim.ArticleClaimGate;
 import org.dromara.heron.article.claim.NumericTokens;
 import org.dromara.heron.article.quality.ArticleFormatProfile;
 import org.dromara.heron.article.quality.ArticleQualityGate;
@@ -425,21 +426,51 @@ final class ArticleRepairer {
         return targets.stream().anyMatch(target -> target.paragraph() == paragraph);
     }
 
-    /** 把 V2 无据 Claim 按块号映射成单段修复目标；块级覆盖 Claim 属于覆盖指标，不驱动改写。 */
-    static List<ReviewTarget> v2RepairTargets(ArticleClaimCompiler.Compiled compiled) {
-        if (compiled == null || compiled.pass() || compiled.ledger() == null) return List.of();
+    /**
+     * 把 证据门禁的可定位失败映射成单段修复目标：无据事实 Claim 优先，其次是文体闸的模板腔/空话命中。
+     * 块级覆盖 Claim 属于覆盖指标，不驱动改写。
+     */
+    static List<ReviewTarget> claimRepairTargets(ArticleClaimCompiler.Compiled compiled) {
+        if (compiled == null || compiled.pass()) return List.of();
         var targets = new ArrayList<ReviewTarget>();
-        for (ArticleClaim claim : compiled.ledger().claims()) {
-            if (claim.supported() || ArticleClaim.TYPE_BLOCK_COVERAGE.equals(claim.type())) continue;
-            var matcher = BLOCK_PARAGRAPH.matcher(claim.blockId());
-            if (!matcher.matches()) continue;
-            int paragraph = Integer.parseInt(matcher.group(1));
-            if (hasTarget(targets, paragraph)) continue;
-            String reason = "V2 无据 Claim「" + claim.text() + "」"
-                + (claim.issue().isBlank() ? "" : "（" + claim.issue() + "）")
-                + "；删除该主张，或改成本段证据卡能支持的说法，不要新增事实";
-            targets.add(new ReviewTarget(paragraph, truncatedReason(reason)));
+        if (compiled.ledger() != null) {
+            for (ArticleClaim claim : compiled.ledger().claims()) {
+                if (claim.supported() || ArticleClaim.TYPE_BLOCK_COVERAGE.equals(claim.type())) continue;
+                var matcher = BLOCK_PARAGRAPH.matcher(claim.blockId());
+                if (!matcher.matches()) continue;
+                int paragraph = Integer.parseInt(matcher.group(1));
+                if (hasTarget(targets, paragraph)) continue;
+                String reason = "无据 Claim「" + claim.text() + "」"
+                    + (claim.issue().isBlank() ? "" : "（" + claim.issue() + "）")
+                    + "；删除该主张，或改成本段证据卡能支持的说法，不要新增事实";
+                targets.add(new ReviewTarget(paragraph, truncatedReason(reason)));
+                if (targets.size() >= 4) break;
+            }
+        }
+        if (compiled.gate() == null || targets.size() >= 4) return targets;
+        Map<Integer, Map<String, Integer>> slopByParagraph = new LinkedHashMap<>();
+        for (ArticleClaimGate.SlopHit hit : compiled.gate().slopHits()) {
+            if (hit == null || hit.paragraph() < 1 || hit.matched() == null || hit.matched().isBlank()) continue;
+            slopByParagraph.computeIfAbsent(hit.paragraph(), key -> new LinkedHashMap<>())
+                .merge(hit.matched().strip(), 1, Integer::sum);
+        }
+        for (var entry : slopByParagraph.entrySet()) {
             if (targets.size() >= 4) break;
+            int paragraph = entry.getKey();
+            if (hasTarget(targets, paragraph)) continue;
+            var phrases = new ArrayList<String>();
+            for (var phrase : entry.getValue().entrySet()) {
+                phrases.add("「" + phrase.getKey() + "」" + (phrase.getValue() > 1 ? phrase.getValue() + " 处" : ""));
+            }
+            String reason = "文体闸命中 " + String.join("、", phrases)
+                + "；改写该段去掉模板腔/空话，意思不变，不得新增事实";
+            targets.add(new ReviewTarget(paragraph, truncatedReason(reason)));
+        }
+        if (!slopByParagraph.isEmpty()) {
+            int hits = slopByParagraph.values().stream()
+                .mapToInt(byPhrase -> byPhrase.values().stream().mapToInt(Integer::intValue).sum()).sum();
+            log.info("图文文体闸修复目标 paragraphs={} hits={} targets={}",
+                slopByParagraph.keySet(), hits, targets.size());
         }
         return targets;
     }

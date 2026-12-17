@@ -71,9 +71,9 @@ public class ArticleStageService {
     private final PlatformTransactionManager transactionManager;
     private final AccountProfileService accountProfiles;
     private final ArticleStageCacheService stageCache;
-    private final ArticlePipelineProperties v3Policy;
+    private final ArticlePipelineProperties pipelinePolicy;
     private final ArticleQualityProperties qualityPolicy;
-    private final ArticleClaimProperties v2Policy;
+    private final ArticleClaimProperties claimPolicy;
     private final HeronTopicReservationMapper reservations;
     private final TopicFrozenSourceResolver frozenSources;
 
@@ -100,13 +100,13 @@ public class ArticleStageService {
 
     private ArticleStageNodes nodes() {
         return new ArticleStageNodes(researchFetch, sourceFetcher, content, artifacts,
-            stageCache, accountProfiles, v3Policy, v2Policy, qualityReview, qualityPolicy);
+            stageCache, accountProfiles, pipelinePolicy, claimPolicy, qualityReview, qualityPolicy);
     }
 
     private ArticleStageFreeze freeze() {
         return new ArticleStageFreeze(content, bundles, artifacts, evidence, visuals, reviews,
             projects, audits, works, versions, projectMapper, productions, accountProfiles,
-            v3Policy, v2Policy, reservations, frozenSources);
+            pipelinePolicy, claimPolicy, reservations, frozenSources);
     }
 
     @FunctionalInterface

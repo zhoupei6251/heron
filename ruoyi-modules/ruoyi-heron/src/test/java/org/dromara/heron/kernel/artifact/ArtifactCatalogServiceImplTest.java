@@ -33,7 +33,7 @@ class ArtifactCatalogServiceImplTest {
 
         service.listByProject(10L, "ARTICLE");
 
-        verify(access).requireObject(7L, org.dromara.heron.domain.enums.ProductionBizType.article_v3,
+        verify(access).requireObject(7L, org.dromara.heron.domain.enums.ProductionBizType.article_line,
             "heron:articleProject:query");
     }
 }

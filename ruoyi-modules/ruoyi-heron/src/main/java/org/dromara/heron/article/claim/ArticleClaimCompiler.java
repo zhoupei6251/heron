@@ -9,15 +9,15 @@ import tools.jackson.databind.node.ObjectNode;
 import java.nio.charset.StandardCharsets;
 
 /**
- * V2 编译入口：旧 article JSON → 文档结构 → 证据快照 → Claim → 确定性门禁。
+ * Claim 编译入口：旧 article JSON → 文档结构 → 证据快照 → Claim → 确定性门禁。
  *
  * <p>编译过程不调用模型，可重复执行；模型生成的内容只作为输入，不能影响证据和门禁本身。
  */
 public final class ArticleClaimCompiler {
 
-    public static final String REPORT_SCHEMA = "heron-article-v2-report/2";
+    public static final String REPORT_SCHEMA = "heron-article-claim-report";
     /** 编译/审计规则版本；阶段缓存凭据的一部分。 */
-    public static final String VERSION = "article-v2-compiler/5";
+    public static final String VERSION = "article-claim-compiler";
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     public Compiled compile(String sourceUrl, String sourceText, JsonNode legacyArticle, JsonNode plan) {
@@ -136,6 +136,11 @@ public final class ArticleClaimCompiler {
             }
             ArrayNode issues = root.putArray("issues");
             gate.issues().forEach(issues::add);
+            ArrayNode slopHits = root.putArray("slopHits");
+            for (ArticleClaimGate.SlopHit hit : gate.slopHits()) {
+                slopHits.addObject().put("paragraph", hit.paragraph())
+                    .put("matched", hit.matched()).put("pattern", hit.pattern());
+            }
             return root;
         }
     }

@@ -111,7 +111,7 @@ public final class TopicFeatureScorer {
         add(features, "HEAT_SIGNAL", observed.raw("HEAT"), heat, "latest-normalized", "topic_signal.HEAT");
         add(features, "GROWTH_SIGNAL", observed.raw("GROWTH"), growth, "latest-normalized", "topic_signal.GROWTH");
         add(features, "VISUAL_POTENTIAL", visual, visual, "keyword-rule", "title");
-        add(features, "ACCOUNT_FIT", account, account, "default-v2", "account");
+        add(features, "ACCOUNT_FIT", account, account, "default", "account");
         add(features, "SATURATION", sourceCount, saturation, "min(1,sources/12)|signal", "topic_source|signal");
         add(features, "RISK_PENALTY", risks.size(), riskPenalty, "0.25 if any risk flag", "title");
         add(features, "SIGNAL_RISK", observed.raw("RISK"), signalRisk, "latest-normalized", "topic_signal.RISK");
@@ -297,7 +297,7 @@ public final class TopicFeatureScorer {
 
     /** 产品线 ↔ routeKey 映射；未知来源类型返回 null，由决策层明确拒绝。 */
     public static String routeKey(String line, String sourceType) {
-        if ("ARTICLE".equals(line)) return "article_v3:article";
+        if ("ARTICLE".equals(line)) return "article_line:article";
         String type = sourceType == null ? "" : sourceType.strip().toUpperCase(Locale.ROOT);
         String segment = switch (type) {
             case "HOT", "NEWS", "NEWS_EXPLAINER", "RSS" -> "news";

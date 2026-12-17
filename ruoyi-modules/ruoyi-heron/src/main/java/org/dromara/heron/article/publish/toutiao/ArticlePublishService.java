@@ -58,7 +58,7 @@ public class ArticlePublishService {
     @Transactional(rollbackFor = Exception.class)
     public HeronArticlePublishAttempt prepare(long versionId, String accountAlias, long actor) {
         HeronArticleVersion version = version(versionId);
-        if (version.getProjectId() == null) throw new HeronBusinessException(409, "article_publish_project", "旧版稿件没有 V2 项目");
+        if (version.getProjectId() == null) throw new HeronBusinessException(409, "article_publish_project", "旧版稿件没有 图文项目");
         HeronArticleProject project = projects.selectById(version.getProjectId());
         if (project == null) throw new HeronBusinessException(404, "article_project_not_found", "图文项目不存在");
         admission.requireEligible(versionId, version.getContentSha256(),
@@ -109,7 +109,7 @@ public class ArticlePublishService {
     public HeronArticlePublishAttempt prepareAuto(HeronArticleAutoRun run, long actor) {
         HeronArticleVersion version = version(run.getVersionId());
         if (version.getProjectId() == null) {
-            throw new HeronBusinessException(409, "article_publish_project", "自动稿件没有 V2 项目，不能进入发布队列");
+            throw new HeronBusinessException(409, "article_publish_project", "自动稿件没有 图文项目，不能进入发布队列");
         }
         if (run.getBundleSha256() == null || !run.getBundleSha256().matches("[0-9a-f]{64}")) {
             throw new HeronBusinessException(409, "article_auto_bundle_missing", "自动槽位缺少可核验的发布包指纹");

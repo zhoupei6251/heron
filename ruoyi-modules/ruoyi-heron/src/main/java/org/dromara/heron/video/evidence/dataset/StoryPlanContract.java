@@ -13,10 +13,10 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * 数据看板故事计划契约：v2 脚本内冻结一份先于旁白产生的计划。
+ * 数据看板故事计划契约：当前脚本内冻结一份先于旁白产生的计划。
  *
  * <p>计划按屏幕顺序与 {@code scenes} 对位。脚本必须使用计划声明的证据、叙事节点与画面类型；
- * 模型不能在写旁白时偷偷换故事。v1（没有 {@code schema_version} 或声明为 1）不检查计划。
+ * 模型不能在写旁白时偷偷换故事。旧稿（没有 {@code schema_version} 或声明为 1）不检查计划。
  */
 public final class StoryPlanContract {
 
@@ -45,7 +45,7 @@ public final class StoryPlanContract {
         }
         JsonNode plan = script.path("story_plan");
         if (!plan.isObject()) {
-            return List.of("v2 脚本缺少对象 story_plan");
+            return List.of("当前脚本缺少对象 story_plan");
         }
         return validate(plan, script.path("scenes"), snapshot);
     }

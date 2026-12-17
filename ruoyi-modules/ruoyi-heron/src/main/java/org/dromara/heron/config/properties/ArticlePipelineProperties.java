@@ -12,12 +12,12 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 @ConfigurationProperties(prefix = "heron.article.pipeline")
 public class ArticlePipelineProperties {
 
-    /** 新 Run 使用的图版本：当前六阶段图（article-v3/2）或历史三节点图（article-v3/1）。 */
-    private String graphVersion = "article-v3/2";
+    /** 新 Run 使用的图版本：当前六阶段图（article-dag）或历史三节点图（article-legacy）。 */
+    private String graphVersion = "article-dag";
 
     /** 是否复用已完成阶段的产物；关闭后仍按阶段顺序执行，但每次都重新落产物。 */
     private boolean stageCacheEnabled = true;
 
     /** 阶段缓存语义版本；阶段实现变化但提示词未变时递增，旧缓存随之失效。 */
-    private String stageCacheSchemaVersion = "article-v3-stage-cache/2";
+    private String stageCacheSchemaVersion = "article-stage-cache";
 }

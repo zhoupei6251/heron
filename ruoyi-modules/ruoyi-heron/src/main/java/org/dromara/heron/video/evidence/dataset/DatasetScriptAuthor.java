@@ -26,7 +26,7 @@ import java.util.List;
  * 契约不过先定向修复一次，再不过就退回，不盲目重跑。
  *
  * <p>有策划结论（story/1）时，策划结论通过提示词与 Java 对位复核进入写稿；
- * 正式旁白之前另产故事计划，冻结后内嵌到 v2 脚本，后续修复只读该计划，不重新策划。
+ * 正式旁白之前另产故事计划，冻结后内嵌到当前脚本，后续修复只读该计划，不重新策划。
  */
 @Slf4j
 @Service
@@ -63,7 +63,7 @@ public class DatasetScriptAuthor {
     /**
      * 有策划结论时的写稿。
      *
-     * <p>策划结论通过提示词与 Java 对位复核进入写稿；故事计划在旁白前冻结并内嵌 v2 脚本。
+     * <p>策划结论通过提示词与 Java 对位复核进入写稿；故事计划在旁白前冻结并内嵌当前脚本。
      */
     public Result author(ProductionRunVo run, String datasetJson, boolean digest, EditorialStory story) {
         JsonNode snapshot = JSON.readTree(datasetJson);
@@ -281,7 +281,7 @@ public class DatasetScriptAuthor {
         return List.copyOf(new java.util.LinkedHashSet<>(violations));
     }
 
-    /** 快照事实覆盖模型自述，模型只负责旁白；v2 同时内嵌系统冻结的故事计划。 */
+    /** 快照事实覆盖模型自述，模型只负责旁白；当前脚本同时内嵌系统冻结的故事计划。 */
     private static ObjectNode withEvidence(JsonNode draft, JsonNode snapshot, JsonNode plan) {
         ObjectNode script = (ObjectNode) draft;
         script.put("dataset_sha256", snapshot.path("data_sha256").asString(""));
@@ -414,7 +414,7 @@ public class DatasetScriptAuthor {
             .append("只输出故事计划 JSON，不写旁白。").toString();
     }
 
-    /** 修复 v2 时只读原脚本里的冻结计划；v1 旧稿没有计划，保持旧契约。 */
+    /** 修复当前脚本时只读原脚本里的冻结计划；旧稿没有计划，保持旧契约。 */
     private static JsonNode frozenPlan(JsonNode script, JsonNode snapshot) {
         if (!"2".equals(script.path("schema_version").asString(""))) return null;
         JsonNode plan = script.path("story_plan");

@@ -207,7 +207,7 @@ class ModelClientTest {
     @Test
     @DisplayName("图文模型准入在 HTTP 前验证，供应商已收费的空输出仍记入失败账本")
     void preservesUsageForEmptyArticleReply() {
-        var article = new ProductionRunVo(2L, ProductionBizType.article_v3, 8L, 0L, 2, "token", "{}", true);
+        var article = new ProductionRunVo(2L, ProductionBizType.article_line, 8L, 0L, 2, "token", "{}", true);
         var rejected = assertThrows(HeronBusinessException.class, () ->
             client.chatApproved(article, "draft.compose", "other-model", "契约", "需求", null));
         assertEquals("model_not_approved", rejected.getCode());
@@ -271,7 +271,7 @@ class ModelClientTest {
     @Test
     @DisplayName("同一次生产的主笔与审稿按模型区分，保留原始费用且不臆测币种")
     void distinguishesProviderCostFromConfiguredWriterPrice() throws IOException {
-        var article = new ProductionRunVo(2L, ProductionBizType.article_v3, 8L, 0L, 2, "token", "{}", true);
+        var article = new ProductionRunVo(2L, ProductionBizType.article_line, 8L, 0L, 2, "token", "{}", true);
         configValues.put("heron.model.price-in", "0.01");
         configValues.put("heron.model.price-out", "0.03");
         responseBody = """

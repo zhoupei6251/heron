@@ -1,7 +1,7 @@
 package org.dromara.heron.article.claim;
 
-import org.dromara.heron.domain.HeronArticleV2Audit;
-import org.dromara.heron.persistence.mapper.HeronArticleV2AuditMapper;
+import org.dromara.heron.domain.HeronArticleClaimAudit;
+import org.dromara.heron.persistence.mapper.HeronArticleClaimAuditMapper;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import tools.jackson.databind.json.JsonMapper;
@@ -17,8 +17,8 @@ class ArticleClaimAuditServiceTest {
 
     @Test
     void recordsSnapshotClaimsAndGateReportInOneRow() {
-        var mapper = mock(HeronArticleV2AuditMapper.class);
-        when(mapper.insert(any(HeronArticleV2Audit.class))).thenReturn(1);
+        var mapper = mock(HeronArticleClaimAuditMapper.class);
+        when(mapper.insert(any(HeronArticleClaimAudit.class))).thenReturn(1);
         var article = JsonMapper.builder().build().createObjectNode()
             .put("title", "一篇没有证据的文章")
             .put("cover_asset_id", "1");
@@ -28,7 +28,7 @@ class ArticleClaimAuditServiceTest {
 
         new ArticleClaimAuditService(mapper).record(10L, 20L, 30L, compiled);
 
-        ArgumentCaptor<HeronArticleV2Audit> captor = ArgumentCaptor.forClass(HeronArticleV2Audit.class);
+        ArgumentCaptor<HeronArticleClaimAudit> captor = ArgumentCaptor.forClass(HeronArticleClaimAudit.class);
         verify(mapper).insert(captor.capture());
         var row = captor.getValue();
         assertEquals(10L, row.getWorkId());

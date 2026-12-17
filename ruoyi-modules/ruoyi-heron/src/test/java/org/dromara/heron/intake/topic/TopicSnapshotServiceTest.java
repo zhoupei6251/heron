@@ -164,7 +164,7 @@ class TopicSnapshotServiceTest {
         parent.setId(100L);
         parent.setSnapshotHash("parent-hash");
         parent.setInputJson("{}");
-        parent.setStrategyVersion("topic-v3");
+        parent.setStrategyVersion("topic");
         parent.setItemCount(1);
         HeronTopicSnapshotItem parentItem = new HeronTopicSnapshotItem();
         parentItem.setId(200L);
@@ -191,7 +191,7 @@ class TopicSnapshotServiceTest {
         parent.setId(100L);
         parent.setSnapshotHash("parent-hash");
         parent.setInputJson("{}");
-        parent.setStrategyVersion("topic-v3");
+        parent.setStrategyVersion("topic");
         parent.setItemCount(1);
         HeronTopicSnapshotItem parentItem = new HeronTopicSnapshotItem();
         parentItem.setId(200L);

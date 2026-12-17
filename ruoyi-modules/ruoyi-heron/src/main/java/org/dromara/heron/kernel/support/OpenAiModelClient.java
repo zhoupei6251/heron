@@ -377,7 +377,7 @@ public class OpenAiModelClient {
                 callId, stage, model, attempt.output.length());
         }
         if (attempt.debugDir != null && !attempt.debugDir.isBlank()
-            && ("article.direct".equals(stage) || run != null && run.bizType() == ProductionBizType.article_v3)) {
+            && ("article.direct".equals(stage) || run != null && run.bizType() == ProductionBizType.article_line)) {
             try {
                 Path dir = Files.createDirectories(Path.of(attempt.debugDir));
                 record.set("input", JSON.readTree(body));

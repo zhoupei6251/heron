@@ -20,7 +20,7 @@ public class VideoRunProjectAccessResolver implements RunProjectAccessResolver {
 
     @Override
     public boolean supports(ProductionBizType type) {
-        return type != ProductionBizType.article_v3 && type != ProductionBizType.music_video;
+        return type != ProductionBizType.article_line && type != ProductionBizType.music_video;
     }
 
     @Override

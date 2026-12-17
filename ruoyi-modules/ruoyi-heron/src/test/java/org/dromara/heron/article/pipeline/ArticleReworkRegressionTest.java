@@ -42,7 +42,7 @@ class ArticleReworkRegressionTest {
         project.setCreateBy(1L);
         project.setStatus("REVIEW");
         when(projects.lockForRun(2L, 1L, false)).thenReturn(project);
-        source.setBizType("article_v3");
+        source.setBizType("article_line");
         source.setStatus("succeeded");
         source.setBizId(2L);
         source.setProjectId(2L);

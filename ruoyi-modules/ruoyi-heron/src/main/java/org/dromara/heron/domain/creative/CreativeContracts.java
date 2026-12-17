@@ -443,7 +443,7 @@ public final class CreativeContracts {
         }
     }
 
-    /** V1：从字幕机抽年份与百分数/小数主张，供导演未输出 displayClaims 时补齐。 */
+    /** 旧版：从字幕机抽年份与百分数/小数主张，供导演未输出 displayClaims 时补齐。 */
     public static List<DisplayClaim> inferDisplayClaims(KnowledgeBrief knowledge, Storyboard storyboard) {
         var facts = index(knowledge.facts(), Fact::id, "KnowledgeBrief.facts");
         List<DisplayClaim> claims = new ArrayList<>();

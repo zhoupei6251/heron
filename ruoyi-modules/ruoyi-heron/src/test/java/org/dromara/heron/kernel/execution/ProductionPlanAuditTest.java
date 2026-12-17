@@ -49,11 +49,11 @@ class ProductionPlanAuditTest {
     void providerLaneWithTasksClean() throws Exception {
         IRunTaskService runTasks = mock(IRunTaskService.class);
         RunPlanRegistry registry = mock(RunPlanRegistry.class);
-        when(registry.supports(ProductionBizType.article_v3)).thenReturn(true);
+        when(registry.supports(ProductionBizType.article_line)).thenReturn(true);
         when(runTasks.queryTasks(anyLong())).thenReturn(List.of(new RunTaskVo()));
 
         ProductionServiceImpl service = service(runTasks, registry);
-        service.auditPlanMissing(ProductionBizType.article_v3, 1001L);
+        service.auditPlanMissing(ProductionBizType.article_line, 1001L);
 
         assertEquals(0, service.planMissingSignals());
     }
@@ -63,11 +63,11 @@ class ProductionPlanAuditTest {
     void providerLaneWithoutTasksSignalsError() throws Exception {
         IRunTaskService runTasks = mock(IRunTaskService.class);
         RunPlanRegistry registry = mock(RunPlanRegistry.class);
-        when(registry.supports(ProductionBizType.article_v3)).thenReturn(true);
+        when(registry.supports(ProductionBizType.article_line)).thenReturn(true);
         when(runTasks.queryTasks(anyLong())).thenReturn(List.of());
 
         ProductionServiceImpl service = service(runTasks, registry);
-        service.auditPlanMissing(ProductionBizType.article_v3, 1002L);
+        service.auditPlanMissing(ProductionBizType.article_line, 1002L);
 
         assertEquals(1, service.planMissingSignals());
     }

@@ -64,9 +64,9 @@ final class ArticleStageFreeze extends ArticleStageSupport {
                        ArticleProjectService projects, ArticleClaimAuditService audits,
                        HeronArticleWorkMapper works, HeronArticleVersionMapper versions,
                        HeronArticleProjectMapper projectMapper, HeronProductionTaskMapper productions,
-                       AccountProfileService accountProfiles, ArticlePipelineProperties v3Policy, ArticleClaimProperties v2Policy,
+                       AccountProfileService accountProfiles, ArticlePipelineProperties pipelinePolicy, ArticleClaimProperties claimPolicy,
                        HeronTopicReservationMapper reservations, TopicFrozenSourceResolver frozenSources) {
-        super(content, artifacts, accountProfiles, v3Policy, v2Policy);
+        super(content, artifacts, accountProfiles, pipelinePolicy, claimPolicy);
         this.bundles=bundles; this.evidence=evidence; this.visuals=visuals; this.reviews=reviews;
         this.projects=projects; this.audits=audits; this.works=works; this.versions=versions;
         this.projectMapper=projectMapper; this.productions=productions;
@@ -140,7 +140,7 @@ final class ArticleStageFreeze extends ArticleStageSupport {
         }
     }
 
-    /** 组装：过渡图 v1 的冻结阶段；新图由 bundle.freeze 走同一持久化实现。 */
+    /** 组装：过渡图 article-legacy 的冻结阶段；新图由 bundle.freeze 走同一持久化实现。 */
     ProductionResultVo assemble(ProductionRunVo run, JsonNode input) {
         long versionId = input.path("versionId").asLong(0);
         long workId = input.path("workId").asLong(0);
@@ -170,7 +170,7 @@ final class ArticleStageFreeze extends ArticleStageSupport {
         ArticlePlan planSnapshot = ArticlePlan.fromLegacy(plan);
         JsonNode quality = readArtifactJson(input.path("qualityArtifactId").asLong(0), "质量报告");
         JsonNode snapshotJson = readArtifactJson(input.path("snapshotArtifactId").asLong(0), "证据快照");
-        JsonNode auditJson = readArtifactJson(input.path("auditArtifactId").asLong(0), "V2 审计");
+        JsonNode auditJson = readArtifactJson(input.path("auditArtifactId").asLong(0), "Claim 审计");
         long semanticArtifactId = input.path("semanticArtifactId").asLong(0);
         JsonNode semantic = semanticArtifactId > 0 ? readArtifactJson(semanticArtifactId, "独立复核")
             : JSON.createObjectNode().put("available", false).put("reason", "semantic_artifact_missing");

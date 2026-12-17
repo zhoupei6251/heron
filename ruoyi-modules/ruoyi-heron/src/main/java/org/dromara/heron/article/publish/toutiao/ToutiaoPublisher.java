@@ -83,7 +83,7 @@ public class ToutiaoPublisher {
         requireProfile(publishAccount);
     }
 
-    /** 手动发布/对账：从 V2 文档组装 job；inspect=true 时不下载图片、不点击发布。 */
+    /** 手动发布/对账：从 Claim 文档组装 job；inspect=true 时不下载图片、不点击发布。 */
     public Result submitDocument(long attemptId, String publishAccount, String title, String payloadHash,
                                  ArticleDocument document, boolean inspect) {
         requireProfile(publishAccount);

@@ -23,7 +23,7 @@ public class ArticleStageExecutor implements IProductionStageExecutor {
 
     @Override
     public boolean supports(ProductionBizType bizType) {
-        return bizType == ProductionBizType.article_v3;
+        return bizType == ProductionBizType.article_line;
     }
 
     /** 图文节点需要“直接上游键 → 输出”的完整映射，不能把单上游状态压成一个 State。 */

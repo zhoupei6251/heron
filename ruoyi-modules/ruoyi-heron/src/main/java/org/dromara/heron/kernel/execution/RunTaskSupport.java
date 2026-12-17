@@ -57,11 +57,11 @@ final class RunTaskSupport {
     }
 
     static String queryPermission(ProductionBizType type) {
-        return type == ProductionBizType.article_v3 ? "heron:articleProject:query" : "heron:project:query";
+        return type == ProductionBizType.article_line ? "heron:articleProject:query" : "heron:project:query";
     }
 
     static String generatePermission(ProductionBizType type) {
-        return type == ProductionBizType.article_v3 ? "heron:articleProject:generate" : "heron:project:generate";
+        return type == ProductionBizType.article_line ? "heron:articleProject:generate" : "heron:project:generate";
     }
 
     static String truncate(String value, int max) {

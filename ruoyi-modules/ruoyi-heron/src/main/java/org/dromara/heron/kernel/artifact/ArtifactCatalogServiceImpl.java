@@ -120,10 +120,10 @@ public class ArtifactCatalogServiceImpl implements IArtifactCatalogService {
                 return "VIDEO";
             }
         }
-        if (type == null || "ARTICLE".equals(type) || "ARTICLE_V3".equals(type)) {
+        if (type == null || "ARTICLE".equals(type)) {
             HeronArticleProject project = articleProjects.selectById(projectId);
             if (project != null) {
-                access.requireObject(project.getCreateBy(), ProductionBizType.article_v3, "heron:articleProject:query");
+                access.requireObject(project.getCreateBy(), ProductionBizType.article_line, "heron:articleProject:query");
                 return "ARTICLE";
             }
         }

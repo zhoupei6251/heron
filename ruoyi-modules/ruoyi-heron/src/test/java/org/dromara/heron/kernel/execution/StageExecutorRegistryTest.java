@@ -43,9 +43,9 @@ class StageExecutorRegistryTest {
     }
 
     @Test
-    @DisplayName("article_v3 路由到图文执行器，且要求直接上游映射")
+    @DisplayName("article_line 路由到图文执行器，且要求直接上游映射")
     void articleRoutesToArticleExecutor() {
-        IProductionStageExecutor executor = realLines().find(ProductionBizType.article_v3).orElseThrow();
+        IProductionStageExecutor executor = realLines().find(ProductionBizType.article_line).orElseThrow();
         assertInstanceOf(ArticleStageExecutor.class, executor);
         assertTrue(executor.needsUpstreamMap());
     }
@@ -72,9 +72,9 @@ class StageExecutorRegistryTest {
     @DisplayName("两个执行器认领同一业务类型时构造失败，错误信息点名双方")
     void overlappingExecutorsFailFast() {
         IllegalStateException failure = assertThrows(IllegalStateException.class,
-            () -> new StageExecutorRegistry(List.of(realLines().find(ProductionBizType.article_v3).orElseThrow(),
+            () -> new StageExecutorRegistry(List.of(realLines().find(ProductionBizType.article_line).orElseThrow(),
                 new GreedyExecutor())));
-        assertTrue(failure.getMessage().contains("article_v3"), failure.getMessage());
+        assertTrue(failure.getMessage().contains("article_line"), failure.getMessage());
         assertTrue(failure.getMessage().contains(GreedyExecutor.class.getName()), failure.getMessage());
     }
 
@@ -84,7 +84,7 @@ class StageExecutorRegistryTest {
         StageExecutorRegistry registry = realLines();
         assertTrue(registry.find(ProductionBizType.vibe_video).orElseThrow()
             .finalizesRun(org.dromara.heron.video.pipeline.VibeStageOrchestrator.FINALIZE));
-        assertFalse(registry.find(ProductionBizType.article_v3).orElseThrow()
+        assertFalse(registry.find(ProductionBizType.article_line).orElseThrow()
             .finalizesRun(org.dromara.heron.video.pipeline.VibeStageOrchestrator.FINALIZE));
     }
 

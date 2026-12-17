@@ -8,7 +8,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 @ConfigurationProperties(prefix = "heron.article.visual")
 public class ArticleVisualProperties {
     private boolean rendererEnabled;
-    private String templateVersion = "article-visual-v2";
+    private String templateVersion = "article-visual";
     private int coverWidth = 1200;
     private int coverHeight = 675;
     private int inlineWidth = 1080;

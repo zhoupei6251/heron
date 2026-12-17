@@ -44,7 +44,7 @@ public class HeronTopicDecision extends BaseEntity {
 
     private String reasonJson;
 
-    /** 冻结路由键，如 article_v3:article / vibe_video:news；启动链路按它校验生产路径。 */
+    /** 冻结路由键，如 article_line:article / vibe_video:news；启动链路按它校验生产路径。 */
     private String routeKey;
 
     /** 冻结来源类型，如 NEWS/DATASET/TREND/KNOWLEDGE。 */

@@ -53,7 +53,7 @@ class TopicDecisionServiceTest {
         row.setId(10L);
         row.setSnapshotHash("snapshot-hash");
         row.setInputJson("{}");
-        row.setStrategyVersion("topic-v3");
+        row.setStrategyVersion("topic");
         return row;
     }
 
@@ -68,7 +68,7 @@ class TopicDecisionServiceTest {
         item.setScore(new BigDecimal("0.60"));
         ObjectNode explanation = JSON.createObjectNode();
         explanation.put("sourceType", sourceType);
-        explanation.put("accountProfileVersion", "account-fit-v3");
+        explanation.put("accountProfileVersion", "account-fit");
         if (lines != null) explanation.set("lines", lines);
         item.setScoreExplanation(explanation.toString());
         return item;
@@ -103,9 +103,9 @@ class TopicDecisionServiceTest {
         HeronTopicDecision decision = service().decide(10L, 1L, "ARTICLE", "demo-account", "角度", 1L);
 
         assertEquals("ELIGIBLE", decision.getDecision());
-        assertTrue(decision.getReasonJson().contains("article_v3:article"));
+        assertTrue(decision.getReasonJson().contains("article_line:article"));
         assertTrue(decision.getReasonJson().contains("\"sourceType\":\"NEWS\""));
-        assertTrue(decision.getReasonJson().contains("account-fit-v3"));
+        assertTrue(decision.getReasonJson().contains("account-fit"));
     }
 
     @Test
@@ -160,9 +160,9 @@ class TopicDecisionServiceTest {
         ArgumentCaptor<HeronTopicDecision> captor = ArgumentCaptor.forClass(HeronTopicDecision.class);
         verify(decisions).insert(captor.capture());
         HeronTopicDecision inserted = captor.getValue();
-        assertEquals("article_v3:article", inserted.getRouteKey());
+        assertEquals("article_line:article", inserted.getRouteKey());
         assertEquals("NEWS", inserted.getSourceType());
-        assertEquals("account-fit-v3", inserted.getAccountProfileVersion());
+        assertEquals("account-fit", inserted.getAccountProfileVersion());
     }
 
     @Test

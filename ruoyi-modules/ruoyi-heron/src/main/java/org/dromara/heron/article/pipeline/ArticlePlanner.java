@@ -50,11 +50,11 @@ final class ArticlePlanner {
     static final int DELTA_LEAD_CARDS = 2;
 
     private final ArticleModelCall model;
-    private final ArticleClaimProperties v2Policy;
+    private final ArticleClaimProperties claimPolicy;
 
-    ArticlePlanner(ArticleModelCall model, ArticleClaimProperties v2Policy) {
+    ArticlePlanner(ArticleModelCall model, ArticleClaimProperties claimPolicy) {
         this.model = model;
-        this.v2Policy = v2Policy;
+        this.claimPolicy = claimPolicy;
     }
 
     /** 策划同时消费多来源研究简报：确认事实、冲突与推断只作为编辑依据，不替代原语料。 */
@@ -75,7 +75,7 @@ final class ArticlePlanner {
                         ArticleTopicStrategy topicStrategy) {
         if (!model.approvedModel()) throw denied("article_auto_model", "自动图文须使用批准的写作模型");
         ArticleFormatProfile effectiveFormat = format == null ? ArticleFormatProfile.standard() : format;
-        String modelSource = sourceForModel(source, v2Policy);
+        String modelSource = sourceForModel(source, claimPolicy);
         String planSystem = frozenProfile != null ? profileAware(PLAN_SYSTEM, frozenProfile) : PLAN_SYSTEM;
         planSystem = formatAware(planSystem, effectiveFormat);
         JsonNode plan = model.call(planSystem,
@@ -160,8 +160,8 @@ final class ArticlePlanner {
     }
 
     /** 模型上下文窗口策略；只影响提示词，不影响 Claim 和审计用的完整正文。 */
-    static String sourceForModel(String source, ArticleClaimProperties v2Policy) {
-        int max = v2Policy == null ? 14000 : Math.max(4000, v2Policy.getMaxModelSourceChars());
+    static String sourceForModel(String source, ArticleClaimProperties claimPolicy) {
+        int max = claimPolicy == null ? 14000 : Math.max(4000, claimPolicy.getMaxModelSourceChars());
         return source.length() <= max ? source : source.substring(0, max);
     }
 
@@ -188,15 +188,15 @@ final class ArticlePlanner {
     }
 
     /** Claim 闸的编辑契约：篇幅取策划目标与格式区间的浮动带，标题与来源下限仍沿用部署配置。 */
-    static ArticleClaimGate.Options v2Options(ArticleFormatProfile format, ArticleClaimProperties v2Policy,
+    static ArticleClaimGate.Options claimOptions(ArticleFormatProfile format, ArticleClaimProperties claimPolicy,
                                               int bodyTarget, int cards) {
         ArticleFormatProfile effective = format == null ? ArticleFormatProfile.standard() : format;
-        // 段数区间必须与结构闸同源：结构闸按卡数收窄，V2 却按格式下限判，卡少时 10-17 段
-        // 会过结构闸和质量闸、却被 V2 恒定拒掉，而审计阶段没有补段入口。
+        // 段数区间必须与结构闸同源：结构闸按卡数收窄，Claim 门禁却按格式下限判，卡少时 10-17 段
+        // 会过结构闸和质量闸、却被 Claim 门禁恒定拒掉，而审计阶段没有补段入口。
         var limits = effective.limitsFor(bodyTarget, cards);
-        int minTitle = v2Policy == null ? 18 : v2Policy.getMinTitleChars();
-        int maxTitle = v2Policy == null ? 30 : v2Policy.getMaxTitleChars();
-        int minSource = v2Policy == null ? 350 : v2Policy.getMinSourceChars();
+        int minTitle = claimPolicy == null ? 18 : claimPolicy.getMinTitleChars();
+        int maxTitle = claimPolicy == null ? 30 : claimPolicy.getMaxTitleChars();
+        int minSource = claimPolicy == null ? 350 : claimPolicy.getMinSourceChars();
         return new ArticleClaimGate.Options(limits.minBody(), limits.maxBody(), minTitle, maxTitle, minSource,
             limits.minParagraphs(), limits.maxParagraphs());
     }

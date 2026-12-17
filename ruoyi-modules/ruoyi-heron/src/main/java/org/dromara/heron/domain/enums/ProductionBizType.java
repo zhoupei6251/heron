@@ -24,7 +24,7 @@ public enum ProductionBizType {
      * <p>它不参与 {@link #videoLanes()}，也不会被 {@link #admissionLane(boolean)} 重映射为
      * {@code vibe_video}。
      */
-    article_v3,
+    article_line,
     /**
      * 音乐视频线：当前只有枚举值与容量锁行，没有 domain / pipeline bean。
      *
@@ -44,7 +44,7 @@ public enum ProductionBizType {
 
     /** 新任务按创作引擎开关调度，历史任务仍使用数据库里保存的业务类型。 */
     public ProductionBizType admissionLane(boolean creativeEnabled) {
-        if (this == article_v3) {
+        if (this == article_line) {
             return this;
         }
         return creativeEnabled && this != music_video ? vibe_video : this;
@@ -57,7 +57,7 @@ public enum ProductionBizType {
             case data_board -> "dataset";
             case trend_insight -> "trend";
             case knowledge_explainer -> "knowledge_pack";
-            case article_v3 -> "article";
+            case article_line -> "article";
             case vibe_video, music_video -> throw new IllegalArgumentException("缺少具体视频来源：" + this);
         };
     }
@@ -72,7 +72,7 @@ public enum ProductionBizType {
             case "data_board" -> data_board;
             case "trend" -> trend_insight;
             case "knowledge_explainer" -> knowledge_explainer;
-            case "article_v3" -> article_v3;
+            case "article_line" -> article_line;
             default -> news_explainer;
         };
     }
@@ -86,7 +86,7 @@ public enum ProductionBizType {
             case data_board -> "data_board";
             case trend_insight -> "trend";
             case knowledge_explainer -> "knowledge_explainer";
-            case news_explainer, music_video, article_v3 -> "article";
+            case news_explainer, music_video, article_line -> "article";
             case vibe_video -> throw new IllegalStateException("统一队列类型没有固定内容来源");
         };
     }
@@ -99,7 +99,7 @@ public enum ProductionBizType {
             case trend_insight -> "trendInsightPipeline";
             case knowledge_explainer -> "knowledgeExplainerPipeline";
             case vibe_video -> "vibeVideoPipeline";
-            case article_v3 -> "articlePipeline";
+            case article_line -> "articlePipeline";
             case music_video -> null;
         };
     }
@@ -109,7 +109,7 @@ public enum ProductionBizType {
         if (this == music_video) {
             return null;
         }
-        if (this == article_v3) {
+        if (this == article_line) {
             return "articleProductionDomain";
         }
         return "videoProductionDomain";
@@ -123,7 +123,7 @@ public enum ProductionBizType {
     public String generatePermission() {
         return switch (this) {
             case music_video -> "heron:musicVideo:generate";
-            case article_v3 -> "heron:articleProject:generate";
+            case article_line -> "heron:articleProject:generate";
             default -> "heron:newsWork:generate";
         };
     }
@@ -136,7 +136,7 @@ public enum ProductionBizType {
     public String allPermission() {
         return switch (this) {
             case music_video -> "heron:musicVideo:all";
-            case article_v3 -> "heron:articleProject:query";
+            case article_line -> "heron:articleProject:query";
             default -> "heron:newsWork:all";
         };
     }

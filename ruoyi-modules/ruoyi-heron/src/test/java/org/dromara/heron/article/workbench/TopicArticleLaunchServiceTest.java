@@ -127,7 +127,7 @@ class TopicArticleLaunchServiceTest {
     @Test
     @DisplayName("同一决策重复启动只建一个项目、只消费一次认领")
     void repeatLaunchReusesProjectAndConsumesOnce() {
-        HeronTopicDecision decision = decision("ARTICLE", "article_v3:article");
+        HeronTopicDecision decision = decision("ARTICLE", "article_line:article");
         stubHappyPath(decision, null);
         policy.setSources(Map.of(7001L, "article"));
         // 第二次反查命中已有项目
@@ -150,7 +150,7 @@ class TopicArticleLaunchServiceTest {
     @Test
     @DisplayName("主题接入写的大写 RSS 来源类型按新闻启动")
     void legacyRssSourceTypeLaunchesAsNews() {
-        HeronTopicDecision decision = decision("ARTICLE", "article_v3:article");
+        HeronTopicDecision decision = decision("ARTICLE", "article_line:article");
         decision.setSourceType("RSS");
         stubHappyPath(decision, null);
         policy.setSources(Map.of(7001L, "article"));
@@ -191,7 +191,7 @@ class TopicArticleLaunchServiceTest {
     @Test
     @DisplayName("请求标题与冻结快照不一致必须拒绝，不能覆盖冻结证据")
     void requestTitleConflictRejected() {
-        HeronTopicDecision decision = decision("ARTICLE", "article_v3:article");
+        HeronTopicDecision decision = decision("ARTICLE", "article_line:article");
         stubHappyPath(decision, null);
 
         TopicArticleLaunchService.Command command =
@@ -206,7 +206,7 @@ class TopicArticleLaunchServiceTest {
     @Test
     @DisplayName("请求 URL 与冻结快照不一致必须拒绝")
     void requestUrlConflictRejected() {
-        HeronTopicDecision decision = decision("ARTICLE", "article_v3:article");
+        HeronTopicDecision decision = decision("ARTICLE", "article_line:article");
         stubHappyPath(decision, null);
 
         TopicArticleLaunchService.Command command =
@@ -220,7 +220,7 @@ class TopicArticleLaunchServiceTest {
     @Test
     @DisplayName("请求与冻结值一致时通过，项目与 Run 落的是冻结值")
     void frozenValuesPersistedWhenRequestMatches() {
-        HeronTopicDecision decision = decision("ARTICLE", "article_v3:article");
+        HeronTopicDecision decision = decision("ARTICLE", "article_line:article");
         stubHappyPath(decision, null);
 
         TopicArticleLaunchService.Command command = new TopicArticleLaunchService.Command(
@@ -242,7 +242,7 @@ class TopicArticleLaunchServiceTest {
     @Test
     @DisplayName("冻结快照没有 HTTPS 正文来源：返回具名业务码，不泛化成下游 400")
     void missingFrozenHttpsSourceRejectsWithNamedCode() {
-        HeronTopicDecision decision = decision("ARTICLE", "article_v3:article");
+        HeronTopicDecision decision = decision("ARTICLE", "article_line:article");
         when(decisions.requireEligible(eq(1001L), any())).thenReturn(decision);
         when(topics.selectById(2001L)).thenReturn(topic());
         when(frozenSources.firstHttps(2001L, 4001L)).thenReturn(null);
@@ -258,7 +258,7 @@ class TopicArticleLaunchServiceTest {
     @Test
     @DisplayName("请求与槽位都没给选择器：返回具名业务码，不把 null 传进执行期")
     void missingSelectorAndNoSlotDefaultRejectsWithNamedCode() {
-        HeronTopicDecision decision = decision("ARTICLE", "article_v3:article");
+        HeronTopicDecision decision = decision("ARTICLE", "article_line:article");
         stubHappyPath(decision, null);
 
         HeronBusinessException ex = assertThrows(HeronBusinessException.class,
@@ -270,7 +270,7 @@ class TopicArticleLaunchServiceTest {
     @Test
     @DisplayName("请求缺选择器时用图文槽位配置的默认选择器补齐")
     void selectorFilledFromSlotDefaultWhenRequestOmits() {
-        HeronTopicDecision decision = decision("ARTICLE", "article_v3:article");
+        HeronTopicDecision decision = decision("ARTICLE", "article_line:article");
         stubHappyPath(decision, null);
         policy.setSources(Map.of(7001L, "article .article-content"));
 
@@ -288,7 +288,7 @@ class TopicArticleLaunchServiceTest {
     @Test
     @DisplayName("知识包来源：冻结条目进 Run 输入，条目为空才拒启动")
     void knowledgePackEntriesFrozenIntoRun() {
-        HeronTopicDecision decision = decision("ARTICLE", "article_v3:article");
+        HeronTopicDecision decision = decision("ARTICLE", "article_line:article");
         decision.setSourceType("KNOWLEDGE_PACK");
         when(decisions.requireEligible(eq(1001L), any())).thenReturn(decision);
         when(topics.selectById(2001L)).thenReturn(topic());
@@ -312,7 +312,7 @@ class TopicArticleLaunchServiceTest {
     @Test
     @DisplayName("知识包来源没有冻结条目：具名错误码拒启动，不把整包当证据")
     void knowledgePackWithoutEntriesRejectsWithNamedCode() {
-        HeronTopicDecision decision = decision("ARTICLE", "article_v3:article");
+        HeronTopicDecision decision = decision("ARTICLE", "article_line:article");
         decision.setSourceType("KNOWLEDGE_PACK");
         when(decisions.requireEligible(eq(1001L), any())).thenReturn(decision);
         when(topics.selectById(2001L)).thenReturn(topic());
@@ -330,7 +330,7 @@ class TopicArticleLaunchServiceTest {
     @Test
     @DisplayName("请求显式给了选择器时以请求为准，槽位默认值不覆盖执行参数")
     void requestSelectorWinsOverSlotDefault() {
-        HeronTopicDecision decision = decision("ARTICLE", "article_v3:article");
+        HeronTopicDecision decision = decision("ARTICLE", "article_line:article");
         stubHappyPath(decision, null);
         policy.setSources(Map.of(7001L, "article .article-content"));
 

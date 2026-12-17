@@ -89,7 +89,7 @@ public class ArticleProjectController {
         long actor = access.requireActor();
         projects.get(id, actor, LoginHelper.isSuperAdmin(actor));
         ProductionQueryBo query = new ProductionQueryBo();
-        query.setBizType(ProductionBizType.article_v3);
+        query.setBizType(ProductionBizType.article_line);
         query.setBizId(id);
         return R.ok(productionService.queryPageList(query, new PageQuery(50, 1)).getRows().stream().toList());
     }

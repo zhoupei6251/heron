@@ -53,7 +53,7 @@ public class VibeRunPlanProvider implements RunPlanProvider {
 
     @Override
     public RunPlan plan(RunPlanningContext context) {
-        // 旧 Run 若已带旧图版本，仍返回同一节点集合；v1 与 v2 仅 DIRECTOR 依赖不同，
+        // 旧 Run 若已带旧图版本，仍返回同一节点集合；旧图与新图仅 DIRECTOR 依赖不同，
         // 真正阻止“改写旧图”的是 planPipelineTask 发现已有任务后直接返回。
         String version = GRAPH_VERSION;
         if (LEGACY_GRAPH_VERSION.equals(context.graphVersion())) {

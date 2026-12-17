@@ -143,7 +143,7 @@ public class DagRunWorker {
         boolean submitted = false;
         try {
             // 视频与图文共用同一个 DAG Worker；空队列继续看下一条线，避免两条线互相饿死。
-            for (ProductionBizType type : List.of(ProductionBizType.vibe_video, ProductionBizType.article_v3)) {
+            for (ProductionBizType type : List.of(ProductionBizType.vibe_video, ProductionBizType.article_line)) {
                 IProductionPipeline pipeline = pipeline(type);
                 if (pipeline == null) {
                     continue;

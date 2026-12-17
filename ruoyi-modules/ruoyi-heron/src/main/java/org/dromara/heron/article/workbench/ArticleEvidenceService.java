@@ -27,7 +27,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** 把 V2 编译结果落成可查询的证据、Claim 与原文区间。 */
+/** 把 Claim 编译结果落成可查询的证据、Claim 与原文区间。 */
 @Service
 @RequiredArgsConstructor
 public class ArticleEvidenceService {

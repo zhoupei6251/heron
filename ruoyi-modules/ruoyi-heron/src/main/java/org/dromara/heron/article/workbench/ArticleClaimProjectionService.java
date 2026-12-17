@@ -23,9 +23,9 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 
 /**
- * 自动图文槽位落 V2 账本：项目、Run、阶段、产物、证据、视觉与审稿一次写齐。
+ * 自动图文槽位落 Claim 账本：项目、Run、阶段、产物、证据、视觉与审稿一次写齐。
  *
- * <p>这里只做投影，不重新生成内容；V2 门禁已经在写稿阶段通过，任何一步写失败都让本次槽位失败，
+ * <p>这里只做投影，不重新生成内容；证据门禁已经在写稿阶段通过，任何一步写失败都让本次槽位失败，
  * 避免出现“稿子发了但工作台没有项目”的半套数据。
  */
 @Slf4j
@@ -48,7 +48,7 @@ public class ArticleClaimProjectionService {
                                        ArticleDocument document, JsonNode legacyPlan,
                                        ArticleClaimCompiler.Compiled compiled, boolean editorialPass, long actor) {
         if (document == null || compiled == null) {
-            throw new HeronBusinessException(409, "article_v2_projection", "缺少 V2 文档或编译结果");
+            throw new HeronBusinessException(409, "article_claim_projection", "缺少 图文文档或编译结果");
         }
         String projectTitle = title == null ? "" : title.strip();
         if (projectTitle.length() > 300) projectTitle = projectTitle.substring(0, 300);
@@ -75,20 +75,20 @@ public class ArticleClaimProjectionService {
         HeronArticleRun run = runs.create(project.getId(), "SCHEDULED",
             DigestUtil.sha256Hex(document.canonicalJson().getBytes(StandardCharsets.UTF_8)), actor);
         // 历史投影：内容在写稿阶段已经完成，这里只补账本，不能伪装成真实阶段执行。
-        log.warn("使用历史投影补写图文阶段 projectId={} versionId={}；新路径应改用 article_v3", project.getId(), versionId);
+        log.warn("使用历史投影补写图文阶段 projectId={} versionId={}；新路径应改用 article_line", project.getId(), versionId);
         for (String stage : ArticleRunService.STAGES) {
             runs.completeHistoricalStage(run.getId(), stage, null, actor);
         }
         evidence.record(project.getId(), versionId, actor, compiled);
         visuals.plan(project.getId(), versionId, document, plan, compiled.ledger(), actor);
-        reviews.submitSystemReview(versionId, "FACT", "system:deterministic-v2", "PASS",
-            JSON.createObjectNode().put("source", "article-v2").set("gate", compiled.qualitySummary()), version.getContentSha256(), actor);
+        reviews.submitSystemReview(versionId, "FACT", "system:deterministic-claim", "PASS",
+            JSON.createObjectNode().put("source", "article-claim").set("gate", compiled.qualitySummary()), version.getContentSha256(), actor);
         reviews.submitSystemReview(versionId, "EDITORIAL", "system:model-editorial",
             editorialPass ? "PASS" : "CHANGES_REQUESTED",
             JSON.createObjectNode().put("source", "article-auto-content").put("editorialPass", editorialPass),
             version.getContentSha256(), actor);
         projects.attachVersion(project.getId(), versionId, actor);
-        log.info("图文 V2 投影完成 projectId={} runId={} versionId={}", project.getId(), run.getId(), versionId);
+        log.info("图文 Claim 投影完成 projectId={} runId={} versionId={}", project.getId(), run.getId(), versionId);
         return project;
     }
 

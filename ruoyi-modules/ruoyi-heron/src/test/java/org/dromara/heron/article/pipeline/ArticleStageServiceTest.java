@@ -231,22 +231,22 @@ class ArticleStageServiceTest {
         when(artifacts.read(22L)).thenReturn("{}".getBytes(StandardCharsets.UTF_8));
         when(artifacts.storeText(anyLong(), any(), anyLong(), any(), eq("VISUAL"), anyString(), anyString(), anyLong()))
             .thenReturn(artifact(91L), artifact(92L), artifact(93L));
-        var input = JSON.createObjectNode().put("accountProfileVersion", "v3").put("accountProfileHash", "profile-sha")
+        var input = JSON.createObjectNode().put("accountProfileVersion", "current").put("accountProfileHash", "profile-sha")
             .put("provider", "fixture").put("draftSha256", "same-bytes").put("draftArtifactId", 21L).put("planArtifactId", 11L);
         var first = service.executeStage(run(), ArticleStageService.NODE_VISUAL, input.toString());
         var retry = service.executeStage(run(), ArticleStageService.NODE_VISUAL, input.toString());
-        var nextRun = new ProductionRunVo(3L, ProductionBizType.article_v3, 2L, 0L, 1, "token", "{}", true);
+        var nextRun = new ProductionRunVo(3L, ProductionBizType.article_line, 2L, 0L, 1, "token", "{}", true);
         var second = service.executeStage(nextRun, ArticleStageService.NODE_VISUAL, input.toString());
         var third = service.executeStage(nextRun, ArticleStageService.NODE_VISUAL,
             input.deepCopy().put("draftArtifactId", 22L).put("planArtifactId", 12L).toString());
 
         assertThat(retry.resultJson()).isEqualTo(first.resultJson());
         var firstOutput = JSON.readTree(first.resultJson());
-        assertThat(firstOutput.path("accountProfileVersion").asString()).isEqualTo("v3");
+        assertThat(firstOutput.path("accountProfileVersion").asString()).isEqualTo("current");
         assertThat(firstOutput.path("accountProfileHash").asString()).isEqualTo("profile-sha");
         assertThat(firstOutput.path("visualArtifactId").asLong()).isEqualTo(91L);
         var secondOutput = JSON.readTree(second.resultJson());
-        assertThat(secondOutput.path("accountProfileVersion").asString()).isEqualTo("v3");
+        assertThat(secondOutput.path("accountProfileVersion").asString()).isEqualTo("current");
         assertThat(secondOutput.path("accountProfileHash").asString()).isEqualTo("profile-sha");
         assertThat(secondOutput.path("visualArtifactId").asLong()).isEqualTo(92L);
         var thirdOutput = JSON.readTree(third.resultJson());
@@ -263,7 +263,7 @@ class ArticleStageServiceTest {
         var service = service(content, cache, artifacts, mock(HeronProductionTaskMapper.class),
             mock(HeronArticleVersionMapper.class), mock(ArticleReviewService.class),
             mock(PlatformTransactionManager.class), new ArticleQualityProperties());
-        when(artifacts.read(11L)).thenReturn("{\"account_profile_version\":\"v3\",\"account_profile_hash\":\"profile-sha\"}"
+        when(artifacts.read(11L)).thenReturn("{\"account_profile_version\":\"current\",\"account_profile_hash\":\"profile-sha\"}"
             .getBytes(StandardCharsets.UTF_8));
         when(artifacts.read(21L)).thenReturn("{}".getBytes(StandardCharsets.UTF_8));
         when(artifacts.read(91L)).thenReturn("{}".getBytes(StandardCharsets.UTF_8));
@@ -273,7 +273,7 @@ class ArticleStageServiceTest {
         assertThatThrownBy(() -> service.executeStage(run(), ArticleStageService.NODE_AUDIT, input.toString()))
             .isInstanceOf(HeronBusinessException.class)
             .hasMessageContaining("冻结账号画像不存在")
-            .hasMessageContaining("acct@v3");
+            .hasMessageContaining("acct@current");
         verify(content, never()).auditStage(anyString(), any(), any(), any(), anyMap(), anyString(), anyList());
     }
 
@@ -381,7 +381,7 @@ class ArticleStageServiceTest {
     }
 
     private static ProductionRunVo run() {
-        return new ProductionRunVo(1L, ProductionBizType.article_v3, 2L, 0L, 1, "token", "{}", true);
+        return new ProductionRunVo(1L, ProductionBizType.article_line, 2L, 0L, 1, "token", "{}", true);
     }
 
     private static ArticleStageService service(ArticleAutoContent content, ArticleStageCacheService cache) {

@@ -24,7 +24,7 @@ class DagRunWorkerTest {
 
     @Test
     void invalidResumeInputStopsHeartbeatAndFailsTheClaimedStage() {
-        var run = new ProductionRunVo(10L, ProductionBizType.article_v3, 20L, 10L, 2, "lease", "{}", true);
+        var run = new ProductionRunVo(10L, ProductionBizType.article_line, 20L, 10L, 2, "lease", "{}", true);
         var task = new HeronRunTask();
         task.setId(30L);
         task.setNodeKey("quality.audit");
@@ -36,7 +36,7 @@ class DagRunWorkerTest {
         var pipelines = mock(ApplicationContext.class);
         when(pipelines.getBean("articlePipeline", IProductionPipeline.class)).thenReturn(mock(IProductionPipeline.class));
         var execution = mock(IProductionExecutionService.class);
-        when(execution.claim(ProductionBizType.article_v3)).thenReturn(Optional.of(run));
+        when(execution.claim(ProductionBizType.article_line)).thenReturn(Optional.of(run));
         var schedule = mock(HeronScheduleRegistry.class);
         var heartbeat = mock(ScheduledFuture.class);
         doReturn(heartbeat).when(schedule).repeating(anyString(), any(), any());

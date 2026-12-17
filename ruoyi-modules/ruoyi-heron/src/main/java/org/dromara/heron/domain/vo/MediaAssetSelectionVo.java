@@ -6,7 +6,7 @@ import java.io.Serial;
 import java.io.Serializable;
 
 /**
- * 场景选材结果。imageValue 选中时为 OSS 源地址，V2 落盘后替换为模板相对文件名；
+ * 场景选材结果。imageValue 选中时为 OSS 源地址，落盘后替换为模板相对文件名；
  * TEXT_ONLY 时固定为空串，既有模板据此关闭图片区。
  */
 @Data
@@ -26,7 +26,7 @@ public class MediaAssetSelectionVo implements Serializable {
     private String reason;
     /** 模板变量名，固定为 scene{序号}_image。 */
     private String imageVariable;
-    /** 选中时为素材地址，V2 落盘后替换为模板相对文件名；TEXT_ONLY 固定为空串。 */
+    /** 选中时为素材地址，落盘后替换为模板相对文件名；TEXT_ONLY 固定为空串。 */
     private String imageValue;
     /** 选中素材的 id；退回纯文字时为空。 */
     private Long assetId;

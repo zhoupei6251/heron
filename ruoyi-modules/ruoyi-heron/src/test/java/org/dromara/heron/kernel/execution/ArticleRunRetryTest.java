@@ -53,7 +53,7 @@ class ArticleRunRetryTest {
         run.setId(3L);
         run.setProjectId(1L);
         run.setBizId(1L);
-        run.setBizType("article_v3");
+        run.setBizType("article_line");
         run.setVersionId(3L);
         run.setStatus("failed");
         when(runs.selectById(3L)).thenReturn(run);
@@ -83,7 +83,7 @@ class ArticleRunRetryTest {
     @Test
     void projectPermissionPrecedesRunAndTaskWrites() {
         doThrow(new HeronAccessException()).when(access)
-            .requireObject(2L, ProductionBizType.article_v3, "heron:articleProject:generate");
+            .requireObject(2L, ProductionBizType.article_line, "heron:articleProject:generate");
         assertThrows(HeronAccessException.class, () -> service.retry(4L));
         verify(projects, never()).updateById(project);
         verify(runs, never()).lambda();

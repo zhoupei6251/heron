@@ -25,24 +25,24 @@ import java.util.Set;
 public class ArticleEvalService {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
-    private static final Set<String> PREFERRED = Set.of("V1", "V2", "V3", "TIE");
+    private static final Set<String> PREFERRED = Set.of("BASELINE", "CANDIDATE", "ALTERNATE", "TIE");
     private final HeronArticleEvalCaseMapper cases;
     private final HeronArticleEvalResultMapper results;
     private final HeronArticleVersionMapper versions;
 
     @Transactional(rollbackFor = Exception.class)
     public HeronArticleEvalCase create(String datasetVersion, String category, String pairKey,
-                                       long v1VersionId, long v2VersionId, long actor) {
+                                       long baselineVersionId, long candidateVersionId, long actor) {
         if (datasetVersion == null || !datasetVersion.matches("[a-z0-9][a-z0-9._-]{0,31}")) {
             throw new HeronBusinessException(400, "article_eval_dataset", "数据集版本不合法");
         }
         if (category == null || category.isBlank() || category.length() > 64) {
             throw new HeronBusinessException(400, "article_eval_category", "题材不能为空");
         }
-        if (v1VersionId == v2VersionId || versions.selectById(v1VersionId) == null || versions.selectById(v2VersionId) == null) {
-            throw new HeronBusinessException(400, "article_eval_versions", "V1/V2 版本必须存在且不同");
+        if (baselineVersionId == candidateVersionId || versions.selectById(baselineVersionId) == null || versions.selectById(candidateVersionId) == null) {
+            throw new HeronBusinessException(400, "article_eval_versions", "基线与候选版本必须存在且不同");
         }
-        String key = pairKey == null || pairKey.isBlank() ? v1VersionId + ":" + v2VersionId : pairKey.strip();
+        String key = pairKey == null || pairKey.isBlank() ? baselineVersionId + ":" + candidateVersionId : pairKey.strip();
         HeronArticleEvalCase existing = cases.selectOne(QueryBuilder.lambda(HeronArticleEvalCase.class)
             .eq(HeronArticleEvalCase::getDatasetVersion, datasetVersion)
             .eq(HeronArticleEvalCase::getPairKey, key).build());
@@ -53,8 +53,8 @@ public class ArticleEvalService {
         row.setDatasetVersion(datasetVersion);
         row.setCategory(category.strip());
         row.setPairKey(key);
-        row.setV1VersionId(v1VersionId);
-        row.setV2VersionId(v2VersionId);
+        row.setBaselineVersionId(baselineVersionId);
+        row.setCandidateVersionId(candidateVersionId);
         row.setBlindLabel("UNLABELED");
         row.setHumanLabel(null);
         row.setStatus("PENDING");
@@ -80,7 +80,7 @@ public class ArticleEvalService {
         if (row == null) throw new HeronBusinessException(404, "article_eval_case_not_found", "评测样本不存在");
         String verdict = preferred == null ? "" : preferred.strip().toUpperCase();
         if (!PREFERRED.contains(verdict)) {
-            throw new HeronBusinessException(400, "article_eval_label", "偏好只能是 V1/V2/V3/TIE");
+            throw new HeronBusinessException(400, "article_eval_label", "偏好只能是 BASELINE/CANDIDATE/ALTERNATE/TIE");
         }
         if (reviewer == null || reviewer.isBlank()) throw new HeronBusinessException(400, "article_eval_reviewer", "评审人不能为空");
         if (scores != null && !scores.isObject()) throw new HeronBusinessException(400, "article_eval_scores", "评分必须是对象");
@@ -130,22 +130,22 @@ public class ArticleEvalService {
 
     public Summary summary(String datasetVersion) {
         List<HeronArticleEvalCase> rows = list(datasetVersion);
-        int v1 = 0, v2 = 0, tie = 0, pending = 0;
+        int baseline = 0, candidate = 0, tie = 0, pending = 0;
         for (HeronArticleEvalCase row : rows) {
             switch (row.getBlindLabel() == null ? "UNLABELED" : row.getBlindLabel()) {
-                case "V1" -> v1++;
-                case "V2" -> v2++;
+                case "BASELINE" -> baseline++;
+                case "CANDIDATE" -> candidate++;
                 case "TIE" -> tie++;
                 default -> pending++;
             }
         }
-        int labeled = v1 + v2 + tie;
-        double v2WinRate = v1 + v2 == 0 ? 0 : (double) v2 / (v1 + v2);
-        return new Summary(datasetVersion, rows.size(), labeled, pending, v1, v2, tie, v2WinRate,
+        int labeled = baseline + candidate + tie;
+        double candidateWinRate = baseline + candidate == 0 ? 0 : (double) candidate / (baseline + candidate);
+        return new Summary(datasetVersion, rows.size(), labeled, pending, baseline, candidate, tie, candidateWinRate,
             labeled < 20 ? "INSUFFICIENT_SAMPLE" : "DESCRIPTIVE_ONLY");
     }
 
-    public record Summary(String datasetVersion, int total, int labeled, int pending, int v1Wins,
-                          int v2Wins, int ties, double v2WinRate, String confidence) {
+    public record Summary(String datasetVersion, int total, int labeled, int pending, int baselineWins,
+                          int candidateWins, int ties, double candidateWinRate, String confidence) {
     }
 }

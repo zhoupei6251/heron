@@ -190,7 +190,7 @@ class TopicVibeLaunchServiceTest {
     @Test
     @DisplayName("ARTICLE 决策不能走 Vibe 启动入口")
     void articleDecisionRejectedOnVibeEntry() {
-        HeronTopicDecision decision = decision("ARTICLE", "article_v3:article");
+        HeronTopicDecision decision = decision("ARTICLE", "article_line:article");
         when(decisions.requireEligible(eq(1001L), any())).thenReturn(decision);
 
         org.dromara.heron.domain.HeronBusinessException ex = assertThrows(

@@ -77,12 +77,12 @@ public class ArticleLaunchService {
         return enqueue(project, inputJson(projectId, project, effective, actor), actor);
     }
 
-    /** 同篇修订只接受段落文本。来源、证据卡、候选图只从已成功的同项目 V3 任务恢复。 */
+    /** 同篇修订只接受段落文本。来源、证据卡、候选图只从已成功的同项目 图文任务恢复。 */
     @Transactional(rollbackFor = Exception.class)
     public Receipt rework(long projectId, long runId, long versionId, List<String> paragraphs, long actor) {
         HeronArticleProject project = requireIdle(projectId, actor);
         var run = tasks.selectById(runId);
-        if (run == null || !ProductionBizType.article_v3.name().equals(run.getBizType())
+        if (run == null || !ProductionBizType.article_line.name().equals(run.getBizType())
             || !ProductionStatus.succeeded.name().equals(run.getStatus())
             || !Objects.equals(run.getProjectId(), projectId) || !Objects.equals(run.getBizId(), projectId)
             || !Objects.equals(run.getVersionId(), versionId) || !Objects.equals(project.getLatestVersionId(), versionId)) {
@@ -160,16 +160,16 @@ public class ArticleLaunchService {
 
         HeronProductionTask task = new HeronProductionTask();
         task.setId(IdUtil.getSnowflakeNextId());
-        task.setBizType(ProductionBizType.article_v3.name());
+        task.setBizType(ProductionBizType.article_line.name());
         task.setProjectType("ARTICLE");
         task.setBizId(projectId);
         task.setProjectId(projectId);
         // uk_task_version 按 (biz_type, version_id) 全局唯一；当前还没有独立版本表，
-        // 用任务雪花 ID 占位，避免第二条 article_v3 Run 因固定 0 撞唯一键。
+        // 用任务雪花 ID 占位，避免第二条 article_line Run 因固定 0 撞唯一键。
         task.setVersionId(task.getId());
         task.setOwnerId(project.getCreateBy());
         task.setActorId(actor);
-        task.setRequestKey("article-v3-" + task.getId());
+        task.setRequestKey("article-line-" + task.getId());
         task.setRequestHash(hash);
         task.setInputHash(hash);
         task.setInputSnapshot(inputJson);
@@ -192,7 +192,7 @@ public class ArticleLaunchService {
         projects.updateById(project);
 
         log.info("图文已入队 projectId={} runId={} actor={}", projectId, task.getId(), actor);
-        return new Receipt(task.getId(), ProductionBizType.article_v3, projectId, task.getStatus());
+        return new Receipt(task.getId(), ProductionBizType.article_line, projectId, task.getStatus());
     }
 
     private String inputJson(long projectId, HeronArticleProject project, Command command, long actor) {

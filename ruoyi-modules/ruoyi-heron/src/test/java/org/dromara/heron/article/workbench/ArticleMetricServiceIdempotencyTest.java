@@ -103,7 +103,7 @@ class ArticleMetricServiceIdempotencyTest {
         HeronTopicDecision decision = new HeronTopicDecision();
         decision.setAccountId("acc-1");
         decision.setAngleHash("ang-1");
-        decision.setRouteKey("article_v3:article");
+        decision.setRouteKey("article_line:article");
         when(decisions.selectById(20L)).thenReturn(decision);
         HeronArticleVersion version = new HeronArticleVersion();
         version.setAccountProfileVersion("profile-3");
@@ -114,7 +114,7 @@ class ArticleMetricServiceIdempotencyTest {
         assertEquals("acc-1", traceback.accountId());
         assertEquals("ang-1", traceback.angleHash());
         assertEquals("profile-3", traceback.accountProfileVersion());
-        assertEquals("article_v3:article", traceback.routeKey());
+        assertEquals("article_line:article", traceback.routeKey());
         assertTrue(traceback.decisionPresent());
     }
 

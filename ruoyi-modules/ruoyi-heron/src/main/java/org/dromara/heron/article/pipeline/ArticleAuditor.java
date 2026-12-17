@@ -40,7 +40,7 @@ import static org.dromara.heron.article.pipeline.ArticleModelCall.JSON;
 import static org.dromara.heron.article.pipeline.ArticleModelCall.denied;
 import static org.dromara.heron.article.pipeline.ArticleModelCall.dump;
 import static org.dromara.heron.article.pipeline.ArticlePlanner.titleScore;
-import static org.dromara.heron.article.pipeline.ArticlePlanner.v2Options;
+import static org.dromara.heron.article.pipeline.ArticlePlanner.claimOptions;
 import static org.dromara.heron.article.pipeline.ArticlePrompts.REPAIR_SYSTEM;
 import static org.dromara.heron.article.pipeline.ArticlePrompts.formatAware;
 import static org.dromara.heron.article.pipeline.ArticlePrompts.localReviewSystem;
@@ -60,12 +60,12 @@ import static org.dromara.heron.article.pipeline.ArticleRepairer.deleteParagraph
 import static org.dromara.heron.article.pipeline.ArticleRepairer.recordLocalRepair;
 import static org.dromara.heron.article.pipeline.ArticleRepairer.repairPayload;
 import static org.dromara.heron.article.pipeline.ArticleRepairer.structuredReviewTargets;
-import static org.dromara.heron.article.pipeline.ArticleRepairer.v2RepairTargets;
+import static org.dromara.heron.article.pipeline.ArticleRepairer.claimRepairTargets;
 import static org.dromara.heron.article.pipeline.ArticleVisuals.offersPayload;
 import lombok.extern.slf4j.Slf4j;
 
 /**
- * 审稿阶段：事实/编辑审核、质量闸、V2 编译与定向修复。
+ * 审稿阶段：事实/编辑审核、质量闸、Claim 编译与定向修复。
  *
  * <p>事实闸只认原文引文；编辑闸把“能发”和“有人愿意看”分开度量。
  * 修复轮次内搜图失败按配图闸回收，不当成模型故障。</p>
@@ -81,11 +81,11 @@ final class ArticleAuditor {
     private final ArticleClaimCompiler compiler;
     private final int repairRounds;
     private final ArticleVoiceService voiceProfiles;
-    private final ArticleClaimProperties v2Policy;
+    private final ArticleClaimProperties claimPolicy;
 
     ArticleAuditor(ArticleModelCall model, ArticleImageSources images, IllustrationSource illustrations,
                    ArticleQualityGate quality, ArticleClaimCompiler compiler, int repairRounds,
-                   ArticleVoiceService voiceProfiles, ArticleClaimProperties v2Policy) {
+                   ArticleVoiceService voiceProfiles, ArticleClaimProperties claimPolicy) {
         this.model = model;
         this.visuals = new ArticleVisuals(images, illustrations);
         this.drafter = new ArticleDrafter(model, repairRounds, voiceProfiles);
@@ -94,20 +94,20 @@ final class ArticleAuditor {
         this.compiler = compiler;
         this.repairRounds = repairRounds;
         this.voiceProfiles = voiceProfiles;
-        this.v2Policy = v2Policy;
+        this.claimPolicy = claimPolicy;
     }
 
     private String voiceAware(String system, String account) {
         return ArticlePrompts.voiceAware(system, account, voiceProfiles);
     }
 
-    private ArticleClaimGate.Options v2Options(ArticleFormatProfile format, JsonNode plan) {
-        return ArticlePlanner.v2Options(format, v2Policy, plan.path("body_target").asInt(0),
+    private ArticleClaimGate.Options claimOptions(ArticleFormatProfile format, JsonNode plan) {
+        return ArticlePlanner.claimOptions(format, claimPolicy, plan.path("body_target").asInt(0),
             ArticleDrafter.cardsOf(plan));
     }
 
     /**
-     * 质量审核：事实/编辑审核、质量闸、V2 编译与定向修复。
+     * 质量审核：事实/编辑审核、质量闸、Claim 编译与定向修复。
      *
      * <p>{@code visualPlanner} 由调用方提供：同一初稿复用已冻结候选，修复改动 image_query 时才重新搜图，
      * 避免审核阶段无条件重复图库调用。
@@ -237,7 +237,7 @@ final class ArticleAuditor {
                         report = quality.evaluate(result.article(), plan, source, review, title,
                             format.limitsFor(plan.path("body_target").asInt(0), cardsOf(plan)), format.gate());
                         compiled = compiler.compile(evidence.url(), source, result.article(), plan,
-                            v2Options(format, plan));
+                            claimOptions(format, plan));
                         if (report.pass() && compiled.pass()) break;
                         if (!report.pass()) {
                             failureCode = "article_auto_quality";
@@ -255,14 +255,14 @@ final class ArticleAuditor {
                         }
                         if (!compiled.pass()) {
                             // 质量分过线但事实链断裂时，用独立错误码把“写得好”与“有依据”分开。
-                            if (report.pass()) failureCode = "article_auto_v2_gate";
-                            log.info("图文 V2 未过 issues={}", compiled.gate().issues());
+                            if (report.pass()) failureCode = "article_auto_claim_gate";
+                            log.info("图文证据门禁未过 issues={}", compiled.gate().issues());
                             issues.add(compiled.gate().summary());
                             issues.addAll(compiled.gate().issues());
-                            // 事实审核通过但 V2 报无据 Claim 时，review 不会给 fact_findings；
+                            // 事实审核通过但 证据门禁报无据 Claim 时，review 不会给 fact_findings；
                             // 这里把无据 Claim 按 pN 块号映射回段落，交给单段修订，避免整节点停在“无阻断项”。
                             if (reviewTargets == null || reviewTargets.isEmpty()) {
-                                reviewTargets = v2RepairTargets(compiled);
+                                reviewTargets = claimRepairTargets(compiled);
                             }
                         }
                     } catch (HeronBusinessException e) {
@@ -456,8 +456,8 @@ final class ArticleAuditor {
             compiled = null;
         }
 
-        boolean v2Blocked = compiled == null || !compiled.pass();
-        if (result == null || report == null || !report.pass() || v2Blocked) {
+        boolean claimBlocked = compiled == null || !compiled.pass();
+        if (result == null || report == null || !report.pass() || claimBlocked) {
             String reason;
             if (report == null) {
                 reason = "未生成可发布稿件";
@@ -568,10 +568,10 @@ final class ArticleAuditor {
         var hints = node.putArray("repair_hints");
         report.repairHints().forEach(hints::add);
         node.put("summary", report.summary());
-        node.put("contract", "article-v2");
+        node.put("contract", "article-claim");
         if (compiled != null) {
-            node.set("v2", compiled.qualitySummary());
-            node.set("v2_audit", compiled.auditJson());
+            node.set("claim", compiled.qualitySummary());
+            node.set("claim_audit", compiled.auditJson());
             node.set("evidence_snapshot", compiled.snapshotJson());
         }
         node.put("ai_generated", true);

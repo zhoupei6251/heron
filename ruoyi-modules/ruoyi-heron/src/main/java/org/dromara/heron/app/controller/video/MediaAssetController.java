@@ -26,7 +26,7 @@ import org.springframework.web.multipart.MultipartFile;
 import java.util.List;
 
 /**
- * 素材入库与治理入口；场景选材供 V2 渲染链路调用。
+ * 素材入库与治理入口；场景选材供 渲染链路调用。
  *
  * <p>权限统一在 {@code heron:mediaAsset:*} 下；写入接口都带 {@code @RepeatSubmit}，避免重复上传或重复改。
  */

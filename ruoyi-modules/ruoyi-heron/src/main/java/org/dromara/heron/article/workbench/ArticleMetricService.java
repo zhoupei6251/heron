@@ -223,7 +223,7 @@ public class ArticleMetricService {
             metricStats.put("completionRate", distribution(completion));
             metricStats.put("missingRate", rows.isEmpty() ? 1.0 : 1.0 - (double) views.size() / rows.size());
             String confidence = views.size() < 5 ? "INSUFFICIENT_SAMPLE" : "DESCRIPTIVE_ONLY";
-            upsert("v2", "angleHash", entry.getKey(), "24h", views.size(), metricStats, confidence);
+            upsert("article", "angleHash", entry.getKey(), "24h", views.size(), metricStats, confidence);
             result.add(new StrategyView(entry.getKey(), views.size(), metricStats, confidence));
         }
         return result;

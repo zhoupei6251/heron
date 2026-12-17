@@ -78,12 +78,12 @@ public class ArticleAutoRunner {
     /** 自动槽位 cron；默认 {@code "-"} 表示不注册，只有部署显式配置才跑。 */
     @Value("${heron.news.auto.cron:-}")
     private String autoCron = "-";
-    /** 旧构造签名保留给单元测试；Spring 运行时注入 V2 审计服务。 */
+    /** 旧构造签名保留给单元测试；Spring 运行时注入 Claim 审计服务。 */
     @Autowired(required = false)
-    private ArticleClaimAuditService v2Audits;
-    /** Spring 运行时把自动槽位投影到 V2 项目、Run、证据、视觉与审稿；单测不注入。 */
+    private ArticleClaimAuditService claimAudits;
+    /** Spring 运行时把自动槽位投影到 图文项目、Run、证据、视觉与审稿；单测不注入。 */
     @Autowired(required = false)
-    private ArticleClaimProjectionService v2Projects;
+    private ArticleClaimProjectionService claimProjection;
     /** TOPIC 模式的可选消费者；LEGACY 单测不注入，保持旧路径可独立验证。 */
     @Autowired(required = false)
     private TopicArticleConsumer topicConsumer;
@@ -299,15 +299,15 @@ public class ArticleAutoRunner {
                 .put("legacySelectorSha256", selector == null ? "" : sha256(selector))
                 .put("shadowSourceId", dispatch.sourceId() == null ? 0L : dispatch.sourceId())
                 .put("legacyEditorialTitle", expectation.editorialTitle())
-                .put("v3EditorialTitle", dispatch.title())
+                .put("articleEditorialTitle", dispatch.title())
                 .put("formatProfile", expectation.formatProfile())
                 .put("imageProvider", expectation.imageProvider())
                 // 模型与提示词版本分别记录，不参与同输入判定；两边升级节奏本来就不同。
                 .put("legacyModel", ArticleAutoContent.MODEL)
                 .put("legacyPromptVersion", ArticleAutoContent.draftPromptVersion())
-                .put("v3Model", ArticleAutoContent.MODEL)
-                .put("v3PlanPromptVersion", ArticleAutoContent.planPromptVersion())
-                .put("v3DraftPromptVersion", ArticleAutoContent.draftPromptVersion())
+                .put("articleModel", ArticleAutoContent.MODEL)
+                .put("articlePlanPromptVersion", ArticleAutoContent.planPromptVersion())
+                .put("articleDraftPromptVersion", ArticleAutoContent.draftPromptVersion())
                 .put("shadowDecisionId", dispatch.decisionId())
                 .put("shadowSnapshotItemId", dispatch.snapshotItemId() == null ? 0L : dispatch.snapshotItemId())
                 .put("shadowProjectId", dispatch.projectId())
@@ -597,13 +597,13 @@ public class ArticleAutoRunner {
             version.setReviewStatus("pending");
             audit(version);
             insert(versions.insert(version));
-            if (draft.v2() != null && v2Audits != null) {
-                v2Audits.record(workId, versionId, policy.getOwnerId(), draft.v2());
+            if (draft.claim() != null && claimAudits != null) {
+                claimAudits.record(workId, versionId, policy.getOwnerId(), draft.claim());
             }
-            if (draft.v2() != null && v2Projects != null) {
-                // 自动槽位与手工工作台共用一套 V2 账本：项目、Run、阶段、证据、视觉和审稿同时可用。
-                v2Projects.project(workId, versionId, policy.getAccount(), hit.candidate().getTitle(),
-                    draft.v2().document(), draft.qualityReport().path("brief"), draft.v2(),
+            if (draft.claim() != null && claimProjection != null) {
+                // 自动槽位与手工工作台共用一套 Claim 账本：项目、Run、阶段、证据、视觉和审稿同时可用。
+                claimProjection.project(workId, versionId, policy.getAccount(), hit.candidate().getTitle(),
+                    draft.claim().document(), draft.qualityReport().path("brief"), draft.claim(),
                     draft.qualityReport().path("scores").path("pass").asBoolean(true), policy.getOwnerId());
             }
             var row = resultRow("ready", null, null, null, null, null);

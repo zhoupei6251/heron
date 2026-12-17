@@ -179,7 +179,7 @@ public class ProductionServiceImpl implements IProductionService {
         HeronProductionTask task = new HeronProductionTask();
         task.setId(taskId);
         task.setBizType(type.name());
-        task.setProjectType(type == ProductionBizType.article_v3 ? "ARTICLE" : "VIDEO");
+        task.setProjectType(type == ProductionBizType.article_line ? "ARTICLE" : "VIDEO");
         task.setBizId(command.bizId());
         task.setVersionId(reservation.versionId());
         task.setOwnerId(reservation.ownerId());
@@ -224,7 +224,7 @@ public class ProductionServiceImpl implements IProductionService {
         }
         ProductionBizType type = ProductionBizType.valueOf(task.getBizType());
         access.requireObject(task.getOwnerId(), type,
-            type == ProductionBizType.article_v3 ? "heron:articleProject:query" : "heron:production:query");
+            type == ProductionBizType.article_line ? "heron:articleProject:query" : "heron:production:query");
         ProductionTaskVo vo = toVo(task);
         vo.setSteps(stepMapper.selectList(QueryBuilder.lambda(HeronTaskStep.class)
                 .eq(HeronTaskStep::getTaskId, taskId)
@@ -279,7 +279,7 @@ public class ProductionServiceImpl implements IProductionService {
         }
         ProductionBizType type = ProductionBizType.valueOf(snapshot.getBizType());
         access.requireObject(snapshot.getOwnerId(), type,
-            type == ProductionBizType.article_v3 ? "heron:articleProject:edit" : "heron:production:cancel");
+            type == ProductionBizType.article_line ? "heron:articleProject:edit" : "heron:production:cancel");
         if (!access.isSelfOrAdmin(snapshot.getActorId())) {
             access.requirePermission(HeronAccessService.generatePermission(type));
         }

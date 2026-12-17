@@ -12,7 +12,7 @@ import java.util.List;
 /**
  * 图文共享执行计划。
  *
- * <p>{@code article-v3/2} 把原先集中在 {@code content.generate} 的工作拆成六个真实阶段：
+ * <p>{@code article-dag} 把原先集中在 {@code content.generate} 的工作拆成六个真实阶段：
  * <ul>
  *   <li>{@code research.fetch}：抓取并冻结来源正文；</li>
  *   <li>{@code editorial.plan}：选题判断、读者、角度、标题候选和结构；</li>
@@ -23,13 +23,13 @@ import java.util.List;
  * </ul>
  *
  * <p>已创建的 Run 永远按自身 {@code graph_version} 重建，不允许部署新图后改写旧 Run；
- * 过渡图 {@code article-v3/1} 仅用于兼容灰度期已在途的任务。
+ * 过渡图 {@code article-legacy} 仅用于兼容灰度期已在途的任务。
  */
 @Component
 public class ArticleRunPlanProvider implements RunPlanProvider {
 
-    public static final String GRAPH_VERSION_V1 = "article-v3/1";
-    public static final String GRAPH_VERSION = "article-v3/2";
+    public static final String LEGACY_GRAPH_VERSION = "article-legacy";
+    public static final String GRAPH_VERSION = "article-dag";
 
     public static final String NODE_RESEARCH = "research.fetch";
     public static final String NODE_CONTENT = "content.generate";
@@ -41,7 +41,7 @@ public class ArticleRunPlanProvider implements RunPlanProvider {
     public static final String NODE_AUDIT = "quality.audit";
     public static final String NODE_FREEZE = "bundle.freeze";
 
-    private static final List<RunNodeSpec> V1_NODES = List.of(
+    private static final List<RunNodeSpec> LEGACY_NODES = List.of(
         new RunNodeSpec(NODE_RESEARCH, "article_research", "JAVA", "article.research.fetch", List.of(),
             "研究取证", "抓取并冻结新闻正文与来源证据"),
         new RunNodeSpec(NODE_CONTENT, "article_content", "JAVA", "article.content.generate",
@@ -50,7 +50,7 @@ public class ArticleRunPlanProvider implements RunPlanProvider {
             List.of(NODE_CONTENT), "组包", "生成旧版冻结包")
     );
 
-    private static final List<RunNodeSpec> V2_NODES = List.of(
+    private static final List<RunNodeSpec> PRODUCTION_NODES = List.of(
         new RunNodeSpec(NODE_RESEARCH, "article_research", "JAVA", "article.research.fetch", List.of(),
             "研究取证", "抓取原文、冻结来源与证据快照"),
         new RunNodeSpec(NODE_PLAN, "article_plan", "JAVA", "article.editorial.plan",
@@ -73,17 +73,17 @@ public class ArticleRunPlanProvider implements RunPlanProvider {
 
     @Override
     public ProductionBizType bizType() {
-        return ProductionBizType.article_v3;
+        return ProductionBizType.article_line;
     }
 
     @Override
     public RunPlan plan(RunPlanningContext context) {
         String requested = context == null ? null : context.graphVersion();
-        if (GRAPH_VERSION_V1.equals(requested)) {
-            return new RunPlan(GRAPH_VERSION_V1, V1_NODES);
+        if (LEGACY_GRAPH_VERSION.equals(requested)) {
+            return new RunPlan(LEGACY_GRAPH_VERSION, LEGACY_NODES);
         }
         if (GRAPH_VERSION.equals(requested)) {
-            return new RunPlan(GRAPH_VERSION, V2_NODES);
+            return new RunPlan(GRAPH_VERSION, PRODUCTION_NODES);
         }
         if (requested != null && !requested.isBlank()) {
             throw new HeronBusinessException(409, "run_graph_version_unknown",
@@ -93,12 +93,12 @@ public class ArticleRunPlanProvider implements RunPlanProvider {
         if (configured == null || configured.isBlank()) {
             configured = GRAPH_VERSION;
         }
-        if (GRAPH_VERSION_V1.equalsIgnoreCase(configured)) {
+        if (LEGACY_GRAPH_VERSION.equalsIgnoreCase(configured)) {
             // 只有新 Run 才能被部署配置降级到过渡图；已有 Run 仍按自身 graph_version 恢复。
-            return new RunPlan(GRAPH_VERSION_V1, V1_NODES);
+            return new RunPlan(LEGACY_GRAPH_VERSION, LEGACY_NODES);
         }
         if (GRAPH_VERSION.equalsIgnoreCase(configured)) {
-            return new RunPlan(GRAPH_VERSION, V2_NODES);
+            return new RunPlan(GRAPH_VERSION, PRODUCTION_NODES);
         }
         throw new HeronBusinessException(409, "run_graph_version_unknown",
             "图文新 Run 配置了未知图版本：" + configured);

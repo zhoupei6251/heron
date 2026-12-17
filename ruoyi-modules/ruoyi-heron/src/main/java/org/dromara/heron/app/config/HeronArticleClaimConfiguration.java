@@ -12,7 +12,7 @@ import org.dromara.heron.config.properties.TopicConsumerProperties;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Configuration;
 
-/** 图文 V2 配置入口；每个前缀对应明确业务线。 */
+/** 图文 Claim 配置入口；每个前缀对应明确业务线。 */
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties({
     TopicEngineProperties.class,

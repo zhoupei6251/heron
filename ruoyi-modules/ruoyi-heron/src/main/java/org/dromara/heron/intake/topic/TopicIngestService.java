@@ -133,7 +133,7 @@ public class TopicIngestService {
         signal.setWindowKey(window);
         signal.setMetricKey(metricKey);
         signal.setUnit(unit);
-        signal.setVersion("topic-ingest-v3");
+        signal.setVersion("topic-ingest");
         signal.setCreateBy(actor);
         signal.setUpdateBy(actor);
         signal.setCreateTime(now);

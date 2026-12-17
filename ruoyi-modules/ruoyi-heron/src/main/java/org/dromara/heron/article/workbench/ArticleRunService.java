@@ -56,7 +56,7 @@ public class ArticleRunService {
         run.setInputHash(inputHash);
         run.setStatus("CREATED");
         run.setBudgetJson(budgetJson());
-        run.setStrategyVersion("article-v2");
+        run.setStrategyVersion("article-claim");
         run.setCurrentStage("RESEARCH");
         run.setCreateBy(actor);
         run.setUpdateBy(actor);

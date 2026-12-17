@@ -11,27 +11,27 @@ import java.util.Set;
  * 稿件 JSON 契约闸：只判形状、必填、时长合计与「标题与屏句重复」。
  * 版式相关交给 hyperframes check，事实真伪不在这里判——三道自动闸判的都是形状。
  *
- * <p>两个版本并存：
+ * <p>段落字段有两种形态，按段判定：
  * <ul>
- *   <li>v1：段落只有 lead / body / duration_s，纯文字。</li>
- *   <li>v2：段落额外可带 scene_type / beat / on_screen_text 与 visual（画面资产），
+ *   <li>纯文字段：只有 lead / body / duration_s。</li>
+ *   <li>场景段：带 scene_type，可额外带 beat / on_screen_text 与 visual（画面资产），
  *       用于分镜、图片、图表等非文字场景。</li>
  * </ul>
- * 判定按段落逐个进行：没有 scene_type 的段落按 v1 校验，有的按 v2 校验。
+ * 没有 scene_type 的段落按纯文字段校验，有的按场景段校验。
  * 这样旧稿继续合法，新稿可以在同一份脚本里混用——升级契约不会让历史作品无法重渲。
  */
 public final class NewsScriptContract {
 
     private static final Set<String> FIELDS = Set.of("source_url", "fetched_at", "body_sha256", "title", "scenes",
         "closing", "source_name", "schema_version");
-    /** v1 段落字段。 */
-    private static final Set<String> SCENE_FIELDS_V1 = Set.of("lead", "body", "duration_s");
+    /** 纯文字段字段。 */
+    private static final Set<String> TEXT_SCENE_FIELDS = Set.of("lead", "body", "duration_s");
     /** 纯文字段也允许带场景标识。 */
     private static final Set<String> SCENE_ID_EXTRA = Set.of("scene_id");
     /** 知识解释线：每段挂本轮引用的 entryId 列表；其他线不写，写了也不参与判定。 */
     private static final Set<String> SCENE_CITATION = Set.of("entry_ids");
-    /** v2 在 v1 之上增加的字段；scene_type 是启用 v2 校验的开关。 */
-    private static final Set<String> SCENE_V2_EXTRA = Set.of("scene_type", "beat", "on_screen_text", "visual", "scene_id");
+    /** 场景段在纯文字段之上增加的字段；scene_type 是启用场景段校验的开关。 */
+    private static final Set<String> SCENE_EXTRA = Set.of("scene_type", "beat", "on_screen_text", "visual", "scene_id");
     private static final Set<String> VISUAL_FIELDS = Set.of("layout", "motion", "assets", "mediaAssetId",
         "media_asset_id", "asset_id", "orientation", "keywords");
     private static final Set<String> ASSET_FIELDS = Set.of("asset_id", "media_asset_id", "role", "source_url");
@@ -108,11 +108,11 @@ public final class NewsScriptContract {
                 items.add("第 " + (index + 1) + " 段不是对象");
                 continue;
             }
-            boolean v2 = scene.has("scene_type");
+            boolean scened = scene.has("scene_type");
             // scene_id 与画面无关，纯文字段也可以有：它是人工改稿定位一屏的锚点
-            Set<String> allowed = v2
-                ? union(union(SCENE_FIELDS_V1, SCENE_V2_EXTRA), SCENE_CITATION)
-                : union(union(SCENE_FIELDS_V1, SCENE_ID_EXTRA), SCENE_CITATION);
+            Set<String> allowed = scened
+                ? union(union(TEXT_SCENE_FIELDS, SCENE_EXTRA), SCENE_CITATION)
+                : union(union(TEXT_SCENE_FIELDS, SCENE_ID_EXTRA), SCENE_CITATION);
             for (String field : scene.propertyNames()) {
                 if (!allowed.contains(field)) items.add("第 " + (index + 1) + " 段有未知字段 " + field);
             }
@@ -132,7 +132,7 @@ public final class NewsScriptContract {
             if (!title.isBlank() && (title.equals(scene.path("lead").asString("")) || title.equals(scene.path("body").asString("")))) {
                 items.add("第 " + (index + 1) + " 段与标题重复");
             }
-            if (v2) visual(items, index, scene);
+            if (scened) visual(items, index, scene);
             if (scene.has("scene_id")) sceneId(items, index, scene, seenIds);
             if (scene.has("entry_ids")) entryIds(items, index, scene);
         }
@@ -142,7 +142,7 @@ public final class NewsScriptContract {
     }
 
     /**
-     * 场景标识可省略——早期 v2 稿没有这个字段，强行必填会让历史作品无法重渲。
+     * 场景标识可省略——早期场景稿没有这个字段，强行必填会让历史作品无法重渲。
      * 一旦出现就必须是 scene_001 形态且在整篇里唯一，否则人工改稿与版本对比会指错屏。
      */
     private static void sceneId(List<String> items, int index, JsonNode scene,
@@ -176,7 +176,7 @@ public final class NewsScriptContract {
         }
     }
 
-    /** v2 段落：场景类型必须已知，visual 可选但一旦出现就要形状正确。 */
+    /** 场景段：场景类型必须已知，visual 可选但一旦出现就要形状正确。 */
     private static void visual(List<String> items, int index, JsonNode scene) {
         int number = index + 1;
         String type = scene.path("scene_type").asString("");

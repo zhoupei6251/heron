@@ -3,10 +3,10 @@ package org.dromara.heron.article.workbench;
 import cn.hutool.crypto.digest.DigestUtil;
 import org.dromara.heron.config.properties.ArticleQualityProperties;
 import org.dromara.heron.domain.HeronArticleReview;
-import org.dromara.heron.domain.HeronArticleV2Audit;
+import org.dromara.heron.domain.HeronArticleClaimAudit;
 import org.dromara.heron.domain.HeronArticleVersion;
 import org.dromara.heron.persistence.mapper.HeronArticleReviewMapper;
-import org.dromara.heron.persistence.mapper.HeronArticleV2AuditMapper;
+import org.dromara.heron.persistence.mapper.HeronArticleClaimAuditMapper;
 import org.dromara.heron.persistence.mapper.HeronArticleVersionMapper;
 import org.junit.jupiter.api.Test;
 
@@ -105,7 +105,7 @@ class ArticleReviewServiceTest {
     private static final class Fixture {
         private final HeronArticleVersionMapper versions = mock(HeronArticleVersionMapper.class);
         private final HeronArticleReviewMapper reviews = mock(HeronArticleReviewMapper.class);
-        private final HeronArticleV2AuditMapper audits = mock(HeronArticleV2AuditMapper.class);
+        private final HeronArticleClaimAuditMapper audits = mock(HeronArticleClaimAuditMapper.class);
         private final ArticleQualityProperties policy = new ArticleQualityProperties();
         private final ArticleReviewService service = new ArticleReviewService(reviews, versions, audits, policy);
         private final HeronArticleVersion version = new HeronArticleVersion();
@@ -116,7 +116,7 @@ class ArticleReviewServiceTest {
             version.setContentSha256(DigestUtil.sha256Hex("{}"));
             version.setAuthorIdentity("model:writer");
             when(versions.selectById(10L)).thenReturn(version);
-            HeronArticleV2Audit audit = new HeronArticleV2Audit();
+            HeronArticleClaimAudit audit = new HeronArticleClaimAudit();
             audit.setStatus("PASS");
             when(audits.selectOne(any())).thenReturn(audit);
             policy.setPublishGateMode("ENFORCE");

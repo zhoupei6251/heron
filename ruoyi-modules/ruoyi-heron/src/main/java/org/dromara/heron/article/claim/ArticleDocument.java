@@ -12,7 +12,7 @@ import java.util.Map;
 import java.util.Objects;
 
 /**
- * 图文 V2 的内容中间表示：标题、正文块、视觉槽位和来源说明分开存。
+ * 图文的内容中间表示：标题、正文块、视觉槽位和来源说明分开存。
  *
  * <p>头条 HTML、旧版 article JSON 和后续渠道渲染都只是本结构的投影；
  * 事实审校与视觉校验只认这一份结构，不再直接改模型返回的原始 JSON。
@@ -81,7 +81,7 @@ public record ArticleDocument(String schemaVersion, String title, List<ArticleBl
         }
     }
 
-    /** 旧版 article JSON 转 V2 文档；只搬结构，不新增事实。 */
+    /** 旧版 article JSON 转 Claim 文档；只搬结构，不新增事实。 */
     public static ArticleDocument fromLegacy(JsonNode article) {
         if (article == null || !article.isObject()) {
             return new ArticleDocument(SCHEMA, "", List.of(), List.of(), List.of());

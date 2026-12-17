@@ -82,7 +82,7 @@ class ArticleClaimProjectionServiceTest {
         run.setId(runId);
         when(runs.create(eq(projectId), eq("SCHEDULED"), anyString(), eq(actor))).thenReturn(run);
         HeronArticleVoiceProfile voice = new HeronArticleVoiceProfile();
-        voice.setVersion("v3");
+        voice.setVersion("draft-voice");
         when(voices.active("fixture")).thenReturn(voice);
 
         ObjectNode article = JSON.createObjectNode().put("title", "12月8日桌面同步开放，先看设置页有没有开关")
@@ -109,7 +109,7 @@ class ArticleClaimProjectionServiceTest {
         assertEquals(projectId, version.getProjectId());
         assertEquals(11L, version.getPlanArtifactId());
         assertEquals(12L, version.getDocumentArtifactId());
-        assertEquals("v3", version.getVoiceProfileVersion());
+        assertEquals("draft-voice", version.getVoiceProfileVersion());
     }
 
     @Test

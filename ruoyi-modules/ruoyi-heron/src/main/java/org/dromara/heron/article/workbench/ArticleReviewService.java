@@ -6,12 +6,12 @@ import lombok.RequiredArgsConstructor;
 import org.dromara.common.mybatis.core.query.QueryBuilder;
 import org.dromara.heron.config.properties.ArticleQualityProperties;
 import org.dromara.heron.domain.HeronArticleReview;
-import org.dromara.heron.domain.HeronArticleV2Audit;
+import org.dromara.heron.domain.HeronArticleClaimAudit;
 import org.dromara.heron.domain.HeronArticleVersion;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.kernel.observability.RunMetrics;
 import org.dromara.heron.persistence.mapper.HeronArticleReviewMapper;
-import org.dromara.heron.persistence.mapper.HeronArticleV2AuditMapper;
+import org.dromara.heron.persistence.mapper.HeronArticleClaimAuditMapper;
 import org.dromara.heron.persistence.mapper.HeronArticleVersionMapper;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -35,7 +35,7 @@ public class ArticleReviewService {
     private static final List<String> DECISIONS = List.of("PASS", "CHANGES_REQUESTED", "REJECT", "UNCALIBRATED");
     private final HeronArticleReviewMapper reviews;
     private final HeronArticleVersionMapper versions;
-    private final HeronArticleV2AuditMapper audits;
+    private final HeronArticleClaimAuditMapper audits;
     private final ArticleQualityProperties qualityPolicy;
 
     @Autowired(required = false)
@@ -135,8 +135,8 @@ public class ArticleReviewService {
             }
         }
         String deterministic = "UNKNOWN";
-        HeronArticleV2Audit audit = audits.selectOne(QueryBuilder.lambda(HeronArticleV2Audit.class)
-            .eq(HeronArticleV2Audit::getVersionId, versionId).build());
+        HeronArticleClaimAudit audit = audits.selectOne(QueryBuilder.lambda(HeronArticleClaimAudit.class)
+            .eq(HeronArticleClaimAudit::getVersionId, versionId).build());
         if (audit != null) deterministic = audit.getStatus();
         String fact = status(latest.get("FACT"));
         String editorial = status(latest.get("EDITORIAL"));

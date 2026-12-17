@@ -16,8 +16,8 @@ public class HeronArticleEvalCase extends BaseEntity {
     private String datasetVersion;
     private String category;
     private String pairKey;
-    private Long v1VersionId;
-    private Long v2VersionId;
+    private Long baselineVersionId;
+    private Long candidateVersionId;
     private String blindLabel;
     private String humanLabel;
     private String status;

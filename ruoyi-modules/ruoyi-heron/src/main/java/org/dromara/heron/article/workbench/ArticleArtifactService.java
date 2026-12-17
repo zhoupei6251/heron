@@ -21,7 +21,7 @@ import java.time.ZoneOffset;
 /**
  * 图文产物存储：内容寻址写入本地对象目录，MySQL 只保存元数据。
  *
- * <p>单机部署默认使用 {@code data/article-v2}；后续接 OSS 只需要替换本类写入端，
+ * <p>单机部署默认使用 {@code data/article-artifacts}；后续接 OSS 只需要替换本类写入端，
  * 上层仍按 artifactId、sha256 和 objectKey 读取。
  */
 @Slf4j
@@ -29,7 +29,7 @@ import java.time.ZoneOffset;
 @RequiredArgsConstructor
 public class ArticleArtifactService {
 
-    private static final Path ROOT = Path.of("data", "article-v2");
+    private static final Path ROOT = Path.of("data", "article-artifacts");
     private final HeronArticleArtifactMapper artifacts;
 
     @Transactional(rollbackFor = Exception.class)

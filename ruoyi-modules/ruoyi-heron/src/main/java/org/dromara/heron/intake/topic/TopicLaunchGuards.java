@@ -28,7 +28,7 @@ public final class TopicLaunchGuards {
     public static void requireRouteConsistent(HeronTopicDecision decision) {
         String routeKey = decision.getRouteKey();
         if ("ARTICLE".equals(decision.getLine())) {
-            if (routeKey != null && !"article_v3:article".equals(routeKey)) {
+            if (routeKey != null && !"article_line:article".equals(routeKey)) {
                 throw new HeronBusinessException(409, "topic_launch_route_mismatch", "决策路由键与图文产品线不一致");
             }
             return;

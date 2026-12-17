@@ -3,14 +3,14 @@ package org.dromara.heron.domain;
 import java.util.List;
 
 /**
- * 导演契约骨架（V2 六契约）：推理阶段产物，Java 校验后落 `data/render/<jobId>/`。
+ * 导演契约骨架（六契约）：推理阶段产物，Java 校验后落 `data/render/<jobId>/`。
  *
  * <p>Schema 与校验规则见 `docs/plans/2026-11-26-video-director-contracts.md`。
  * 当前只有 record 字段，尚无调用方；导演执行链 {@code DirectorPipeline} 仍自行解析 JsonNode，
  * 并未消费这些契约。改由契约驱动之前，不要把它当成已接线的能力。
  *
  * <p>复用契约不在此重造：机会/洞察沿 {@code OpportunityFacts} 系，
- * NarrativeTreatment 演进自 {@code StoryPlanContract} v2（story-plan/1）。
+ * NarrativeTreatment 演进自 {@code StoryPlanContract}（story-plan/1）。
  */
 final class DirectorContracts {
 
@@ -56,7 +56,7 @@ final class DirectorContracts {
     record Clip(String shotId, String shotFile, String source, double startSec, double durSec,
                 String transitionIn, String transitionOut, Double duckDb, Double gainDb) { }
 
-    /** V1 固定 engine=ffmpeg-ass：复用 SubtitleBurn 读 Profile tokens.css 烧录。 */
+    /** 旧版固定 engine=ffmpeg-ass：复用 SubtitleBurn 读 Profile tokens.css 烧录。 */
     record Captions(String vttRef, boolean burnIn, String engine, String style) { }
 
     /** 四·RenderReport：三层闸每镜一行，返工追加 attempt 不覆盖（render-report/1）。 */

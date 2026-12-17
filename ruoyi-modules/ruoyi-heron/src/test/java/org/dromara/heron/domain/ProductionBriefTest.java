@@ -48,7 +48,7 @@ class ProductionBriefTest {
 
     @Test
     void toMap_writesFrozenAccountProfileRef() {
-        var ref = new AccountProfileRef("fixture", "v3", "a".repeat(64));
+        var ref = new AccountProfileRef("fixture", "current", "a".repeat(64));
         var map = new ProductionBrief("讲清设置页状态", List.of(), List.of(), null, ref).toMap();
 
         assertNotNull(map);
@@ -56,7 +56,7 @@ class ProductionBriefTest {
         Map<String, Object> profile = (Map<String, Object>) map.get("accountProfile");
         assertNotNull(profile);
         assertEquals("fixture", profile.get("accountId"));
-        assertEquals("v3", profile.get("version"));
+        assertEquals("current", profile.get("version"));
         assertEquals("a".repeat(64), profile.get("contentHash"));
     }
 
@@ -75,7 +75,7 @@ class ProductionBriefTest {
 
     @Test
     void profileRedLinesAreNotEvidenceOrFact() {
-        var ref = new AccountProfileRef("fixture", "v3", "b".repeat(64));
+        var ref = new AccountProfileRef("fixture", "current", "b".repeat(64));
         var map = new ProductionBrief("讲清设置页状态", List.of(), List.of(), null, ref).toMap();
 
         // 红线不进证据清单，也不作为事实引用；画像节点只含身份、版本与哈希。

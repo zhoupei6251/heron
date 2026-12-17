@@ -407,7 +407,7 @@ public class QualityReviewer {
                 : "视觉审稿未返回有效画面结论，请查看联络表");
         }
         if (visionModel != null) {
-            report.put("promptVersion", "quality-review-vision-v2");
+            report.put("promptVersion", "quality-review-vision");
             screenshot.put("verdict", "undetermined");
         }
         List<ObjectNode> entries = new ArrayList<>();

@@ -55,7 +55,7 @@ public final class ProductionGates {
      *
      * <p>模板声明 supportedSceneTypes 是承诺，不是愿望清单：模型选了模板渲染不了的
      * 类型，画面和稿子就会对不上。这里在渲染前拦住，而不是渲完才发现。
-     * 没有 scene_type 的段落不参与判定——那是 v1 稿，本来就只有文字。
+     * 没有 scene_type 的段落不参与判定——那是纯文字旧稿，本来就只有文字。
      */
     public static ProductionGate sceneTypeGate(JsonNode script, Path templateDir) {
         java.util.Set<String> supported = supportedSceneTypes(templateDir);

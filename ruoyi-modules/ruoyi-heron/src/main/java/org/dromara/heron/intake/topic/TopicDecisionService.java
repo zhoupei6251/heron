@@ -101,9 +101,9 @@ public class TopicDecisionService {
             }
         }
         String routeKey = TopicFeatureScorer.routeKey(normalizedLine, sourceType);
-        // 产品线 ↔ routeKey 必须自洽：图文线固定 article_v3:article；视频线必须能落到 vibe_video: 段。
+        // 产品线 ↔ routeKey 必须自洽：图文线固定 article_line:article；视频线必须能落到 vibe_video: 段。
         // 旧格式快照没有 lines 块与 sourceType 记录：保留既有路径，不新增阻断；新格式才做强校验。
-        if ("ARTICLE".equals(normalizedLine) && !"article_v3:article".equals(routeKey)) {
+        if ("ARTICLE".equals(normalizedLine) && !"article_line:article".equals(routeKey)) {
             throw new HeronBusinessException(400, "topic_decision_route_mismatch", "图文产品线路由键不合法");
         }
         if (lines != null && "VIDEO".equals(normalizedLine) && routeKey == null) {

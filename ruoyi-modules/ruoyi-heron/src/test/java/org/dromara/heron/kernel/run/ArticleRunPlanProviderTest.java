@@ -14,9 +14,9 @@ class ArticleRunPlanProviderTest {
     @Test
     void newRunsUseSixStageGraph() {
         var provider = new ArticleRunPlanProvider(new ArticlePipelineProperties());
-        var plan = provider.plan(new RunPlanningContext(1L, 2L, "article_v3", null, "{}", "hash"));
+        var plan = provider.plan(new RunPlanningContext(1L, 2L, "article_line", null, "{}", "hash"));
 
-        assertThat(plan.graphVersion()).isEqualTo("article-v3/2");
+        assertThat(plan.graphVersion()).isEqualTo("article-dag");
         assertThat(plan.nodes()).extracting(RunNodeSpec::nodeKey).containsExactly(
             "research.fetch", "editorial.plan", "draft.compose", "visual.acquire",
             "quality.audit", "bundle.freeze");
@@ -29,9 +29,9 @@ class ArticleRunPlanProviderTest {
     @Test
     void existingV1RunKeepsThreeNodeGraph() {
         var provider = new ArticleRunPlanProvider(new ArticlePipelineProperties());
-        var plan = provider.plan(new RunPlanningContext(1L, 2L, "article_v3", "article-v3/1", "{}", "hash"));
+        var plan = provider.plan(new RunPlanningContext(1L, 2L, "article_line", "article-legacy", "{}", "hash"));
 
-        assertThat(plan.graphVersion()).isEqualTo("article-v3/1");
+        assertThat(plan.graphVersion()).isEqualTo("article-legacy");
         assertThat(plan.nodes()).extracting(RunNodeSpec::nodeKey).containsExactly(
             "research.fetch", "content.generate", "bundle.assemble");
     }
@@ -39,32 +39,32 @@ class ArticleRunPlanProviderTest {
     @Test
     void deploymentCanRollbackOnlyNewRuns() {
         var properties = new ArticlePipelineProperties();
-        properties.setGraphVersion("article-v3/1");
+        properties.setGraphVersion("article-legacy");
         var provider = new ArticleRunPlanProvider(properties);
 
-        assertThat(provider.plan(new RunPlanningContext(1L, 2L, "article_v3", null, "{}", "hash"))
-            .graphVersion()).isEqualTo("article-v3/1");
-        assertThat(provider.plan(new RunPlanningContext(1L, 2L, "article_v3", "article-v3/2", "{}", "hash"))
-            .graphVersion()).isEqualTo("article-v3/2");
+        assertThat(provider.plan(new RunPlanningContext(1L, 2L, "article_line", null, "{}", "hash"))
+            .graphVersion()).isEqualTo("article-legacy");
+        assertThat(provider.plan(new RunPlanningContext(1L, 2L, "article_line", "article-dag", "{}", "hash"))
+            .graphVersion()).isEqualTo("article-dag");
     }
 
     @Test
     void unknownGraphVersionIsRejected() {
         var provider = new ArticleRunPlanProvider(new ArticlePipelineProperties());
-        assertThatThrownBy(() -> provider.plan(new RunPlanningContext(1L, 2L, "article_v3",
-            "article-v3/9", "{}", "hash")))
+        assertThatThrownBy(() -> provider.plan(new RunPlanningContext(1L, 2L, "article_line",
+            "article-line/9", "{}", "hash")))
             .isInstanceOf(HeronBusinessException.class)
-            .hasMessageContaining("article-v3/9");
+            .hasMessageContaining("article-line/9");
     }
 
     @Test
     void unknownConfiguredGraphVersionFailsFast() {
         var properties = new ArticlePipelineProperties();
-        properties.setGraphVersion("article-v3/two");
+        properties.setGraphVersion("article-line/two");
         var provider = new ArticleRunPlanProvider(properties);
 
-        assertThatThrownBy(() -> provider.plan(new RunPlanningContext(1L, 2L, "article_v3", null, "{}", "hash")))
+        assertThatThrownBy(() -> provider.plan(new RunPlanningContext(1L, 2L, "article_line", null, "{}", "hash")))
             .isInstanceOf(HeronBusinessException.class)
-            .hasMessageContaining("article-v3/two");
+            .hasMessageContaining("article-line/two");
     }
 }

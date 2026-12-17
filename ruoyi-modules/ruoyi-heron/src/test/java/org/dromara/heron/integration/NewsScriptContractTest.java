@@ -11,11 +11,11 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * v1 与 v2 并存：没有 scene_type 的段落按老规则判，有的按新规则判。
+ * 纯文字段与场景段并存：没有 scene_type 的段落按老规则判，有的按新规则判。
  * 升级契约不能把旧稿判死，否则历史作品连重渲都做不了。
  */
-@DisplayName("稿件契约：v1 兼容与 v2 场景")
-class NewsScriptContractV2Test {
+@DisplayName("稿件契约：纯文字旧稿兼容与场景段")
+class NewsScriptContractTest {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final String HEAD = """
@@ -34,21 +34,21 @@ class NewsScriptContractV2Test {
 
     @Test
     @DisplayName("没有 scene_type 的老稿照旧合法")
-    void v1ScriptStillValid() {
+    void legacyPlainScriptStillValid() {
         assertTrue(check("\"scenes\":[" + scene("一", "") + "," + scene("二", "") + ","
             + scene("三", "") + "]").isEmpty());
     }
 
     @Test
     @DisplayName("文字场景带 scene_type 也合法")
-    void v2TextSceneValid() {
+    void sceneTextScriptValid() {
         assertTrue(check("\"scenes\":[" + scene("一", ",\"scene_type\":\"text\"") + ","
             + scene("二", ",\"scene_type\":\"text\"") + ","
             + scene("三", ",\"scene_type\":\"headline\"") + "]").isEmpty());
     }
 
     @Test
-    @DisplayName("分镜三件套是合法 v2 字段")
+    @DisplayName("分镜三件套是合法场景段字段")
     void storyboardFieldsAllowed() {
         assertTrue(check("\"scenes\":[" + scene("一",
             ",\"scene_id\":\"scene_001\",\"scene_type\":\"headline\",\"beat\":\"HOOK\",\"on_screen_text\":\"先看结论\"")

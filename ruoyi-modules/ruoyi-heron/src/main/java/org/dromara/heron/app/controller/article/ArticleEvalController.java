@@ -25,7 +25,7 @@ public class ArticleEvalController {
     @SaCheckPermission("heron:articleEval:add")
     public R<HeronArticleEvalCase> create(@RequestBody CaseRequest request) {
         return R.ok(eval.create(request.datasetVersion(), request.category(), request.pairKey(),
-            request.v1VersionId(), request.v2VersionId(), access.requireActor()));
+            request.baselineVersionId(), request.candidateVersionId(), access.requireActor()));
     }
 
     @GetMapping("/cases")
@@ -54,7 +54,7 @@ public class ArticleEvalController {
     }
 
     public record CaseRequest(String datasetVersion, String category, String pairKey,
-                              long v1VersionId, long v2VersionId) {
+                              long baselineVersionId, long candidateVersionId) {
     }
 
     public record LabelRequest(String preferred, JsonNode scores, String reviewer) {

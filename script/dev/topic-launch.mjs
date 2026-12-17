@@ -1,8 +1,8 @@
 /**
  * 本机图文链联调（仓库根目录执行）：
- *   node script/dev/topic-launch-v3.mjs <title> <ithome-url>
- *   node script/dev/topic-launch-v3.mjs --retry <task-id>
- *   node script/dev/topic-launch-v3.mjs --status <run-id>
+ *   node script/dev/topic-launch.mjs <title> <ithome-url>
+ *   node script/dev/topic-launch.mjs --retry <task-id>
+ *   node script/dev/topic-launch.mjs --status <run-id>
  */
 import { readFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';

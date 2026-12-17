@@ -28,7 +28,7 @@ Heron 是单租户、自部署内容生产工作台。后端 `ruoyi-modules/ruoy
 
 ### 2.2 六阶段 DAG
 
-`ArticleRunPlanProvider` 使用图版本 `article-v3/2`（旧 `article-v3/1` 仅用于在途任务恢复）：
+`ArticleRunPlanProvider` 使用图版本 `article-dag`（旧 `article-legacy` 仅用于在途任务恢复）：
 
 `research.fetch → editorial.plan → draft.compose → visual.acquire → quality.audit → bundle.freeze`
 
@@ -52,6 +52,7 @@ Heron 是单租户、自部署内容生产工作台。后端 `ruoyi-modules/ruoy
 | 视觉/格式/发布契约 | 图位数量与授权、`ToutiaoArticleContract`、`ArticlePublishAdmissionService`、沙箱整包校验 | 不逐句编辑判断 |
 
 - **问题分类与局部修复**：事实问题按 `ArticleAuditFinding.ViolationType` 分类（UNSUPPORTED_CLAIM、UNSUPPORTED_COMPARISON、EVIDENCE_CONTRADICTION、FACT_STRENGTH_EXAGGERATION、FACT_STRENGTH_WEAKENING、FALSE_UNCERTAINTY、LOGICAL_INCONSISTENCY、MISSING_EVIDENCE、SOURCE_ATTRIBUTION_ERROR、DUPLICATE_CONTENT、OTHER）；修复只改目标段、单段检查、无变化不继续调用、预算上限 3 轮；编辑问题可走单段修订/整稿优化（带篇幅守卫），审稿指出删并段时按区间确定性合并（不调模型、不新增事实），审稿图注不合规由策划图注兜底；修复后必须重新走完整审核，不由主笔决定通过。
+- **文体闸修复闭环**：`ArticleClaimGate` 逐段记录 `SlopHit`（段落、命中短语、规则）；`ArticleRepairer.claimRepairTargets` 先把无据 Claim 按段落聚成修复目标（最多 4 个），再把 `ai_slop` 命中按段落聚成单段 `ReviewTarget`（如「文体闸命中『这意味着』2 处」），复用既有 `repairReviewTargets → 复审` 循环与预算/同项去重；不改变阈值和词表。回归：`ArticleStyleGateRepairRegressionTest`。
 - **阶段缓存与版本**：缓存按任务血缘 + 输入/配置指纹；独立复核失败保留同 Run 内容检查点但不写正式审核缓存；提示词/模型参数变化随指纹失效。相关测试：`ArticleFactRepairLoopTest`、`ArticleStageServiceTest`、`ArticleQualityReviewServiceTest`、`ArticleAutoContentTest`、`ArticleBundleServiceTest`、`ArticleVisualsTest`、`ArticleLaunchServiceTest`。
 - **同篇修订（本轮新增）**：`POST /heron/article/projects/{id}/production-runs/{runId}/rework` 只接受段落文本（1–64 段、段数与顺序不变、每段长度按 `ArticleQualityGate`）；只能修订本项目最新成功冻结版本；来源/证据卡/候选图从原 Run 审核输出恢复，新 Run 从 `research.fetch` 起沿用原冻结产物，在最终卡位上重写正文并重新审核；旧版本行不改，`previousVersionId` 记录谱系，冻结时校验 `article_rework_stale`；未改稿拒绝（`article_rework_unchanged`）。UI 位于 `heron-ui` 的 `article/studio`「同篇修订」标签页。
 - **审核报告与预览（本轮新增）**：`GET /heron/article/versions/{versionId}/preview-images` 仅从当前版本、当前生产任务的 RENDER ZIP 校验后返回内联位图（data URL），不引用外链图库，返回署名/许可/作者链接/AI 标识；制作台稿件预览展示拆图并定位段落；`ReviewNotes` 汇总当前版本最新事实/编辑/建议审核记录并可定位段落、跳转证据；线索按 `contentSha256` 绑定，旧审核不冒充当前稿。
@@ -98,6 +99,8 @@ Heron 是单租户、自部署内容生产工作台。后端 `ruoyi-modules/ruoy
 - Project → Run（一次生产，冻结输入）→ Task（阶段/模型/工具执行，含 attempts、耗时、模型、prompt 版本、输入输出快照、错误码、可重试标志）；`heron_run_task` 与 `heron_task_attempt` 落库；Run 可取消、失败可重试单节点、租约过期由 worker 重新认领；事件/通知/用量账本在 kernel。禁止把任务进度伪造成前端本地计时。
 - 前端 `heron-ui` 已接主要页面：`heron/article/{work,studio,publish,analytics,eval}`、`heron/video/{project,production,review,decision,editorial,referenceCard}`、`heron/intake/{radar,source,topic,research}`、`heron/publish`、`heron/analytics` 与资产库；本轮修正图文运行详情/阶段尝试与重试门控、制作台预览/审核定位/同篇修订、发布页按 query 选择项目/版本、视频生产任务状态/取消/重试权限与下一步提示、选题雷达决策详情等。
 - 数据迁移：本轮新增 `ruoyi-admin/src/main/resources/db/migration/V20261216043000000__article_repair_trace_kind.sql`：扩展 `ck_article_artifact_kind` 放行 `REPAIR_TRACE`，并保留此前迁移已放行的全部 kind（EVIDENCE_SNAPSHOT、PLAN、DOCUMENT、QUALITY、REVIEW、SEMANTIC、VISUAL_SPEC、VISUAL、DRAFT、RENDER、PUBLISH_RECEIPT、RAW_SOURCE、RESEARCH_PACKAGE、RESEARCH_CORPUS、RESEARCH_BRIEF）。未改历史迁移；回滚需手工还原旧 CHECK（不含 REPAIR_TRACE），由 Flyway 按版本顺序执行。
+- 命名清理迁移：`ruoyi-admin/src/main/resources/db/migration/V20261217033139736__rename_article_contract_names.sql`：`heron_article_v2_audit` → `heron_article_claim_audit`（索引/CHECK/表注释同步改名并更新 `schema_version` 与报告 JSON schema），评测表 `v1_version_id/v2_version_id` → `baseline_version_id/candidate_version_id`、盲评标签 `V1/V2` → `BASELINE/CANDIDATE`，路由与主题版本/元数据等持久化判别值同步改为 `article_line`、`article-dag`、`article-legacy`、`article-claim-audit`、`article-line`、`article-visual`、`article_line:article`、`topic`、`topic-ingest`；历史冻结 `input_json`、审计日志与历史工件正文保留原样，避免改写快照哈希。本地产物目录 `data/article-v2` 同步更名为 `data/article-artifacts`（部署时需先移动旧目录，库内 `object_key` 不变）。
+- 命名约定：读写路径、图版本、缓存版本、表/列、前端字段与脚本文案不再使用 `v2/v3` 后缀式版本命名，当前实现直接使用语义名；仅保留真正的数据格式版本（如 `heron-article-document/2`）与第三方 API 版本串。
 
 ## 5. 本轮实现范围与刻意不做
 

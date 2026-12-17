@@ -383,10 +383,10 @@ heron:
     label-font: data/fonts/NotoSansSC-Regular.otf
   article:
     pipeline:
-      graph-version: article-v3/2
+      graph-version: article-dag
       stage-cache-enabled: true
       # 阶段实现语义变化时递增；旧缓存不能掩盖新校验规则
-      stage-cache-schema-version: article-v3-stage-cache/2
+      stage-cache-schema-version: article-stage-cache
     quality:
       # 图文独立语义审稿；须与作者模型（heron.model.name / HERON_REAL_MODEL）不同厂商或型号
       reviewer-model: ${HERON_REVIEW_MODEL:z-ai/glm-5.3-flash}

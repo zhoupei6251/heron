@@ -29,7 +29,7 @@ public class ArticleRunProjectAccessResolver implements RunProjectAccessResolver
 
     @Override
     public boolean supports(ProductionBizType type) {
-        return type == ProductionBizType.article_v3;
+        return type == ProductionBizType.article_line;
     }
 
     @Override
@@ -78,6 +78,6 @@ public class ArticleRunProjectAccessResolver implements RunProjectAccessResolver
         if (project == null) {
             throw new HeronAccessException();
         }
-        access.requireObject(project.getCreateBy(), ProductionBizType.article_v3, permission);
+        access.requireObject(project.getCreateBy(), ProductionBizType.article_line, permission);
     }
 }
