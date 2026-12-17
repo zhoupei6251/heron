@@ -676,7 +676,8 @@ final class ArticleVisuals {
         }
         String coverAssetId = reserveCoverAssetId(picks.keySet());
         Pick coverPick = usablePick(coverOffers, 1, used, usedHashes, coverParagraph,
-            fallbackOffers(paragraphs, coverParagraph, coverOffers, provider, knowledgeProvider, knowledgeDefault));
+            fallbackOffers(paragraphs, coverParagraph, coverOffers, provider, knowledgeProvider, knowledgeDefault),
+            true);
         picks.put(coverAssetId, coverPick.selection());
         metrics.put(coverAssetId, metric(coverAssetId, coverPick));
         var article = JSON.createObjectNode().put("title", cleanText(draft.path("title").asString("")))
@@ -732,14 +733,24 @@ final class ArticleVisuals {
      */
     Pick usablePick(List<ArticleImageSources.Candidate> slot, int option, Set<String> used, List<Long> usedHashes,
                     int paragraph, Supplier<List<ArticleImageSources.Candidate>> fallback) {
+        return usablePick(slot, option, used, usedHashes, paragraph, fallback, false);
+    }
+
+    /**
+     * @param reuseProgrammatic 仅封面允许：程序化图只有一个候选且已被正文选用时，复用同一张作封面，
+     *                          不因没有第二张程序化候选而让整篇失败
+     */
+    Pick usablePick(List<ArticleImageSources.Candidate> slot, int option, Set<String> used, List<Long> usedHashes,
+                    int paragraph, Supplier<List<ArticleImageSources.Candidate>> fallback,
+                    boolean reuseProgrammatic) {
         var upstream = new ArrayList<HeronBusinessException>(1);
-        Pick pick = firstUsable(slot, option, used, usedHashes, paragraph, upstream);
+        Pick pick = firstUsable(slot, option, used, usedHashes, paragraph, upstream, reuseProgrammatic);
         if (pick != null) return pick;
         var spare = fallback.get();
         if (!spare.isEmpty()) {
             log.info("图文主图源候选均不可用，改走回退图源 paragraph={} provider={} candidates={}",
                 paragraph, spare.getFirst().provider(), spare.size());
-            pick = firstUsable(spare, 1, used, usedHashes, paragraph, upstream);
+            pick = firstUsable(spare, 1, used, usedHashes, paragraph, upstream, reuseProgrammatic);
             if (pick != null) return pick;
         }
         if (!upstream.isEmpty()) {
@@ -806,11 +817,13 @@ final class ArticleVisuals {
 
     /** 从 {@code option} 起顺延取第一张能用的图；图源瞬断记进 {@code upstream}，都不能用返回 null。 */
     private Pick firstUsable(List<ArticleImageSources.Candidate> slot, int option, Set<String> used,
-                             List<Long> usedHashes, int paragraph, List<HeronBusinessException> upstream) {
+                             List<Long> usedHashes, int paragraph, List<HeronBusinessException> upstream,
+                             boolean reuseProgrammatic) {
         for (int i = option - 1; i < slot.size(); i++) {
             var candidate = slot.get(i);
             String key = candidate.provider() + ":" + candidate.id();
-            if (used.contains(key)) continue;
+            boolean programmatic = VisualImageSource.PROVIDER.equals(candidate.provider());
+            if (used.contains(key) && !(reuseProgrammatic && programmatic)) continue;
             try {
                 var image = loadWithRetry(candidate);
                 if (image == null || image.bytes() == null) {
@@ -823,14 +836,15 @@ final class ArticleVisuals {
                     throw new HeronBusinessException(409, "article_image_invalid", "候选图的身份、格式或授权校验未通过");
                 }
                 long hash = info.differenceHash();
-                if (usedHashes.stream().anyMatch(seen -> Long.bitCount(seen ^ hash) <= 6)) {
+                // 程序化图是确定性产物（id=PNG 摘要），不是图库照片；版式相近的模板图不能被当成近似重复顺延。
+                if (!programmatic && usedHashes.stream().anyMatch(seen -> Long.bitCount(seen ^ hash) <= 6)) {
                     log.info("图文候选图与已选图近似，顺延下一张 paragraph={} provider={} id={}", paragraph,
                         candidate.provider(), candidate.id());
                     continue;
                 }
                 String verification = IllustrationSource.PROVIDER.equals(candidate.provider())
-                    || VisualImageSource.PROVIDER.equals(candidate.provider()) ? null : images.retain(image);
-                usedHashes.add(hash);
+                    || programmatic ? null : images.retain(image);
+                if (!programmatic) usedHashes.add(hash);
                 used.add(key);
                 return new Pick(new ArticleBundleService.Selection(candidate.provider(), candidate.id(), verification),
                     rights, info.width(), info.height(), hash, image.visual());

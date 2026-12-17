@@ -1,0 +1,19 @@
+{
+  "version": "article-topic-golden/1",
+  "cases": [
+    {"id": "hot-news", "title": "某公司发布新款手机，最新消息汇总", "sourceType": "news", "expectedTopic": "HOT_NEWS", "expectedFormat": "standard"},
+    {"id": "breaking-news", "title": "突发：某地刚刚发生事故，官方通报最新进展", "sourceType": "news", "expectedTopic": "BREAKING_NEWS", "expectedFormat": "breaking-news"},
+    {"id": "knowledge", "title": "为什么天空是蓝色的科普解释", "sourceType": "knowledge_pack", "expectedTopic": "KNOWLEDGE", "expectedFormat": "knowledge"},
+    {"id": "science", "title": "科学家通过实验研究发现新机理", "sourceType": "news", "expectedTopic": "SCIENCE", "expectedFormat": "deep-explainer"},
+    {"id": "data-story", "title": "最新报告数据：同比增长与占比变化", "sourceType": "dataset", "expectedTopic": "DATA_STORY", "expectedFormat": "data-story"},
+    {"id": "trend", "title": "未来行业趋势与市场风口变化", "sourceType": "trend", "expectedTopic": "TREND_ANALYSIS", "expectedFormat": "data-story"},
+    {"id": "industry", "title": "产业链格局与公司竞争商业模式分析", "sourceType": "news", "expectedTopic": "INDUSTRY_ANALYSIS", "expectedFormat": "industry-analysis"},
+    {"id": "practical-guide", "title": "新手教程：如何设置路由器步骤与方法", "sourceType": "news", "expectedTopic": "PRACTICAL_GUIDE", "expectedFormat": "practical-guide"},
+    {"id": "history", "title": "古代王朝的战争历史与起源", "sourceType": "knowledge_pack", "expectedTopic": "HISTORY_STORY", "expectedFormat": "deep-explainer"},
+    {"id": "comparison", "title": "两款产品区别对比：哪个好 vs 比较", "sourceType": "news", "expectedTopic": "COMPARISON", "expectedFormat": "standard"},
+    {"id": "human-story", "title": "人物故事：他们的经历与年轻人群体", "sourceType": "news", "expectedTopic": "HUMAN_STORY", "expectedFormat": "standard"},
+    {"id": "explainer", "title": "深度解读：这背后意味着什么影响", "sourceType": "news", "expectedTopic": "EXPLAINER", "expectedFormat": "deep-explainer"},
+    {"id": "fallback-news", "title": "一条没有题材关键词的新闻标题", "sourceType": "news", "expectedTopic": "EXPLAINER", "expectedFormat": "deep-explainer"},
+    {"id": "fallback-dataset", "title": "一条没有关键词的数据集标题", "sourceType": "dataset", "expectedTopic": "DATA_STORY", "expectedFormat": "data-story"}
+  ]
+}

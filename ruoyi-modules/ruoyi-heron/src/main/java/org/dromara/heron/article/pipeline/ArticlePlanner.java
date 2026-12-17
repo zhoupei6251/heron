@@ -129,6 +129,8 @@ final class ArticlePlanner {
         String repairSystem = formatAware(profile == null ? PLAN_REPAIR_SYSTEM : profileAware(PLAN_REPAIR_SYSTEM, profile), format);
         int unusableRepairs = 0;
         for (int round = 0; ; round++) {
+            // 封面字段在每次校验前先按契约归一：合法值保留，缺省/写坏的用策划案兜底，不让可推导项耗修复轮次。
+            freezeCoverBrief(plan);
             try {
                 validatePlan(plan, source, format);
                 return plan;
@@ -571,28 +573,88 @@ final class ArticlePlanner {
         }
     }
 
-    /** 封面意图是新契约；模型漏写时用 promise 与首条配图意图补一个可执行版本，不阻断整篇。 */
+    /** cover_brief 字段缺省/归一用的安全兜底：保证任何一次归一后都满足 8-60 字与 2-5 个英文检索词契约。 */
+    static final String DEFAULT_COVER_PROMISE = "读者能从这篇报道得到的具体判断";
+    static final String DEFAULT_COVER_VISUAL = "news event";
+    static final String DEFAULT_COVER_AVOID = "不暗示现场和当事人";
+
+    /**
+     * 封面意图是新契约；模型漏写或写坏字段时按契约归一（能保留的合法值原样保留，不能用的用 plan.promise /
+     * 首条合法配图检索词兜底），不再把一项可推导的封面提示变成三轮策划修复仍不过的硬失败。
+     */
     static void freezeCoverBrief(JsonNode plan) {
-        if (plan.has("cover_brief")) return;
+        if (!(plan instanceof ObjectNode root)) return;
+        JsonNode existing = root.path("cover_brief");
+        String rawPromise = existing.path("promise").asString("").strip();
+        String rawVisual = existing.path("visual").asString("").strip().toLowerCase(java.util.Locale.ROOT);
+        String rawAvoid = existing.path("avoid").asString("").strip();
+        String promise = validCoverPromise(rawPromise) ? rawPromise : fallbackCoverPromise(root);
+        String visual = validCoverVisual(rawVisual) ? rawVisual : fallbackCoverVisual(root);
+        String avoid = validCoverAvoid(rawAvoid) ? rawAvoid : DEFAULT_COVER_AVOID;
+        ObjectNode brief = root.putObject("cover_brief");
+        brief.put("promise", promise);
+        brief.put("visual", visual);
+        brief.put("avoid", avoid);
+        if (!promise.equals(rawPromise) || !visual.equals(rawVisual) || !avoid.equals(rawAvoid)) {
+            log.warn("策划 cover_brief 字段不合规已归一：promise={} visual={} avoid={}", rawPromise, rawVisual, rawAvoid);
+        }
+    }
+
+    private static boolean validCoverPromise(String value) {
+        return value != null && value.length() >= 8 && value.length() <= 60;
+    }
+
+    private static boolean validCoverAvoid(String value) {
+        return value != null && value.length() >= 8 && value.length() <= 60;
+    }
+
+    private static boolean validCoverVisual(String value) {
+        if (value == null || !IMAGE_QUERY.matcher(value).matches()) return false;
+        int words = value.split("\\s+").length;
+        return words >= 2 && words <= 5;
+    }
+
+    private static String fallbackCoverPromise(JsonNode plan) {
         String promise = plan.path("promise").asString("").strip();
-        String visual = "";
+        if (promise.isEmpty()) return DEFAULT_COVER_PROMISE;
+        int length = ArticleQualityGate.codePoints(promise);
+        String clipped = length <= 60 ? promise
+            : promise.substring(0, promise.offsetByCodePoints(0, 60));
+        return validCoverPromise(clipped) ? clipped : DEFAULT_COVER_PROMISE;
+    }
+
+    private static String fallbackCoverVisual(JsonNode plan) {
         var intents = plan.path("image_intents");
-        if (intents.isArray() && !intents.isEmpty()) visual = intents.get(0).path("query").asString("").strip();
-        ((ObjectNode) plan).putObject("cover_brief")
-            .put("promise", promise.length() >= 8 ? promise : "读者能从这篇报道得到的具体判断")
-            .put("visual", visual.isBlank() ? "news event" : visual)
-            .put("avoid", "不暗示现场和当事人");
+        if (intents.isArray()) {
+            for (JsonNode intent : intents) {
+                String query = intent.path("query").asString("").strip().toLowerCase(java.util.Locale.ROOT);
+                if (validCoverVisual(query)) return query;
+            }
+        }
+        return DEFAULT_COVER_VISUAL;
     }
 
     static void collectCoverBrief(JsonNode brief, List<String> issues) {
+        if (!brief.isObject()) {
+            issues.add("cover_brief 必须是对象");
+            return;
+        }
         String promise = brief.path("promise").asString("").strip();
         String visual = brief.path("visual").asString("").strip().toLowerCase();
         String avoid = brief.path("avoid").asString("").strip();
-        if (!brief.isObject() || promise.length() < 8 || promise.length() > 60
-            || avoid.length() < 8 || avoid.length() > 60 || !IMAGE_QUERY.matcher(visual).matches()
-            || visual.split("\\s+").length < 2 || visual.split("\\s+").length > 5) {
-            issues.add("cover_brief 的 promise/visual/avoid 不合规");
+        if (!validCoverPromise(promise)) {
+            issues.add("cover_brief.promise 长度 " + promise.length() + "，应为 8-60 字");
         }
+        if (!validCoverVisual(visual)) {
+            issues.add("cover_brief.visual 须为 2-5 个英文/数字检索词：当前「" + clip(visual, 40) + "」");
+        }
+        if (!validCoverAvoid(avoid)) {
+            issues.add("cover_brief.avoid 长度 " + avoid.length() + "，应为 8-60 字");
+        }
+    }
+
+    private static String clip(String value, int max) {
+        return value == null || value.length() <= max ? (value == null ? "" : value) : value.substring(0, max);
     }
 
     /**

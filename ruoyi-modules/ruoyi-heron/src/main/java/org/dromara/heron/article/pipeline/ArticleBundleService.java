@@ -117,7 +117,10 @@ public class ArticleBundleService {
         if (picks == null || !slots.keySet().equals(picks.keySet()) || picks.values().stream().anyMatch(java.util.Objects::isNull)) {
             throw conflict("article_image_selection", "图文组装闸：每个封面或正文图片位置都必须对应一个图源 ID，不能缺漏或多传");
         }
-        if (picks.values().stream().map(pick -> new Selection(pick.provider(), pick.id())).distinct().count() != picks.size()) {
+        // 程序化图只有一个候选时允许封面复用正文同一张（id=PNG 摘要，天然不可分身）；图库/生成图仍严格去重。
+        var deduped = picks.values().stream().filter(pick -> !isProgrammatic(pick.provider()))
+            .map(pick -> new Selection(pick.provider(), pick.id())).distinct().count();
+        if (deduped != picks.values().stream().filter(pick -> !isProgrammatic(pick.provider())).count()) {
             throw conflict("article_image_duplicate", "图文去重闸：相同图源图片不能用于两个不同位置");
         }
         var images = new LinkedHashMap<String, Asset>();
@@ -133,8 +136,10 @@ public class ArticleBundleService {
                 var image = prepared.image();
                 var info = prepared.info();
                 String hash = DigestUtil.sha256Hex(image.bytes());
-                if (images.values().stream().anyMatch(a -> a.sha256().equals(hash)
-                    || Long.bitCount(a.info().differenceHash() ^ info.differenceHash()) <= 5)) {
+                // 程序化模板版式天然相近（甚至封面复用同一张），不参与照片式近似去重。
+                if (!isProgrammatic(pick.provider()) && images.values().stream()
+                    .anyMatch(a -> a.sha256().equals(hash)
+                        || Long.bitCount(a.info().differenceHash() ^ info.differenceHash()) <= 5)) {
                     throw conflict("article_image_duplicate", "图文去重闸：同一张或近似图片已用于其他位置");
                 }
                 String file = "images/" + id + ("PNG".equals(info.format()) ? ".png" : ".jpg");
@@ -150,6 +155,10 @@ public class ArticleBundleService {
         if (bodyMarkdown.startsWith("# ") && firstBreak > 0) bodyMarkdown = markdown.substring(firstBreak + 2);
         String html = preview(article, emphasizeLeads(HTML.render(MARKDOWN.parse(bodyMarkdown))), images, qualityReport);
         return archive(markdown, manifest(article, images, slots), html, images, qualityReport);
+    }
+
+    private static boolean isProgrammatic(String provider) {
+        return VisualImageSource.PROVIDER.equalsIgnoreCase(provider);
     }
 
     /** 封面复用正文图时，两个位置声明的图权都须与同一份许可一致。旧稿未声明时仅以回查为准。 */

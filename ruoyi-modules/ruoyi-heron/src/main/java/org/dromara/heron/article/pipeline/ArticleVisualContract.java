@@ -1,12 +1,15 @@
 package org.dromara.heron.article.pipeline;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.dromara.heron.article.claim.NumericTokens;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.visual.VisualDatum;
@@ -365,7 +368,9 @@ final class ArticleVisualContract {
         String anchor = brief.path("anchor").asString("").strip();
         String structure = brief.path("structure_type").asString("").strip();
         String metaphor = brief.path("metaphor").asString("").strip();
-        String title = !anchor.isEmpty() ? anchor : part.path(TITLE_FIELD).asString("").strip();
+        // 代码图标题优先用中文 visual_title；英文 anchor 只作生图锚点与旧数据兜底，避免长英文标题在画布上溢出。
+        String title = part.path(TITLE_FIELD).asString("").strip();
+        if (title.isEmpty()) title = anchor;
         if (title.isEmpty()) title = part.path("image_query").asString("").strip();
         if (title.isEmpty()) title = "图文示意";
         if (title.length() > 80) title = title.substring(0, 80);
@@ -380,14 +385,16 @@ final class ArticleVisualContract {
         int maxItems = kind.programmatic() ? 30 : 12;
         boolean textKind = kind.programmatic() && kind != VisualKind.CHART && kind != VisualKind.COMPARISON;
         if (textKind || kind == VisualKind.CONCEPT_ILLUSTRATION) {
-            int size = Math.min(textKind ? Math.max(labels.size(), elements.size()) : labels.size(), 12);
+            // textKind 的步骤/卡片按中文 labels 逐个展示；英文 elements 只在 labels 全缺时兜底，避免英文画面元素被当标注渲染。
+            int size = Math.min(textKind && labels.isEmpty() ? elements.size() : labels.size(), 12);
             for (int i = 0; i < size; i++) {
                 String label = i < labels.size() ? labels.get(i) : elements.get(i);
                 if (label.length() > 60) label = label.substring(0, 60);
                 data.add(new VisualDatum(keyBase, label, "", "", ref));
             }
         }
-        for (int i = 0; i < tokens.size() && data.size() < maxItems; i++) {
+        // 叙述型步骤/时间轴/知识卡的条目来自 labels；正文数字再追加会凭空多出步骤，撑爆卡片布局。
+        for (int i = 0; !textKind && i < tokens.size() && data.size() < maxItems; i++) {
             String token = tokens.get(i);
             if (token.length() > 40) continue;
             String label = !labels.isEmpty() ? labels.get(i % labels.size()) : !anchor.isEmpty() ? anchor : "关键数据";
@@ -417,9 +424,12 @@ final class ArticleVisualContract {
         if (!kind.programmatic() && data.size() > 12) data = new ArrayList<>(data.subList(0, 12));
         if (bound) {
             String evidence = evidenceText(part);
-            String displayed = title + " " + subtitle + " " + String.join(" ", labels) + " "
-                + String.join(" ", elements);
-            var unbound = NumericTokens.unsupported(displayed, evidence);
+            // 英文 elements 只在 labels 全缺时才会被当作展示标签；常规情况下不参与展示，也不该被数字闸误扫。
+            String displayed = title + " " + subtitle + " " + String.join(" ", labels);
+            if (labels.isEmpty() && (textKind || kind == VisualKind.CONCEPT_ILLUSTRATION)) {
+                displayed += " " + String.join(" ", elements);
+            }
+            var unbound = unboundNumbers(displayed, evidence);
             if (!unbound.isEmpty()) {
                 throw new HeronBusinessException(409, "visual_gate_failed",
                     "程序化视觉标题或标注含无绑定数字（visual_gate_failed / visual_ref_invalid）："
@@ -433,6 +443,34 @@ final class ArticleVisualContract {
             DEFAULT_ASPECT, title, subtitle, List.copyOf(data), seed);
         VisualSpecs.validate(spec);
         return spec;
+    }
+
+    private static final Pattern MAGNITUDE = Pattern.compile("^[+−-]?\\d+(?:\\.\\d+)?");
+
+    /**
+     * 英文简报（如 {@code "24-hour"}）会被 NumericTokens 抽成裸数字 {@code 24}，而中文证据常写成
+     * {@code "24 小时"}；裸数字只要求量级在证据中出现，带单位或百分号的数字仍走严格 canonical 比对。
+     */
+    private static List<String> unboundNumbers(String displayed, String evidence) {
+        var unbound = NumericTokens.unsupported(displayed, evidence);
+        if (unbound.isEmpty()) return unbound;
+        Set<String> magnitudes = new HashSet<>();
+        for (String token : NumericTokens.extract(evidence)) {
+            Matcher match = MAGNITUDE.matcher(normalizeMagnitude(token));
+            if (match.find()) magnitudes.add(match.group());
+        }
+        return unbound.stream().filter(token -> {
+            // 展示标签里的正号（如「速度+25%」）只是强调方向；证据写「提升了 25%」时按同值放行，负号仍严格比对。
+            if (token.startsWith("+") && NumericTokens.unsupported(token.substring(1), evidence).isEmpty()) {
+                return false;
+            }
+            String normalized = normalizeMagnitude(token);
+            return !(MAGNITUDE.matcher(normalized).matches() && magnitudes.contains(normalized));
+        }).toList();
+    }
+
+    private static String normalizeMagnitude(String token) {
+        return token.replaceAll("[\\h,，]", "").replace('−', '-');
     }
 
     /** 每个 ref 允许的数字字符串集合；证据卡不存在或数字不匹配时返回 null 交给共享闸拒收。 */

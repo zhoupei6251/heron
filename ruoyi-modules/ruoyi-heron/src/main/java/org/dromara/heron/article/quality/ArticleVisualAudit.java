@@ -156,6 +156,9 @@ public final class ArticleVisualAudit {
             for (int j = i + 1; j < values.size(); j++) {
                 ImageMetric left = values.get(i);
                 ImageMetric right = values.get(j);
+                // 程序化图是确定性产物（id 区分），版式相近不等于重复照片；封面复用也走这里放行。
+                if ("programmatic".equalsIgnoreCase(left.provider())
+                    || "programmatic".equalsIgnoreCase(right.provider())) continue;
                 if (Long.bitCount(left.differenceHash() ^ right.differenceHash()) <= DUPLICATE_DISTANCE) {
                     findings.add(new Finding("article_visual_audit_duplicate", right.assetId(),
                         "配图 " + right.assetId() + " 与配图 " + left.assetId() + " 近似重复（dHash 距离≤"
