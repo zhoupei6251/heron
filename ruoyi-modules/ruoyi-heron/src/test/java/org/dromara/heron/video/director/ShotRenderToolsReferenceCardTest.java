@@ -146,17 +146,17 @@ class ShotRenderToolsReferenceCardTest {
     }
 
     @Test
-    void databaseShelfIsSharedByPlanningListingAndReadingWithoutFileFallback() {
+    void fileShelfIsSharedByPlanningListingAndReadingWithoutFileFallback() {
         write(work.resolve("reference-cards/camera/file-only.md"), "# 文件卡\n正文");
         var shelf = Map.of("camera/legacy", new org.dromara.heron.video.media.ReferenceCardService.Card(
-            "旧卡", "---\n一句话: 数据库摘要\n---\n数据库正文"));
+            "旧卡", "---\n一句话: 文件摘要\n---\n文件正文"));
         var tools = new ShotRenderTools(work, null, Map.of(), "", "", "scene-1", null, work, shelf);
 
-        var candidates = ShotRenderTools.databaseCandidates(shelf);
+        var candidates = ShotRenderTools.fileCandidates(shelf);
         assertEquals(1, candidates.size());
         assertEquals("camera/legacy", candidates.getFirst().id());
         assertEquals(1, tools.listReferenceCards().get("count"));
-        assertTrue(tools.readReferenceCard("camera/legacy").contains("数据库正文"));
+        assertTrue(tools.readReferenceCard("camera/legacy").contains("文件正文"));
         assertThrows(HeronBusinessException.class, () -> tools.readReferenceCard("camera/file-only"));
     }
 

@@ -46,9 +46,9 @@ public final class VideoDirectorExecutionStage {
     private final HeronProductionProperties properties;
     private final VideoRenderStage renderStage;
     private final ReferenceCardService referenceCards;
-    private Map<String, ReferenceCardService.Card> databaseShelf;
+    private Map<String, ReferenceCardService.Card> fileShelf;
 
-    /** 装配本任务的执行阶段；本地测试可不绑定数据库货架。 */
+    /** 装配本任务的执行阶段；本地测试可不绑定参考卡货架。 */
     public VideoDirectorExecutionStage(ShotDirectorAgent shotDirector, QualityReviewer qualityReviewer,
                                       ProductionProcessService processes, ProductionArtifactService artifacts,
                                       HeronProductionProperties properties, VideoRenderStage renderStage,
@@ -95,7 +95,7 @@ public final class VideoDirectorExecutionStage {
                     "profileId", profile.id(), "canvas", profile.width() + "x" + profile.height(),
                     "mode", profile.mode(), "renderMode", profile.renderMode(), "line", profile.line()),
                     read(composition.resolve("tokens.css")), DirectorPipeline.shotBrief(script, shot), shot.id(),
-                    shotBudget, creativeKnowledgeRoot(), databaseShelf());
+                    shotBudget, creativeKnowledgeRoot(), fileShelf());
                 String goal = shotGoal(shot, script, treatment, beats);
                 shotDirector.direct(run, tools, goal, shotDir.resolve(shot.id() + ".html"), shotBudget);
                 // 单镜渲染反馈闭环：Agent 写完就渲这一个镜头、抽帧给视觉审稿，
@@ -176,20 +176,20 @@ public final class VideoDirectorExecutionStage {
     /** 阶段 DAG 重试时复用已过审镜头；缓存键包含分镜 id 与场景输入，不会串到另一份分镜。 */
     CreativeScenes creativeScenes(VideoAudioStage audio, boolean resume) {
         return new CreativeScenes(shotDirector, qualityReviewer, renderStage, audio, creativeKnowledgeRoot(), resume,
-            databaseShelf());
+            fileShelf());
     }
 
     /** 导演选卡的候选清单：id + 一句话摘要，让「本片该用哪几张」这步真的发生。 */
     List<RecipeCard> recipeCards() {
-        return ShotRenderTools.candidates(creativeKnowledgeRoot(), databaseShelf());
+        return ShotRenderTools.candidates(creativeKnowledgeRoot(), fileShelf());
     }
 
-    /** 每个任务只读库一次，保证分镜挑出的卡与后面的逐镜读卡、返工使用同一版本。 */
-    private Map<String, ReferenceCardService.Card> databaseShelf() {
-        if (referenceCards != null && databaseShelf == null) {
-            databaseShelf = referenceCards.loadShelf();
+    /** 每个任务只读货架一次，保证分镜挑出的卡与后面的逐镜读卡、返工使用同一版本。 */
+    private Map<String, ReferenceCardService.Card> fileShelf() {
+        if (referenceCards != null && fileShelf == null) {
+            fileShelf = referenceCards.loadShelf();
         }
-        return databaseShelf;
+        return fileShelf;
     }
 
     private Path creativeKnowledgeRoot() {

@@ -65,7 +65,7 @@ final class CreativeShotProduction {
     private final VideoRenderStage render;
     private final CreativeSceneReview sceneReview;
     private final Path references;
-    private final Map<String, ReferenceCardService.Card> databaseShelf;
+    private final Map<String, ReferenceCardService.Card> fileShelf;
     /** 逐镜续跑：已通过检查的镜头带 manifest 落盘，重跑时复用，只有失败镜头重新创作。 */
     private final boolean resume;
     /** 货架脚本的 SHA-256，并进续跑缓存键：货架一改，旧镜头自动失效；没有货架时为空串，缓存键与旧版一致。 */
@@ -74,12 +74,12 @@ final class CreativeShotProduction {
     private final java.util.concurrent.locks.ReentrantLock taskProcess = new java.util.concurrent.locks.ReentrantLock();
 
     CreativeShotProduction(ShotDirectorAgent agent, VideoRenderStage render, CreativeSceneReview sceneReview,
-                           Path references, boolean resume, Map<String, ReferenceCardService.Card> databaseShelf) {
+                           Path references, boolean resume, Map<String, ReferenceCardService.Card> fileShelf) {
         this.agent = agent;
         this.render = render;
         this.sceneReview = sceneReview;
         this.references = references;
-        this.databaseShelf = databaseShelf;
+        this.fileShelf = fileShelf;
         this.resume = resume;
         Path kit = kit();
         this.kitHash = kit == null ? "" : ProductionGates.sha256(kit);
@@ -493,7 +493,7 @@ final class CreativeShotProduction {
                 recordSceneGap(stage, shot, shot.scene() == null ? "no_scene" : "repair_failed", feedback);
                 var budget = new ResearchBudget(12, 240_000, Duration.ofSeconds(480), Clock.systemUTC(), null);
                 var tools = new ShotRenderTools(stage, dataset, Map.of("canvas", "1080x1920", "durationMs", duration), tokens,
-                    brief, shot.shotId(), budget, references, databaseShelf);
+                    brief, shot.shotId(), budget, references, fileShelf);
                 Path submitted = stage.resolve(shot.shotId() + ".html");
                 Files.deleteIfExists(submitted);
                 if (!feedback.isBlank()) {

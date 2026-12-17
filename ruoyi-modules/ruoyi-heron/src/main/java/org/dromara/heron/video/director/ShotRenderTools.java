@@ -56,7 +56,7 @@ public class ShotRenderTools {
     private final ResearchBudget budget;
     private final String shotId;
     private final Path referenceRoot;
-    private final Map<String, Card> databaseShelf;
+    private final Map<String, Card> fileShelf;
     private final Map<String, Card> recipes;
     /** 每镜最多精读两张配方卡、两张货架卡：配方卡定风格与动作，货架卡定用法；再多会把迭代与工具预算耗在读卡上。 */
     private static final int CARD_READS = 2;
@@ -92,11 +92,11 @@ public class ShotRenderTools {
         this(shotDir, dataset, profile, profileTokens, narrative, shotId, budget, creativeKnowledgeRoot, null);
     }
 
-    /** 数据库替代旧 Markdown 货架；仓库自有的可执行配方独立于数据库上架状态。 */
+    /** 参考卡走 classpath 文件货架；仓库自有的可执行配方独立于货架文件。 */
     public ShotRenderTools(Path shotDir, JsonNode dataset, Map<String, Object> profile,
                            String profileTokens, String narrative, String shotId, ResearchBudget budget,
-                           Path creativeKnowledgeRoot, Map<String, Card> databaseShelf) {
-        this.databaseShelf = databaseShelf;
+                           Path creativeKnowledgeRoot, Map<String, Card> fileShelf) {
+        this.fileShelf = fileShelf;
         this.shotDir = shotDir;
         this.dataset = dataset;
         this.profile = profile;
@@ -194,7 +194,7 @@ public class ShotRenderTools {
     }
 
     /**
-     * 弹药库索引：当前任务的数据库货架，或本地文件验收装配。两者沿用同一套摘要格式。
+     * 弹药库索引：classpath 参考卡货架，或本地文件验收装配。两者沿用同一套摘要格式。
      *
      * @return {@code count} 与按类别分组的 {@code cards}，每张卡带 id 与一句话摘要；
      *         弹药库未配置时返回 count=0 与提示
@@ -207,8 +207,8 @@ public class ShotRenderTools {
             cards.put("recipes", recipes.entrySet().stream().sorted(Map.Entry.comparingByKey())
                 .map(entry -> Map.of("id", entry.getKey(), "一句话", entry.getValue().title())).toList());
         }
-        if (databaseShelf != null) {
-            databaseShelf.entrySet().stream().filter(entry -> !entry.getKey().startsWith(RECIPE_PREFIX))
+        if (fileShelf != null) {
+            fileShelf.entrySet().stream().filter(entry -> !entry.getKey().startsWith(RECIPE_PREFIX))
                 .sorted(Map.Entry.comparingByKey()).forEach(entry -> {
                     String id = entry.getKey();
                     Card card = entry.getValue();
@@ -262,10 +262,10 @@ public class ShotRenderTools {
         Path file = null;
         Card card = recipes.get(cardId);
         if (card == null) {
-            if (databaseShelf == null && !cardId.startsWith(RECIPE_PREFIX)) {
+            if (fileShelf == null && !cardId.startsWith(RECIPE_PREFIX)) {
                 file = resolveCard(cardId);
             } else {
-                card = cardId.startsWith(RECIPE_PREFIX) ? null : databaseShelf.get(cardId);
+                card = cardId.startsWith(RECIPE_PREFIX) ? null : fileShelf.get(cardId);
                 if (card == null) {
                     throw new HeronBusinessException(404, "reference_card_missing", "参考卡不存在或未上架：" + cardId);
                 }
@@ -332,14 +332,14 @@ public class ShotRenderTools {
         return candidates(creativeKnowledgeRoot, null);
     }
 
-    /** 即使生产使用数据库货架，也从同一根目录读取仓库自有配方。 */
+    /** 即使生产使用文件参考卡货架，也从同一根目录读取仓库自有配方。 */
     public static List<RecipeCard> candidates(
             Path creativeKnowledgeRoot, Map<String, Card> shelf) {
         return new ShotRenderTools(null, null, Map.of(), "", "", "", null, creativeKnowledgeRoot, shelf).recipeCandidates();
     }
 
-    /** 只配置数据库、不配置仓库自有配方时的候选。 */
-    public static List<RecipeCard> databaseCandidates(Map<String, Card> shelf) {
+    /** 只配置文件参考卡、不配置仓库自有配方时的候选。 */
+    public static List<RecipeCard> fileCandidates(Map<String, Card> shelf) {
         return candidates(null, shelf);
     }
 

@@ -4,11 +4,9 @@ import org.dromara.heron.video.evidence.trend.TrendLearnTools;
 import org.dromara.heron.config.properties.HeronNewsProperties;
 import org.dromara.heron.config.properties.HeronProductionProperties;
 import org.dromara.heron.persistence.mapper.HeronAgentToolCallMapper;
-import org.dromara.heron.persistence.mapper.HeronReferenceCardMapper;
 import org.dromara.heron.persistence.mapper.HeronTrendVideoMapper;
 import org.dromara.heron.persistence.mapper.TrendLearnOssMapper;
 import org.dromara.heron.video.media.ReferenceVideoDownloader;
-import org.dromara.heron.video.media.ReferenceCardService;
 import org.dromara.heron.video.evidence.trend.TrendLearnDocuments;
 import org.dromara.heron.video.evidence.trend.TrendLearnService;
 import org.dromara.heron.video.evidence.trend.TrendLearnStorage;
@@ -18,8 +16,6 @@ import org.dromara.heron.kernel.support.OpenAiModelClient;
 import org.dromara.system.api.OssService;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
 
@@ -30,9 +26,7 @@ class TrendLearnWiringTest {
 
     private final ApplicationContextRunner runner = new ApplicationContextRunner()
         .withUserConfiguration(TrendLearnService.class, TrendLearningAgent.class, TrendLearnStorage.class,
-            TrendVideoDecomposer.class, TrendLearnDocuments.class, ReferenceCardService.class)
-        .withBean(HeronReferenceCardMapper.class, () -> mock(HeronReferenceCardMapper.class))
-        .withBean(TransactionTemplate.class, () -> new TransactionTemplate(mock(PlatformTransactionManager.class)))
+            TrendVideoDecomposer.class, TrendLearnDocuments.class)
         .withBean(HeronTrendVideoMapper.class, () -> mock(HeronTrendVideoMapper.class))
         .withBean(HeronAgentToolCallMapper.class, () -> mock(HeronAgentToolCallMapper.class))
         .withBean(TrendLearnOssMapper.class, () -> mock(TrendLearnOssMapper.class))

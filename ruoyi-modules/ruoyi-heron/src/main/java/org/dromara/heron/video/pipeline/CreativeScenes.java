@@ -69,21 +69,21 @@ final class CreativeScenes {
     /** 参考卡走任务快照；HeronKit 脚本仍从原目录装配。 */
     CreativeScenes(ShotDirectorAgent agent, QualityReviewer reviewer, VideoRenderStage render,
                    VideoAudioStage audio, Path references, boolean resume,
-                   Map<String, ReferenceCardService.Card> databaseShelf) {
-        this(agent, reviewer, render, audio, references, resume, databaseShelf, RunMetrics.noop());
+                   Map<String, ReferenceCardService.Card> fileShelf) {
+        this(agent, reviewer, render, audio, references, resume, fileShelf, RunMetrics.noop());
     }
 
     /** 参考卡走任务快照；HeronKit 脚本仍从原目录装配；指标出口可替换为宿主注入的 RunMetrics。 */
     CreativeScenes(ShotDirectorAgent agent, QualityReviewer reviewer, VideoRenderStage render,
                    VideoAudioStage audio, Path references, boolean resume,
-                   Map<String, ReferenceCardService.Card> databaseShelf, RunMetrics metrics) {
+                   Map<String, ReferenceCardService.Card> fileShelf, RunMetrics metrics) {
         this.agent = agent;
         this.reviewer = reviewer;
         this.render = render;
         this.audio = audio;
         this.metrics = metrics == null ? RunMetrics.noop() : metrics;
         this.sceneReview = new CreativeSceneReview(reviewer, this.metrics);
-        this.shotProduction = new CreativeShotProduction(agent, render, sceneReview, references, resume, databaseShelf);
+        this.shotProduction = new CreativeShotProduction(agent, render, sceneReview, references, resume, fileShelf);
     }
 
     record Result(List<Artifact<SceneManifest>> scenes, List<Artifact<QualityReport>> reviews, Map<String, String> sources,
@@ -362,9 +362,14 @@ final class CreativeScenes {
             JsonNode check = renderCreative(run, work, COMPOSITION_DIR, "opening-raw.mp4");
             requireOpeningLayout(check, "opening round " + round);
             opening = audio.mixOpening(run, work, OPENING_MS, music, sfx, subtitles);
+            // 上一轮意见点名了镜内时刻（shotId@atSec）就把它补成联络表取样帧，复审能直接看到那一刻。
+            samples = CreativeReview.withFindingTimes(samples, previewShots, result, OPENING_MS);
+            int columns = samples.size() <= 12 ? 3 : 4;
+            int rows = Math.max(1, Math.ceilDiv(samples.size(), columns));
+            int tileWidth = samples.size() > 24 ? 200 : 280;
             // 只重拍点名镜头，但开场闸必须核对这些镜头与未改镜头的接续。
             sheet = render.contactSheet(run, work, opening, work.resolve("opening-" + round + ".png"), samples,
-                candidate.columns(), candidate.rows(), candidate.tileWidth());
+                columns, rows, tileWidth);
             attention = evaluateAttention(plan, previewShots);
             result = attention.rejected()
                 ? contractReport(attention, previewShots, storyboard.id())
@@ -594,6 +599,12 @@ final class CreativeScenes {
     QualityReport finalReview(ProductionRunVo run, CreativeDirector.Plan plan, Path sheet,
                               List<DirectorVisualRework.Sample> samples) {
         return sceneReview.finalReview(run, plan, sheet, samples);
+    }
+
+    /** 整片审片；运动曲线随输入进评委，缺省时与旧调用一致。 */
+    QualityReport finalReview(ProductionRunVo run, CreativeDirector.Plan plan, Path sheet,
+                              List<DirectorVisualRework.Sample> samples, JsonNode motionProfile) {
+        return sceneReview.finalReview(run, plan, sheet, samples, motionProfile);
     }
 
     record RepairBatch(List<Artifact<QualityReport>> reviews, int replaced) { }
