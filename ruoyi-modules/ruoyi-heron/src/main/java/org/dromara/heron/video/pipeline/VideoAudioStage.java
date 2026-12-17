@@ -464,17 +464,8 @@ public final class VideoAudioStage {
             args.addAll(List.of("-i", VOICE_LINES_DIR + "/l" + (i + 1) + ".mp3"));
         }
         args.addAll(List.of("-f", "lavfi", "-t", sec(tailMs), "-i", "anullsrc=r=24000:cl=mono"));
-        StringBuilder filter = new StringBuilder();
-        for (int i = 0; i < count; i++) {
-            filter.append('[').append(i).append(":a]aresample=24000,aformat=channel_layouts=mono,apad=whole_dur=")
-                .append(sec(track.lines().get(i).endMs())).append("[a").append(i).append("];");
-        }
-        filter.append('[').append(count).append(":a]aformat=channel_layouts=mono[a").append(count).append("];");
-        for (int i = 0; i <= count; i++) {
-            filter.append("[a").append(i).append(']');
-        }
-        filter.append("concat=n=").append(count + 1).append(":v=0:a=1[out]");
-        args.addAll(List.of("-filter_complex", filter.toString(), "-map", "[out]", "-c:a", "libmp3lame", "-q:a", "4",
+        String filter = concatFilter(track);
+        args.addAll(List.of("-filter_complex", filter, "-map", "[out]", "-c:a", "libmp3lame", "-q:a", "4",
             COMPOSITION_DIR + "/" + VOICE_FILE));
         ProductionProcessVo result = processes.run(run, new ProductionProcessBo(properties.getFfmpeg(), args, work, VOICE_TIMEOUT));
         if (result.exitCode() != 0) {
@@ -488,6 +479,26 @@ public final class VideoAudioStage {
             throw new HeronBusinessException(503, "news_audio_failed",
                 "拼轨后实测 " + actual + "ms 与逐句累加 " + track.durationMs() + "ms 偏差 " + drift + "ms");
         }
+    }
+
+    /**
+     * 逐句句窗拼轨滤镜：每句按自己的窗口长度（{@code endMs - startMs}）补静音，而不是补到累计 {@code endMs}。
+     * 后者会把每句之前的时长重复补一遍，20 句就能把 80 秒轨拼成 775 秒并触发 news_audio_failed。
+     */
+    static String concatFilter(VoiceTrack track) {
+        int count = track.lines().size();
+        StringBuilder filter = new StringBuilder();
+        for (int i = 0; i < count; i++) {
+            VoiceTrack.Line line = track.lines().get(i);
+            filter.append('[').append(i).append(":a]aresample=24000,aformat=channel_layouts=mono,apad=whole_dur=")
+                .append(sec(line.endMs() - line.startMs())).append("[a").append(i).append("];");
+        }
+        filter.append('[').append(count).append(":a]aformat=channel_layouts=mono[a").append(count).append("];");
+        for (int i = 0; i <= count; i++) {
+            filter.append("[a").append(i).append(']');
+        }
+        filter.append("concat=n=").append(count + 1).append(":v=0:a=1[out]");
+        return filter.toString();
     }
 
     private static String sec(int milliseconds) {

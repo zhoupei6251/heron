@@ -36,6 +36,7 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.TreeMap;
@@ -143,7 +144,8 @@ public final class VideoDeliveryOrchestrator {
             throw new HeronBusinessException(409, "creative_music_missing", "选题没有可量测的曲库配乐");
         }
         try {
-            Path locked = Files.copy(pick.file(), work.resolve("creative-bgm.mp3"));
+            // 子任务重试沿用同一工作目录；上次 attempt 已冻结过同名配乐时覆盖，而不是抛 FileAlreadyExistsException。
+            Path locked = Files.copy(pick.file(), work.resolve("creative-bgm.mp3"), StandardCopyOption.REPLACE_EXISTING);
             return new BgmCatalog.Pick(pick.track(), locked, pick.reason(), pick.measured());
         } catch (IOException e) {
             throw new HeronBusinessException(503, "creative_music_unreadable", "创意配乐无法冻结：" + pick.track().key(), e);
