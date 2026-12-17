@@ -131,6 +131,11 @@ public record ArticleFormatProfile(String id, String version, String narrative, 
         return List.copyOf(PROFILES.keySet());
     }
 
+    /** 档案 id 是否已登记；题材策略推荐格式时用来过滤不存在的档案。 */
+    public static boolean isKnown(String id) {
+        return id != null && PROFILES.containsKey(id.strip().toLowerCase(Locale.ROOT));
+    }
+
     /** 选择规则按优先级排序；关键词先于分类匹配。 */
     public static List<SelectionRule> selectionRules() {
         return SELECTION;

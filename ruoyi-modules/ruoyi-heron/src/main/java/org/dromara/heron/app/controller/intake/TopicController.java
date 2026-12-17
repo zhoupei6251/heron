@@ -127,7 +127,8 @@ public class TopicController {
             input == null ? null : input.formatProfile(),
             input == null ? List.of() : input.supplementarySources().stream()
                 .map(source -> new ArticleLaunchService.SourceSpec(source.url(), source.selector(),
-                    source.sourceId(), source.publisher())).toList()),
+                    source.sourceId(), source.publisher())).toList(),
+            input == null ? null : input.topic()),
             access.requireActor()));
     }
 
@@ -138,7 +139,8 @@ public class TopicController {
                                                        @RequestBody(required = false) VibeLaunchRequest input) {
         return R.ok(vibeLaunches.launch(id, new TopicVibeLaunchService.Command(
             input == null ? null : input.title(), input == null ? null : input.sourceId(),
-            input == null ? null : input.url(), input == null ? null : input.accountId()), access.requireActor()));
+            input == null ? null : input.url(), input == null ? null : input.accountId(),
+            input == null ? null : input.genre()), access.requireActor()));
     }
 
     @PostMapping("/{id}/reservations")
@@ -192,7 +194,8 @@ public class TopicController {
                                 @Size(max = 300) String selector, Long sourceId,
                                 @Size(max = 64) String accountId, @Size(max = 64) String provider,
                                 @Size(max = 32) String formatProfile,
-                                @Size(max = 2) List<SourceRequest> supplementarySources) {
+                                @Size(max = 2) List<SourceRequest> supplementarySources,
+                                @Size(max = 32) String topic) {
         public LaunchRequest {
             supplementarySources = supplementarySources == null ? List.of() : supplementarySources;
         }
@@ -205,6 +208,7 @@ public class TopicController {
 
     public record VibeLaunchRequest(@Size(max = 300) String title, Long sourceId,
                                     @Size(max = 2000) String url,
-                                    @Size(max = 64) String accountId) {
+                                    @Size(max = 64) String accountId,
+                                    @Size(max = 32) String genre) {
     }
 }

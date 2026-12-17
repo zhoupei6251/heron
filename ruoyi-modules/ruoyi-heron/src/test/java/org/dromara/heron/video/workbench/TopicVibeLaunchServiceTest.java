@@ -285,6 +285,164 @@ class TopicVibeLaunchServiceTest {
         assertEquals("金价再创新高", script.path("title").asString());
     }
 
+    private void stubResolved(HeronTopicDecision decision) {
+        when(decisions.requireEligible(eq(1001L), any())).thenReturn(decision);
+        HeronTopic topic = new HeronTopic();
+        topic.setId(2001L);
+        topic.setTitle("冻结标题");
+        when(topics.selectById(2001L)).thenReturn(topic);
+        HeronTopicReservation reservation = new HeronTopicReservation();
+        reservation.setId(5001L);
+        reservation.setTopicId(2001L);
+        reservation.setDecisionId(1001L);
+        reservation.setStatus("ACTIVE");
+        when(reservations.claimDecision(1001L, 1L)).thenReturn(reservation);
+        when(videoProjects.selectOne(any())).thenReturn(null);
+        when(candidates.insert(any(HeronNewsCandidate.class))).thenReturn(1);
+        VideoWorkVo work = new VideoWorkVo();
+        work.setId(8001L);
+        when(newsWork.claimForAuto(any(), eq(1L))).thenReturn(work);
+        when(newsWork.generateForAuto(eq(8001L), any(), any(), any(), any()))
+            .thenReturn(new ProductionReceiptVo(9001L, null, 8001L, 0L, null));
+        HeronProductionTask task = new HeronProductionTask();
+        task.setId(9001L);
+        when(tasks.selectById(9001L)).thenReturn(task);
+        when(tasks.updateById(any(HeronProductionTask.class))).thenReturn(1);
+        when(productions.selectByProject(anyLong())).thenReturn(List.of(task));
+    }
+
+    @Test
+    @DisplayName("TREND 来源进入 TREND_INSIGHT，不再固定 NEWS_EXPLAINER，也不要求新闻正文 URL")
+    void trendSourceRoutesToTrendInsight() {
+        HeronTopicDecision decision = decision("VIDEO", "vibe_video:trend");
+        decision.setSourceType("TREND");
+        stubResolved(decision);
+        when(frozenSources.firstOfType(2001L, 4001L, "trend"))
+            .thenReturn(new TopicSourceRef("TREND", "frankfurter-audcny", "Frankfurter", null, null));
+
+        ArgumentCaptor<EditorialSelection> selection = ArgumentCaptor.forClass(EditorialSelection.class);
+        ArgumentCaptor<org.dromara.heron.domain.EditorialDecision> editorial =
+            ArgumentCaptor.forClass(org.dromara.heron.domain.EditorialDecision.class);
+        TopicVibeLaunchService.Launch launch = service().launch(1001L, null, 1L);
+
+        verify(newsWork).claimForAuto(selection.capture(), eq(1L));
+        verify(newsWork).generateForAuto(eq(8001L), any(), editorial.capture(), any(), any());
+        assertEquals(EditorialSelection.TREND_INSIGHT, selection.getValue().line());
+        assertEquals("frankfurter-audcny", selection.getValue().dataSourceKey());
+        assertEquals(EditorialSelection.LineStyle.TREND, selection.getValue().templateId());
+        assertEquals(EditorialSelection.TREND_INSIGHT, editorial.getValue().selectedLine());
+        verify(frozenSources, never()).firstHttps(anyLong(), any());
+        verify(topicSources, never()).selectOne(any());
+        assertEquals(9001L, launch.runId());
+    }
+
+    @Test
+    @DisplayName("KNOWLEDGE_PACK 来源进入 KNOWLEDGE_EXPLAINER，数据源键为知识包 id、证据为冻结条目")
+    void knowledgeSourceRoutesToKnowledgeExplainer() {
+        HeronTopicDecision decision = decision("VIDEO", "vibe_video:knowledge_pack");
+        decision.setSourceType("KNOWLEDGE_PACK");
+        stubResolved(decision);
+        when(frozenSources.firstOfType(2001L, 4001L, "knowledge_pack")).thenReturn(
+            new TopicSourceRef("KNOWLEDGE_PACK", "how-to-live-better", "知识包", null, null));
+        when(frozenSources.knowledgeSelection(2001L, 4001L, "how-to-live-better"))
+            .thenReturn(new TopicFrozenSourceResolver.KnowledgeSelection(List.of("e1", "e2"), "commit-1"));
+
+        ArgumentCaptor<EditorialSelection> selection = ArgumentCaptor.forClass(EditorialSelection.class);
+        ArgumentCaptor<HeronNewsCandidate> candidate = ArgumentCaptor.forClass(HeronNewsCandidate.class);
+        service().launch(1001L, null, 1L);
+
+        verify(newsWork).claimForAuto(selection.capture(), eq(1L));
+        verify(candidates).insert(candidate.capture());
+        assertEquals(EditorialSelection.KNOWLEDGE_EXPLAINER, selection.getValue().line());
+        assertEquals("how-to-live-better", selection.getValue().dataSourceKey());
+        assertEquals(List.of("e1", "e2"), selection.getValue().sourceEvidenceIds());
+        assertEquals(EditorialSelection.LineStyle.KNOWLEDGE, selection.getValue().templateId());
+        JsonNode evidence = JsonMapper.builder().build().readTree(candidate.getValue().getEvidence());
+        assertEquals(2, evidence.path("items").size());
+        assertEquals("e1", evidence.path("items").get(0).path("entryId").asString(""));
+    }
+
+    @Test
+    @DisplayName("知识包没有选定条目时拒绝，不把整包当证据")
+    void knowledgeWithoutEntriesRejected() {
+        HeronTopicDecision decision = decision("VIDEO", "vibe_video:knowledge_pack");
+        decision.setSourceType("KNOWLEDGE_PACK");
+        stubResolved(decision);
+        when(frozenSources.firstOfType(2001L, 4001L, "knowledge_pack")).thenReturn(
+            new TopicSourceRef("KNOWLEDGE_PACK", "how-to-live-better", "知识包", null, null));
+        when(frozenSources.knowledgeSelection(2001L, 4001L, "how-to-live-better"))
+            .thenReturn(new TopicFrozenSourceResolver.KnowledgeSelection(List.of(), null));
+
+        var ex = assertThrows(org.dromara.heron.domain.HeronBusinessException.class,
+            () -> service().launch(1001L, null, 1L));
+        assertEquals("topic_source_entries_missing", ex.getCode());
+        verify(newsWork, never()).claimForAuto(any(), anyLong());
+    }
+
+    @Test
+    @DisplayName("DATASET 来源映射 DATA_BOARD；缺少冻结故事时给具名闸，不误走 NEWS_EXPLAINER")
+    void datasetWithoutStoryStopsAtStoryGateNotNewsRoute() {
+        HeronTopicDecision decision = decision("VIDEO", "vibe_video:dataset");
+        decision.setSourceType("DATASET");
+        stubResolved(decision);
+        when(frozenSources.firstOfType(2001L, 4001L, "dataset")).thenReturn(
+            new TopicSourceRef("DATASET", "frankfurter-audcny", "Frankfurter", null, null));
+
+        var ex = assertThrows(org.dromara.heron.domain.HeronBusinessException.class,
+            () -> service().launch(1001L, null, 1L));
+        assertEquals("topic_vibe_story_missing", ex.getCode());
+        verify(videoProjects, never()).insert(any(HeronVideoProject.class));
+        verify(newsWork, never()).claimForAuto(any(), anyLong());
+        verify(candidates, never()).insert(any(HeronNewsCandidate.class));
+    }
+
+    @Test
+    @DisplayName("DATASET 带冻结故事时进入 DATA_BOARD 并保留 story 与数据源键")
+    void datasetWithFrozenStoryRoutesToDataBoard() {
+        HeronTopicDecision decision = decision("VIDEO", "vibe_video:dataset");
+        decision.setSourceType("DATASET");
+        decision.setReasonJson("""
+            {"videoSelection":{"dataSourceKey":"frankfurter-audcny","digest":true,"storyAngle":"金价新高",
+              "story":{"schemaVersion":"story/1","narrative":"numeric_contrast","oneLine":"金价涨势超出常态",
+                "protagonist":{"kind":"metric","label":"金价"},"tension":{"kind":"extreme","statement":"超出常态","evidenceRefs":["f1"]},
+                "claims":[{"id":"c1","text":"涨幅扩大","kind":"fact","evidenceRefs":["f1"]}],
+                "payoff":{"text":"继续观察斜率","evidenceRefs":["f1"]},
+                "stakes":{"audience":"投资者","impact":"决策"},"assumptions":[],
+                "basis":{"signalType":"DATA","sourceKind":"dataset"}}}}
+            """);
+        stubResolved(decision);
+        when(frozenSources.firstOfType(2001L, 4001L, "dataset")).thenReturn(
+            new TopicSourceRef("DATASET", "frankfurter-audcny", "Frankfurter", null, null));
+
+        ArgumentCaptor<EditorialSelection> selection = ArgumentCaptor.forClass(EditorialSelection.class);
+        service().launch(1001L, null, 1L);
+
+        verify(newsWork).claimForAuto(selection.capture(), eq(1L));
+        assertEquals(EditorialSelection.DATA_BOARD, selection.getValue().line());
+        assertEquals("frankfurter-audcny", selection.getValue().dataSourceKey());
+        assertTrue(selection.getValue().digest());
+        assertEquals("金价新高", selection.getValue().storyAngle());
+        assertEquals("numeric_contrast", selection.getValue().story().narrative());
+    }
+
+    @Test
+    @DisplayName("人工指定题材与冻结来源类型不一致时拒绝，不能换用另一类证据")
+    void explicitGenreMismatchRejected() {
+        HeronTopicDecision decision = decision("VIDEO", "vibe_video:news");
+        when(decisions.requireEligible(eq(1001L), any())).thenReturn(decision);
+        HeronTopic topic = new HeronTopic();
+        topic.setId(2001L);
+        topic.setTitle("冻结标题");
+        when(topics.selectById(2001L)).thenReturn(topic);
+
+        TopicVibeLaunchService.Command command =
+            new TopicVibeLaunchService.Command(null, null, null, "tech", "DATA_BOARD");
+        var ex = assertThrows(org.dromara.heron.domain.HeronBusinessException.class,
+            () -> service().launch(1001L, command, 1L));
+        assertEquals("topic_vibe_genre_mismatch", ex.getCode());
+        verify(videoProjects, never()).insert(any(HeronVideoProject.class));
+    }
+
     private static final String STORYBOARD_SCRIPT = """
         {"title":"金价再创新高","closing":"先看后续证据。","source_name":"示例站","scenes":[
           {"scene_id":"scene_001","lead":"金价站上关键位","body":"最新收于四千美元。","duration_s":10,

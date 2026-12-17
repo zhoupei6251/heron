@@ -20,7 +20,7 @@ import java.util.regex.Pattern;
  */
 public final class ArticleQualityGate {
     /** 结构闸规则版本；阈值或正则变化时递增，防止阶段缓存复用旧审核结论。 */
-    static final String VERSION = "article-quality-gate/2026-12-11";
+    static final String VERSION = "article-quality-gate/2026-12-17";
     public static final int THRESHOLD = 78;
     static final int MAX_AI_SMELL = 3;
     static final int MIN_TITLE = 18;
@@ -340,9 +340,151 @@ public final class ArticleQualityGate {
         dimensions.put("platform_fit", platform);
         dimensions.put("ai_smell", aiSmell);
 
+        List<Issue> issues = issues(hard, mustFix, advisory, hints, checks, deterministic, editorial, policy,
+            deterministic >= policy.threshold() && editorial >= policy.threshold(), factPass, quality);
         return new Report(deterministic, editorial, combined, grade, pass && factPass,
             List.copyOf(checks), List.copyOf(hard), List.copyOf(mustFix), List.copyOf(hints),
-            dimensions, summary);
+            dimensions, summary, List.copyOf(issues));
+    }
+
+    /**
+     * 结构化问题清单：每条问题带严重度、问题域、定位、修复目标、是否需补研究、是否阻断发布。
+     *
+     * <p>硬门（无据、事实冲突、结构/平台契约、授权/文件）标 {@link Severity#BLOCKER} 且阻断发布；
+     * 软门（标题吸引力、开头不抓人、单段表达、重复、视觉构图、信息图清晰度）标
+     * {@link Severity#MINOR}/{@link Severity#MAJOR}、不阻断发布，进入修复提示或带警告状态。
+     */
+    private static List<Issue> issues(List<String> hard, List<String> mustFix, List<String> advisory,
+                                      List<String> hints, List<Check> checks, int deterministic, int editorial,
+                                      ArticleFormatProfile.GatePolicy policy, boolean thresholdsPass,
+                                      boolean factPass, JsonNode quality) {
+        List<Issue> issues = new ArrayList<>();
+        int sequence = 1;
+        for (String item : hard) {
+            Type type = classifyIssueType(item);
+            issues.add(new Issue("G" + sequence++, Severity.BLOCKER, type, locateIssue(item), trim(item),
+                repairGoal(type), type == Type.FACT_EVIDENCE && needsResearch(item), true));
+        }
+        for (String item : mustFix) {
+            Type type = classifyIssueType(item);
+            issues.add(new Issue("G" + sequence++, Severity.BLOCKER, type, locateIssue(item), trim(item),
+                repairGoal(type), type == Type.FACT_EVIDENCE && needsResearch(item), true));
+        }
+        if (deterministic < policy.threshold()) {
+            issues.add(new Issue("G" + sequence++, Severity.MAJOR, Type.STRUCTURE, "article",
+                "结构分 " + deterministic + " 低于本格式通过线 " + policy.threshold(),
+                "按修复提示补齐结构短板后局部复审", false, true));
+        }
+        if (editorial < policy.threshold()) {
+            issues.add(new Issue("G" + sequence++, Severity.MAJOR, Type.EDITORIAL, "article",
+                "编辑分 " + editorial + " 低于本格式通过线 " + policy.threshold(),
+                "按编辑建议做有限局部修订后复审，禁止整篇重写", false, true));
+        }
+        if (!factPass) {
+            issues.add(new Issue("G" + sequence++, Severity.BLOCKER, Type.FACT_EVIDENCE, "article",
+                "事实审核未通过或缺少逐段引文", "补齐可逐字定位的证据或按审核意见定向修订", true, true));
+        }
+        for (Check check : checks) {
+            if (check.weight() > 0 && check.value() < 0.6 && !covered(issues, check.detail())) {
+                Type type = checkType(check.id());
+                boolean soft = type == Type.EDITORIAL || type == Type.READABILITY || type == Type.VISUAL;
+                issues.add(new Issue("G" + sequence++, soft ? Severity.MINOR : Severity.MAJOR, type,
+                    locateCheck(check.id()), trim(check.detail()), repairGoal(type), false, !soft));
+            }
+        }
+        for (String item : advisory) {
+            if (!covered(issues, item)) {
+                Type type = classifyIssueType(item);
+                issues.add(new Issue("G" + sequence++, Severity.MINOR, type, locateIssue(item), trim(item),
+                    repairGoal(type), false, false));
+            }
+        }
+        for (String item : hints) {
+            if (!covered(issues, item)) {
+                Type type = classifyIssueType(item);
+                issues.add(new Issue("G" + sequence++, Severity.MINOR, type, locateIssue(item), trim(item),
+                    repairGoal(type), false, false));
+            }
+        }
+        return issues;
+    }
+
+    private static boolean covered(List<Issue> issues, String detail) {
+        return issues.stream().anyMatch(issue -> issue.detail().equals(trim(detail)));
+    }
+
+    private static String trim(String value) {
+        return value == null ? "" : value.length() > 160 ? value.substring(0, 160) : value;
+    }
+
+    /** 问题域按文本关键词判定：事实/证据、结构、平台格式、视觉、编辑、阅读体验。 */
+    static Type classifyIssueType(String detail) {
+        String text = detail == null ? "" : detail;
+        if (List.of("原文", "无依据", "事实", "引文", "编造", "不实", "数字错误", "日期错误", "证据",
+            "无法在原文", "写宽", "全称判断", "与原文不符").stream().anyMatch(text::contains)) {
+            return Type.FACT_EVIDENCE;
+        }
+        if (List.of("配图", "封面", "图片", "图注", "视觉", "素材").stream().anyMatch(text::contains)) {
+            return Type.VISUAL;
+        }
+        if (List.of("标题党", "标题长度", "标题 ", "平台", "敏感词").stream().anyMatch(text::contains)) {
+            return Type.PLATFORM_FORMAT;
+        }
+        if (List.of("AI 腔", "空话", "重复", "废话", "同义", "语气", "表达").stream().anyMatch(text::contains)) {
+            return Type.EDITORIAL;
+        }
+        if (List.of("句长", "段长", "段落", "可读", "阅读", "节奏").stream().anyMatch(text::contains)) {
+            return Type.READABILITY;
+        }
+        return Type.STRUCTURE;
+    }
+
+    private static boolean needsResearch(String detail) {
+        return detail != null && List.of("无依据", "原文没有", "无法在原文", "证据不足", "编造", "补研究")
+            .stream().anyMatch(detail::contains);
+    }
+
+    private static String locateIssue(String detail) {
+        Matcher matcher = Pattern.compile("第\\s*(\\d{1,2})\\s*段").matcher(detail == null ? "" : detail);
+        if (matcher.find()) return "paragraph:" + matcher.group(1);
+        if (detail != null && detail.contains("标题")) return "title";
+        if (detail != null && List.of("配图", "封面", "图片", "图注").stream().anyMatch(detail::contains)) {
+            return "visual";
+        }
+        return "article";
+    }
+
+    private static String locateCheck(String checkId) {
+        return switch (checkId) {
+            case "title_length", "title_no_clickbait", "title_body_overlap", "opening_signal" -> "title";
+            case "image_rhythm" -> "visual";
+            case "lead_length", "early_stake", "ending_payoff", "sentence_length", "paragraph_length",
+                 "paragraph_count", "body_length", "repetition" -> "paragraphs";
+            default -> "article";
+        };
+    }
+
+    private static Type checkType(String checkId) {
+        return switch (checkId) {
+            case "quote_shape" -> Type.FACT_EVIDENCE;
+            case "image_rhythm" -> Type.VISUAL;
+            case "title_length", "title_no_clickbait", "paragraph_count", "body_length" -> Type.PLATFORM_FORMAT;
+            case "ai_slop", "reader_stake", "concrete_numbers", "title_body_overlap", "opening_signal",
+                 "ending_payoff" -> Type.EDITORIAL;
+            case "lead_length", "sentence_length", "paragraph_length", "early_stake", "repetition" -> Type.READABILITY;
+            default -> Type.STRUCTURE;
+        };
+    }
+
+    private static String repairGoal(Type type) {
+        return switch (type) {
+            case FACT_EVIDENCE -> "按冻结证据修正/删去无据断言，必要时补充研究";
+            case STRUCTURE -> "补齐结构、段数与篇幅契约";
+            case PLATFORM_FORMAT -> "满足平台标题与格式契约";
+            case VISUAL -> "调整配图槽位、封面或图注";
+            case EDITORIAL -> "只改问题段落，提升信息密度与表达";
+            case READABILITY -> "按段拆句或调整节奏，保持其余段落不动";
+        };
     }
 
     private static boolean hasOpeningSignal(String lead) {
@@ -458,7 +600,58 @@ public final class ArticleQualityGate {
 
     public record Check(String id, int weight, double value, boolean hard, String detail) { }
 
+    /** 问题严重度：BLOCKER 阻断发布；MAJOR 需局部修订；MINOR 进入带警告通过或人工复核。 */
+    public enum Severity { BLOCKER, MAJOR, MINOR }
+
+    /** 问题域：事实证据、结构、平台格式、视觉、编辑、阅读体验；不同域走不同修复与终态策略。 */
+    public enum Type { FACT_EVIDENCE, STRUCTURE, PLATFORM_FORMAT, VISUAL, EDITORIAL, READABILITY }
+
+    /**
+     * 一条结构化审核问题。
+     *
+     * @param issueId       本次审核内稳定编号（G1、G2…）
+     * @param severity      严重度
+     * @param type          问题域
+     * @param location      定位：title / paragraph:N / paragraphs / visual / article
+     * @param detail        问题原文（截断到 160 字）
+     * @param repairGoal    修复目标
+     * @param needsResearch 是否需要补充研究（证据不足类）
+     * @param blocksPublish 是否阻断发布
+     */
+    public record Issue(String issueId, Severity severity, Type type, String location, String detail,
+                        String repairGoal, boolean needsResearch, boolean blocksPublish) {
+        public Map<String, Object> toMap() {
+            Map<String, Object> map = new LinkedHashMap<>();
+            map.put("issueId", issueId);
+            map.put("severity", severity.name());
+            map.put("type", type.name());
+            map.put("location", location);
+            map.put("detail", detail);
+            map.put("repairGoal", repairGoal);
+            map.put("needsResearch", needsResearch);
+            map.put("blocksPublish", blocksPublish);
+            return map;
+        }
+    }
+
     public record Report(int deterministicScore, int editorialScore, int combinedScore, String grade, boolean pass,
                   List<Check> checks, List<String> hardViolations, List<String> mustFix,
-                  List<String> repairHints, Map<String, Integer> dimensions, String summary) { }
+                  List<String> repairHints, Map<String, Integer> dimensions, String summary,
+                  List<Issue> issues) {
+        /** 兼容未接结构化问题清单的调用方。 */
+        public Report(int deterministicScore, int editorialScore, int combinedScore, String grade, boolean pass,
+                      List<Check> checks, List<String> hardViolations, List<String> mustFix,
+                      List<String> repairHints, Map<String, Integer> dimensions, String summary) {
+            this(deterministicScore, editorialScore, combinedScore, grade, pass, checks, hardViolations,
+                mustFix, repairHints, dimensions, summary, List.of());
+        }
+
+        public List<Issue> blockingIssues() {
+            return issues.stream().filter(Issue::blocksPublish).toList();
+        }
+
+        public List<Issue> warningIssues() {
+            return issues.stream().filter(issue -> !issue.blocksPublish()).toList();
+        }
+    }
 }

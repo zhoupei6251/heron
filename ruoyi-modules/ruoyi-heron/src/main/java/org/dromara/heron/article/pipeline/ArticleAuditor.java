@@ -580,6 +580,13 @@ final class ArticleAuditor {
                 .put("value", check.value()).put("passed", check.value() >= 0.99)
                 .put("hard", check.hard()).put("detail", check.detail());
         }
+        var issues = node.putArray("issues");
+        for (ArticleQualityGate.Issue issue : report.issues()) {
+            issues.addObject().put("issueId", issue.issueId()).put("severity", issue.severity().name())
+                .put("type", issue.type().name()).put("location", issue.location()).put("detail", issue.detail())
+                .put("repairGoal", issue.repairGoal()).put("needsResearch", issue.needsResearch())
+                .put("blocksPublish", issue.blocksPublish());
+        }
         var hard = node.putArray("hard_violations");
         report.hardViolations().forEach(hard::add);
         var mustFix = node.putArray("must_fix");

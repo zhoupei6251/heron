@@ -196,10 +196,15 @@ public class ArticleLaunchService {
     }
 
     private String inputJson(long projectId, HeronArticleProject project, Command command, long actor) {
+        ArticleTopicStrategy.Selection topic = command.topicSelection() != null ? command.topicSelection()
+            : ArticleTopicStrategy.resolve(command.topic(), command.title(), command.intent(),
+                command.normalizedSourceType());
         boolean automatic = command.formatProfile() == null || command.formatProfile().isBlank();
-        ArticleFormatProfile format = ArticleFormatProfile.resolve(automatic
-            ? ArticleFormatSelector.select(command.title(), null, command.intent(), command.normalizedSourceType())
-            : command.formatProfile());
+        String selectedFormat = automatic
+            ? ArticleTopicStrategy.preferredFormat(topic.topicId(),
+                ArticleFormatSelector.select(command.title(), null, command.intent(), command.normalizedSourceType()))
+            : command.formatProfile();
+        ArticleFormatProfile format = ArticleFormatProfile.resolve(selectedFormat);
         ObjectNode node = JSON.createObjectNode();
         node.put("kind", "article");
         node.put("projectId", projectId);
@@ -237,10 +242,11 @@ public class ArticleLaunchService {
         node.put("formatProfileVersion", format.version());
         node.put("formatProfileHash", format.contentHash());
         node.put("formatSource", formatSource(command));
-        ArticleTopicStrategy.Selection topic = ArticleTopicStrategy.resolve(command.topic(), command.title(),
-            command.intent(), command.normalizedSourceType());
         node.put("topic", topic.topicId());
         node.put("topicSource", topic.topicSource());
+        node.put("topicStrategyVersion", ArticleTopicStrategy.VERSION);
+        node.put("topicConfidence", topic.confidence());
+        node.put("topicReason", topic.reason() == null ? "" : topic.reason());
         if (automatic) {
             node.put("formatSelectorVersion", ArticleFormatSelector.VERSION);
         }
@@ -363,14 +369,15 @@ public class ArticleLaunchService {
                           String expectedSourceSha256, String formatProfile, String formatSource,
                           List<SourceSpec> supplementarySources, String sourceType, String evidenceKey,
                           String intent, List<String> entryIds, String evidenceVersion, String knowledgeProvider,
-                          String topic) {
+                          String topic, ArticleTopicStrategy.Selection topicSelection) {
         /** 保持 16 参签名兼容旧调用方；未指定题材时自动路由。 */
         public Command(String title, String url, String selector, Long sourceId, String accountId, String provider,
                        String expectedSourceSha256, String formatProfile, String formatSource,
                        List<SourceSpec> supplementarySources, String sourceType, String evidenceKey,
                        String intent, List<String> entryIds, String evidenceVersion, String knowledgeProvider) {
             this(title, url, selector, sourceId, accountId, provider, expectedSourceSha256, formatProfile, formatSource,
-                supplementarySources, sourceType, evidenceKey, intent, entryIds, evidenceVersion, knowledgeProvider, null);
+                supplementarySources, sourceType, evidenceKey, intent, entryIds, evidenceVersion, knowledgeProvider,
+                null, null);
         }
 
         /** 不带知识链的调用方保持原签名，按默认知识链执行。 */
@@ -379,18 +386,19 @@ public class ArticleLaunchService {
                        List<SourceSpec> supplementarySources, String sourceType, String evidenceKey,
                        String intent, List<String> entryIds, String evidenceVersion) {
             this(title, url, selector, sourceId, accountId, provider, expectedSourceSha256, formatProfile, formatSource,
-                supplementarySources, sourceType, evidenceKey, intent, entryIds, evidenceVersion, null);
+                supplementarySources, sourceType, evidenceKey, intent, entryIds, evidenceVersion, null, null, null);
         }
         public Command {
             supplementarySources = supplementarySources == null ? List.of() : List.copyOf(supplementarySources);
             entryIds = entryIds == null ? List.of() : List.copyOf(entryIds);
+            if (topicSelection != null && topic == null) topic = topicSelection.topicId();
         }
 
         /** 补上知识包选定条目；只有 {@code knowledge_pack} 需要，其余来源保持空。 */
         public Command withEntryIds(List<String> entryIds, String evidenceVersion) {
             return new Command(title, url, selector, sourceId, accountId, provider, expectedSourceSha256,
                 formatProfile, formatSource, supplementarySources, sourceType, evidenceKey, intent, entryIds,
-                evidenceVersion, knowledgeProvider, topic);
+                evidenceVersion, knowledgeProvider, topic, topicSelection);
         }
 
         /** 归一化来源类型；空值按新闻兼容，未登记取值在这里就以具名错误码拒绝。 */
@@ -402,56 +410,63 @@ public class ArticleLaunchService {
         public Command withTitle(String title) {
             return new Command(title, url, selector, sourceId, accountId, provider, expectedSourceSha256,
                 formatProfile, formatSource, supplementarySources, sourceType, evidenceKey, intent, entryIds,
-                evidenceVersion, knowledgeProvider, topic);
+                evidenceVersion, knowledgeProvider, topic, topicSelection);
         }
 
         /** 补上证据类型与定位；新闻保持为空。 */
         public Command withEvidence(String sourceType, String evidenceKey) {
             return new Command(title, url, selector, sourceId, accountId, provider, expectedSourceSha256,
                 formatProfile, formatSource, supplementarySources, sourceType, evidenceKey, intent, entryIds,
-                evidenceVersion, knowledgeProvider, topic);
+                evidenceVersion, knowledgeProvider, topic, topicSelection);
         }
 
         /** 补上知识图源链；空时由 Run 输入按默认链冻结。 */
         public Command withKnowledgeProvider(String knowledgeProvider) {
             return new Command(title, url, selector, sourceId, accountId, provider, expectedSourceSha256,
                 formatProfile, formatSource, supplementarySources, sourceType, evidenceKey, intent, entryIds,
-                evidenceVersion, knowledgeProvider, topic);
+                evidenceVersion, knowledgeProvider, topic, topicSelection);
         }
 
         /** 指定题材策略；空表示自动路由，人工指定优先。 */
         public Command withTopic(String topic) {
             return new Command(title, url, selector, sourceId, accountId, provider, expectedSourceSha256,
                 formatProfile, formatSource, supplementarySources, sourceType, evidenceKey, intent, entryIds,
-                evidenceVersion, knowledgeProvider, topic);
+                evidenceVersion, knowledgeProvider, topic, null);
+        }
+
+        /** 冻结已解析的题材选择（含置信度与分类理由），自动与人工启动都走这一入口。 */
+        public Command withTopicSelection(ArticleTopicStrategy.Selection selection) {
+            return new Command(title, url, selector, sourceId, accountId, provider, expectedSourceSha256,
+                formatProfile, formatSource, supplementarySources, sourceType, evidenceKey, intent, entryIds,
+                evidenceVersion, knowledgeProvider, selection == null ? topic : selection.topicId(), selection);
         }
 
         /** 补上人工「一句话意图」；空表示没有编辑意图，策划按语料自行定角度。 */
         public Command withIntent(String intent) {
             return new Command(title, url, selector, sourceId, accountId, provider, expectedSourceSha256,
                 formatProfile, formatSource, supplementarySources, sourceType, evidenceKey, intent, entryIds,
-                evidenceVersion, knowledgeProvider, topic);
+                evidenceVersion, knowledgeProvider, topic, topicSelection);
         }
 
         /** 未指定格式与补充来源的调用方保持原签名。 */
         public Command(String title, String url, String selector, Long sourceId, String accountId, String provider,
                        String expectedSourceSha256) {
             this(title, url, selector, sourceId, accountId, provider, expectedSourceSha256, null, null, List.of(),
-                null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null);
         }
 
         /** 只指定格式、仍单来源的调用方。 */
         public Command(String title, String url, String selector, Long sourceId, String accountId, String provider,
                        String expectedSourceSha256, String formatProfile) {
             this(title, url, selector, sourceId, accountId, provider, expectedSourceSha256, formatProfile, null,
-                List.of(), null, null, null, null, null, null);
+                List.of(), null, null, null, null, null, null, null, null);
         }
 
         /** 未记录格式来源的调用方（手动 API）保持原签名。 */
         public Command(String title, String url, String selector, Long sourceId, String accountId, String provider,
                        String expectedSourceSha256, String formatProfile, List<SourceSpec> supplementarySources) {
             this(title, url, selector, sourceId, accountId, provider, expectedSourceSha256, formatProfile, null,
-                supplementarySources, null, null, null, null, null, null);
+                supplementarySources, null, null, null, null, null, null, null, null);
         }
 
         /** 带格式来源、仍为新闻取证（url + 选择器）的调用方保持原签名。 */
@@ -459,7 +474,7 @@ public class ArticleLaunchService {
                        String expectedSourceSha256, String formatProfile, String formatSource,
                        List<SourceSpec> supplementarySources) {
             this(title, url, selector, sourceId, accountId, provider, expectedSourceSha256, formatProfile,
-                formatSource, supplementarySources, null, null, null, null, null, null);
+                formatSource, supplementarySources, null, null, null, null, null, null, null, null);
         }
     }
 

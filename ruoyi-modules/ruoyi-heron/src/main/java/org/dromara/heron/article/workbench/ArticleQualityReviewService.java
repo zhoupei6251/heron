@@ -20,9 +20,12 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
+import java.util.Map;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -40,7 +43,7 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class ArticleQualityReviewService {
 
-    public static final String SCHEMA = "heron-article-semantic/3";
+    public static final String SCHEMA = "heron-article-semantic/4";
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final Set<String> STATUSES = Set.of("SUPPORTED", "CONTRADICTED", "INSUFFICIENT");
     private static final int DEFAULT_BATCH_SIZE = 20;
@@ -59,6 +62,18 @@ public class ArticleQualityReviewService {
      */
     public Result review(ProductionRunVo run, ArticleDocument document, ClaimLedger ledger,
                          EvidenceSnapshot snapshot) {
+        return review(run, document, ledger, snapshot, null);
+    }
+
+    /**
+     * 带上一版独立复核结果的增量复核：按「模型 + 提示词版本 + 来源摘要 + 主张内容与引文」稳定哈希
+     * 复用未改动主张的既有结论，只把新出现/改过的主张送审；标题与全部主张都未变时复用编辑结论。
+     * 复用失败时退回全量复核，不把无法证明对应的旧结论算进覆盖。
+     *
+     * @param prior 上一版 SEMANTIC 产物 JSON；为空、模型/提示词/来源不同或格式不匹配时不复用任何结论
+     */
+    public Result review(ProductionRunVo run, ArticleDocument document, ClaimLedger ledger,
+                         EvidenceSnapshot snapshot, JsonNode prior) {
         String model = policy.getReviewerModel();
         if (model == null || model.isBlank()) {
             return unavailable("reviewer_model_not_configured");
@@ -72,16 +87,117 @@ public class ArticleQualityReviewService {
         if (all.isEmpty()) {
             return unavailable("claims_empty");
         }
+        String sourceSha = sourceSha(snapshot);
+        Map<String, String> claimKeys = claimKeys(all, model, policy.getSemanticPromptVersion(), sourceSha);
+        Prior reusable = parsePrior(prior, model, sourceSha, document.title(), policy.getSemanticPromptVersion());
         int hardLimit = Math.max(0, policy.getMaxSemanticClaims());
         boolean truncated = hardLimit > 0 && all.size() > hardLimit;
         List<ArticleClaim> claims = truncated ? List.copyOf(all.subList(0, hardLimit)) : List.copyOf(all);
-        List<List<ArticleClaim>> batches = partition(claims, batchSize());
-
+        List<ClaimVerdict> reusedVerdicts = new ArrayList<>();
+        List<ArticleClaim> fresh = new ArrayList<>();
+        for (ArticleClaim claim : claims) {
+            String priorVerdict = reusable.verdicts().get(claimKeys.get(claim.claimId()));
+            if (priorVerdict == null) {
+                fresh.add(claim);
+                continue;
+            }
+            int split = priorVerdict.indexOf((char) 0);
+            String status = split < 0 ? priorVerdict : priorVerdict.substring(0, split);
+            String reason = split < 0 || split == priorVerdict.length() - 1
+                ? "reused:unchanged_claim" : priorVerdict.substring(split + 1);
+            reusedVerdicts.add(new ClaimVerdict(claim.claimId(), status, reason));
+        }
+        if (!truncated && fresh.isEmpty() && reusable.editorialUsable()) {
+            log.info("独立语义复核全部复用上版结论 claims={} model={} title={}",
+                reusedVerdicts.size(), model, document.title());
+            return reusedOnly(model, all.size(), reusedVerdicts, reusable, sourceSha, document.title(), claimKeys);
+        }
+        if (!reusedVerdicts.isEmpty()) {
+            log.info("独立语义复核增量复用 claims={} reused={} fresh={} model={}",
+                claims.size(), reusedVerdicts.size(), fresh.size(), model);
+        }
+        List<List<ArticleClaim>> batches = partition(fresh, batchSize());
         List<BatchOutcome> outcomes = new ArrayList<>();
         for (int index = 0; index < batches.size(); index++) {
             outcomes.add(reviewBatch(run, document, snapshot, model, index + 1, batches.get(index)));
         }
-        return merge(model, all.size(), truncated, outcomes);
+        return merge(model, all.size(), truncated, reusedVerdicts, claims.size(), sourceSha, document.title(),
+            claimKeys, outcomes);
+    }
+
+    private static String sourceSha(EvidenceSnapshot snapshot) {
+        String text = snapshot == null || snapshot.normalizedText() == null ? "" : snapshot.normalizedText();
+        return DigestUtil.sha256Hex(text.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** 主张稳定键：模型、提示词、来源摘要、主张类型/正文/引文任一变化都会生成新键，旧结论不再命中。 */
+    private static Map<String, String> claimKeys(List<ArticleClaim> claims, String model, String promptVersion,
+                                                 String sourceSha) {
+        Map<String, String> keys = new HashMap<>();
+        for (ArticleClaim claim : claims) {
+            List<String> quotes = claim.evidence().stream()
+                .map(item -> item.quote() == null ? "" : item.quote().strip()).sorted().toList();
+            String canonical = String.join(String.valueOf((char) 0), model, promptVersion == null ? "" : promptVersion, sourceSha,
+                claim.type(), normalizeText(claim.text()), String.join(String.valueOf((char) 1), quotes));
+            keys.put(claim.claimId(), DigestUtil.sha256Hex(canonical.getBytes(StandardCharsets.UTF_8)));
+        }
+        return keys;
+    }
+
+    private static String normalizeText(String value) {
+        return value == null ? "" : value.replace('\u00a0', ' ').replaceAll("\\s+", " ").strip();
+    }
+
+    private Prior parsePrior(JsonNode prior, String model, String sourceSha, String title, String promptVersion) {
+        if (prior == null || !prior.isObject() || prior.isEmpty() || !prior.path("available").asBoolean(false)) {
+            return Prior.NONE;
+        }
+        if (!model.equals(prior.path("model").asString(""))
+            || !Objects.equals(promptVersion, prior.path("promptVersion").asString(""))) {
+            return Prior.NONE;
+        }
+        String priorSource = prior.path("sourceSha256").asString("");
+        if (priorSource.isBlank() || !priorSource.equals(sourceSha)) {
+            return Prior.NONE;
+        }
+        Map<String, String> verdicts = new HashMap<>();
+        for (JsonNode row : prior.path("claims")) {
+            String key = row.path("claimKey").asString("");
+            String status = row.path("status").asString("").strip().toUpperCase(Locale.ROOT);
+            if (!key.isBlank() && STATUSES.contains(status)) {
+                verdicts.put(key, status + String.valueOf((char) 0) + row.path("reason").asString(""));
+            }
+        }
+        boolean editorialUsable = prior.path("complete").asBoolean(false)
+            && prior.path("editorialPass").isBoolean() && prior.path("editorialIssues").isArray()
+            && prior.path("title").asString("").equals(title == null ? "" : title);
+        List<String> issues = new ArrayList<>();
+        for (JsonNode issue : prior.path("editorialIssues")) {
+            if (issue.isString() && !issue.asString().isBlank()) issues.add(issue.asString().strip());
+        }
+        List<String> suggestions = new ArrayList<>();
+        for (JsonNode suggestion : prior.path("editorialSuggestions")) {
+            if (suggestion.isString() && !suggestion.asString().isBlank()) suggestions.add(suggestion.asString().strip());
+        }
+        return new Prior(editorialUsable, prior.path("editorialPass").asBoolean(false),
+            List.copyOf(issues), List.copyOf(suggestions), Map.copyOf(verdicts));
+    }
+
+    private Result reusedOnly(String model, int expectedClaims, List<ClaimVerdict> verdicts, Prior prior,
+                              String sourceSha, String title, Map<String, String> claimKeys) {
+        boolean editorialPass = prior.editorialPass() && prior.editorialIssues().isEmpty();
+        ObjectNode root = json(model, verdicts, editorialPass, prior.editorialIssues(), true, expectedClaims,
+            verdicts.size(), 0, 0, false, List.of(), verdicts.size(), sourceSha, title, claimKeys);
+        ArrayNode suggestions = JSON.createArrayNode();
+        prior.editorialSuggestions().forEach(suggestions::add);
+        root.set("editorialSuggestions", suggestions);
+        return new Result(true, model, policy.getSemanticPromptVersion(), verdicts, editorialPass,
+            prior.editorialIssues(), true, expectedClaims, verdicts.size(), 0, 0, false, root);
+    }
+
+    private record Prior(boolean editorialUsable, boolean editorialPass, List<String> editorialIssues,
+                         List<String> editorialSuggestions, Map<String, String> verdicts) {
+        static final Prior NONE = new Prior(false, false, List.of(), List.of(), Map.of());
     }
 
     private BatchOutcome reviewBatch(ProductionRunVo run, ArticleDocument document, EvidenceSnapshot snapshot,
@@ -154,8 +270,10 @@ public class ArticleQualityReviewService {
             model, policy.getSemanticPromptVersion());
     }
 
-    private Result merge(String model, int expectedClaims, boolean truncated, List<BatchOutcome> outcomes) {
-        List<ClaimVerdict> verdicts = new ArrayList<>();
+    private Result merge(String model, int expectedClaims, boolean truncated, List<ClaimVerdict> reusedVerdicts,
+                         int coveredClaims, String sourceSha, String title, Map<String, String> claimKeys,
+                         List<BatchOutcome> outcomes) {
+        List<ClaimVerdict> verdicts = new ArrayList<>(reusedVerdicts);
         List<String> editorialIssues = new ArrayList<>();
         List<ObjectNode> batchJson = new ArrayList<>();
         boolean editorialPass = true;
@@ -185,20 +303,26 @@ public class ArticleQualityReviewService {
         Result result = new Result(true, model, policy.getSemanticPromptVersion(), List.copyOf(verdicts),
             editorialPass, List.copyOf(editorialIssues), complete, expectedClaims, reviewed,
             outcomes.size(), failed, truncated, json(model, verdicts, editorialPass, editorialIssues,
-            complete, expectedClaims, reviewed, outcomes.size(), failed, truncated, batchJson));
-        log.info("独立语义复核完成 model={} claims={}/{} batches={} failed={} contradicted={} insufficient={} complete={}",
-            model, reviewed, expectedClaims, outcomes.size(), failed, result.contradicted(), result.insufficient(), complete);
+            complete, expectedClaims, reviewed, outcomes.size(), failed, truncated, batchJson,
+            reusedVerdicts.size(), sourceSha, title, claimKeys));
+        log.info("独立语义复核完成 model={} claims={}/{} reused={} batches={} failed={} contradicted={} insufficient={} complete={}",
+            model, reviewed, expectedClaims, reusedVerdicts.size(), outcomes.size(), failed,
+            result.contradicted(), result.insufficient(), complete);
         return result;
     }
 
     private ObjectNode json(String model, List<ClaimVerdict> verdicts, boolean editorialPass,
                             List<String> editorialIssues, boolean complete, int expectedClaims,
                             int reviewed, int batchCount, int failedBatches, boolean truncated,
-                            List<ObjectNode> batches) {
+                            List<ObjectNode> batches, int reusedClaims, String sourceSha256, String title,
+                            Map<String, String> claimKeys) {
         ObjectNode root = JSON.createObjectNode();
         root.put("schema", SCHEMA);
         root.put("available", true);
         root.put("complete", complete);
+        root.put("reusedClaims", reusedClaims);
+        root.put("sourceSha256", sourceSha256 == null ? "" : sourceSha256);
+        if (title != null) root.put("title", title);
         root.put("status", truncated ? "TRUNCATED"
             : failedBatches > 0 ? "PARTIAL_REVIEW" : complete ? "COMPLETE" : "INCOMPLETE");
         root.put("model", model);
@@ -226,7 +350,8 @@ public class ArticleQualityReviewService {
         int insufficient = 0;
         for (ClaimVerdict verdict : verdicts) {
             rows.addObject().put("claimId", verdict.claimId()).put("status", verdict.status())
-                .put("reason", verdict.reason());
+                .put("reason", verdict.reason())
+                .put("claimKey", claimKeys.getOrDefault(verdict.claimId(), ""));
             switch (verdict.status()) {
                 case "SUPPORTED" -> supported++;
                 case "CONTRADICTED" -> contradicted++;

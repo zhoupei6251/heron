@@ -6,6 +6,7 @@ import org.dromara.heron.article.claim.ArticleDocument;
 import org.dromara.heron.article.claim.ClaimLedger;
 import org.dromara.heron.article.claim.EvidenceSnapshot;
 import org.dromara.heron.kernel.support.OpenAiModelClient;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -23,6 +24,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /** 语义复核必须覆盖全文，不能用一次调用的上限冒充完整审核。 */
@@ -192,6 +195,95 @@ class ArticleQualityReviewServiceTest {
 
         assertThat(result.complete()).isTrue();
         assertThat(prompt.get()).contains("关键句在末尾");
+    }
+
+    @Test
+    @DisplayName("增量复核只送审改动过的主张，其余按稳定哈希复用上一版结论")
+    void incrementalReviewReusesUnchangedClaimsAndOnlySendsChanged() {
+        var properties = properties();
+        var first = service(mockLlm(new AtomicReference<>(), new AtomicInteger()), properties)
+            .review(null, document(3), ledger(3), snapshot());
+        assertThat(first.complete()).isTrue();
+
+        List<ArticleClaim> changed = List.of(
+            claim("d1", "事实 1"), claim("d2", "全新主张 2"), claim("d3", "事实 3"));
+        ClaimLedger secondLedger = new ClaimLedger(ClaimLedger.SCHEMA, changed, List.of(), 3, 0, 3, 3);
+        var prompt = new AtomicReference<String>();
+        var calls = new AtomicInteger();
+        var second = service(mockLlm(prompt, calls), properties)
+            .review(null, document(3), secondLedger, snapshot(), first.json());
+
+        assertThat(second.complete()).isTrue();
+        assertThat(second.reviewedClaims()).isEqualTo(3);
+        assertThat(second.batchCount()).isEqualTo(1);
+        assertThat(second.json().path("reusedClaims").asInt()).isEqualTo(2);
+        assertThat(second.factPass()).isTrue();
+        assertThat(calls.get()).isEqualTo(1);
+        JsonNode payload = JSON.readTree(prompt.get());
+        assertThat(payload.path("claims").size()).isEqualTo(1);
+        assertThat(payload.path("claims").get(0).path("claimId").asString()).isEqualTo("d2");
+    }
+
+    @Test
+    @DisplayName("主张、来源与编辑结论全未变化时零模型调用直接复用")
+    void fullyUnchangedReviewReusesWithoutModelCall() {
+        var properties = properties();
+        var first = service(mockLlm(new AtomicReference<>(), new AtomicInteger()), properties)
+            .review(null, document(3), ledger(3), snapshot());
+        var llm = mock(OpenAiModelClient.class);
+        when(llm.modelName()).thenReturn("author/model");
+
+        var second = service(llm, properties).review(null, document(3), ledger(3), snapshot(), first.json());
+
+        assertThat(second.complete()).isTrue();
+        assertThat(second.reviewedClaims()).isEqualTo(3);
+        assertThat(second.batchCount()).isZero();
+        assertThat(second.json().path("reusedClaims").asInt()).isEqualTo(3);
+        assertThat(second.factPass()).isTrue();
+        verify(llm, never()).chat(any(), anyString(), anyString(), anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("模型或提示词版本变化时不复用旧结论，退回全量复核")
+    void priorWithDifferentModelIsNeverReused() {
+        var first = service(mockLlm(new AtomicReference<>(), new AtomicInteger()), properties())
+            .review(null, document(3), ledger(3), snapshot());
+        var properties = properties();
+        properties.setReviewerModel("reviewer/other");
+        var prompt = new AtomicReference<String>();
+        var calls = new AtomicInteger();
+        var second = service(mockLlm(prompt, calls), properties)
+            .review(null, document(3), ledger(3), snapshot(), first.json());
+
+        assertThat(second.complete()).isTrue();
+        assertThat(second.json().path("reusedClaims").asInt()).isZero();
+        assertThat(calls.get()).isEqualTo(1);
+        assertThat(JSON.readTree(prompt.get()).path("claims").size()).isEqualTo(3);
+    }
+
+    private static ArticleQualityProperties properties() {
+        var properties = new ArticleQualityProperties();
+        properties.setSemanticBatchSize(20);
+        properties.setMaxSemanticClaims(0);
+        properties.setReviewerModel("reviewer/model");
+        return properties;
+    }
+
+    private static OpenAiModelClient mockLlm(AtomicReference<String> prompt, AtomicInteger calls) {
+        var llm = mock(OpenAiModelClient.class);
+        when(llm.modelName()).thenReturn("author/model");
+        when(llm.chat(any(), anyString(), anyString(), anyString(), anyString())).thenAnswer(invocation -> {
+            calls.incrementAndGet();
+            prompt.set(invocation.getArgument(4));
+            return response(invocation.getArgument(4), -1);
+        });
+        return llm;
+    }
+
+    private static ArticleClaim claim(String id, String text) {
+        return ArticleClaim.supported(id, "p" + id.substring(1), ArticleClaim.TYPE_NUMBER, text,
+            ArticleClaim.SEVERITY_NORMAL,
+            List.of(new ArticleClaim.ClaimEvidence("s1", 0, 2, "事实", "SUPPORTS")));
     }
 
     private ArticleQualityReviewService.Result review(int claims, int batchSize, int omitIndexInBatch) {

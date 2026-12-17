@@ -91,6 +91,9 @@ npm --prefix data/tools ci
 | 导演、分镜、渲染与质量检查 | [创意引擎基线](docs/architecture/creative-engine-baseline.md) |
 | 项目、运行、阶段任务与产物 | [项目化生产架构](docs/reference/root/heron_project_task_architecture.md) |
 | 已登记的视频验收样例 | [Golden Benchmark](docs/architecture/golden-video-benchmark.md) |
+| 双生产线架构（图文 + Vibe 选题/题材/质量终态） | [双生产线架构](docs/architecture/dual-line-production-architecture.md) |
+| 首次真实生产手册（配置、开关、命令行、具名闸） | [首次生产手册](docs/operations/first-production-runbook.md) |
+| GitHub 参考项目吸收与许可 | [参考项目借鉴](docs/architecture/github-reference-adoption.md) |
 | 开发和贡献约定 | [CLAUDE.md](CLAUDE.md) |
 
 ## 许可

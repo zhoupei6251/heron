@@ -27,6 +27,9 @@ import org.dromara.heron.domain.enums.VideoProjectStatus;
 import org.dromara.heron.domain.vo.VideoWorkVo;
 import org.dromara.heron.domain.vo.ProductionReceiptVo;
 import org.dromara.heron.intake.research.ArticleResearchPackage;
+import org.dromara.heron.intake.research.SourceType;
+import org.dromara.heron.domain.EditorialStory;
+import tools.jackson.databind.JsonNode;
 import org.dromara.heron.kernel.support.NewsDedup;
 import org.dromara.heron.persistence.mapper.HeronNewsCandidateMapper;
 import org.dromara.heron.persistence.mapper.HeronProductionTaskMapper;
@@ -87,18 +90,24 @@ public class TopicVibeLaunchService {
             return idempotent(existing);
         }
 
-        HeronTopicReservation reservation = reservations.claimDecision(decisionId, actor);
-
-        TopicSourceRef source = frozenSources.firstHttps(decision.getTopicId(), decision.getSnapshotItemId());
-        requireFetchedBody(decision.getTopicId(), source);
+        long topicId = decision.getTopicId();
+        Long snapshotItemId = decision.getSnapshotItemId();
+        String sourceType = SourceType.fromTopicSource(decision.getSourceType());
+        Route route = Route.of(sourceType, command == null ? null : command.genre());
 
         TopicLaunchGuards.requireConsistent("title", command == null ? null : command.title(), topic.getTitle());
-        TopicLaunchGuards.requireConsistent("url", command == null ? null : command.url(),
-            source == null ? null : source.url());
         Long requestedSourceId = command == null ? null : command.sourceId();
+
+        // 先按来源类型解析冻结证据并校验：非新闻来源不要求 HTTPS 正文 / FETCHED，也不因缺 URL 被拒。
+        Resolved resolved = resolve(route, decision, sourceType, topicId, snapshotItemId, command, requestedSourceId);
+        TopicLaunchGuards.requireConsistent("url", command == null ? null : command.url(),
+            resolved.source() == null ? null : resolved.source().url());
         TopicLaunchGuards.requireConsistent("sourceId",
             requestedSourceId == null ? null : String.valueOf(requestedSourceId),
-            source == null || source.sourceId() == null ? null : String.valueOf(source.sourceId()));
+            resolved.source() == null || resolved.source().sourceId() == null
+                ? null : String.valueOf(resolved.source().sourceId()));
+
+        HeronTopicReservation reservation = reservations.claimDecision(decisionId, actor);
 
         HeronVideoProject project = new HeronVideoProject();
         project.setId(IdUtil.getSnowflakeNextId());
@@ -118,21 +127,19 @@ public class TopicVibeLaunchService {
         project.setRevision(0L);
         videoProjects.insert(project);
 
-        List<String> evidenceIds = evidenceEntryIds(source);
-        HeronNewsCandidate candidate = createCandidate(topic, decision, source, actor);
-        EditorialSelection selection = new EditorialSelection(
-            EditorialSelection.NEWS_EXPLAINER, candidate.getId(), null, true,
-            EditorialSelection.LineStyle.EXPLAINER, decision.getAngle(), evidenceIds);
+        HeronNewsCandidate candidate = createCandidate(topic, decision, resolved, actor);
+        EditorialSelection selection = resolved.selection(candidate.getId(), decision.getAngle());
+        EditorialDecision editorial = new EditorialDecision("PUBLISH", route.line,
+            "Topic 冻结决策 " + decisionId, decision.getAngle(), candidate.getId(),
+            selection.opportunityId());
         VideoWorkVo work = newsWork.claimForAuto(selection, actor);
 
         // 认领绑定视频项目；同项目重试幂等，换项目冲突由 reservation.consume 保证。
-        reservations.consume(reservation.getId(), project.getId(), topic.getId(), actor);
+        reservations.consume(reservation.getId(), project.getId(), topicId, actor);
 
         ProductionReceiptVo receipt = newsWork.generateForAuto(work.getId(),
-            "topic-vibe:" + decisionId, new EditorialDecision(
-                "PUBLISH", EditorialSelection.NEWS_EXPLAINER,
-                "Topic 冻结决策 " + decisionId, decision.getAngle(), candidate.getId()),
-            selection, new ProductionSubmitBo.TopicBinding(decision.getSnapshotId(),
+            "topic-vibe:" + decisionId, editorial, selection,
+            new ProductionSubmitBo.TopicBinding(decision.getSnapshotId(),
                 decision.getSnapshotItemId(), decision.getId(), reservation.getId()));
 
         HeronProductionTask task = tasks.selectById(receipt.taskId());
@@ -150,9 +157,183 @@ public class TopicVibeLaunchService {
         project.setStatus(VideoProjectStatus.running.name());
         videoProjects.updateById(project);
 
-        log.info("Topic Vibe 已启动 decisionId={} reservationId={} projectId={} runId={}",
-            decisionId, reservation.getId(), project.getId(), receipt.taskId());
+        log.info("Topic Vibe 已启动 decisionId={} reservationId={} projectId={} runId={} sourceType={} route={}",
+            decisionId, reservation.getId(), project.getId(), receipt.taskId(), sourceType, route.line);
         return new Launch(project.getId(), receipt.taskId(), reservation.getId(), candidate.getId(), false);
+    }
+
+    /**
+     * 来源类型/人工题材 → 视频生产路径。来源类型决定证据形态，人工题材可显式指定但必须与证据自洽。
+     */
+    private record Route(String line, String sourceType) {
+        static Route of(String sourceType, String requestedGenre) {
+            String derived = switch (sourceType) {
+                case SourceType.DATASET -> EditorialSelection.DATA_BOARD;
+                case SourceType.TREND -> EditorialSelection.TREND_INSIGHT;
+                case SourceType.KNOWLEDGE_PACK -> EditorialSelection.KNOWLEDGE_EXPLAINER;
+                default -> EditorialSelection.NEWS_EXPLAINER;
+            };
+            if (requestedGenre == null || requestedGenre.isBlank()) {
+                return new Route(derived, sourceType);
+            }
+            String genre = normalizeGenre(requestedGenre);
+            if (!genre.equals(derived)) {
+                throw new HeronBusinessException(409, "topic_vibe_genre_mismatch",
+                    "人工指定题材 " + genre + " 与冻结来源类型 " + sourceType + " 不一致：不能换用另一类证据生产");
+            }
+            return new Route(genre, sourceType);
+        }
+
+        private static String normalizeGenre(String requested) {
+            String value = requested.strip().toUpperCase(java.util.Locale.ROOT);
+            return switch (value) {
+                case EditorialSelection.NEWS_EXPLAINER, "NEWS" -> EditorialSelection.NEWS_EXPLAINER;
+                case EditorialSelection.DATA_BOARD, "DATASET", "DATA" -> EditorialSelection.DATA_BOARD;
+                case EditorialSelection.TREND_INSIGHT, "TREND" -> EditorialSelection.TREND_INSIGHT;
+                case EditorialSelection.KNOWLEDGE_EXPLAINER, "KNOWLEDGE", "KNOWLEDGE_PACK" ->
+                    EditorialSelection.KNOWLEDGE_EXPLAINER;
+                default -> throw new HeronBusinessException(400, "topic_vibe_genre_invalid",
+                    "未登记的 Vibe 视频题材：" + requested + "；可选 "
+                        + "NEWS_EXPLAINER/DATA_BOARD/TREND_INSIGHT/KNOWLEDGE_EXPLAINER");
+            };
+        }
+    }
+
+    /** 解析后的冻结证据：来源引用、知识包选定条目或数据看板策划结论。 */
+    private record Resolved(Route route, TopicSourceRef source, List<String> entryIds, JsonNode frozenStory,
+                            String dataSourceKey) {
+        EditorialSelection selection(long candidateId, String angle) {
+            return switch (route.line()) {
+                case EditorialSelection.NEWS_EXPLAINER -> new EditorialSelection(EditorialSelection.NEWS_EXPLAINER,
+                    candidateId, null, true, EditorialSelection.LineStyle.EXPLAINER, angle, evidenceEntryIds(source));
+                case EditorialSelection.TREND_INSIGHT -> new EditorialSelection(EditorialSelection.TREND_INSIGHT,
+                    candidateId, dataSourceKey == null ? source.sourceItemId().strip() : dataSourceKey, false,
+                    EditorialSelection.LineStyle.TREND, angle, List.of());
+                case EditorialSelection.KNOWLEDGE_EXPLAINER -> new EditorialSelection(
+                    EditorialSelection.KNOWLEDGE_EXPLAINER, candidateId,
+                    dataSourceKey == null ? source.sourceItemId().strip() : dataSourceKey, false,
+                    EditorialSelection.LineStyle.KNOWLEDGE, angle, entryIds);
+                case EditorialSelection.DATA_BOARD -> dataBoardSelection(candidateId, angle);
+                default -> throw new HeronBusinessException(400, "topic_vibe_genre_invalid", "不支持的视频题材：" + route.line());
+            };
+        }
+
+        private EditorialSelection dataBoardSelection(long candidateId, String angle) {
+            JsonNode frozen = frozenStory == null ? JSON.createObjectNode() : frozenStory;
+            String key = frozen.path("dataSourceKey").asString("").strip();
+            if (key.isBlank()) key = source.sourceItemId().strip();
+            String style = frozen.path("templateId").asString(EditorialSelection.LineStyle.DATA_BOARD).strip();
+            if (!EditorialSelection.LineStyle.DATA_BOARD.equals(style)
+                && !EditorialSelection.LineStyle.DATA_BOARD_3D.equals(style)) {
+                style = EditorialSelection.LineStyle.DATA_BOARD;
+            }
+            String storyAngle = frozen.path("storyAngle").asString("").strip();
+            EditorialStory story = parseStory(frozen.path("story"));
+            if (story == null) {
+                throw new HeronBusinessException(409, "topic_vibe_story_missing",
+                    "数据看板选题的冻结策划结论（videoSelection.story）无效：" + key);
+            }
+            Long opportunityId = frozen.path("opportunityId").isNumber()
+                ? frozen.path("opportunityId").asLong() : null;
+            EditorialSelection.Opportunity opportunity = opportunityOf(frozen.path("opportunity"));
+            return new EditorialSelection(EditorialSelection.DATA_BOARD, candidateId, key,
+                frozen.path("digest").asBoolean(false), style,
+                storyAngle.isBlank() ? angle : storyAngle, List.of(), opportunityId, opportunity, story);
+        }
+
+        private static EditorialSelection.Opportunity opportunityOf(JsonNode node) {
+            if (node == null || !node.isObject() || node.isEmpty()) return null;
+            return new EditorialSelection.Opportunity(
+                node.path("opportunityId").isNumber() ? node.path("opportunityId").asLong() : null,
+                node.path("sourceKey").asString(""),
+                node.path("headline").asString(""),
+                node.path("signals").asString(""),
+                node.path("windowPoints").asInt(0),
+                node.path("expectedDataSha256").asString(""),
+                node.path("shape").asString(""),
+                node.path("cadence").asString(""),
+                node.path("metricKey").asString(""));
+        }
+    }
+
+    private Resolved resolve(Route route, HeronTopicDecision decision, String sourceType, long topicId,
+                             Long snapshotItemId, Command command, Long requestedSourceId) {
+        switch (sourceType) {
+            case SourceType.NEWS -> {
+                TopicSourceRef source = frozenSources.firstHttps(topicId, snapshotItemId);
+                if (source == null || !TopicFrozenSourceResolver.isHttps(source.url())) {
+                    throw new HeronBusinessException(400, "topic_source_url_missing",
+                        "冻结快照里没有可追溯的 HTTPS 正文来源：请先在选题来源补齐 HTTPS 链接后再启动视频");
+                }
+                requireFetchedBody(topicId, source);
+                return new Resolved(route, source, List.of(), null, null);
+            }
+            case SourceType.TREND -> {
+                TopicSourceRef source = frozenSources.firstOfType(topicId, snapshotItemId, SourceType.TREND);
+                requireSource(source, sourceType);
+                return new Resolved(route, source, List.of(), null, null);
+            }
+            case SourceType.KNOWLEDGE_PACK -> {
+                TopicSourceRef source = frozenSources.firstOfType(topicId, snapshotItemId, SourceType.KNOWLEDGE_PACK);
+                requireSource(source, sourceType);
+                TopicFrozenSourceResolver.KnowledgeSelection knowledge = frozenSources.knowledgeSelection(
+                    topicId, snapshotItemId, source.sourceItemId());
+                if (knowledge.entryIds().isEmpty()) {
+                    throw new HeronBusinessException(400, "topic_source_entries_missing",
+                        "知识包选题没有条目选择记录：" + source.sourceItemId()
+                            + "；请先解析知识包来源选定条目，不把整包当证据");
+                }
+                return new Resolved(route, source, knowledge.entryIds(), null, null);
+            }
+            case SourceType.DATASET -> {
+                TopicSourceRef source = frozenSources.firstOfType(topicId, snapshotItemId, SourceType.DATASET);
+                requireSource(source, sourceType);
+                JsonNode frozen = frozenStory(decision);
+                EditorialStory story = frozen == null ? null : parseStory(frozen.path("story"));
+                if (story == null) {
+                    throw new HeronBusinessException(409, "topic_vibe_story_missing",
+                        "数据集选题进入 DATA_BOARD 需要冻结的故事策划结论（videoSelection.story）；"
+                            + "请先为决策 " + decision.getId() + " 生成数据看板策划结论再启动");
+                }
+                return new Resolved(route, source, List.of(), frozen, null);
+            }
+            default -> throw new HeronBusinessException(400, "research_source_type", "未知研究来源类型: " + sourceType);
+        }
+    }
+
+    private static EditorialStory parseStory(JsonNode node) {
+        if (node == null || !node.isObject() || node.isEmpty()) return null;
+        EditorialStory story = EditorialStory.fromJson(node);
+        if (story == null || !EditorialStory.SCHEMA_VERSION.equals(story.schemaVersion())
+            || story.oneLine() == null || story.oneLine().isBlank()
+            || story.narrative() == null || story.narrative().isBlank()) {
+            return null;
+        }
+        return story;
+    }
+
+    private static JsonNode frozenStory(HeronTopicDecision decision) {
+        JsonNode reason = decision.getReasonJson() == null || decision.getReasonJson().isBlank()
+            ? null : readJson(decision.getReasonJson());
+        if (reason == null) return null;
+        JsonNode selection = reason.path("videoSelection");
+        return selection.isObject() && !selection.isEmpty() ? selection : null;
+    }
+
+    private static JsonNode readJson(String raw) {
+        try {
+            return JSON.readTree(raw);
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    private static void requireSource(TopicSourceRef source, String sourceType) {
+        if (source == null || source.sourceItemId() == null || source.sourceItemId().isBlank()) {
+            throw new HeronBusinessException(400,
+                "topic_source_evidence_missing",
+                "冻结快照里没有 " + sourceType + " 来源条目：请先为选题补齐可追溯的证据来源后再启动视频");
+        }
     }
 
     private Launch idempotent(HeronVideoProject project) {
@@ -164,14 +345,16 @@ public class TopicVibeLaunchService {
     }
 
     private HeronNewsCandidate createCandidate(HeronTopic topic, HeronTopicDecision decision,
-                                               TopicSourceRef source, long actor) {
+                                               Resolved resolved, long actor) {
         LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
         String title = topic.getTitle();
+        TopicSourceRef source = resolved.source();
+        String publisher = source == null || source.publisher() == null || source.publisher().isBlank()
+            ? title : source.publisher();
         HeronNewsCandidate candidate = new HeronNewsCandidate();
         candidate.setId(IdUtil.getSnowflakeNextId());
         candidate.setTitle(title);
-        candidate.setSummary(source == null || source.publisher() == null || source.publisher().isBlank()
-            ? title : source.publisher());
+        candidate.setSummary(publisher);
         candidate.setSourceKind(null);
         candidate.setDedupKey(DigestUtil.sha256Hex("topic-vibe:" + decision.getId()));
         candidate.setNormalizedTitle(NewsDedup.normalizedTitle(title));
@@ -179,7 +362,7 @@ public class TopicVibeLaunchService {
         candidate.setHeatScore(0L);
         candidate.setFirstSeenAt(now);
         candidate.setLastSeenAt(now);
-        candidate.setEvidence(evidenceJson(title, source, now));
+        candidate.setEvidence(evidenceJson(title, resolved, now));
         candidate.setCreateBy(actor);
         candidate.setUpdateBy(actor);
         candidate.setCreateTime(now);
@@ -222,8 +405,27 @@ public class TopicVibeLaunchService {
                 + (row == null ? "缺失" : row.getBodyStatus()) + "，须为 FETCHED：先补抓正文再启动 Vibe");
     }
 
-    /** 走到这里已过 {@link #requireFetchedBody}：正文可按 sourceItemId 取到，所以不是 topicOnly 占位。 */
-    private String evidenceJson(String title, TopicSourceRef source, LocalDateTime now) {
+    /**
+     * 冻结证据条目：新闻/趋势/数据看板单条来源；知识包每条选定条目一条，供写稿只引用选定范围。
+     * {@code content} 保持 null：正文由执行阶段按来源类型读取/抓取，不在启动服务里出网。
+     */
+    private String evidenceJson(String title, Resolved resolved, LocalDateTime now) {
+        TopicSourceRef source = resolved.source();
+        List<Map<String, Object>> items = new java.util.ArrayList<>();
+        if (resolved.entryIds().isEmpty()) {
+            items.add(evidenceItem(title, source, null, resolved.dataSourceKey(), now));
+        } else {
+            for (String entryId : resolved.entryIds()) {
+                items.add(evidenceItem(title, source, entryId, source == null ? null : source.sourceItemId(), now));
+            }
+        }
+        return JSON.writeValueAsString(Map.of(
+            "items", items,
+            "evidenceTruncated", false));
+    }
+
+    private static Map<String, Object> evidenceItem(String title, TopicSourceRef source, String entryId,
+                                                    String sourceKey, LocalDateTime now) {
         Map<String, Object> item = new LinkedHashMap<>();
         item.put("title", title);
         item.put("summary", source == null || source.publisher() == null ? title : source.publisher());
@@ -231,12 +433,12 @@ public class TopicVibeLaunchService {
         item.put("sourceId", source == null || source.sourceId() == null ? "" : String.valueOf(source.sourceId()));
         item.put("sourceUrl", source == null ? null : source.url());
         item.put("sourceItemId", source == null ? null : source.sourceItemId());
+        if (sourceKey != null && !sourceKey.isBlank()) item.put("sourceKey", sourceKey);
+        if (entryId != null) item.put("entryId", entryId);
         item.put("fetchedAt", now.toString());
         item.put("manual", false);
         item.put("topicOnly", false);
-        return JSON.writeValueAsString(Map.of(
-            "items", List.of(item),
-            "evidenceTruncated", false));
+        return item;
     }
 
     /**
@@ -245,7 +447,11 @@ public class TopicVibeLaunchService {
      * @param url       可选正文链接一致性校验；留空采用冻结来源地址，不一致拒绝
      * @param accountId 账号；必须与 Decision 一致
      */
-    public record Command(String title, Long sourceId, String url, String accountId) {
+    public record Command(String title, Long sourceId, String url, String accountId, String genre) {
+        /** 未指定题材时按冻结来源类型路由。 */
+        public Command(String title, Long sourceId, String url, String accountId) {
+            this(title, sourceId, url, accountId, null);
+        }
     }
 
     /**

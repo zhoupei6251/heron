@@ -17,6 +17,7 @@ import org.dromara.heron.article.image.ArticleImageSources;
 import org.dromara.heron.article.image.IllustrationSource;
 import org.dromara.heron.article.image.VisualImageSource;
 import org.dromara.heron.article.quality.ArticleFormatProfile;
+import org.dromara.heron.article.quality.ArticleGateVerdict;
 import org.dromara.heron.article.quality.ArticleQualityGate;
 import org.dromara.heron.article.strategy.ArticleTopicStrategy;
 import org.dromara.heron.article.workbench.ArticleArtifactService;
@@ -496,7 +497,10 @@ final class ArticleStageNodes extends ArticleStageSupport {
                 out.path("documentArtifactId").asLong(), out.toString(), actor);
         }
 
-        ArticleQualityReviewService.Result semantic = qualityReview.review(run, compiled.document(), compiled.ledger(), compiled.snapshot());
+        JsonNode priorSemantic = priorSemantic(input);
+        ArticleQualityReviewService.Result semantic = priorSemantic == null
+            ? qualityReview.review(run, compiled.document(), compiled.ledger(), compiled.snapshot())
+            : qualityReview.review(run, compiled.document(), compiled.ledger(), compiled.snapshot(), priorSemantic);
         String semanticJson = semantic.json().toString();
         HeronArticleArtifact semanticArtifact = artifacts.storeText(projectId, null, run.taskId(), null, "SEMANTIC",
             semanticJson, "{\"schema\":\"" + ArticleQualityReviewService.SCHEMA + "\"}", actor);
@@ -519,6 +523,14 @@ final class ArticleStageNodes extends ArticleStageSupport {
         out.put("semanticEditorialPass", semantic.editorialPass());
         out.put("semanticContradicted", semantic.contradicted());
         out.put("semanticInsufficient", semantic.insufficient());
+        JsonNode qualityReportJson = readArtifactJson(out.path("qualityArtifactId").asLong(), "质量报告");
+        ArticleGateVerdict verdict = ArticleGateVerdict.evaluate(qualityReportJson, compiled.pass(),
+            semantic.available(), semantic.complete(), semantic.contradicted(), semantic.insufficient(),
+            semantic.editorialPass());
+        out.set("verdict", verdict.toJson());
+        out.put("qualityVerdict", verdict.state().name());
+        log.info("图文审核终态 projectId={} taskId={} verdict={} reason={}",
+            projectId, run.taskId(), verdict.state(), verdict.reason());
         String json = out.toString();
         if (semantic.available() && semantic.complete()) {
             stageCache.put(projectId, NODE_AUDIT, inputHash, configHash, out.path("documentArtifactId").asLong(), json, actor);
@@ -530,6 +542,24 @@ final class ArticleStageNodes extends ArticleStageSupport {
     }
 
     record AuditContent(ObjectNode output, ArticleClaimCompiler.Compiled compiled) { }
+
+    /**
+     * 同篇修订的上一版独立复核产物：只用于按稳定哈希复用未改动主张的既有结论；
+     * 读不到或格式不符时返回 null，退回全量复核，不阻断审核。
+     */
+    private JsonNode priorSemantic(JsonNode input) {
+        long previousVersionId = input.path("previousVersionId").asLong(0);
+        if (previousVersionId <= 0) return null;
+        try {
+            HeronArticleArtifact prior = artifacts.latest(previousVersionId, "SEMANTIC");
+            if (prior == null) return null;
+            return JSON.readTree(new String(artifacts.read(prior.getId()), StandardCharsets.UTF_8));
+        } catch (RuntimeException e) {
+            log.warn("图文增量复核读取上版 SEMANTIC 失败，按全量复核继续 versionId={} reason={}",
+                previousVersionId, e.toString());
+            return null;
+        }
+    }
 
     /** 完成作者侧审核和编译，留下与独立复核结果分离的内容检查点。 */
     AuditContent auditContent(ProductionRunVo run, JsonNode input) {
@@ -682,6 +712,11 @@ final class ArticleStageNodes extends ArticleStageSupport {
             .put("authorIdentity", draft.authorIdentity())
             .put("reviewQuote", draft.reviewQuote())
             .put("gatePass", draft.claim().pass());
+        ArticleGateVerdict verdict = ArticleGateVerdict.evaluate(draft.qualityReport(), draft.claim().pass(),
+            semantic.available(), semantic.complete(), semantic.contradicted(), semantic.insufficient(),
+            semantic.editorialPass());
+        out.set("verdict", verdict.toJson());
+        out.put("qualityVerdict", verdict.state().name());
         ObjectNode picks = out.putObject("picks");
         draft.picks().forEach((slot, pick) -> pick.writeTo(picks.putObject(slot)));
         log.info("图文生成完成 projectId={} taskId={} versionId={} gatePass={}",

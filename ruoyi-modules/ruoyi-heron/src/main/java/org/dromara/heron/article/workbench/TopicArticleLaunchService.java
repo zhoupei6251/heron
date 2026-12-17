@@ -12,6 +12,7 @@ import org.dromara.common.mybatis.core.query.QueryBuilder;
 import org.dromara.heron.config.properties.ArticleAutoProperties;
 import org.dromara.heron.article.quality.ArticleFormatProfile;
 import org.dromara.heron.article.quality.ArticleFormatSelector;
+import org.dromara.heron.article.strategy.ArticleTopicStrategy;
 import org.dromara.heron.article.workbench.ArticleProjectService;
 import org.dromara.heron.domain.HeronArticleProject;
 import org.dromara.heron.domain.HeronBusinessException;
@@ -139,11 +140,15 @@ public class TopicArticleLaunchService {
 
         String editorialTitle = shadow ? command.title().strip() : topic.getTitle();
         String requestedFormat = command == null ? null : command.formatProfile();
-        // SHADOW 必须与 LEGACY 同格式；自动线才按选题形态选档案，显式指定始终优先。
+        // 题材策略与格式都在 Run 创建时冻结：人工指定题材优先，否则按标题/角度/来源自动分类并记录置信度。
+        String requestedTopic = command == null ? null : command.topic();
+        ArticleTopicStrategy.Selection topicSelection = ArticleTopicStrategy.resolve(
+            requestedTopic, shadow ? command.title() : editorialTitle, decision.getAngle(), sourceType);
         boolean explicitFormat = requestedFormat != null && !requestedFormat.isBlank();
         String format = explicitFormat ? requestedFormat
             : shadow ? ArticleFormatProfile.DEFAULT_ID
-            : ArticleFormatSelector.select(editorialTitle, topic.getCategory(), decision.getAngle(), sourceType);
+            : ArticleTopicStrategy.preferredFormat(topicSelection.topicId(),
+                ArticleFormatSelector.select(editorialTitle, topic.getCategory(), decision.getAngle(), sourceType));
         String formatSource = explicitFormat ? "explicit" : shadow ? "shadow" : "selector";
         var receipt = runs.create(project.getId(), new ArticleLaunchService.Command(
             editorialTitle, source.url(), selector, source.sourceId(),
@@ -154,10 +159,12 @@ public class TopicArticleLaunchService {
             .withEvidence(sourceType, source.sourceItemId())
             .withEntryIds(entryIds, knowledge.pinnedCommit())
             .withIntent(decision.getAngle())
+            .withTopicSelection(topicSelection)
             .withKnowledgeProvider(policy.imageProviderKnowledgeChain()), actor);
 
-        log.info("Topic 图文已启动 decisionId={} reservationId={} projectId={} runId={} shadow={} format={} formatSource={}",
-            decisionId, reservation.getId(), project.getId(), receipt.runId(), shadow, format, formatSource);
+        log.info("Topic 图文已启动 decisionId={} reservationId={} projectId={} runId={} shadow={} format={} formatSource={} topic={} topicSource={} confidence={}",
+            decisionId, reservation.getId(), project.getId(), receipt.runId(), shadow, format, formatSource,
+            topicSelection.topicId(), topicSelection.topicSource(), topicSelection.confidence());
         return new Launch(project.getId(), receipt.runId(), reservation.getId(), false);
     }
 
@@ -191,20 +198,30 @@ public class TopicArticleLaunchService {
      */
     public record Command(String title, String url, String selector, Long sourceId,
                           String accountId, String provider, String expectedSourceSha256,
-                          String formatProfile, List<ArticleLaunchService.SourceSpec> supplementarySources) {
+                          String formatProfile, List<ArticleLaunchService.SourceSpec> supplementarySources,
+                          String topic) {
         public Command {
             supplementarySources = supplementarySources == null ? List.of() : List.copyOf(supplementarySources);
+        }
+
+        /** 保持 9 参签名兼容旧调用方；未指定题材时自动分类。 */
+        public Command(String title, String url, String selector, Long sourceId,
+                       String accountId, String provider, String expectedSourceSha256,
+                       String formatProfile, List<ArticleLaunchService.SourceSpec> supplementarySources) {
+            this(title, url, selector, sourceId, accountId, provider, expectedSourceSha256,
+                formatProfile, supplementarySources, null);
         }
 
         /** 未指定格式与补充来源的调用方沿用默认档案、单来源。 */
         public Command(String title, String url, String selector, Long sourceId,
                        String accountId, String provider, String expectedSourceSha256) {
-            this(title, url, selector, sourceId, accountId, provider, expectedSourceSha256, null, List.of());
+            this(title, url, selector, sourceId, accountId, provider, expectedSourceSha256, null, List.of(), null);
         }
 
         public Command(String title, String url, String selector, Long sourceId,
                        String accountId, String provider, String expectedSourceSha256, String formatProfile) {
-            this(title, url, selector, sourceId, accountId, provider, expectedSourceSha256, formatProfile, List.of());
+            this(title, url, selector, sourceId, accountId, provider, expectedSourceSha256, formatProfile,
+                List.of(), null);
         }
     }
 

@@ -156,3 +156,15 @@
 - ViMax：[script2video_pipeline.py](https://github.com/HKUDS/ViMax/blob/06cb0daff886cff13f94d80db3e0ca45b5dd8410/pipelines/script2video_pipeline.py)
 - HyperFrames：[check.ts](https://github.com/heygen-com/hyperframes/blob/b8a50264a1fcef0b08e4d3a7ada1562fc64915b1/packages/cli/src/commands/check.ts)、[render.ts](https://github.com/heygen-com/hyperframes/blob/b8a50264a1fcef0b08e4d3a7ada1562fc64915b1/packages/cli/src/commands/render.ts)
 - rea-video：[review.py](https://github.com/JuneYaooo/rea-video/blob/172c32da3a325fd6b3d21f579c20cab6e6bb007e/rea_video/review.py)、[docs/videomd.md](https://github.com/JuneYaooo/rea-video/blob/172c32da3a325fd6b3d21f579c20cab6e6bb007e/docs/videomd.md)
+
+## 8. 2026-12-17 复核与新增落地
+
+- 复核口径：本节只记录 `dev` 2026-12-17 的实际代码状态；上表 1–7 的 2026-12-16 核实结论（固定提交、License、已吸收/暂缓判定）仍然有效，本轮**没有**引入新的上游运行时、依赖或资产，也没有更改任何上游固定提交。
+- 本轮实际落地（均为 Heron 原生实现，用于补齐双线产出的阻塞点，不冒称上游移植）：
+  - 图文题材路由：`ArticleTopicStrategy` 修复弱匹配/同分/无命中（不再默认落 `HOT_NEWS`，按来源回退 `EXPLAINER`/`DATA_STORY`/`KNOWLEDGE`），自动分类记录 `confidence` 与 `reason` 并冻结进 Run 输入；`applicableFormats` 与格式档案绑定（显式格式仍优先）。
+  - 图文质量门禁：`ArticleQualityGate.Issue` 结构化问题（`issueId/severity/type/location/detail/repairGoal/needsResearch/blocksPublish`）与 `ArticleGateVerdict` 四终态（`READY/READY_WITH_WARNINGS/NEEDS_REVIEW/BLOCKED`），写进审核阶段输出；硬门/软门分离标注，未降低原有通过阈值。
+  - 图文增量复审：`ArticleQualityReviewService`（`heron-article-semantic/4`）按主张稳定哈希复用上一版本未改动主张的结论；全部未变时零模型调用复用编辑结论；模型/提示词/来源变化自动退回全量复核。
+  - 视频选题路由：`TopicVibeLaunchService` 按冻结 `sourceType` 映射 `NEWS_EXPLAINER/TREND_INSIGHT/KNOWLEDGE_EXPLAINER/DATA_BOARD`，支持人工 `genre` 自洽校验；数据集看板缺冻结 story 时给具名闸 `topic_vibe_story_missing`，不再固定套用新闻路径或因缺新闻 URL 误拒。
+  - 前端：选题雷达支持图文题材与视频题材人工选择/自动；图文运行详情阶段弹窗展示审核终态与结构化问题计数/下一步。
+- 仍未落地/暂缓：`DATASET → DATA_BOARD` 故事的自动预策划（LLM 不放在启动事务内）、AntV 信息图（P6 未进入）、huashu-design 多方向候选、ViMax 镜头依赖图、rea-video 分层证据、vibe-knowledge OCR 回读——维持上表「暂缓/未采用」判定。
+- 合规：`heron` 与 `heron-ui` 均已核对为 MIT（RuoYi-Vue-Plus 上游署名保留）；不新增上游资产拷贝。本轮未引入新第三方依赖，部署仍为 Java + Node≥22 + Chromium/Puppeteer + FFmpeg（无 NVIDIA/GPU 假设）。
