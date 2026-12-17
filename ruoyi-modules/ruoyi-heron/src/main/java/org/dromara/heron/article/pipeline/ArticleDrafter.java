@@ -316,10 +316,32 @@ final class ArticleDrafter {
         }
     }
 
+    /** 修订时只补登逐字沿用的原文分句，不能凭同一个数字在原文出现过就通过。 */
+    static void registerExactQuotes(JsonNode draft, JsonNode plan, String source) {
+        String[] clauses = source.split("[，。！？；\\n]");
+        for (JsonNode part : draft.path("paragraphs")) {
+            if (!(part instanceof ObjectNode paragraph)) continue;
+            String text = part.path("text").asString("");
+            String quote = ArticleRepairer.cardQuote(plan, part.path("card").asInt(0));
+            var unsupported = NumericTokens.unsupported(text, quote);
+            if (unsupported.isEmpty()) continue;
+            Set<String> extra = new java.util.LinkedHashSet<>();
+            part.path("evidence_quotes").forEach(item -> extra.add(item.asString("")));
+            for (String clause : clauses) {
+                String literal = clause.strip();
+                if (literal.length() >= 12 && text.contains(literal)
+                    && unsupported.stream().anyMatch(token -> NumericTokens.supports(literal, token))) {
+                    extra.add(literal);
+                }
+            }
+            if (!extra.isEmpty()) extra.forEach(paragraph.putArray("evidence_quotes")::add);
+        }
+    }
+
     /**
      * 段落补登的原文引文（{@code evidence_quotes}）并入本段卡，作为强度与数字闸的依据。
      *
-     * <p>补登只由事实修复闭环写入；无论谁写，每条都必须能在冻结原文中逐字找到，否则按证据闸拒绝。</p>
+     * <p>每条都必须能在冻结原文中逐字找到，否则按证据闸拒绝。</p>
      */
     static JsonNode supplementedCard(JsonNode card, JsonNode paragraph, String source, int index) {
         JsonNode quotes = paragraph == null ? null : paragraph.path("evidence_quotes");

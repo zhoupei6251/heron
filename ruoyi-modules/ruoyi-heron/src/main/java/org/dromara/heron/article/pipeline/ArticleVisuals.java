@@ -29,7 +29,6 @@ import static org.dromara.heron.article.pipeline.ArticleAutoContent.OFFER_LIMIT;
 import static org.dromara.heron.article.pipeline.ArticleModelCall.JSON;
 import static org.dromara.heron.article.pipeline.ArticleModelCall.denied;
 import static org.dromara.heron.article.pipeline.ArticleRepairer.cardIndex;
-import static org.dromara.heron.article.pipeline.ArticleRepairer.cardQuote;
 import lombok.extern.slf4j.Slf4j;
 
 /**
@@ -448,7 +447,9 @@ final class ArticleVisuals {
             if (quote.length() < 12 || quote.length() > 240 || !ArticleQualityGate.supportsQuote(source, quote)) {
                 throw denied("article_auto_review_rejected", "内容审核闸：第 " + (i + 1) + " 段证据无法在原文中定位");
             }
-            String evidenceQuote = cardQuote(plan, cardIndex(paragraphs, i + 1));
+            var card = plan.path("evidence_cards").path(cardIndex(paragraphs, i + 1) - 1);
+            String evidenceQuote = ArticleDrafter.supplementedCard(card, paragraphs.get(i), source, i + 1)
+                .path("quote").asString("").strip();
             if (evidenceQuote.isBlank()) evidenceQuote = quote;
             var unsupported = NumericTokens.unsupported(text, evidenceQuote);
             if (!unsupported.isEmpty()) {
@@ -655,18 +656,25 @@ final class ArticleVisuals {
             if (used.contains(key)) continue;
             try {
                 var image = loadWithRetry(candidate);
-                String rights = image == null ? "UNKNOWN" : rightsStatus(image.license());
-                if (image != null) {
-                    long hash = ImageInspector.inspect(image.bytes()).differenceHash();
-                    if (usedHashes.stream().anyMatch(seen -> Long.bitCount(seen ^ hash) <= 6)) {
-                        log.info("图文候选图与已选图近似，顺延下一张 paragraph={} provider={} id={}", paragraph,
-                            candidate.provider(), candidate.id());
-                        continue;
-                    }
-                    usedHashes.add(hash);
+                if (image == null || image.bytes() == null) {
+                    throw new HeronBusinessException(409, "article_image_invalid", "候选图没有可核验的图像内容");
                 }
+                var info = ImageInspector.inspect(image.bytes());
+                String rights = rightsStatus(image.license());
+                if (!candidate.provider().equals(image.provider()) || !candidate.id().equals(image.id())
+                    || !info.mediaType().equals(image.mediaType()) || "UNKNOWN".equals(rights)) {
+                    throw new HeronBusinessException(409, "article_image_invalid", "候选图的身份、格式或授权校验未通过");
+                }
+                long hash = info.differenceHash();
+                if (usedHashes.stream().anyMatch(seen -> Long.bitCount(seen ^ hash) <= 6)) {
+                    log.info("图文候选图与已选图近似，顺延下一张 paragraph={} provider={} id={}", paragraph,
+                        candidate.provider(), candidate.id());
+                    continue;
+                }
+                String verification = IllustrationSource.PROVIDER.equals(candidate.provider()) ? null : images.retain(image);
+                usedHashes.add(hash);
                 used.add(key);
-                return new Pick(new ArticleBundleService.Selection(candidate.provider(), candidate.id()), rights);
+                return new Pick(new ArticleBundleService.Selection(candidate.provider(), candidate.id(), verification), rights);
             } catch (HeronBusinessException e) {
                 if ("article_image_upstream".equals(e.getCode())) upstream.add(e);
                 log.warn("图文候选图不可用 paragraph={} provider={} id={} reason={}", paragraph,
@@ -724,7 +732,7 @@ final class ArticleVisuals {
         };
     }
 
-    /** 一张已核验候选图：Selection 给组包重下载，rightsStatus 给版本冻结和发布准入。 */
+    /** 一张已核验候选图：Selection 将图源与审核指纹传给组包，rightsStatus 给版本冻结和发布准入。 */
     record Pick(ArticleBundleService.Selection selection, String rightsStatus) { }
 }
 

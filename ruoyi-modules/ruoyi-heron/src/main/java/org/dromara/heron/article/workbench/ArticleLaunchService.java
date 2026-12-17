@@ -3,6 +3,8 @@ package org.dromara.heron.article.workbench;
 import org.dromara.heron.article.image.ArticleImageSources;
 import org.dromara.heron.article.quality.ArticleFormatProfile;
 import org.dromara.heron.article.quality.ArticleFormatSelector;
+import org.dromara.heron.article.quality.ArticleQualityGate;
+import org.dromara.heron.article.pipeline.ArticleStageService;
 import org.dromara.heron.article.strategy.ArticleTopicStrategy;
 import cn.hutool.core.util.IdUtil;
 import cn.hutool.crypto.digest.DigestUtil;
@@ -18,6 +20,8 @@ import org.dromara.heron.domain.enums.ProductionBizType;
 import org.dromara.heron.domain.enums.ProductionStatus;
 import org.dromara.heron.intake.research.SourceType;
 import org.dromara.heron.persistence.mapper.HeronArticleProjectMapper;
+import org.dromara.heron.persistence.mapper.HeronArticleVersionMapper;
+import org.dromara.heron.persistence.mapper.HeronRunTaskMapper;
 import org.dromara.heron.persistence.mapper.HeronProductionTaskMapper;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -30,6 +34,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -55,23 +60,101 @@ public class ArticleLaunchService {
     private final HeronArticleProjectMapper projects;
     private final ArticleProjectService projectService;
     private final IRunTaskService runTasks;
+    private final HeronRunTaskMapper stages;
+    private final HeronArticleVersionMapper versions;
+    private final ArticleArtifactService artifacts;
     /** 图源链校验；单测不注入时跳过。 */
     @Autowired(required = false)
     private ArticleImageSources images;
 
     @Transactional(rollbackFor = Exception.class)
     public Receipt create(long projectId, Command command, long actor) {
+        HeronArticleProject project = requireIdle(projectId, actor);
+        Command effective = command == null ? null : command.withTitle(
+            command.title() == null || command.title().isBlank() ? project.getTitle() : command.title());
+        validate(effective);
+        validateImageChains(effective);
+        return enqueue(project, inputJson(projectId, project, effective, actor), actor);
+    }
+
+    /** 同篇修订只接受段落文本。来源、证据卡、候选图只从已成功的同项目 V3 任务恢复。 */
+    @Transactional(rollbackFor = Exception.class)
+    public Receipt rework(long projectId, long runId, long versionId, List<String> paragraphs, long actor) {
+        HeronArticleProject project = requireIdle(projectId, actor);
+        var run = tasks.selectById(runId);
+        if (run == null || !ProductionBizType.article_v3.name().equals(run.getBizType())
+            || !ProductionStatus.succeeded.name().equals(run.getStatus())
+            || !Objects.equals(run.getProjectId(), projectId) || !Objects.equals(run.getBizId(), projectId)
+            || !Objects.equals(run.getVersionId(), versionId) || !Objects.equals(project.getLatestVersionId(), versionId)) {
+            throw new HeronBusinessException(409, "article_rework_conflict", "只能修订本项目最新成功冻结的图文");
+        }
+        var version = versions.selectById(versionId);
+        var audit = stages.byRunNode(runId, ArticleStageService.NODE_AUDIT);
+        if (version == null || !Objects.equals(version.getProjectId(), projectId)
+            || !Objects.equals(version.getProductionTaskId(), runId) || audit == null || audit.getOutputSnapshot() == null) {
+            throw new HeronBusinessException(409, "article_rework_missing", "原稿或配图候选缺失，请重新生产");
+        }
+        var original = JSON.readTree(version.getContentSnapshot()).path("paragraphs");
+        if (paragraphs == null || paragraphs.isEmpty() || paragraphs.size() > 64
+            || !original.isArray() || original.size() != paragraphs.size()) {
+            throw new HeronBusinessException(400, "article_rework_size", "请保留原稿段落数量与顺序");
+        }
+        ArrayNode edits = JSON.createArrayNode();
+        boolean changed = false;
+        for (int i = 0; i < paragraphs.size(); i++) {
+            String text = Objects.toString(paragraphs.get(i), "").strip();
+            int length = ArticleQualityGate.codePoints(text);
+            int max = i == 0 ? ArticleQualityGate.LEAD_MAX : ArticleQualityGate.MAX_PARAGRAPH;
+            if (length < ArticleQualityGate.MIN_PARAGRAPH || length > max) {
+                throw new HeronBusinessException(400, "article_rework_length", "第 " + (i + 1)
+                    + " 段应为 " + ArticleQualityGate.MIN_PARAGRAPH + "–" + max + " 字");
+            }
+            changed |= !text.equals(original.path(i).path("text").asString("").strip());
+            edits.add(text);
+        }
+        if (!changed) throw new HeronBusinessException(400, "article_rework_unchanged", "请先修改需要修订的段落");
+        ObjectNode input = (ObjectNode) JSON.readTree(run.getInputSnapshot());
+        var output = JSON.readTree(audit.getOutputSnapshot());
+        ObjectNode frozen;
+        if (output.path("reworkBase") instanceof ObjectNode baseline) {
+            frozen = baseline;
+        } else {
+            // 老稿没有单独冻结最终结构，只有能证明未删并、未换图的逐段修复才可沿用旧槽位。
+            var visual = stages.byRunNode(runId, ArticleStageService.NODE_VISUAL);
+            if (visual == null || visual.getOutputSnapshot() == null) throw alignmentConflict();
+            frozen = (ObjectNode) JSON.readTree(visual.getOutputSnapshot());
+            var quality = JSON.readTree(artifacts.read(output.path("qualityArtifactId").asLong()));
+            if (!quality.path("local_repairs").isArray()) throw alignmentConflict();
+            for (var repair : quality.path("local_repairs")) {
+                if (!"FACT".equals(repair.path("kind").asString("")) || repair.path("visualResearched").asBoolean(true)
+                    || !repair.path("paragraphs").isArray()) throw alignmentConflict();
+            }
+        }
+        var draft = JSON.readTree(artifacts.read(frozen.path("draftArtifactId").asLong()));
+        if (draft.path("paragraphs").size() != original.size()) throw alignmentConflict();
+        frozen.put("previousVersionId", versionId).put("reworkActorId", actor).put("ownerId", project.getCreateBy());
+        frozen.set("revisedParagraphs", edits);
+        input.put("actorId", actor);
+        input.set("rework", frozen);
+        return enqueue(project, input.toString(), actor);
+    }
+
+    private static HeronBusinessException alignmentConflict() {
+        return new HeronBusinessException(409, "article_rework_alignment", "原稿证据卡与成稿段落无法对齐，请重新生产");
+    }
+
+    private HeronArticleProject requireIdle(long projectId, long actor) {
         // 行锁 + 锁后复核：两个请求同时启动同一项目时，后到者会等第一个提交后读到 RUNNING，
         // 而不是各自读到 DRAFT 后都创建 Run。权限在锁内重新判断，不绕过原有访问控制。
         HeronArticleProject project = projectService.lockForRun(projectId, actor, LoginHelper.isSuperAdmin(actor));
         if ("RUNNING".equals(project.getStatus())) {
             throw new HeronBusinessException(409, "article_project_busy", "图文项目已有 执行在途");
         }
-        Command effective = command == null ? null : command.withTitle(
-            command.title() == null || command.title().isBlank() ? project.getTitle() : command.title());
-        validate(effective);
-        validateImageChains(effective);
-        String inputJson = inputJson(projectId, project, effective, actor);
+        return project;
+    }
+
+    private Receipt enqueue(HeronArticleProject project, String inputJson, long actor) {
+        long projectId = project.getId();
         String hash = DigestUtil.sha256Hex(inputJson);
         LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
 
@@ -108,8 +191,7 @@ public class ArticleLaunchService {
         project.setUpdateTime(now);
         projects.updateById(project);
 
-        log.info("图文 已入队 projectId={} runId={} actor={} sourceUrl={}",
-            projectId, task.getId(), actor, effective.url());
+        log.info("图文已入队 projectId={} runId={} actor={}", projectId, task.getId(), actor);
         return new Receipt(task.getId(), ProductionBizType.article_v3, projectId, task.getStatus());
     }
 

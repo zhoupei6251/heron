@@ -33,7 +33,9 @@ class ArticleLaunchServiceTest {
     private final HeronArticleProjectMapper projects = mock(HeronArticleProjectMapper.class);
     private final ArticleProjectService projectService = mock(ArticleProjectService.class);
     private final IRunTaskService runTasks = mock(IRunTaskService.class);
-    private final ArticleLaunchService service = new ArticleLaunchService(tasks, projects, projectService, runTasks);
+    private final ArticleLaunchService service = new ArticleLaunchService(tasks, projects, projectService, runTasks,
+        mock(org.dromara.heron.persistence.mapper.HeronRunTaskMapper.class),
+        mock(org.dromara.heron.persistence.mapper.HeronArticleVersionMapper.class), mock(ArticleArtifactService.class));
 
     @Test
     void runningProjectIsRejectedAfterLockWithoutCreatingRun() {

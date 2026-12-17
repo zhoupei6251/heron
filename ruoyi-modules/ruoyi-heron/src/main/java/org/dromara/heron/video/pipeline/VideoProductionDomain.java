@@ -353,7 +353,7 @@ public class VideoProductionDomain implements IProductionDomain, IProductionObje
         deliveryChecks().verifyReports(files, script, checks);
     }
 
-    /** 闸口必须全部存在且通过；检查明细只接受安全定位符和数值测量。 */
+    /** 闸口必须全部存在且通过，检查明细按各闸的实测字段验收。 */
     public void validateChecks(String checks, boolean dataBoard) {
         VideoProductionChecks.validateChecks(checks, dataBoard);
     }
@@ -367,7 +367,7 @@ public class VideoProductionDomain implements IProductionDomain, IProductionObje
      * 校验完整闸报告：必需闸必须全部出现且通过，明细字段与实测值只接受安全形状。
      *
      * <p>sfx 的显式 SKIP 是唯一放行的未通过项，必须带状态、错误码与 skipped/missingAsset 指标，
-     * 且不能声称 rendered；实测值只允许 number/boolean，assetId 只允许十进制字符串。
+     * 且不能声称 rendered。音轨、封面与冻结段的诊断信息仅在对应闸内按字段接受。
      *
      * @param checks        闸报告 JSON 数组
      * @param requiredGates 本产线要求的闸名集合

@@ -40,11 +40,11 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class ArticleQualityReviewService {
 
-    public static final String SCHEMA = "heron-article-semantic/2";
+    public static final String SCHEMA = "heron-article-semantic/3";
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final Set<String> STATUSES = Set.of("SUPPORTED", "CONTRADICTED", "INSUFFICIENT");
     private static final int DEFAULT_BATCH_SIZE = 20;
-    private static final int DEFAULT_BATCH_ATTEMPTS = 2;
+    private static final int MAX_SOURCE_CHARS = 24_000;
     private static final String SYSTEM = resource("/prompt/toutiao-article/semantic-review.md");
 
     private final OpenAiModelClient llm;
@@ -86,7 +86,7 @@ public class ArticleQualityReviewService {
 
     private BatchOutcome reviewBatch(ProductionRunVo run, ArticleDocument document, EvidenceSnapshot snapshot,
                                      String model, int batchNo, List<ArticleClaim> claims) {
-        String payload = payload(document, claims, snapshot);
+        String payload = payload(document, claims, snapshot, batchNo == 1);
         String inputSha = DigestUtil.sha256Hex(payload.getBytes(StandardCharsets.UTF_8));
         RuntimeException last = null;
         int attempts = Math.max(1, Math.min(3, policy.getSemanticBatchAttempts()));
@@ -134,13 +134,23 @@ public class ArticleQualityReviewService {
             return Parsed.invalid("reviewer_claim_ids_missing:" + String.join(",", pending));
         }
         JsonNode editorial = root.path("editorial");
+        if (!editorial.path("pass").isBoolean() || !editorial.path("issues").isArray()) {
+            return Parsed.invalid("reviewer_editorial_invalid");
+        }
         List<String> editorialIssues = new ArrayList<>();
-        editorial.path("issues").forEach(issue -> {
-            if (issue.isString() && !issue.asString().isBlank()) editorialIssues.add(issue.asString());
-        });
-        boolean editorialPass = editorial.path("pass").asBoolean(false) && editorialIssues.isEmpty();
+        for (JsonNode issue : editorial.path("issues")) {
+            if (!issue.isString() || issue.asString().isBlank()) return Parsed.invalid("reviewer_issue_invalid");
+            editorialIssues.add(issue.asString().strip());
+        }
+        List<String> suggestions = new ArrayList<>();
+        if (editorial.path("suggestions").isArray()) {
+            for (JsonNode suggestion : editorial.path("suggestions")) {
+                if (suggestion.isString() && !suggestion.asString().isBlank()) suggestions.add(suggestion.asString().strip());
+            }
+        }
+        boolean editorialPass = editorial.path("pass").asBoolean() && editorialIssues.isEmpty();
         String outputSha = DigestUtil.sha256Hex(output.getBytes(StandardCharsets.UTF_8));
-        return new Parsed(true, "", verdicts, editorialPass, List.copyOf(editorialIssues), outputSha,
+        return new Parsed(true, "", verdicts, editorialPass, List.copyOf(editorialIssues), List.copyOf(suggestions), outputSha,
             model, policy.getSemanticPromptVersion());
     }
 
@@ -206,6 +216,10 @@ public class ArticleQualityReviewService {
         coverage.put("complete", complete);
         ArrayNode issues = root.putArray("editorialIssues");
         editorialIssues.forEach(issues::add);
+        ArrayNode suggestions = root.putArray("editorialSuggestions");
+        Set<String> unique = new LinkedHashSet<>();
+        batches.forEach(batch -> batch.path("suggestions").forEach(item -> unique.add(item.asString())));
+        unique.forEach(suggestions::add);
         ArrayNode rows = root.putArray("claims");
         int supported = 0;
         int contradicted = 0;
@@ -255,16 +269,22 @@ public class ArticleQualityReviewService {
         return batches;
     }
 
-    private String payload(ArticleDocument document, List<ArticleClaim> claims, EvidenceSnapshot snapshot) {
+    private String payload(ArticleDocument document, List<ArticleClaim> claims, EvidenceSnapshot snapshot,
+                           boolean fullReview) {
         ObjectNode root = JSON.createObjectNode();
         root.put("title", document.title());
         root.put("promptVersion", policy.getSemanticPromptVersion());
-        // 只送本批 Claim 所在段落，且不截断：长段落里的后半句也必须能被审到。
+        // 首批还要核验未被数字、引语等规则提取的断言。后续批次只审各自的主张，避免重复送全文。
+        root.put("fullReview", fullReview);
+        if (fullReview) {
+            root.put("sourceText", clip(snapshot.normalizedText(), MAX_SOURCE_CHARS));
+            root.put("sourceTruncated", snapshot.normalizedText().length() > MAX_SOURCE_CHARS);
+        }
         Set<String> blockIds = new LinkedHashSet<>();
         claims.forEach(claim -> blockIds.add(claim.blockId()));
         ArrayNode body = root.putArray("body");
         for (ArticleDocument.ArticleBlock block : document.bodyBlocks()) {
-            if (!blockIds.contains(block.blockId())) continue;
+            if (!fullReview && !blockIds.contains(block.blockId())) continue;
             body.addObject().put("blockId", block.blockId()).put("text", block.text());
         }
         ArrayNode rows = root.putArray("claims");
@@ -334,30 +354,30 @@ public class ArticleQualityReviewService {
     }
 
     private record Parsed(boolean valid, String reason, List<ClaimVerdict> verdicts,
-                          boolean editorialPass, List<String> editorialIssues, String outputSha,
+                          boolean editorialPass, List<String> editorialIssues, List<String> suggestions, String outputSha,
                           String model, String promptVersion) {
         static Parsed invalid(String reason) {
-            return new Parsed(false, reason, List.of(), false, List.of(), null, null, null);
+            return new Parsed(false, reason, List.of(), false, List.of(), List.of(), null, null, null);
         }
     }
 
     private record BatchOutcome(int batchNo, List<String> claimIds, boolean succeeded,
                                 String inputSha256, String outputSha256, String model,
                                 String promptVersion, List<ClaimVerdict> verdicts,
-                                boolean editorialPass, List<String> editorialIssues, String error) {
+                                boolean editorialPass, List<String> editorialIssues, List<String> suggestions, String error) {
 
         static BatchOutcome succeeded(int batchNo, List<ArticleClaim> claims, String inputSha,
                                       Parsed parsed, ArticleQualityProperties policy) {
             return new BatchOutcome(batchNo, ids(claims), true, inputSha, parsed.outputSha(),
                 parsed.model(), parsed.promptVersion(), parsed.verdicts(), parsed.editorialPass(),
-                parsed.editorialIssues(), null);
+                parsed.editorialIssues(), parsed.suggestions(), null);
         }
 
         static BatchOutcome failed(int batchNo, List<ArticleClaim> claims, String inputSha,
                                    String error, ArticleQualityProperties policy) {
             return new BatchOutcome(batchNo, ids(claims), false, inputSha, null,
                 policy.getReviewerModel(), policy.getSemanticPromptVersion(), List.of(), false,
-                List.of(), error);
+                List.of(), List.of(), error);
         }
 
         ObjectNode toJson() {
@@ -372,6 +392,7 @@ public class ArticleQualityReviewService {
             node.put("promptVersion", promptVersion);
             node.put("reviewed", verdicts.size());
             node.put("editorialPass", editorialPass);
+            suggestions.forEach(node.putArray("suggestions")::add);
             if (error != null) node.put("error", error);
             return node;
         }

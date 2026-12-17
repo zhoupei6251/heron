@@ -160,6 +160,10 @@ final class ArticleStageFreeze extends ArticleStageSupport {
         HeronArticleProject project = projectMapper.selectOne(QueryBuilder.lambda(HeronArticleProject.class)
             .eq(HeronArticleProject::getId, projectId).last("FOR UPDATE").build());
         if (project == null) throw new HeronBusinessException(404, "article_project_not_found", "图文项目不存在");
+        long previous = input.path("previousVersionId").asLong(0);
+        if (previous > 0 && !Objects.equals(project.getLatestVersionId(), previous)) {
+            throw new HeronBusinessException(409, "article_rework_stale", "修订期间已有更新版本，请基于最新稿重新修订");
+        }
 
         JsonNode article = readArtifactJson(input.path("documentArtifactId").asLong(0), "成稿");
         JsonNode plan = readArtifactJson(input.path("planArtifactId").asLong(0), "策划");
@@ -208,6 +212,7 @@ final class ArticleStageFreeze extends ArticleStageSupport {
             version.setReviewStatus("pending");
             version.setProjectId(projectId);
             version.setProductionTaskId(run.taskId());
+            if (previous > 0) version.setPreviousVersionId(previous);
             version.setPlanArtifactId(input.path("planArtifactId").asLong());
             version.setDocumentArtifactId(input.path("documentArtifactId").asLong());
             version.setAccountProfileVersion(blankToNull(planSnapshot.accountProfileVersion()));
@@ -239,9 +244,11 @@ final class ArticleStageFreeze extends ArticleStageSupport {
             && semantic.path("contradicted").asInt(1) == 0 && semantic.path("insufficient").asInt(1) == 0
             && expectedClaims > 0 && semantic.path("supported").asInt(0) == expectedClaims
             && semantic.path("claims").size() == expectedClaims;
-        // 编辑准入以质量闸评分为准；独立语义复核的编辑意见只作审计备注，不把主观建议升级为阻断。
+        // 逐条主张全部成立也不能抵消正文中未抽取的无据断言。纯编辑建议不参与准入。
         boolean editorialGatePass = quality.path("scores").path("pass").asBoolean(false);
-        boolean editorialPass = compiled.pass() && semanticAvailable && semanticComplete && editorialGatePass;
+        boolean editorialPass = compiled.pass() && semanticAvailable && semanticComplete && editorialGatePass
+            && semantic.path("editorialPass").asBoolean(false) && semantic.path("editorialIssues").isArray()
+            && semantic.path("editorialIssues").isEmpty();
         ObjectNode factIssues = JSON.createObjectNode().put("gate", compiled.gate().summary())
             .put("semanticAvailable", semanticAvailable)
             .put("semanticComplete", semanticComplete)
@@ -256,6 +263,7 @@ final class ArticleStageFreeze extends ArticleStageSupport {
             factDecision, factIssues, version.getContentSha256(), actor);
         ObjectNode editorialIssues = JSON.createObjectNode().put("quality", quality.path("summary").asString(""));
         editorialIssues.set("semanticEditorialIssues", semantic.path("editorialIssues"));
+        editorialIssues.set("semanticEditorialSuggestions", semantic.path("editorialSuggestions"));
         editorialIssues.put("semanticComplete", semanticComplete);
         editorialIssues.put("semanticStatus", semantic.path("status").asString("UNAVAILABLE"));
         String editorialDecision = !semanticAvailable || !semanticComplete ? "UNCALIBRATED"
@@ -301,8 +309,7 @@ final class ArticleStageFreeze extends ArticleStageSupport {
         Map<String, ArticleBundleService.Selection> picks = new LinkedHashMap<>();
         JsonNode node = input.path("picks");
         if (node.isObject()) {
-            node.properties().forEach(entry -> picks.put(entry.getKey(), new ArticleBundleService.Selection(
-                entry.getValue().path("provider").asString(), entry.getValue().path("id").asString())));
+            node.properties().forEach(entry -> picks.put(entry.getKey(), ArticleBundleService.Selection.fromStage(entry.getValue())));
         }
         if (picks.isEmpty()) {
             // 纯文字稿没有配图槽位是合法的；真正的槽位缺失由 ArticleBundleService 的契约闸拦截。

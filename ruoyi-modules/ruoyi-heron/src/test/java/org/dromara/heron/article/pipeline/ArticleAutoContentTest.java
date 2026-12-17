@@ -417,12 +417,6 @@ class ArticleAutoContentTest {
         verify(images, times(2)).load("pexels", "30");
     }
 
-    private static ArticleImageSources.VerifiedImage mockVerified(ArticleImageSources.Candidate c) {
-        return new ArticleImageSources.VerifiedImage(c.provider(), c.id(), c.title(), c.creator(), null, c.sourcePage(),
-            URI.create("https://images.pexels.com/photos/21/p.jpg"), c.license(), URI.create("https://www.pexels.com/license/"),
-            c.sourcePage(), c.creator(), "image/jpeg", new byte[] {1, 2, 3});
-    }
-
     @Test
     void fallsBackToNextImageQueryWhenFirstSearchIsTransientlyUnavailable() throws Exception {
         when(images.search("pexels", "desktop app"))
@@ -1255,6 +1249,7 @@ class ArticleAutoContentTest {
     }
 
     private ArticleAutoContent.Result auditV3(ObjectNode draft, List<String> frozenSources) {
+        stubImages();
         var planned = new ArticleAutoContent.PlanStage(plan(), null, "", SOURCE, SOURCE, ArticleFormatProfile.standard());
         return content.auditStage("同步功能开始开放", body(true), planned, draft, Map.of(
             1, List.of(image("20", "Decorative pattern"), image("21", "Desktop app")),
@@ -1326,6 +1321,10 @@ class ArticleAutoContentTest {
     }
 
     private void stubImages() {
+        when(images.load(eq("pexels"), anyString())).thenAnswer(call -> {
+            int id = Integer.parseInt(call.getArgument(1, String.class));
+            return ArticleBundleServiceTest.image(id, id, 48);
+        });
         when(images.search("pexels", "desktop app")).thenReturn(List.of(image("20", "Decorative pattern"), image("21", "Desktop app")));
         when(images.search("pexels", "tablet settings")).thenReturn(List.of(image("22", "Tablet setup")));
         when(images.search("pexels", "storage sync")).thenReturn(List.of(image("23", "Storage sync settings")));

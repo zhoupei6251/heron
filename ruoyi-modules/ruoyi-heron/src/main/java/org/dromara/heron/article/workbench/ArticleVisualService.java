@@ -1,6 +1,7 @@
 package org.dromara.heron.article.workbench;
 
 import cn.hutool.core.util.IdUtil;
+import cn.hutool.crypto.digest.DigestUtil;
 import lombok.RequiredArgsConstructor;
 import org.dromara.common.mybatis.core.query.QueryBuilder;
 import org.dromara.heron.config.properties.ArticleVisualProperties;
@@ -9,9 +10,12 @@ import org.dromara.heron.article.claim.ArticleDocument;
 import org.dromara.heron.article.claim.ArticlePlan;
 import org.dromara.heron.article.claim.ClaimLedger;
 import org.dromara.heron.article.claim.VisualSpec;
+import org.dromara.heron.article.publish.ArticleSandboxPublisher;
 import org.dromara.heron.domain.HeronArticleArtifact;
+import org.dromara.heron.domain.HeronArticleVersion;
 import org.dromara.heron.domain.HeronArticleVisual;
 import org.dromara.heron.domain.HeronBusinessException;
+import org.dromara.heron.kernel.artifact.ImageInspector;
 import org.dromara.heron.persistence.mapper.HeronArticleVisualMapper;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,6 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -98,6 +103,42 @@ public class ArticleVisualService {
         return visuals.selectList(QueryBuilder.lambda(HeronArticleVisual.class)
             .eq(HeronArticleVisual::getVersionId, versionId)
             .orderByAsc(HeronArticleVisual::getRole).orderByAsc(HeronArticleVisual::getSlotId).build());
+    }
+
+    /** 只预览当前版本、当前任务实际冻结的图。手工修订和未冻结稿不借用其他版本的图片。 */
+    public List<PreviewImage> previewImages(HeronArticleVersion version) {
+        if (version.getProjectId() == null || version.getProductionTaskId() == null) return List.of();
+        var render = artifacts.latest(version.getId(), "RENDER");
+        if (render == null) return List.of();
+        if (!version.getProjectId().equals(render.getProjectId()) || !version.getId().equals(render.getVersionId())
+            || !version.getProductionTaskId().equals(render.getTaskId())) {
+            throw new HeronBusinessException(409, "article_bundle_identity", "预览包与稿件所属项目、版本或任务不一致");
+        }
+        if (version.getContentSnapshot() == null || !DigestUtil.sha256Hex(version.getContentSnapshot()).equals(version.getContentSha256())
+            || render.getBytes() == null || render.getBytes() > ArticleSandboxPublisher.MAX_BUNDLE_BYTES) {
+            throw new HeronBusinessException(409, "article_preview_invalid", "预览稿件指纹不一致或冻结包超限");
+        }
+        var images = ArticleSandboxPublisher.validatedImages(artifacts.read(render.getId()), render.getSha256(), version.getContentSha256());
+        return images.stream().map(PreviewImage::from).toList();
+    }
+
+    /** 内联受控的位图，避免浏览器外链图库。只返回署名需要的字段，不下发下载链接、生成提示词和内部证据。 */
+    public record PreviewImage(String assetId, String dataUrl, String provider, String title, String creator,
+                               String creatorUrl, String sourcePageUrl, String license, String licenseUrl,
+                               String attributionText, String rightsStatus, boolean aiGenerated) {
+        static PreviewImage from(ArticleSandboxPublisher.ArchiveImage image) {
+            var meta = image.metadata();
+            String mediaType = ImageInspector.inspect(image.bytes()).mediaType();
+            if (!mediaType.equals(meta.path("media_type").asString(""))) {
+                throw new HeronBusinessException(409, "article_preview_invalid", "冻结图片与清单中的格式不一致");
+            }
+            String dataUrl = "data:" + mediaType + ";base64," + Base64.getEncoder().encodeToString(image.bytes());
+            return new PreviewImage(meta.path("id").asString(), dataUrl, meta.path("provider").asString(""),
+                meta.path("title").asString(""), meta.path("creator").asString(""), meta.path("creator_url").asString(""),
+                meta.path("source_page_url").asString(""), meta.path("license").asString(""), meta.path("license_url").asString(""),
+                meta.path("attribution_text").asString(""), meta.path("rights_status").asString("UNKNOWN"),
+                meta.path("ai_generated").asBoolean(false));
+        }
     }
 
     /**

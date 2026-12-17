@@ -44,7 +44,7 @@ class StyleCardRegistryTest {
     @DisplayName("id 与目录名不一致启动失败")
     void rejectsIdDirectoryMismatch() {
         IllegalStateException error = assertThrows(IllegalStateException.class,
-            () -> new StyleCardRegistry("classpath*:prompt/illustration/test-styles/bad-id/*/card.json"));
+            () -> new StyleCardRegistry("classpath*:style-fixtures/illustration/test-styles/bad-id/*/card.json"));
         assertTrue(error.getMessage().contains("目录不一致"), error.getMessage());
     }
 
@@ -52,7 +52,7 @@ class StyleCardRegistryTest {
     @DisplayName("重复 id 启动失败")
     void rejectsDuplicateId() {
         IllegalStateException error = assertThrows(IllegalStateException.class,
-            () -> new StyleCardRegistry("classpath*:prompt/illustration/test-styles/duplicate/*/*/card.json"));
+            () -> new StyleCardRegistry("classpath*:style-fixtures/illustration/test-styles/duplicate/*/*/card.json"));
         assertTrue(error.getMessage().contains("id 重复"), error.getMessage());
     }
 
@@ -60,7 +60,7 @@ class StyleCardRegistryTest {
     @DisplayName("缺少阈值启动失败并明示字段")
     void rejectsMissingThresholds() {
         IllegalStateException error = assertThrows(IllegalStateException.class,
-            () -> new StyleCardRegistry("classpath*:prompt/illustration/test-styles/missing-thresholds/*/card.json"));
+            () -> new StyleCardRegistry("classpath*:style-fixtures/illustration/test-styles/missing-thresholds/*/card.json"));
         assertTrue(error.getMessage().contains("thresholds"), error.getMessage());
     }
 

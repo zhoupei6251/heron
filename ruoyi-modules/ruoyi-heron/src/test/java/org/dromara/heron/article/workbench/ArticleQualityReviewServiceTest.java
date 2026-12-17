@@ -236,7 +236,7 @@ class ArticleQualityReviewServiceTest {
         return new ArticleQualityReviewService(llm, properties);
     }
 
-    private static ArticleDocument document(int count) {
+    static ArticleDocument document(int count) {
         List<ArticleDocument.ArticleBlock> blocks = new ArrayList<>();
         for (int index = 0; index < count; index++) {
             blocks.add(new ArticleDocument.ArticleBlock("p" + (index + 1), index == 0 ? "LEAD" : "PARAGRAPH",
@@ -245,7 +245,7 @@ class ArticleQualityReviewServiceTest {
         return new ArticleDocument(ArticleDocument.SCHEMA, "测试文章", blocks, List.of(), List.of());
     }
 
-    private static ClaimLedger ledger(int count) {
+    static ClaimLedger ledger(int count) {
         List<ArticleClaim> claims = new ArrayList<>();
         for (int index = 0; index < count; index++) {
             claims.add(ArticleClaim.supported("c" + (index + 1), "p" + (index + 1), ArticleClaim.TYPE_NUMBER,
@@ -255,7 +255,7 @@ class ArticleQualityReviewServiceTest {
         return new ClaimLedger(ClaimLedger.SCHEMA, claims, List.of(), count, 0, count, count);
     }
 
-    private static EvidenceSnapshot snapshot() {
+    static EvidenceSnapshot snapshot() {
         return new EvidenceSnapshot(EvidenceSnapshot.SCHEMA, "snap", "https://example.test/a", "a".repeat(64),
             "事实 1 事实 2", List.of(new EvidenceSnapshot.EvidenceSegment("s1", 0, 0, 7, "事实 1 事实 2", "b".repeat(64))));
     }

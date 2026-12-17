@@ -129,6 +129,11 @@
 
 - [`../architecture/2026-12-11-two-line-architecture.md`](../architecture/2026-12-11-two-line-architecture.md) —— **主入口**：两条业务线的目标架构与 P0–P5 迁移方案。
 - [`../architecture/2026-12-03-package-structure.md`](../architecture/2026-12-03-package-structure.md) —— 按域分包第一轮的依赖规则（命名后缀、方法命名、测试包规则仍有效）。
+- [`../architecture/2026-12-16-article-video-delivery-architecture.md`](../architecture/2026-12-16-article-video-delivery-architecture.md) —— 双线生产交付实现说明（六阶段 / 十一阶段、闸、迁移、本轮边界）。
+- [`../architecture/github-reference-adoption.md`](../architecture/github-reference-adoption.md) —— GitHub 参考项目源码级核实、采纳与不采纳清单。
+- [`../reports/2026-12-16-heron-test-and-acceptance-report.md`](../reports/2026-12-16-heron-test-and-acceptance-report.md) —— 2026-12-16 统一验证、历史真实产物验收与未完成项。
+- [`2026-12-16-article-p0-delivery.md`](2026-12-16-article-p0-delivery.md) —— 图文线 P0 单篇交付与策略、局部修复、重试终态收敛的实施记录。
+- [`2026-12-16-open-source-borrowing-report.md`](2026-12-16-open-source-borrowing-report.md) —— 开源借鉴初核报告。
 - [`2026-12-04-content-engine-v3-implementation-plan.md`](2026-12-04-content-engine-v3-implementation-plan.md) —— 内容生产平台 V3 的 WP0–WP5 实施计划。
 
 ---

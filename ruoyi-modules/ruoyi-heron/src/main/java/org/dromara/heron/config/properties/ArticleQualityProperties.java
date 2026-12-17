@@ -45,7 +45,7 @@ public class ArticleQualityProperties {
     private int maxSemanticClaims = 0;
 
     /** 语义复核提示词版本；变更时写入审稿账本，便于回溯。 */
-    private String semanticPromptVersion = "semantic-claim-v3";
+    private String semanticPromptVersion = "semantic-claim-v4";
 
     public boolean enforce() {
         return "ENFORCE".equalsIgnoreCase(publishGateMode);

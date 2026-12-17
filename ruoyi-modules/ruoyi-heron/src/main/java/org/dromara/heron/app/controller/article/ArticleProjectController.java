@@ -135,6 +135,16 @@ public class ArticleProjectController {
             .withTopic(input.topic()), actor));
     }
 
+    @PostMapping("/projects/{id}/production-runs/{runId}/rework")
+    @SaCheckPermission("heron:articleProject:generate")
+    @Log(title = "图文同篇修订", businessType = BusinessType.INSERT, isSaveRequestData = false)
+    public R<ArticleLaunchService.Receipt> rework(@PathVariable long id, @PathVariable long runId,
+                                                  @Valid @RequestBody Rework input) {
+        return R.ok(productionLaunches.rework(id, runId, input.versionId(), input.paragraphs(), access.requireActor()));
+    }
+
+    public record Rework(long versionId, @Size(min = 1, max = 64) List<@NotBlank @Size(max = 400) String> paragraphs) { }
+
     @GetMapping("/runs/{id}")
     @SaCheckPermission("heron:articleProject:query")
     public R<ArticleRunService.RunView> run(@PathVariable long id) {

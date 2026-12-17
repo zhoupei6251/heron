@@ -116,7 +116,7 @@ public final class VideoDeliveryOrchestrator {
     }
 
     /** 从已冻结的创意方案取封面文案；没有钩子方案时退回整段 hook。 */
-    private static CoverBrief coverBrief(CreativeDirector.Plan plan) {
+    static CoverBrief coverBrief(CreativeDirector.Plan plan) {
         if (plan == null) {
             return CoverBrief.empty();
         }

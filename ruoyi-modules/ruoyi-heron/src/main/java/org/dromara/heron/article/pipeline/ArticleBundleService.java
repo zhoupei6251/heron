@@ -4,6 +4,7 @@ import org.dromara.heron.article.image.ArticleImageSources;
 import org.dromara.heron.article.image.IllustrationSource;
 import org.dromara.heron.article.workbench.ArticleMarkdown;
 import cn.hutool.crypto.digest.DigestUtil;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import lombok.extern.slf4j.Slf4j;
 import org.commonmark.parser.Parser;
 import org.commonmark.renderer.html.HtmlRenderer;
@@ -26,8 +27,6 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.time.Instant;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.regex.Matcher;
@@ -97,19 +96,21 @@ public class ArticleBundleService {
         if (picks == null || !slots.keySet().equals(picks.keySet()) || picks.values().stream().anyMatch(java.util.Objects::isNull)) {
             throw conflict("article_image_selection", "图文组装闸：每个封面或正文图片位置都必须对应一个图源 ID，不能缺漏或多传");
         }
-        if (new HashSet<>(picks.values()).size() != picks.size()) {
+        if (picks.values().stream().map(pick -> new Selection(pick.provider(), pick.id())).distinct().count() != picks.size()) {
             throw conflict("article_image_duplicate", "图文去重闸：相同图源图片不能用于两个不同位置");
         }
         var images = new LinkedHashMap<String, Asset>();
         for (String id : slots.keySet()) {
             Selection pick = picks.get(id);
             try {
-                var prepared = prepare(loadWithRetry(pick));
+                var verified = loadWithRetry(pick);
+                if (verified == null || !verified.provider().equalsIgnoreCase(pick.provider()) || !verified.id().equals(pick.id())) {
+                    throw conflict("article_image_invalid", "图源回查的图片与选图 ID 不一致");
+                }
+                checkRights(article, id, slots.get(id), verified);
+                var prepared = prepare(verified);
                 var image = prepared.image();
                 var info = prepared.info();
-                if (!info.mediaType().equals(image.mediaType())) {
-                    throw conflict("article_image_invalid", "图片声明 MIME 与实际内容不一致");
-                }
                 String hash = DigestUtil.sha256Hex(image.bytes());
                 if (images.values().stream().anyMatch(a -> a.sha256().equals(hash)
                     || Long.bitCount(a.info().differenceHash() ^ info.differenceHash()) <= 5)) {
@@ -130,7 +131,19 @@ public class ArticleBundleService {
         return archive(markdown, manifest(article, images, slots), html, images, qualityReport);
     }
 
-    /** 组包阶段会再次下载选中的图；图源瞬时断连（如 Wikimedia NoHttpResponseException）只重试一次，版权/格式类拒绝不重试。 */
+    /** 封面复用正文图时，两个位置声明的图权都须与同一份许可一致。旧稿未声明时仅以回查为准。 */
+    private static void checkRights(JsonNode article, String id, int paragraph, ArticleImageSources.VerifiedImage source) {
+        String actual = ArticleVisuals.rightsStatus(source.license());
+        JsonNode body = article.path("paragraphs").path(paragraph - 1).path("image");
+        if ("UNKNOWN".equals(actual) || source.sourcePage() == null || source.licenseUrl() == null || source.evidence() == null
+            || (id.equals(article.path("cover_asset_id").asString()) && article.has("cover_rights_status")
+                && !actual.equals(article.path("cover_rights_status").asString("")))
+            || (paragraph > 0 && body.has("rights_status") && !actual.equals(body.path("rights_status").asString("")))) {
+            throw conflict("article_image_rights", "配图授权凭据缺失，或与稿件声明的图权不一致");
+        }
+    }
+
+    /** 仅在缓存失效或无审核指纹时重新回查。图源瞬断重试一次，版权、格式与指纹不符均不重试。 */
     private ArticleImageSources.VerifiedImage loadWithRetry(Selection pick) {
         try {
             return loadOnce(pick);
@@ -155,7 +168,8 @@ public class ArticleBundleService {
             }
             return illustrations.load(pick.id());
         }
-        return sources.load(pick.provider(), pick.id());
+        return pick.verificationSha256() == null ? sources.load(pick.provider(), pick.id())
+            : sources.loadVerified(pick.provider(), pick.id(), pick.verificationSha256());
     }
 
     private static final Pattern TEXT_PARAGRAPH = Pattern.compile("<p>([^<]+)</p>");
@@ -194,6 +208,9 @@ public class ArticleBundleService {
     /** 大图先压到手机可用的边长和体积，避免 30MB 原图把发布包撑爆；生成图已是 16:9 合成稿，体积达标即不重压。 */
     private static PreparedImage prepare(ArticleImageSources.VerifiedImage source) {
         var info = ImageInspector.inspect(source.bytes());
+        if (!info.mediaType().equals(source.mediaType())) {
+            throw conflict("article_image_invalid", "图片声明 MIME 与实际内容不一致");
+        }
         boolean withinEdge = Math.max(info.width(), info.height()) <= IMAGE_EDGE || source.generated() != null;
         if (source.bytes().length <= IMAGE_BYTES && withinEdge) {
             return new PreparedImage(source, info);
@@ -208,7 +225,7 @@ public class ArticleBundleService {
             }
             var image = new ArticleImageSources.VerifiedImage(source.provider(), source.id(), source.title(),
                 source.creator(), source.creatorUrl(), source.sourcePage(), source.imageUrl(), source.license(),
-                source.licenseUrl(), source.evidence(), source.credit(), "image/jpeg", bytes, source.generated());
+                source.licenseUrl(), source.evidence(), source.credit(), "image/jpeg", bytes, source.generated(), source.retrievedAt());
             return new PreparedImage(image, ImageInspector.inspect(bytes));
         } catch (IOException e) {
             throw conflict("article_image_invalid", "图文组装闸：图片压缩失败");
@@ -253,11 +270,12 @@ public class ArticleBundleService {
             .append("<header class=\"masthead\"><div class=\"kicker\">热点图文 · 发布前预览</div><h1>")
             .append(title).append("</h1><div class=\"meta\"><span>AI 辅助生成</span><span>资料图</span><span>事实链见质量报告</span>");
         if (!grade.isEmpty()) html.append("<span class=\"badge\">质量 ").append(grade).append(" · ").append(score).append("</span>");
-        html.append("</div></header>");
+        html.append("<a href=\"assets.json\">图片署名与许可</a></div></header>");
         // 封面和正文首图经常是同一张图；预览页再放一次会形成明显的重复，封面只保留一次。
         boolean coverRepeated = coverId.equals(firstBodyImageId(article));
         if (cover != null && !coverRepeated) {
-            html.append("<figure class=\"cover\"><img src=\"").append(cover.file()).append("\" alt=\"\">")
+            html.append("<figure class=\"cover\"><img src=\"").append(cover.file()).append("\" alt=\"封面配图：")
+                .append(title).append("\">")
                 .append("<figcaption>资料图</figcaption></figure>");
         }
         html.append("<article>").append(bodyHtml).append("</article></main></body></html>\n");
@@ -316,7 +334,7 @@ public class ArticleBundleService {
                 // 商业可用由许可白名单推出：授权状态未知的一律 false，不靠人工填。
                 .put("commercial_allowed", !"UNKNOWN".equals(rightsStatus))
                 .put("rights_status", rightsStatus).put("ai_generated", generated != null)
-                .put("retrieved_at", Instant.now().toString());
+                .put("retrieved_at", source.retrievedAt().toString());
             if (generated != null) {
                 var trace = node.putObject("generated");
                 trace.put("model_id", generated.modelId()).put("vendor", generated.vendor())
@@ -363,8 +381,23 @@ public class ArticleBundleService {
         return new HeronBusinessException(409, code, message);
     }
 
-    /** 用图源和图源 ID 选图，不接收 URL 或客户端自报的许可证。 */
-    public record Selection(String provider, String id) { }
+    /** 手工请求只接收图源与 ID。审核指纹仅经内部阶段产物传递，不能由客户端指定。 */
+    public record Selection(String provider, String id, @JsonIgnore String verificationSha256) {
+        public Selection(String provider, String id) {
+            this(provider, id, null);
+        }
+
+        void writeTo(ObjectNode node) {
+            node.put("provider", provider).put("id", id);
+            if (verificationSha256 != null) node.put("verificationSha256", verificationSha256);
+        }
+
+        static Selection fromStage(JsonNode node) {
+            String proof = node.path("verificationSha256").asString("");
+            return new Selection(node.path("provider").asString(), node.path("id").asString(),
+                proof.isEmpty() ? null : proof);
+        }
+    }
 
     private record Asset(ArticleImageSources.VerifiedImage source, ImageInspector.ImageInfo info, String file, String sha256) { }
 

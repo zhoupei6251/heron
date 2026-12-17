@@ -73,6 +73,21 @@ final class ArticleStageNodes extends ArticleStageSupport {
      */
     ProductionResultVo research(ProductionRunVo run, JsonNode input) {
         long projectId = run.bizId();
+        if (input.has("rework")) {
+            JsonNode frozen = input.path("rework");
+            boolean news = SourceType.isNews(SourceType.normalize(frozen.path("sourceType").asString(SourceType.NEWS)));
+            verifyReworkArtifact(projectId, frozen, "source", news ? "RAW_SOURCE" : "RESEARCH_PACKAGE");
+            verifyReworkArtifact(projectId, frozen, "plan", "PLAN");
+            verifyReworkArtifact(projectId, frozen, "draft", "DRAFT");
+            verifyReworkArtifact(projectId, frozen, "visual", "VISUAL");
+            if (frozen.path("corpusArtifactId").asLong(0) > 0) {
+                verifyReworkArtifact(projectId, frozen, "corpus", "RESEARCH_CORPUS");
+            }
+            if (frozen.path("researchBriefArtifactId").asLong(0) > 0) {
+                verifyReworkArtifact(projectId, frozen, "researchBrief", "RESEARCH_BRIEF");
+            }
+            return result(frozen.toString());
+        }
         long actor = input.path("ownerId").asLong(input.path("actorId").asLong(0));
         ResearchOutcome outcome = researchFetch.fetchFromInput(input);
         ArticleResearchPackage pkg = outcome.pkg();
@@ -220,6 +235,7 @@ final class ArticleStageNodes extends ArticleStageSupport {
      * <p>账号画像在这里按版本冻结；后续阶段只按版本回读，画像改版不会回改本次 Run。
      */
     ProductionResultVo plan(ProductionRunVo run, JsonNode input) {
+        if (input.has("revisedParagraphs")) return result(input.toString());
         long projectId = run.bizId();
         long actor = input.path("ownerId").asLong(0);
         String title = input.path("title").asString("");
@@ -284,6 +300,18 @@ final class ArticleStageNodes extends ArticleStageSupport {
         return result(json);
     }
 
+    private void verifyReworkArtifact(long projectId, JsonNode frozen, String field, String kind) {
+        long id = frozen.path(field + "ArtifactId").asLong(0);
+        var artifact = artifacts.get(id);
+        // 来源和语料的业务哈希是提取后的文本摘要，文件完整性始终核对存储层字节摘要。
+        if (!Long.valueOf(projectId).equals(artifact.getProjectId()) || !kind.equals(artifact.getKind())
+            || !DigestUtil.sha256Hex(artifacts.read(id)).equals(artifact.getSha256())
+            || (!"source".equals(field) && !"corpus".equals(field)
+            && !artifact.getSha256().equals(frozen.path(field + "Sha256").asString("")))) {
+            throw new HeronBusinessException(409, "article_rework_mismatch", "原稿产物归属或指纹不匹配：" + kind);
+        }
+    }
+
     /** 初稿：按冻结计划写结构化正文，执行结构闸和定向修复；不做事实审核和选图。 */
     ProductionResultVo draft(ProductionRunVo run, JsonNode input) {
         long projectId = run.bizId();
@@ -310,11 +338,21 @@ final class ArticleStageNodes extends ArticleStageSupport {
         ArticleAutoContent.PlanStage planned = new ArticleAutoContent.PlanStage(plan, profile, account,
             source, content.sourceForModel(source), format);
 
-        JsonNode draft = content.draftStage(input.path("title").asString(""), body, planned);
+        boolean revised = input.has("revisedParagraphs");
+        JsonNode draft;
+        if (revised) {
+            draft = readArtifactJson(input.path("draftArtifactId").asLong(0), "原稿");
+            applyParagraphEdits(draft, input.path("revisedParagraphs"));
+            ArticleDrafter.registerExactQuotes(draft, plan, source);
+            ArticleDrafter.rejectDraftShape(draft, plan, source, format);
+        } else {
+            draft = content.draftStage(input.path("title").asString(""), body, planned);
+        }
         String payload = draft.toString();
+        String author = revised ? "user:" + input.path("reworkActorId").asLong() : ArticleAutoContent.MODEL;
         HeronArticleArtifact artifact = artifacts.storeText(projectId, null, run.taskId(), null, "DRAFT",
             payload, JSON.createObjectNode().put("promptVersion", ArticleAutoContent.draftPromptVersion())
-                .put("model", ArticleAutoContent.MODEL).toString(), actor);
+                .put("model", author).toString(), actor);
 
         ObjectNode out = base(input);
         out.put("draftArtifactId", artifact.getId());
@@ -322,6 +360,11 @@ final class ArticleStageNodes extends ArticleStageSupport {
         out.put("planArtifactId", planArtifactId);
         out.put("planSha256", value(input.path("planSha256").asString("")));
         out.put("draftPromptVersion", ArticleAutoContent.draftPromptVersion());
+        if (revised) {
+            out.set("visualArtifactId", input.path("visualArtifactId"));
+            out.set("visualSha256", input.path("visualSha256"));
+            out.set("offerCount", input.path("offerCount"));
+        }
         out.put("accountProfileVersion", profile == null ? "" : value(profile.version()));
         out.put("accountProfileHash", profile == null ? "" : value(profile.contentHash()));
         String json = out.toString();
@@ -331,8 +374,22 @@ final class ArticleStageNodes extends ArticleStageSupport {
         return result(json);
     }
 
+    static void applyParagraphEdits(JsonNode draft, JsonNode edits) {
+        JsonNode paragraphs = draft.path("paragraphs");
+        if (!paragraphs.isArray() || !edits.isArray() || paragraphs.size() != edits.size() || edits.isEmpty()) {
+            throw new HeronBusinessException(409, "article_rework_alignment", "初稿和成稿段落无法一一对应，请重新生产");
+        }
+        for (int i = 0; i < edits.size(); i++) {
+            if (!(paragraphs.get(i) instanceof ObjectNode paragraph) || !edits.get(i).isString()) {
+                throw new HeronBusinessException(409, "article_rework_invalid", "修订只接受段落正文");
+            }
+            paragraph.put("text", edits.get(i).asString());
+        }
+    }
+
     /** 视觉候选：按初稿 image_query 搜图并冻结候选清单；最终选图仍由审核阶段完成。 */
     ProductionResultVo visual(ProductionRunVo run, JsonNode input) {
+        if (input.has("previousVersionId")) return result(input.toString());
         long projectId = run.bizId();
         long actor = input.path("ownerId").asLong(0);
         long draftArtifactId = input.path("draftArtifactId").asLong(0);
@@ -382,7 +439,7 @@ final class ArticleStageNodes extends ArticleStageSupport {
         long actor = input.path("ownerId").asLong(0);
         String inputHash = cacheInputHash(run, input);
         ArticleFormatProfile format = format(input);
-        String configHash = configHash(NODE_AUDIT, "complete-semantic-only/2", ArticleAutoContent.auditPromptVersion(),
+        String configHash = configHash(NODE_AUDIT, ArticleQualityReviewService.SCHEMA, ArticleAutoContent.auditPromptVersion(),
             ArticleAutoContent.MODEL, ArticleAutoContent.MODEL_PARAMS_VERSION,
             String.valueOf(content.repairRounds()),
             ArticleQualityGate.fingerprint(format.limits(), format.gate()),
@@ -521,6 +578,17 @@ final class ArticleStageNodes extends ArticleStageSupport {
         out.put("visualArtifactId", visualArtifactId);
         out.put("visualSha256", input.path("visualSha256").asString(""));
         out.put("documentArtifactId", documentArtifact.getId());
+        // 审核中可能删并段落或重选图。修订要按最终卡位恢复，不能盲套初稿的段号。
+        ObjectNode revision = base(input);
+        revision.put("planArtifactId", planArtifactId).put("planSha256", input.path("planSha256").asString(""));
+        var finalDraft = artifacts.storeText(projectId, null, run.taskId(), null, "DRAFT",
+            audited.reviewedDraft().toString(), "{\"stage\":\"reviewed\"}", actor);
+        var finalOffers = artifacts.storeText(projectId, null, run.taskId(), null, "VISUAL",
+            offersJson(audited.reviewedOffers()), "{\"stage\":\"reviewed\"}", actor);
+        revision.put("draftArtifactId", finalDraft.getId()).put("draftSha256", finalDraft.getSha256());
+        revision.put("visualArtifactId", finalOffers.getId()).put("visualSha256", finalOffers.getSha256());
+        revision.put("offerCount", audited.reviewedOffers().size());
+        out.set("reworkBase", revision);
         out.put("qualityArtifactId", qualityArtifact.getId());
         out.put("snapshotArtifactId", snapshotArtifact.getId());
         out.put("auditArtifactId", auditArtifact.getId());
@@ -531,12 +599,12 @@ final class ArticleStageNodes extends ArticleStageSupport {
         out.put("auditSha256", sha(auditJson));
         out.put("gatePass", audited.v2().pass());
         out.put("authorIdentity", audited.authorIdentity());
+        if (input.has("reworkActorId")) out.put("authorIdentity", "user:" + input.path("reworkActorId").asLong());
         out.put("reviewQuote", audited.reviewQuote());
         out.put("accountProfileVersion", profile == null ? "" : value(profile.version()));
         out.put("accountProfileHash", profile == null ? "" : value(profile.contentHash()));
         ObjectNode picks = out.putObject("picks");
-        audited.picks().forEach((slot, pick) -> picks.putObject(slot)
-            .put("provider", pick.provider()).put("id", pick.id()));
+        audited.picks().forEach((slot, pick) -> pick.writeTo(picks.putObject(slot)));
         return new AuditContent(out, audited.v2());
     }
 
@@ -596,7 +664,7 @@ final class ArticleStageNodes extends ArticleStageSupport {
             .put("reviewQuote", draft.reviewQuote())
             .put("gatePass", draft.v2().pass());
         ObjectNode picks = out.putObject("picks");
-        draft.picks().forEach((slot, pick) -> picks.putObject(slot).put("provider", pick.provider()).put("id", pick.id()));
+        draft.picks().forEach((slot, pick) -> pick.writeTo(picks.putObject(slot)));
         log.info("图文生成完成 projectId={} taskId={} versionId={} gatePass={}",
             projectId, run.taskId(), versionId, draft.v2().pass());
         return result(out);

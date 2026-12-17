@@ -490,7 +490,7 @@ final class ArticleAuditor {
             qualityReport.put("account_profile_version", planned.profile().version());
             qualityReport.put("account_profile_hash", planned.profile().contentHash());
         }
-        return new Result(result.article(), result.picks(), result.reviewQuote(), qualityReport, compiled);
+        return new Result(result.article(), result.picks(), result.reviewQuote(), qualityReport, compiled, draft, offers);
     }
 
     /** 只有审稿判负且给出正文事实阻断时才进修复闭环；标题、配图类拒因另有处理。 */

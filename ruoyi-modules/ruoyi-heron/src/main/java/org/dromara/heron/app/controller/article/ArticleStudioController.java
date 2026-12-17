@@ -100,6 +100,15 @@ public class ArticleStudioController {
         return R.ok(visuals.list(versionId));
     }
 
+    @GetMapping("/versions/{versionId}/preview-images")
+    @SaCheckPermission("heron:articleProject:query")
+    public R<List<ArticleVisualService.PreviewImage>> previewImages(@PathVariable long versionId) {
+        long actor = access.requireActor();
+        var version = versions.get(versionId);
+        requireProject(version, actor);
+        return R.ok(visuals.previewImages(version));
+    }
+
     @PostMapping("/versions/{versionId}/visuals/{slotId}/replace")
     @SaCheckPermission("heron:articleProject:edit")
     public R<HeronArticleVisual> replaceVisual(@PathVariable long versionId, @PathVariable String slotId,

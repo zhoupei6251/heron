@@ -170,7 +170,8 @@ final class VibeFinalStages {
         int[] canvas = new int[]{profile.width(), profile.height()};
         var samples = samples(state);
         VideoCover.Result cover = video.newsProperties().getCover().isEnabled()
-            ? VideoCover.create(video.processes(), run, work, finalFile, canvas[0], canvas[1], timeline(state).getFirst())
+            ? VideoCover.create(video.processes(), run, work, finalFile, canvas[0], canvas[1], timeline(state).getFirst(),
+                work, VideoDeliveryOrchestrator.coverBrief(plan))
             : null;
         if (cover != null) {
             // 封面硬门：三张图都生成不算通过，主文案必须与钩子/首镜同一主体。

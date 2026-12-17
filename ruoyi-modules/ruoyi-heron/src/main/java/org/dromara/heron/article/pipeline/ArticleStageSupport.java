@@ -271,6 +271,10 @@ abstract class ArticleStageSupport {
             else out.put(field, value.asString(""));
         }
         if (input.has("researchRef")) out.set("researchRef", input.path("researchRef"));
+        if (input.has("previousVersionId")) {
+            out.set("previousVersionId", input.path("previousVersionId"));
+            out.set("reworkActorId", input.path("reworkActorId"));
+        }
         return out;
     }
 

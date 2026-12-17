@@ -79,10 +79,15 @@ class ArticleVisualsTest {
             URI.create("https://pixabay.com/photos/" + id + "/"));
     }
 
+    private static ArticleImageSources.VerifiedImage verified(ArticleImageSources.Candidate c) throws Exception {
+        return new ArticleImageSources.VerifiedImage(c.provider(), c.id(), c.title(), c.creator(), null, c.sourcePage(),
+            c.sourcePage(), c.license(), c.sourcePage(), c.sourcePage(), c.creator(), "image/png", png());
+    }
+
     /** 主图源能用就不碰回退图源：用户要的是「Pixabay 用不了才用 openverse」。 */
     @Test
-    void usablePrimaryNeverAsksFallback() {
-        when(images.load("pixabay", "p1")).thenReturn(null);
+    void usablePrimaryNeverAsksFallback() throws Exception {
+        when(images.load("pixabay", "p1")).thenReturn(verified(pixabay("p1")));
 
         var pick = visuals.usablePick(List.of(pixabay("p1")), 1, new HashSet<>(), new ArrayList<>(), 2,
             () -> { throw new AssertionError("主图源可用时不应检索回退图源"); });
@@ -92,11 +97,11 @@ class ArticleVisualsTest {
 
     /** 主候选全因瞬断不可用时顺延到回退图源。 */
     @Test
-    void unusablePrimaryFallsBackToNextProvider() {
+    void unusablePrimaryFallsBackToNextProvider() throws Exception {
         visuals.throttleBackoff = Duration.ZERO;
         when(images.load("pixabay", "p1")).thenThrow(
             new HeronBusinessException(502, "article_image_upstream", "图源 pixabay.com 返回 HTTP 503，未跟随重定向"));
-        when(images.load("openverse", "abc")).thenReturn(null);
+        when(images.load("openverse", "abc")).thenReturn(verified(candidate));
 
         var pick = visuals.usablePick(List.of(pixabay("p1")), 1, new HashSet<>(), new ArrayList<>(), 2,
             () -> List.of(candidate));

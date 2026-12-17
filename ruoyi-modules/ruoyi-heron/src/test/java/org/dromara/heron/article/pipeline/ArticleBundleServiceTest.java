@@ -234,7 +234,7 @@ class ArticleBundleServiceTest {
         return out.toByteArray();
     }
 
-    private static ObjectNode article() {
+    static ObjectNode article() {
         var draft = JSON.createObjectNode().put("title", "热点图解").put("cover_asset_id", "1");
         var paragraphs = draft.putArray("paragraphs");
         // 正文固定 4 段、4 张不同配图：发布契约要求 4-8 张，段长合计 2200-3000 字。
@@ -244,7 +244,7 @@ class ArticleBundleServiceTest {
         return draft;
     }
 
-    private static ArticleImageSources.VerifiedImage image(int id, int seed, int size) throws Exception {
+    static ArticleImageSources.VerifiedImage image(int id, int seed, int size) throws Exception {
         var random = new Random(seed);
         int[][] gray = new int[8][9];
         for (var row : gray) for (int i = 0; i < row.length; i++) row[i] = random.nextInt(256);

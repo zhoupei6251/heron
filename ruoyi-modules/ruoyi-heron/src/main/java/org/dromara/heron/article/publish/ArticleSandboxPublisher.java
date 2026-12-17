@@ -6,13 +6,16 @@ import org.dromara.heron.domain.HeronArticleSandboxAttempt;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.zip.ZipInputStream;
@@ -37,6 +40,11 @@ public class ArticleSandboxPublisher {
 
     /** 冻结恢复、沙箱登记和提交都验证同一份 ZIP，不创建尝试或回执。 */
     public static int validateArchive(byte[] archive, String bundleSha, String contentSha) {
+        return validatedImages(archive, bundleSha, contentSha).size();
+    }
+
+    /** 清单和字节来自同一次解包。只有整包、稿件、所有图片指纹及图位都校验通过后才返回。 */
+    public static List<ArchiveImage> validatedImages(byte[] archive, String bundleSha, String contentSha) {
         if (archive == null || archive.length > MAX_BUNDLE_BYTES || !DigestUtil.sha256Hex(archive).equals(bundleSha)) {
             throw invalid("冻结 ZIP 与登记指纹不一致或超限");
         }
@@ -51,6 +59,7 @@ public class ArticleSandboxPublisher {
         }
         var images = manifest.path("images");
         if (!images.isArray() || images.size() < 3 || images.size() > 7) throw invalid("图片清单数量不合法");
+        var checked = new ArrayList<ArchiveImage>(images.size());
         String coverId = manifest.path("cover_asset_id").asString("");
         var referenced = new HashSet<>(REQUIRED_TEXT_FILES);
         referenced.addAll(files.keySet().stream().filter(TEXT_FILES::contains).toList());
@@ -63,6 +72,7 @@ public class ArticleSandboxPublisher {
                 || !DigestUtil.sha256Hex(files.get(file)).equals(image.path("sha256").asString(""))) {
                 throw invalid("图片清单的文件引用或图片指纹不匹配");
             }
+            checked.add(new ArchiveImage(image, files.get(file)));
             boolean isCover = image.path("cover").asBoolean(false);
             if (isCover != id.equals(coverId)) throw invalid("封面标记与封面引用不一致");
             if (isCover) cover++;
@@ -80,8 +90,10 @@ public class ArticleSandboxPublisher {
         if (cover != 1 || bodyImages < 3 || bodyImages > 6 || !referenced.equals(files.keySet())) {
             throw invalid("封面、正文图数或 ZIP 文件集合与清单不符");
         }
-        return images.size();
+        return List.copyOf(checked);
     }
+
+    public record ArchiveImage(JsonNode metadata, byte[] bytes) { }
 
     /** 只解包校验过的文章包条目形状，为真实 worker 提供相同的文件白名单。 */
     public static Map<String, byte[]> unzip(byte[] archive) {
@@ -103,7 +115,7 @@ public class ArticleSandboxPublisher {
         return files;
     }
 
-    private static tools.jackson.databind.JsonNode manifest(byte[] bytes) {
+    private static JsonNode manifest(byte[] bytes) {
         try {
             return JSON.readTree(bytes);
         } catch (JacksonException e) {

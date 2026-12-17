@@ -27,16 +27,16 @@
 
 ## 编辑结论
 
-- 只有所有 Claim 都不是 `CONTRADICTED` / `INSUFFICIENT`，且没有具体编辑问题时，`editorial.pass` 才能为 `true`。
-- `editorial.issues` 必须具体到段落或 Claim；不要写“建议优化”这类空话。
-- 原文未提及事项的明示边界（如“原文没有说明/未给出该信息”）不算无据断言；只有编造具体事实、与原文相反或把未确认内容写成确定结论时才报编辑问题。
-- 不确定时判不通过，不替作者承担事实风险。
+- fullReview=true 时，对照 sourceText 复核标题与全部正文，包括没有 Claim 的段落。其余批次只核本批 Claim。每条 Claim 仍按自己的 evidence 核对，不能用其他段落的证据代替。
+- editorial.issues 只列影响发布的具体硬错误（事实矛盾、无来源的断言、明确的严重侵权或平台契约错误）。标出段号、问题原句、证据缺口及最小修改。无硬错误时 issues 为空、pass 为 true。有硬错误则 pass 为 false。
+- “这篇报道未说明”限定于所引报道，需与原文相符。sourceTruncated=true 表示原文有截断，不能由此断言整篇没有说明。“规则没有规定”是关于规则的事实，必须有依据。不要把带明确条件的读者建议当成已发生的事实。
+- 标题吸引力、风格、重复、节奏、叙事方式等可选改进只写入 editorial.suggestions，不影响 pass。没有建议填空数组。
 
 ## 输出
 
 只输出 JSON，不要 Markdown 围栏，不要解释：
 
-{"claims":[{"claimId":"","status":"SUPPORTED","reason":""}],"editorial":{"pass":true,"issues":[]}}
+{"claims":[{"claimId":"","status":"SUPPORTED","reason":""}],"editorial":{"pass":true,"issues":[],"suggestions":[]}}
 
 - `reason` 写证据里哪一句支持、矛盾或不足，不超过 80 字；不要只写“证据支持”。
 - 不输出其他字段。

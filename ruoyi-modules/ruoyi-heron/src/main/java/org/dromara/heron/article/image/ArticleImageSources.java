@@ -1,6 +1,8 @@
 package org.dromara.heron.article.image;
 
 import cn.hutool.crypto.digest.DigestUtil;
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import lombok.extern.slf4j.Slf4j;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.intake.source.ApacheNewsTransport;
@@ -55,6 +57,12 @@ public class ArticleImageSources {
     /** Redis 跨进程/重启共享 24h 检索缓存；不可用时退回进程内缓存，保证单测与无 Redis 场景可用。 */
     private final RedissonClient redisson;
     private final Map<String, CacheEntry> localCache = new ConcurrentHashMap<>();
+    /** 只供审核向组包移交原图，普通搜图和下一次审核仍须重新回查许可。 */
+    private final Cache<String, VerifiedImage> verified = Caffeine.newBuilder()
+        .maximumWeight(64L * 1024 * 1024)
+        .weigher((String key, VerifiedImage image) -> Math.max(4096, image.bytes().length))
+        .expireAfterWrite(Duration.ofMinutes(30))
+        .build();
 
     private record CacheEntry(String json, Instant expiresAt) { }
 
@@ -170,6 +178,23 @@ public class ArticleImageSources {
         return source.load(id);
     }
 
+    /** 只保留已选中并完成解码校验的图，阶段产物只传递指纹，不携带原图。 */
+    public String retain(VerifiedImage image) {
+        String sha = image.verificationSha256();
+        verified.put(sha, image);
+        return sha;
+    }
+
+    /** 缓存失效或切换进程后按原 ID 重新核验。回查结果和命中结果都要比对审核证据。 */
+    public VerifiedImage loadVerified(String provider, String id, String sha) {
+        VerifiedImage image = verified.getIfPresent(sha);
+        if (image == null) image = load(provider, id);
+        if (!provider.equals(image.provider()) || !id.equals(image.id()) || !sha.equals(image.verificationSha256())) {
+            throw new HeronBusinessException(409, "article_image_changed", "审核后的图片、署名或授权凭据已变化，请重新选图审核");
+        }
+        return image;
+    }
+
     /** 检索缓存：优先 Redis（跨进程、重启不丢、按 Pixabay 文档缓存 24h），Redis 异常时退回进程内。 */
     private List<Candidate> readSearchCache(String key) {
         String json = readCacheJson(key);
@@ -262,7 +287,22 @@ public class ArticleImageSources {
      */
     public record VerifiedImage(String provider, String id, String title, String creator, URI creatorUrl, URI sourcePage,
                          URI imageUrl, String license, URI licenseUrl, URI evidence, String credit, String mediaType,
-                         byte[] bytes, IllustrationProvenance generated) {
+                         byte[] bytes, IllustrationProvenance generated, Instant retrievedAt) {
+        public VerifiedImage(String provider, String id, String title, String creator, URI creatorUrl, URI sourcePage,
+                             URI imageUrl, String license, URI licenseUrl, URI evidence, String credit,
+                             String mediaType, byte[] bytes, IllustrationProvenance generated) {
+            this(provider, id, title, creator, creatorUrl, sourcePage, imageUrl, license, licenseUrl, evidence,
+                credit, mediaType, bytes, generated, Instant.now());
+        }
+
+        /** 使用稳定的来源页、许可凭据与原图摘要；临时 CDN 下载链接和回查时间不参与比对。 */
+        public String verificationSha256() {
+            return DigestUtil.sha256Hex(JSON.writeValueAsBytes(new Object[] {
+                provider, id, title, creator, creatorUrl, sourcePage, license, licenseUrl, evidence, credit,
+                mediaType, DigestUtil.sha256Hex(bytes), generated
+            }));
+        }
+
         /** 图库检索图构造器：不带生成溯源。 */
         public VerifiedImage(String provider, String id, String title, String creator, URI creatorUrl, URI sourcePage,
                              URI imageUrl, String license, URI licenseUrl, URI evidence, String credit,

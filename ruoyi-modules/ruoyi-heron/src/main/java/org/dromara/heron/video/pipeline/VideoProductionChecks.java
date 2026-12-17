@@ -9,10 +9,12 @@ import org.dromara.heron.domain.HeronAccessException;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.HeronProductionTask;
 import org.dromara.heron.domain.HeronVideoVersion;
+import org.dromara.heron.domain.creative.NarrationMode;
 import org.dromara.heron.domain.enums.ProductionBizType;
 import org.dromara.heron.domain.vo.VideoFileVo;
 import org.dromara.heron.domain.vo.ProductionArtifactVo;
 import org.dromara.heron.kernel.artifact.ProductionArtifactService;
+import org.dromara.heron.video.media.CoverBrief;
 import tools.jackson.databind.JsonNode;
 
 import java.io.IOException;
@@ -230,7 +232,7 @@ final class VideoProductionChecks {
         }
     }
 
-    /** 闸口必须全部存在且通过；检查明细只接受安全定位符和数值测量。 */
+    /** 闸口必须全部存在且通过，检查明细按各闸的实测字段验收。 */
     static void validateChecks(String checks, boolean dataBoard) {
         validateChecks(checks, dataBoard ? DATA_GATES : GATES);
     }
@@ -244,7 +246,7 @@ final class VideoProductionChecks {
      * 校验完整闸报告：必需闸必须全部出现且通过，明细字段与实测值只接受安全形状。
      *
      * <p>sfx 的显式 SKIP 是唯一放行的未通过项，必须带状态、错误码与 skipped/missingAsset 指标，
-     * 且不能声称 rendered；实测值只允许 number/boolean，assetId 只允许十进制字符串。
+     * 且不能声称 rendered。音轨、封面与冻结段的诊断信息仅在对应闸内按字段接受。
      *
      * @param checks        闸报告 JSON 数组
      * @param requiredGates 本产线要求的闸名集合
@@ -273,15 +275,11 @@ final class VideoProductionChecks {
                 || check.path("reason").getNodeType() != tools.jackson.databind.node.JsonNodeType.STRING || check.path("reason").asText().length() > 2000
                 || check.path("reason").asText().contains("/") || check.path("reason").asText().contains("\\")
                 || !check.path("measured").isObject()) throw conflict("gate_failed", "检查闸缺失、失败或报告不安全");
-            for (String key : JsonUtils.parseMap(JsonUtils.toJsonString(check.path("measured"))).keySet()) {
-                if (!key.matches("[a-zA-Z][a-zA-Z0-9_]{0,63}")) throw conflict("checks_invalid", "实测指标名称不合法");
-            }
             for (var entry : check.path("measured").properties()) {
-                JsonNode value = entry.getValue();
-                boolean stringAssetId = "assetId".equals(entry.getKey()) && value.isString()
-                    && value.asString("").matches("[1-9][0-9]{0,18}");
-                if (!value.isNumber() && !value.isBoolean() && !stringAssetId) {
-                    throw conflict("checks_invalid", "实测值必须是数值或布尔值，assetId 必须是十进制字符串");
+                String key = entry.getKey();
+                if (!key.matches("[a-zA-Z][a-zA-Z0-9_]{0,63}")) throw conflict("checks_invalid", "实测指标名称不合法");
+                if (!validMeasurement(gate, key, entry.getValue())) {
+                    throw conflict("checks_invalid", "实测值与检查闸契约不符：" + gate + "." + key);
                 }
             }
             seen.add(gate);
@@ -289,6 +287,44 @@ final class VideoProductionChecks {
         if (!seen.containsAll(requiredGates)) {
             throw conflict("checks_incomplete", "结构、依据、数据、音轨、字幕、渲染、解码、视觉、AIGC或许可闸缺失");
         }
+    }
+
+    private static boolean validMeasurement(String gate, String key, JsonNode value) {
+        String text = value.isString() ? value.asString("") : null;
+        return switch (gate + "." + key) {
+            case "narration_mode.requested" -> NarrationMode.valid(text);
+            case "narration_mode.resolved" -> NarrationMode.VOICEOVER.equals(text) || NarrationMode.MUSIC.equals(text);
+            case "narration_mode.reason" -> diagnosticText(text, 2000);
+            case "cover.selected" -> text != null && text.matches("v[1-3]");
+            case "cover.headline" -> diagnosticText(text, CoverBrief.MAX_HEADLINE);
+            // 历史成片只存冻结计数，新版保留实测时间窗与关联镜头，供审片定位。
+            case "video_signal.freezeSpans" -> value.isIntegralNumber() && value.asLong() >= 0 || validFreezeSpans(value);
+            default -> value.isNumber() || value.isBoolean()
+                || "assetId".equals(key) && text != null && text.matches("[1-9][0-9]{0,18}");
+        };
+    }
+
+    private static boolean diagnosticText(String text, int maxLength) {
+        return text != null && text.codePointCount(0, text.length()) <= maxLength
+            && !text.contains("/") && !text.contains("\\") && text.chars().noneMatch(Character::isISOControl);
+    }
+
+    private static boolean validFreezeSpans(JsonNode spans) {
+        if (!spans.isArray()) return false;
+        for (JsonNode span : spans) {
+            JsonNode start = span.path("startSec");
+            JsonNode end = span.path("endSec");
+            JsonNode shots = span.path("shotIds");
+            if (!span.isObject() || span.size() != 3 || !start.isNumber() || !end.isNumber()
+                || start.asDouble() < 0 || !Double.isFinite(end.asDouble()) || end.asDouble() <= start.asDouble()
+                || !shots.isArray() || shots.size() > 30) {
+                return false;
+            }
+            for (JsonNode id : shots) {
+                if (!id.isString() || !id.asString("").matches("[A-Za-z0-9][A-Za-z0-9_.-]{0,79}")) return false;
+            }
+        }
+        return true;
     }
 
     /** 新闻文件使用固定服务端布局，逐层拒绝符号链接；复用底座哈希校验。 */

@@ -490,7 +490,8 @@ class ArticleAutoContent {
     }
 
     record Result(ObjectNode article, Map<String, ArticleBundleService.Selection> picks, String reviewQuote,
-                  ObjectNode qualityReport, ArticleClaimCompiler.Compiled v2) {
+                  ObjectNode qualityReport, ArticleClaimCompiler.Compiled v2, JsonNode reviewedDraft,
+                  Map<Integer, List<ArticleImageSources.Candidate>> reviewedOffers) {
         /** 本实现每次请求都显式使用 MODEL，没有静默 fallback。 */
         String authorIdentity() {
             return "model:" + MODEL;
@@ -499,7 +500,7 @@ class ArticleAutoContent {
         /** 兼容只关心发布物与质量报告的调用方；V2 编译结果可为空。 */
         Result(ObjectNode article, Map<String, ArticleBundleService.Selection> picks, String reviewQuote,
                ObjectNode qualityReport) {
-            this(article, picks, reviewQuote, qualityReport, null);
+            this(article, picks, reviewQuote, qualityReport, null, null, Map.of());
         }
     }
 
