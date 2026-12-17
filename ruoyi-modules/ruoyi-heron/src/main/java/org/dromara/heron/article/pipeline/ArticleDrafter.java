@@ -295,6 +295,7 @@ final class ArticleDrafter {
                 if (paragraphs.get(i) instanceof ObjectNode partNode) {
                     if (plannedBrief != null) partNode.set("illustration_brief", plannedBrief.deepCopy());
                     else partNode.remove("illustration_brief");
+                    ArticleVisualContract.freezeParagraphVisual(plan, sectionCard, partNode);
                 }
             }
         }

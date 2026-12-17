@@ -41,6 +41,7 @@ node data/tools/benchmark/measure.mjs <视频路径> --gate
 ```
 
 `--gate` 不达标时退出码 1，并在 stderr 里给出中文原因；不带 `--gate` 只输出 JSON。
+报告另含 `motionCurve`（每秒平均 YDIF）、`motionPeaks`（最多三个局部峰）与 `flatSeconds`（低于近静止线的秒数）；Java 侧 `VideoMotionProfile` 用同口径量同一组字段，进 `video_signal` 闸 measured 与整片审片输入，`measure.mjs` 本身仍不被 Java 调用。
 
 ## 2. 只能问审片的判据（不做像素闸）
 
@@ -73,6 +74,6 @@ node data/tools/benchmark/measure.mjs <视频路径> --gate
 
 ## 4. 还没做的
 
-- 没有把 `measure.mjs` 接进 Java 交付闸，目前只是人为、验收时跑的脚本。接线要踩 `CreativeScenes` 热区，等主线提交 P1 后。
+- `measure.mjs` 本身仍不接进 Java 交付闸，目前只是人为、验收时跑的脚本；Java 侧以 `VideoMotionProfile` 同口径量运动曲线进审片输入。4fps 密接触表与局部特写因单图 VLM 与 6MB 上限未做。
 - 没有对比过一条以上的参考片。
 - 指标里没有「人眼觉得好看」，这部分只有人能给。

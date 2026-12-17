@@ -103,7 +103,7 @@ final class CreativeVoiceover {
             aligned.add(new ShotPlan(shot.shotId(), head.startMs(), shot.endMs(), shot.narrativePurpose(), facts,
                 beats, head.text(), shot.composition(), shot.actions(), shot.cameraMove(), shot.transitionOut(),
                 shot.soundCues(), shot.recipeRefs(), shot.assetRefs(), shot.world(), shot.scene(), shot.motifRefs(),
-                shot.visualMethod()));
+                shot.visualMethod(), shot.visualSpec()));
         }
         return aligned;
     }

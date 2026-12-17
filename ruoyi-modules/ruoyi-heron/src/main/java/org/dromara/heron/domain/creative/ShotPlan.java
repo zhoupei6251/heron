@@ -1,5 +1,8 @@
 package org.dromara.heron.domain.creative;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+import org.dromara.heron.domain.visual.VisualSpec;
+
 import java.util.List;
 import java.util.Set;
 
@@ -8,7 +11,8 @@ public record ShotPlan(String shotId, int startMs, int endMs, String narrativePu
                           List<String> storyBeatRefs, String caption, String composition, List<VisualAction> actions,
                           String cameraMove, String transitionOut, List<SoundCuePlan> soundCues,
                           List<String> recipeRefs, List<String> assetRefs, String world, CreativeSceneSpec scene,
-                          List<String> motifRefs, String visualMethod) {
+                          List<String> motifRefs, String visualMethod,
+                          @JsonInclude(JsonInclude.Include.NON_NULL) VisualSpec visualSpec) {
     /** 本镜画法：六种讲解画法或停住/回场/合体之一；旧冻结产物没有该字段，保持 null 不判死。 */
     public static final Set<String> VISUAL_METHODS = Set.of(
         "亲自试", "照着句子画", "当场做一遍", "并排比", "摆到一张图上", "只上字", "停住", "回场", "合体");
@@ -55,13 +59,23 @@ public record ShotPlan(String shotId, int startMs, int endMs, String narrativePu
         return method;
     }
 
+    /** 旧 18 参写法（末位画法，无静态视觉资产）保留给既有调用点；visualSpec 取空。 */
+    public ShotPlan(String shotId, int startMs, int endMs, String narrativePurpose, List<String> evidenceRefs,
+                    List<String> storyBeatRefs, String caption, String composition, List<VisualAction> actions,
+                    String cameraMove, String transitionOut, List<SoundCuePlan> soundCues,
+                    List<String> recipeRefs, List<String> assetRefs, String world, CreativeSceneSpec scene,
+                    List<String> motifRefs, String visualMethod) {
+        this(shotId, startMs, endMs, narrativePurpose, evidenceRefs, storyBeatRefs, caption, composition, actions,
+            cameraMove, transitionOut, soundCues, recipeRefs, assetRefs, world, scene, motifRefs, visualMethod, null);
+    }
+
     public ShotPlan(String shotId, int startMs, int endMs, String narrativePurpose, List<String> evidenceRefs,
                     List<String> storyBeatRefs, String caption, String composition, List<VisualAction> actions,
                     String cameraMove, String transitionOut, List<SoundCuePlan> soundCues,
                     List<String> recipeRefs, List<String> assetRefs, String world, CreativeSceneSpec scene,
                     List<String> motifRefs) {
         this(shotId, startMs, endMs, narrativePurpose, evidenceRefs, storyBeatRefs, caption, composition, actions,
-            cameraMove, transitionOut, soundCues, recipeRefs, assetRefs, world, scene, motifRefs, null);
+            cameraMove, transitionOut, soundCues, recipeRefs, assetRefs, world, scene, motifRefs, null, null);
     }
 
     public ShotPlan(String shotId, int startMs, int endMs, String narrativePurpose, List<String> evidenceRefs,
@@ -69,7 +83,7 @@ public record ShotPlan(String shotId, int startMs, int endMs, String narrativePu
                     String cameraMove, String transitionOut, List<SoundCuePlan> soundCues,
                     List<String> recipeRefs, List<String> assetRefs, String world) {
         this(shotId, startMs, endMs, narrativePurpose, evidenceRefs, storyBeatRefs, caption, composition, actions,
-            cameraMove, transitionOut, soundCues, recipeRefs, assetRefs, world, null, List.of(), null);
+            cameraMove, transitionOut, soundCues, recipeRefs, assetRefs, world, null, List.of(), null, null);
     }
 
     /** 旧 16 参写法（末位场景，无母题引用）保留给既有调用点；母题引用取空。 */
@@ -78,7 +92,7 @@ public record ShotPlan(String shotId, int startMs, int endMs, String narrativePu
                     String cameraMove, String transitionOut, List<SoundCuePlan> soundCues,
                     List<String> recipeRefs, List<String> assetRefs, String world, CreativeSceneSpec scene) {
         this(shotId, startMs, endMs, narrativePurpose, evidenceRefs, storyBeatRefs, caption, composition, actions,
-            cameraMove, transitionOut, soundCues, recipeRefs, assetRefs, world, scene, List.of(), null);
+            cameraMove, transitionOut, soundCues, recipeRefs, assetRefs, world, scene, List.of(), null, null);
     }
 
     public ShotPlan {
@@ -91,10 +105,10 @@ public record ShotPlan(String shotId, int startMs, int endMs, String narrativePu
         motifRefs = motifRefs == null ? List.of() : List.copyOf(motifRefs);
     }
 
-    /** 只替换声明式场景，其余字段（含母题引用与画法）原样保留。 */
+    /** 只替换声明式场景，其余字段（含母题引用、画法与静态视觉资产）原样保留。 */
     public ShotPlan withScene(CreativeSceneSpec replaced) {
         return new ShotPlan(shotId, startMs, endMs, narrativePurpose, evidenceRefs, storyBeatRefs, caption, composition,
             actions, cameraMove, transitionOut, soundCues, recipeRefs, assetRefs, world, replaced, motifRefs,
-            visualMethod);
+            visualMethod, visualSpec);
     }
 }

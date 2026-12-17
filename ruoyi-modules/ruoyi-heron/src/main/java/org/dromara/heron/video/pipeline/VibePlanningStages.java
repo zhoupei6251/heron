@@ -117,7 +117,8 @@ final class VibePlanningStages {
             stateInput(run).path("productionBrief").path("expressionHints").path("narrationMode").asString(""),
             video.audioStage().defaultNarrationMode());
         var direction = director.brief(run,
-            CreativeTimeline.knowledge(renderScript, lane.snapshot(), state.dataset, pack), requestedMode);
+            CreativeTimeline.knowledge(renderScript, lane.snapshot(), state.dataset, pack), requestedMode,
+            video.directorExecutionStage().recipeCards());
         String narrationMode = NarrationMode.decide(requestedMode, direction.creative().body());
         state.narrationMode = narrationMode;
         log.info("音轨方式 runId={} requested={} resolved={} reason={}", run.taskId(), requestedMode, narrationMode,

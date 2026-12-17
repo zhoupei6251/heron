@@ -36,6 +36,36 @@ export function parseFrames(stdout) {
   return frames.filter((f) => Number.isFinite(f.luma) && Number.isFinite(f.diff));
 }
 
+/** 每秒平均帧间差曲线（长度 = ceil(durationSeconds)，末尾不足 1 秒也占一格）。 */
+export function motionCurve(frames, durationSeconds) {
+  const fps = frames.length / durationSeconds;
+  const buckets = Math.max(1, Math.ceil(durationSeconds));
+  const sums = new Array(buckets).fill(0);
+  const counts = new Array(buckets).fill(0);
+  for (let i = 1; i < frames.length; i++) {
+    const sec = Math.min(buckets - 1, Math.floor(i / fps));
+    sums[sec] += frames[i].diff;
+    counts[sec] += 1;
+  }
+  return sums.map((sum, i) => (counts[i] ? +(sum / counts[i]).toFixed(3) : 0));
+}
+
+/** 寻峰：比相邻秒高、且高于近静止线的局部峰，取最高的前 max 个（秒索引 + 数值）。 */
+export function motionPeaks(curve, max = 3) {
+  const peaks = [];
+  for (let i = 0; i < curve.length; i++) {
+    const left = i > 0 ? curve[i - 1] : -1;
+    const right = i + 1 < curve.length ? curve[i + 1] : -1;
+    if (curve[i] > left && curve[i] >= right && curve[i] > STILL_DIFF) peaks.push({ sec: i, diff: curve[i] });
+  }
+  return peaks.sort((a, b) => b.diff - a.diff || a.sec - b.sec).slice(0, max);
+}
+
+/** 画面太平的秒数：每秒平均帧间差低于近静止线的格数。 */
+export function tallyFlatSeconds(curve) {
+  return curve.filter((value) => value < STILL_DIFF).length;
+}
+
 export function summarize(frames, durationSeconds) {
   const diffs = frames.slice(1).map((f) => f.diff);
   const mean = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
@@ -46,11 +76,15 @@ export function summarize(frames, durationSeconds) {
     run = d < STILL_DIFF ? run + 1 : 0;
     longest = Math.max(longest, run);
   }
+  const curve = motionCurve(frames, durationSeconds);
   return {
     frames: frames.length,
     meanLuma: +mean(frames.map((f) => f.luma)).toFixed(2),
     meanFrameDiff: +mean(diffs).toFixed(3),
     longestStillSeconds: +(longest / fps).toFixed(2),
+    motionCurve: curve,
+    motionPeaks: motionPeaks(curve),
+    flatSeconds: tallyFlatSeconds(curve),
   };
 }
 

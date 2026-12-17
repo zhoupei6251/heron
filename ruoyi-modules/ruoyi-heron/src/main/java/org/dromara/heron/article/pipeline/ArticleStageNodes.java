@@ -15,6 +15,7 @@ import org.dromara.heron.article.claim.ArticleDocument;
 import org.dromara.heron.article.claim.ArticlePlan;
 import org.dromara.heron.article.image.ArticleImageSources;
 import org.dromara.heron.article.image.IllustrationSource;
+import org.dromara.heron.article.image.VisualImageSource;
 import org.dromara.heron.article.quality.ArticleFormatProfile;
 import org.dromara.heron.article.quality.ArticleQualityGate;
 import org.dromara.heron.article.strategy.ArticleTopicStrategy;
@@ -251,6 +252,7 @@ final class ArticleStageNodes extends ArticleStageSupport {
         ArticleTopicStrategy topicStrategy = topic.isBlank() ? null : ArticleTopicStrategy.require(topic);
         String inputHash = cacheInputHash(run, input);
         String configHash = configHash(NODE_PLAN, ArticleAutoContent.planPromptVersion(),
+            ArticlePrompts.styleCatalogVersion(),
             ArticleAutoContent.MODEL, ArticleAutoContent.MODEL_PARAMS_VERSION,
             ArticleAutoContent.RESEARCH_BRIEF_PROMPT_VERSION,
             value(profile == null ? "" : profile.version()),
@@ -265,9 +267,11 @@ final class ArticleStageNodes extends ArticleStageSupport {
         String source = corpusText(input, body);
         // 人工一句话意图只在建 Run 时冻结一次，跟着策划走；语料与闸不因它放宽。
         String intent = text(input, "intent");
+        Map<String, Integer> recentVisualDirections = recentVisualDirections();
         ArticleAutoContent.PlanStage stage = content.planStage(title, source, researchBrief, intent, account,
-            profile, format, topicStrategy);
+            profile, format, topicStrategy, recentVisualDirections);
         String payload = stage.plan().toString();
+        String visualStyleCard = stage.plan().path("visual_direction").path("selected").asString("").strip();
         ObjectNode metadata = JSON.createObjectNode()
             .put("schema", ArticlePlan.SCHEMA)
             .put("promptVersion", ArticleAutoContent.planPromptVersion())
@@ -280,6 +284,9 @@ final class ArticleStageNodes extends ArticleStageSupport {
         }
         if (profile != null) {
             metadata.put("accountProfileVersion", profile.version()).put("accountProfileHash", profile.contentHash());
+        }
+        if (!visualStyleCard.isEmpty()) {
+            metadata.put("visualStyleCard", visualStyleCard);
         }
         HeronArticleArtifact artifact = artifacts.storeText(projectId, null, run.taskId(), null, "PLAN",
             payload, metadata.toString(), actor);
@@ -295,9 +302,21 @@ final class ArticleStageNodes extends ArticleStageSupport {
         out.put("accountProfileHash", profile == null ? "" : value(profile.contentHash()));
         String json = out.toString();
         stageCache.put(projectId, NODE_PLAN, inputHash, configHash, artifact.getId(), json, actor);
-        log.info("图文策划完成 projectId={} taskId={} planArtifactId={} profile={} format={}",
-            projectId, run.taskId(), artifact.getId(), profile == null ? "none" : profile.version(), format.id());
+        log.info("图文策划完成 projectId={} taskId={} planArtifactId={} profile={} format={} visualDirection={}",
+            projectId, run.taskId(), artifact.getId(), profile == null ? "none" : profile.version(), format.id(),
+            visualStyleCard.isEmpty() ? "none" : visualStyleCard);
         return result(json);
+    }
+
+    /** 近期已用视觉方向摘要：只作策划防重复参考，不是闸；读取失败按无摘要继续并记 WARN。 */
+    private Map<String, Integer> recentVisualDirections() {
+        try {
+            Map<String, Integer> counts = artifacts.recentPlanStyleCards(20);
+            return counts == null ? Map.of() : counts;
+        } catch (RuntimeException e) {
+            log.warn("图文近期视觉方向摘要读取失败，策划按无摘要继续 reason={}", e.toString());
+            return Map.of();
+        }
     }
 
     private void verifyReworkArtifact(long projectId, JsonNode frozen, String field, String kind) {
@@ -398,7 +417,7 @@ final class ArticleStageNodes extends ArticleStageSupport {
         boolean knowledgeDefault = SourceType.KNOWLEDGE_PACK.equals(
             SourceType.normalize(input.path("sourceType").asString(SourceType.NEWS)));
         String inputHash = cacheInputHash(run, input);
-        String configHash = configHash(NODE_VISUAL, ArticleImageSources.VERSION, IllustrationSource.VERSION, "visual-acquire",
+        String configHash = configHash(NODE_VISUAL, ArticleImageSources.VERSION, IllustrationSource.VERSION, VisualImageSource.VERSION, "visual-acquire",
             provider, knowledgeProvider, String.valueOf(knowledgeDefault));
         Optional<ArticleStageCacheService.Hit> cached = stageCache.find(projectId, NODE_VISUAL, inputHash, configHash);
         if (cached.isPresent()) {

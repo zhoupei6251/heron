@@ -23,12 +23,15 @@ import java.util.Set;
  * @param retry        上游瞬态错误重试策略（可选），含最大重试、退避与可重试错误码
  * @param circuit      模型级连续失败熔断参数（可选），缺省走网关默认阈值
  * @param cost         预算闸估算成本（text 可为 0，表示按厂商账单）
- * @param quality      模型质量评分与评价（可选）：插画链按 score 从高到低排序，未声明排最后
+ * @param quality      模型质量评分与评价（可选）：插画链按 score 从高到低排序，未声明排最后；
+ *                     默认链准入时缺失评分视为不过线（见 {@code ModelRegistry#admittedChain}）
  * @param enabled      是否登记为可用
+ * @param reasoning    文本模型思考强度声明（可选）：{@code options} 为可选档位，{@code effort} 为默认档位
  */
 public record IllustrationModelSpec(String id, String modality, String vendor, String model, String role,
                                     String baseUrl, Docs docs, Capabilities capabilities, Defaults defaults,
-                                    Retry retry, Circuit circuit, Cost cost, Quality quality, boolean enabled) {
+                                    Retry retry, Circuit circuit, Cost cost, Quality quality, boolean enabled,
+                                    Reasoning reasoning) {
 
     public IllustrationModelSpec {
         if (capabilities == null) {
@@ -36,16 +39,18 @@ public record IllustrationModelSpec(String id, String modality, String vendor, S
         }
     }
 
-    /** 兼容旧构造：省略 docs / defaults / retry / circuit。 */
+    /** 兼容旧构造：省略 docs / defaults / retry / circuit / reasoning。 */
     public IllustrationModelSpec(String id, String modality, String vendor, String model, String role,
                                  String baseUrl, Capabilities capabilities, Cost cost, boolean enabled) {
-        this(id, modality, vendor, model, role, baseUrl, null, capabilities, null, null, null, cost, null, enabled);
+        this(id, modality, vendor, model, role, baseUrl, null, capabilities, null, null, null, cost, null, enabled,
+            null);
     }
 
     /** 兼容插画旧构造：省略 role / baseUrl 及扩展配置段。 */
     public IllustrationModelSpec(String id, String modality, String vendor, String model,
                                  Capabilities capabilities, Cost cost, boolean enabled) {
-        this(id, modality, vendor, model, null, null, null, capabilities, null, null, null, cost, null, enabled);
+        this(id, modality, vendor, model, null, null, null, capabilities, null, null, null, cost, null, enabled,
+            null);
     }
 
     /** 厂商官方文档与价格核对记录，供后续变更溯源。 */
@@ -82,6 +87,14 @@ public record IllustrationModelSpec(String id, String modality, String vendor, S
      * @param extra        扩展键值（只承载已核实的标量配置，不放脚本表达式）
      */
     public record Defaults(String size, String aspectRatio, String quality, Integer steps, Map<String, String> extra) { }
+
+    /**
+     * 文本模型思考强度声明。
+     *
+     * @param options 模型目录声明的可选档位（如 {@code off}/{@code low}/{@code high}/{@code max}）
+     * @param effort  默认思考强度，必须落在 {@code options} 内
+     */
+    public record Reasoning(List<String> options, String effort) { }
 
     /**
      * 瞬态错误指数退避重试策略（只针对显式声明的可重试错误码，如限流/上游 5xx，不重试鉴权与参数错误）。

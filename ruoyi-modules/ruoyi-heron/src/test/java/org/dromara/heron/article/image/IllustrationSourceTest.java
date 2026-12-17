@@ -34,7 +34,7 @@ import static org.junit.jupiter.api.Assertions.*;
 /** 文章线插画生成链单测：桩适配器，不依赖真实网络与 Redis。 */
 class IllustrationSourceTest {
 
-    private static final String MODEL_ID = "cloudflare-workers-ai@flux-1-schnell";
+    private static final String MODEL_ID = "cloudflare-workers-ai@flux-2-klein-4b";
 
     /** 桩适配器：候选并发执行，计数与收集都同步；出图结果按 seed 决定，避免依赖调用先后。 */
     private static final class RecordingAdapter implements ImageModelAdapter {
@@ -281,6 +281,20 @@ class IllustrationSourceTest {
         assertEquals("flux", IllustrationSource.modelFamily(MODEL_ID, "default"));
         assertEquals("default", IllustrationSource.modelFamily("vendor@other-model", ""));
         assertEquals("zh", IllustrationSource.modelFamily("vendor@other-model", "zh"));
+    }
+
+    @Test
+    void unknownStyleCardIsRejectedWithNamedCodeBeforeCallingModel() {
+        var adapter = new RecordingAdapter();
+        var source = source(adapter, policy());
+        var brief = new IllustrationBrief("ghost-style", "两台设备同步文件", "流程",
+            "两台设备之间用中转箭头连接", List.of("desktop", "tablet"), List.of("本机"), 42L);
+
+        var error = assertThrows(HeronBusinessException.class,
+            () -> source.generate(brief, "第 1 段", source.openBudget(1)));
+
+        assertEquals("article_illustration_style_card_unknown", error.getCode());
+        assertEquals(0, adapter.calls);
     }
 
     private static byte[] validRawPng() throws IOException {

@@ -65,8 +65,8 @@ public class IllustrationSource {
 
     /** 生成图在发布包与候选里的 provider 键。 */
     public static final String PROVIDER = "illustration";
-    /** 生成链实现版本；模型链改按质量排序、候选并发后需让旧阶段缓存失效，因此递增到 /2。 */
-    public static final String VERSION = "article-illustration/2";
+    /** 生成链实现版本；模型链改按质量排序、候选并发、质量准入门槛后需让旧阶段缓存失效，因此递增到 /3。 */
+    public static final String VERSION = "article-illustration/3";
     private static final Duration RESULT_TTL = Duration.ofHours(24);
     private static final String RESULT_PREFIX = "heron:article:illustration:image:";
     private static final String DAILY_PREFIX = "heron:article:illustration:neurons:";
@@ -117,9 +117,10 @@ public class IllustrationSource {
         this.composer = composer;
         this.policy = policy;
         this.redisson = redisson;
-        log.info("插画生成链初始化 version={} enabled={} styleCard={} models={} candidates={} retries={} dailyNeurons={}",
+        log.info("插画生成链初始化 version={} enabled={} styleCard={} models={} minQualityScore={} candidates={} retries={} dailyNeurons={}",
             VERSION, policy.isIllustrationEnabled(), policy.getIllustrationStyleCard(), policy.getIllustrationModels(),
-            policy.getIllustrationCandidates(), policy.getIllustrationRetries(), policy.getIllustrationDailyNeurons());
+            policy.getIllustrationMinQualityScore(), policy.getIllustrationCandidates(), policy.getIllustrationRetries(),
+            policy.getIllustrationDailyNeurons());
     }
 
     /** 生成链是否开启。 */
@@ -151,7 +152,8 @@ public class IllustrationSource {
      * @return 合成后的 16:9 PNG 与溯源
      * @throws HeronBusinessException 关闭（{@code illustration_disabled}）、
      *         预算超限（{@code illustration_budget_exceeded}）、模型链失败（{@code illustration_model_failed}）、
-     *         机检不过（{@code illustration_gate_failed}）或输入配置错误
+     *         机检不过（{@code illustration_gate_failed}）、风格卡未登记（{@code article_illustration_style_card_unknown}）
+     *         或输入配置错误
      */
     public GeneratedIllustration generate(IllustrationBrief brief, String origin, ArticleBudget budget) {
         if (!policy.isIllustrationEnabled()) {
@@ -166,8 +168,19 @@ public class IllustrationSource {
         if (styleCardId.isEmpty()) {
             throw new HeronBusinessException(409, "illustration_config_invalid", "未配置默认插画风格卡：" + origin);
         }
+        if (!styles.ids().contains(styleCardId)) {
+            throw new HeronBusinessException(409, "article_illustration_style_card_unknown",
+                "插画风格卡未登记：" + styleCardId + "（" + origin + "）");
+        }
         StyleCard card = styles.require(styleCardId);
-        List<String> chain = models.orderByQuality(chainIds());
+        List<String> configuredChain = chainIds();
+        int minQualityScore = policy.getIllustrationMinQualityScore();
+        List<String> chain = models.admittedChain(configuredChain, minQualityScore);
+        if (chain.isEmpty()) {
+            throw new HeronBusinessException(503, "illustration_model_failed",
+                "插画生成失败（" + origin + "）：配置模型链 " + configuredChain + " 没有模型通过质量准入门槛 "
+                    + "illustration-min-quality-score=" + minQualityScore + "（未启用、缺少 quality.score 或分数低于门槛）");
+        }
         String memoKey = memoKey(card.id(), brief, String.join(",", chain), effectiveBudget);
         String cachedId = generatedByBrief.get(memoKey);
         if (cachedId != null) {

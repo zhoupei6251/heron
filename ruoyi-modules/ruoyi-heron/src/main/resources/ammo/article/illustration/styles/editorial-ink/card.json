@@ -1,0 +1,21 @@
+{
+  "id": "editorial-ink",
+  "version": "1",
+  "name": "报刊墨线排线",
+  "promptFragments": {
+    "default": "Newspaper editorial ink illustration on a pure white background, black fountain-pen line work with cross-hatching for shading, at most one small muted accent color (dark red or ink teal) on a key detail, minimal composition with generous white space, subject occupying roughly half to two thirds of the frame, landscape 16:9. No grey gradients, no watercolor washes, no 3D, no photo texture, no mascot and no detailed faces. Strictly no text, no letters, no numbers, no title, no captions, no labels and no speech bubbles anywhere in the image.",
+    "flux": "A black-ink newspaper editorial illustration on a clean pure white background, fine hand-drawn pen lines and cross-hatching for light and shade, one small muted accent color (dark red or ink teal) only on the key detail, lots of white space, subject occupying roughly half to two thirds of the frame, landscape 16:9 composition, no mascot, no detailed faces. Strictly no text, no letters, no numbers, no title, no captions, no labels and no speech bubbles anywhere; no grey gradients, no photo texture, no PPT infographic style."
+  },
+  "thresholds": {
+    "minWhiteRatio": 0.50,
+    "maxWhiteRatio": 0.97,
+    "minInkRatio": 0.03,
+    "maxInkRatio": 0.50,
+    "maxColorRatio": 0.05,
+    "maxTitleInkDensity": 0.05
+  },
+  "labels": {
+    "maxLabels": 4,
+    "maxCharsPerLabel": 6
+  }
+}

@@ -6,6 +6,7 @@ import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.kernel.support.ModelJson;
 import org.dromara.heron.kernel.support.OpenAiModelClient;
 import org.dromara.heron.video.director.VoiceScriptContract;
+import org.dromara.heron.video.quality.QualityCriteria;
 import lombok.extern.slf4j.Slf4j;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.JsonNode;
@@ -15,7 +16,9 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 import static org.dromara.heron.domain.creative.CreativeContracts.*;
@@ -65,14 +68,20 @@ final class CreativeDirector {
 
     /** 事实先于第一次模型调用冻结，不能把模型产出的句子反写成证据。 */
     Direction brief(ProductionRunVo run, KnowledgeBrief knowledge) {
-        return brief(run, knowledge, null);
+        return brief(run, knowledge, null, List.of());
+    }
+
+    /** 兼容既有调用：不带参考卡货架，方向候选的参考卡组合留空。 */
+    Direction brief(ProductionRunVo run, KnowledgeBrief knowledge, String narrationMode) {
+        return brief(run, knowledge, narrationMode, List.of());
     }
 
     /**
      * @param narrationMode 音轨表达方式；非空时随输入告诉叙事模型这条片是讲解、纯配乐，还是由它按题材选（auto），
      *                      讲解的钩子与节拍要按「说出来」设计，而不是按「看字幕」设计
+     * @param recipes       参考卡货架摘要；非空时随输入给叙事模型，方向候选的参考卡组合才选得动真实卡 id
      */
-    Direction brief(ProductionRunVo run, KnowledgeBrief knowledge, String narrationMode) {
+    Direction brief(ProductionRunVo run, KnowledgeBrief knowledge, String narrationMode, List<RecipeCard> recipes) {
         validateKnowledge(knowledge);
         var frozen = freeze("KnowledgeBrief", knowledge, run.inputJson(), List.of());
         var root = JSON.readTree(run.inputJson());
@@ -92,6 +101,9 @@ final class CreativeDirector {
         if (narrationMode != null && !narrationMode.isBlank()) {
             wrapped.put("narrationMode", narrationMode);
         }
+        if (recipes != null && !recipes.isEmpty()) {
+            wrapped.put("recipeCards", recipes);
+        }
         String narrativeInput = wrapped.size() > 1
             ? JSON.writeValueAsString(wrapped)
             : JSON.writeValueAsString(knowledge);
@@ -110,6 +122,8 @@ final class CreativeDirector {
                 }
                 // 钩子是新片的硬要求：没有可执行的前 3 秒设计，后面的镜头再精致也留不住人。
                 validateHookPlan(brief.hookPlan());
+                // 视觉方向候选先过校验：不足或雷同按同一重试回路回灌原因，修不回具名拒绝。
+                validateVisualDirections(brief.visualDirections());
                 if (brief.outputProfileId() == null) {
                     throw new HeronBusinessException(409, "creative_contract_invalid", "creative-narrative：缺少 outputProfileId");
                 }
@@ -145,6 +159,130 @@ final class CreativeDirector {
             values.put("storyAngle", angle);
         }
         return values;
+    }
+
+    /** 方向静态自评的闭集键：QualityCriteria 10 条判据 + 镜头验收单 A1–A6。 */
+    private static final List<String> DIRECTION_ACCEPTANCE = List.of("A1", "A2", "A3", "A4", "A5", "A6");
+    private static final List<String> DIRECTION_SCORE_KEYS = java.util.stream.Stream.concat(
+        QualityCriteria.IDS.stream(), DIRECTION_ACCEPTANCE.stream()).toList();
+    private static final int MIN_DIRECTIONS = 2;
+    private static final int MAX_DIRECTIONS = 3;
+
+    /**
+     * 导演必须给出 2–3 个实质不同的视觉方向候选：字段齐全、16 项静态自评完整、流派/母题/色彩世界两两不同。
+     *
+     * <p>不足或雷同抛 {@code creative_contract_invalid}，由 {@link #brief} 的既有重试把原因回灌重写一次；
+     * 两次都不行就具名拒绝，不退回单方向旧拍法。
+     *
+     * @param directions 叙事方案给出的方向候选
+     * @throws HeronBusinessException 409 {@code creative_contract_invalid}
+     */
+    static void validateVisualDirections(List<VisualDirection> directions) {
+        if (directions == null || directions.size() < MIN_DIRECTIONS || directions.size() > MAX_DIRECTIONS) {
+            throw new HeronBusinessException(409, "creative_contract_invalid",
+                "creative-narrative：visualDirections 需要 " + MIN_DIRECTIONS + "–" + MAX_DIRECTIONS + " 个视觉方向候选");
+        }
+        var ids = new HashSet<String>();
+        var schools = new HashSet<String>();
+        var motifs = new HashSet<String>();
+        var worlds = new HashSet<String>();
+        for (VisualDirection direction : directions) {
+            if (direction == null || direction.id() == null || !direction.id().matches("[a-z][0-9]{1,2}")) {
+                throw new HeronBusinessException(409, "creative_contract_invalid",
+                    "creative-narrative：视觉方向缺少合法 id（如 d1、d2、d3）");
+            }
+            if (!ids.add(direction.id())) {
+                throw invalidDirection(direction.id(), "id 与前面的候选重复");
+            }
+            requireDirectionText(direction, direction.school(), "school 流派", 40);
+            requireDirectionText(direction, direction.motif(), "motif 视觉母题", 80);
+            requireDirectionText(direction, direction.world(), "world 色彩世界", 120);
+            requireDirectionText(direction, direction.experienceArc(), "experienceArc 体验弧", 80);
+            requireDirectionText(direction, direction.evidenceFit(), "evidenceFit 证据对应", 160);
+            if (direction.recipeRefs().size() > 5) {
+                throw invalidDirection(direction.id(), "recipeRefs 最多 5 张参考卡");
+            }
+            for (String ref : direction.recipeRefs()) {
+                if (ref == null || ref.isBlank() || ref.length() > 120) {
+                    throw invalidDirection(direction.id(), "recipeRefs 含空项或超长卡 id");
+                }
+            }
+            validateDirectionScores(direction);
+            if (!schools.add(directionKey(direction.school()))
+                || !motifs.add(directionKey(direction.motif()))
+                || !worlds.add(directionKey(direction.world()))) {
+                throw invalidDirection(direction.id(), "与前面的候选雷同：school、motif、world 必须两两不同（分属不同流派）");
+            }
+        }
+    }
+
+    private static void requireDirectionText(VisualDirection direction, String value, String field, int max) {
+        if (value == null || value.isBlank() || value.length() > max) {
+            throw invalidDirection(direction.id(), field + " 缺失或超过 " + max + " 字");
+        }
+    }
+
+    private static void validateDirectionScores(VisualDirection direction) {
+        var scores = direction.scores();
+        if (scores == null || !scores.keySet().equals(new HashSet<>(DIRECTION_SCORE_KEYS))) {
+            throw invalidDirection(direction.id(), "scores 必须恰好覆盖 16 项静态自评键：" + DIRECTION_SCORE_KEYS);
+        }
+        for (var entry : scores.entrySet()) {
+            Integer score = entry.getValue();
+            if (score == null || score < 0 || score > 5) {
+                throw invalidDirection(direction.id(), "scores." + entry.getKey() + " 必须是 0–5 的整数");
+            }
+        }
+    }
+
+    private static String directionKey(String value) {
+        return value == null ? "" : value.strip().toLowerCase(Locale.ROOT).replaceAll("\\s+", "");
+    }
+
+    private static HeronBusinessException invalidDirection(String id, String why) {
+        return new HeronBusinessException(409, "creative_contract_invalid",
+            "creative-narrative：视觉方向 " + id + " " + why);
+    }
+
+    /**
+     * 按 16 项静态自评总分自动择一：最高分胜，同分取声明顺序靠前者，无人值守也确定可复现。
+     *
+     * @return 择优结果；旧冻结产物没有候选（空列表）时返回 null，按旧输入照常送审视觉圣经
+     */
+    static DirectionChoice chooseVisualDirection(List<VisualDirection> directions) {
+        if (directions == null || directions.isEmpty()) {
+            return null;
+        }
+        VisualDirection selected = directions.getFirst();
+        int best = directionTotal(selected);
+        for (int i = 1; i < directions.size(); i++) {
+            int total = directionTotal(directions.get(i));
+            if (total > best) {
+                selected = directions.get(i);
+                best = total;
+            }
+        }
+        var rejected = new ArrayList<DirectionChoice.RejectedDirection>();
+        for (VisualDirection candidate : directions) {
+            if (candidate.id().equals(selected.id())) {
+                continue;
+            }
+            int total = directionTotal(candidate);
+            String reason = total == best
+                ? "静态自评 " + total + " 分，与选中方向同分，按声明顺序取前者"
+                : "静态自评 " + total + " 分，低于选中方向 " + best + " 分";
+            rejected.add(new DirectionChoice.RejectedDirection(candidate.id(), candidate.school(), reason));
+        }
+        return new DirectionChoice(selected, rejected);
+    }
+
+    /** 方向静态自评总分：16 项各 0–5 分等权相加。 */
+    static int directionTotal(VisualDirection direction) {
+        int total = 0;
+        for (Integer score : direction.scores().values()) {
+            total += score == null ? 0 : score;
+        }
+        return total;
     }
 
     /**
@@ -191,7 +329,8 @@ final class CreativeDirector {
             : "讲解模式：逐句口播承载叙事，画面只演句意";
         CreativeBrief retimed = new CreativeBrief(brief.hook(), brief.misconception(), brief.revelation(),
             brief.narrativeStrategy(), brief.visualMetaphor(), brief.endingIdea(), track.body().durationMs(),
-            brief.storyBeats(), reason, brief.storyGrammarId(), brief.outputProfileId(), brief.hookPlan());
+            brief.storyBeats(), reason, brief.storyGrammarId(), brief.outputProfileId(), brief.hookPlan(),
+            brief.visualDirections());
         log.info("叙事方案按配音实测重冻结 durationMs={}（原 {}）", track.body().durationMs(), brief.durationMs());
         return new Direction(direction.knowledge(),
             freeze("CreativeBrief", retimed, direction.creative().inputHash(), direction.creative().parentArtifactIds()));
@@ -207,11 +346,17 @@ final class CreativeDirector {
                                  JsonNode boundAssets) {
         var knowledge = direction.knowledge();
         var creative = direction.creative();
+        // 导演给出的 2–3 个视觉方向先按 16 项静态自评自动择一；选中方向与落选理由随输入冻结给视觉模型。
+        DirectionChoice directionChoice = chooseVisualDirection(creative.body().visualDirections());
         // 候选卡带摘要一起给导演：192 张卡只给 id，等于让它猜哪张和题材有关。
         Map<String, Object> input = new java.util.LinkedHashMap<>();
         input.put("knowledge", knowledge.body());
         input.put("creative", creative.body());
         input.put("recipeCards", recipes);
+        if (directionChoice != null) {
+            input.put("visualDirection", directionChoice.selected());
+            input.put("rejectedDirections", directionChoice.rejected());
+        }
         if (boundAssets != null && !boundAssets.isEmpty()) {
             input.put("boundAssets", boundAssets);
         }
@@ -241,6 +386,10 @@ final class CreativeDirector {
         }
         if (visual == null) {
             throw new HeronBusinessException(409, "creative_contract_invalid", "creative-visual：两次尝试都没有产出视觉圣经");
+        }
+        // 择优结果随视觉圣经冻结：事后能回答「选了哪个方向、另外几个为什么落选」。
+        if (directionChoice != null) {
+            visual = visual.withDirectionChoice(directionChoice);
         }
         return freeze("VisualBible", visual, modelInput(VISUAL, visualQuery), List.of(creative.id()));
     }
@@ -719,6 +868,9 @@ final class CreativeDirector {
                     }
                 }
             }
+            if (type == ShotPlan[].class) {
+                normalizeShotVisualSpecs(tree);
+            }
             T value = JSON.treeToValue(tree, type);
             if (value != null) {
                 return value;
@@ -727,6 +879,158 @@ final class CreativeDirector {
             throw new HeronBusinessException(409, "creative_contract_invalid", stage + "：模型输出不符合结构化契约", e);
         }
         throw new HeronBusinessException(409, "creative_contract_invalid", stage + "：模型输出为空");
+    }
+
+    /** 镜头可选静态视觉资产的扁平字段别名；归一后只保留嵌套 visualSpec。 */
+    private static final List<String> FLAT_VISUAL_FIELDS = List.of("visualKind", "visual_kind", "visualTheme",
+        "visual_theme", "visualTitle", "visual_title", "visualSubtitle", "visual_subtitle", "visualAspect",
+        "visual_aspect", "visualData", "visual_data", "visualSeed", "visual_seed");
+
+    /**
+     * 镜头可选静态视觉资产的入口归一：模型写嵌套 {@code visualSpec} 或扁平 {@code visualKind/visualTitle/visualData}
+     * 都折成 {@code VisualSpec} 的 JSON 形态；不合法或缺失时丢弃该声明，不影响分镜其余字段。
+     *
+     * @param tree 已解包的分镜 JSON 数组，可为 null 或非数组
+     */
+    static void normalizeShotVisualSpecs(JsonNode tree) {
+        if (tree == null || !tree.isArray()) {
+            return;
+        }
+        for (JsonNode shot : tree) {
+            if (!(shot instanceof tools.jackson.databind.node.ObjectNode object)) {
+                continue;
+            }
+            String shotId = object.path("shotId").asString("");
+            JsonNode raw = object.get("visualSpec");
+            tools.jackson.databind.node.ObjectNode spec = null;
+            if (raw != null && !raw.isNull() && !raw.isMissingNode()) {
+                if (raw.isObject()) {
+                    spec = normalizeVisualSpec(raw);
+                } else if (raw.isTextual() && !raw.asString("").isBlank()) {
+                    try {
+                        JsonNode parsed = JSON.readTree(raw.asString());
+                        if (parsed != null && parsed.isObject()) {
+                            spec = normalizeVisualSpec(parsed);
+                        } else {
+                            log.warn("分镜 {} 的 visualSpec 不是对象，忽略该静态视觉声明", shotId);
+                        }
+                    } catch (RuntimeException e) {
+                        log.warn("分镜 {} 的 visualSpec 无法解析，忽略该静态视觉声明：{}", shotId, e.getMessage());
+                    }
+                } else {
+                    log.warn("分镜 {} 的 visualSpec 形态非法，忽略该静态视觉声明", shotId);
+                }
+            }
+            if (spec == null) {
+                spec = flatVisualSpec(object);
+            }
+            for (String field : FLAT_VISUAL_FIELDS) {
+                object.remove(field);
+            }
+            if (spec != null) {
+                object.set("visualSpec", spec);
+            } else {
+                object.remove("visualSpec");
+            }
+        }
+    }
+
+    private static tools.jackson.databind.node.ObjectNode flatVisualSpec(tools.jackson.databind.node.ObjectNode object) {
+        JsonNode kind = value(object, "visualKind", "visual_kind");
+        if (kind == null) {
+            return null;
+        }
+        var raw = JSON.createObjectNode();
+        raw.set("kind", kind);
+        copyIfPresent(object, raw, "theme", "visualTheme", "visual_theme");
+        copyIfPresent(object, raw, "title", "visualTitle", "visual_title");
+        copyIfPresent(object, raw, "subtitle", "visualSubtitle", "visual_subtitle");
+        copyIfPresent(object, raw, "aspect", "visualAspect", "visual_aspect");
+        copyIfPresent(object, raw, "data", "visualData", "visual_data");
+        copyIfPresent(object, raw, "seed", "visualSeed", "visual_seed");
+        return normalizeVisualSpec(raw);
+    }
+
+    /** 只保留 VisualSpec 的已知字段，补默认主题与竖屏画幅，并把数值/缺失项归一成字符串。 */
+    private static tools.jackson.databind.node.ObjectNode normalizeVisualSpec(JsonNode raw) {
+        var out = JSON.createObjectNode();
+        String theme = text(raw, "theme", "visualTheme", "visual_theme").toLowerCase(Locale.ROOT);
+        String aspect = text(raw, "aspect", "visualAspect", "visual_aspect");
+        out.put("kind", text(raw, "kind", "visualKind", "visual_kind").toLowerCase(Locale.ROOT));
+        out.put("theme", theme.isBlank() ? "flat-editorial" : theme);
+        out.put("aspect", aspect.isBlank() ? "9:16" : aspect);
+        out.put("title", text(raw, "title", "visualTitle", "visual_title"));
+        out.put("subtitle", text(raw, "subtitle", "visualSubtitle", "visual_subtitle"));
+        var data = JSON.createArrayNode();
+        JsonNode items = value(raw, "data", "visualData", "visual_data");
+        if (items != null && items.isArray()) {
+            for (JsonNode item : items) {
+                if (!item.isObject()) {
+                    continue;
+                }
+                var datum = JSON.createObjectNode();
+                datum.put("key", text(item, "key"));
+                datum.put("label", text(item, "label"));
+                datum.put("value", textValue(value(item, "value", "val")));
+                datum.put("unit", text(item, "unit"));
+                datum.put("ref", text(item, "ref"));
+                data.add(datum);
+            }
+        }
+        out.set("data", data);
+        JsonNode seed = value(raw, "seed", "visualSeed", "visual_seed");
+        long seedValue = 0L;
+        if (seed != null) {
+            if (seed.isNumber()) {
+                seedValue = seed.asLong();
+            } else {
+                try {
+                    seedValue = Long.parseLong(seed.asString("").trim());
+                } catch (NumberFormatException ignored) {
+                    // 非数字 seed 按默认 0 处理；渲染确定性由 specHash 与固定 seed 共同保证。
+                }
+            }
+        }
+        out.put("seed", seedValue);
+        return out;
+    }
+
+    private static void copyIfPresent(JsonNode source, tools.jackson.databind.node.ObjectNode target, String key,
+                                      String... aliases) {
+        JsonNode found = value(source, aliases);
+        if (found != null) {
+            target.set(key, found);
+        }
+    }
+
+    private static JsonNode value(JsonNode source, String... fields) {
+        for (String field : fields) {
+            JsonNode value = source.get(field);
+            if (value != null && !value.isNull() && !value.isMissingNode()) {
+                return value;
+            }
+        }
+        return null;
+    }
+
+    private static String text(JsonNode source, String... fields) {
+        for (String field : fields) {
+            JsonNode value = source.get(field);
+            if (value != null && !value.isNull() && !value.isMissingNode()) {
+                String text = value.asString("").trim();
+                if (!text.isEmpty()) {
+                    return text;
+                }
+            }
+        }
+        return "";
+    }
+
+    private static String textValue(JsonNode value) {
+        if (value == null || value.isNull()) {
+            return "";
+        }
+        return value.isNumber() ? value.asString() : value.asString("").trim();
     }
 
     /** 分镜模板按 Java 计算的开场阈值渲染，再附镜头验收单；阈值只在这里注入，不让模型自己推算。 */

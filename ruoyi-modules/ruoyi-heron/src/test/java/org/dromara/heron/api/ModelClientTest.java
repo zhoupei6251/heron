@@ -6,6 +6,12 @@ import com.sun.net.httpserver.HttpServer;
 import org.dromara.heron.domain.enums.ProductionBizType;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.vo.ProductionRunVo;
+import org.dromara.heron.kernel.illustration.model.AgnesImageAdapter;
+import org.dromara.heron.kernel.illustration.model.CloudflareWorkersAiAdapter;
+import org.dromara.heron.kernel.illustration.model.MagpieImageAdapter;
+import org.dromara.heron.kernel.illustration.model.ModelRegistry;
+import org.dromara.heron.kernel.illustration.model.ModelScopeImageAdapter;
+import org.dromara.heron.kernel.illustration.model.ZhipuImageAdapter;
 import org.dromara.heron.kernel.support.OpenAiModelClient;
 import org.dromara.heron.kernel.support.ProductionUsageService;
 import org.dromara.system.api.ConfigService;
@@ -99,6 +105,7 @@ class ModelClientTest {
         assertTrue(requestBody.contains("创作契约"), requestBody);
         assertTrue(requestBody.contains("写一个两页清单"), requestBody);
         assertFalse(requestBody.contains("\"temperature\""), requestBody);
+        assertFalse(requestBody.contains("reasoning_effort"), requestBody);
         assertTrue(content.startsWith("ok"), content);
     }
 
@@ -386,6 +393,31 @@ class ModelClientTest {
         assertTrue(requestBody.contains("\"model\":\"unit-model\""), requestBody);
         assertEquals(2, requestCount.get());
         assertEquals(0, usage.starts);
+    }
+
+    @Test
+    @DisplayName("模型 JSON 的 reasoning.effort 优先于全局设置，未登记的模型仍走全局键")
+    void reasoningEffortComesFromModelJsonFirst() {
+        ModelRegistry models = new ModelRegistry(List.of(
+            new CloudflareWorkersAiAdapter("acct", "token"),
+            new MagpieImageAdapter("http://127.0.0.1:3425/v1", "magpie"),
+            new ZhipuImageAdapter("key"),
+            new AgnesImageAdapter("key"),
+            new ModelScopeImageAdapter("token")));
+        StandardEnvironment environment = new StandardEnvironment();
+        environment.getPropertySources().addFirst(new MapPropertySource("test", fallbacks));
+        OpenAiModelClient withModels =
+            new OpenAiModelClient(new ConfigStub(configValues), environment, usage, null, models);
+        configValues.put("heron.model.name", "deepseek/deepseek-v4.1-flash");
+        configValues.put("heron.model.reasoning-effort", "low");
+
+        withModels.chat(run, "unit", "契约", "需求");
+        assertTrue(requestBody.contains("\"reasoning_effort\":\"high\""), requestBody);
+
+        configValues.put("heron.model.name", "unit-model");
+        withModels.chat(run, "unit", "契约", "需求");
+        assertTrue(requestBody.contains("\"reasoning_effort\":\"low\""), requestBody);
+        assertEquals(2, requestCount.get());
     }
 
     private void reply(HttpExchange exchange) throws IOException {

@@ -1384,7 +1384,7 @@ class ArticleAutoContentTest {
     private void stubImages() {
         when(images.load(eq("pexels"), anyString())).thenAnswer(call -> {
             int id = Integer.parseInt(call.getArgument(1, String.class));
-            return ArticleBundleServiceTest.image(id, id, 48);
+            return ArticleBundleServiceTest.image(id, id, 600);
         });
         when(images.search("pexels", "desktop app")).thenReturn(List.of(image("20", "Decorative pattern"), image("21", "Desktop app")));
         when(images.search("pexels", "tablet settings")).thenReturn(List.of(image("22", "Tablet setup")));
@@ -1467,6 +1467,15 @@ class ArticleAutoContentTest {
         cards.addObject().put("claim", "首批没有出现选项的用户不需要重装程序").put("quote", QUOTES.get(5));
         cards.addObject().put("claim", "同步时间取决于网络，原文没有承诺固定到账时间").put("quote", QUOTES.get(6));
         cards.addObject().put("claim", "公开示例不代表所有账号立即生效").put("quote", QUOTES.get(8));
+        var visual = plan.putObject("visual_direction");
+        var candidates = visual.putArray("candidates");
+        candidates.addObject().put("style_card", "plain-sketch")
+            .put("direction", "白底手绘流程示意，把桌面与平板之间的同步顺序画成一条线")
+            .put("reason", "本篇是操作顺序类内容，手绘线稿最能讲清先本机后合并的步骤");
+        candidates.addObject().put("style_card", "flat-editorial")
+            .put("direction", "扁平色块对比桌面与平板两种入口的状态差异")
+            .put("reason", "本篇主题是两种设备的开关与状态对比，扁平色块便于并排对照");
+        visual.put("selected", "plain-sketch").put("reason", "先本机后合并的顺序是全文主线，线稿流程比色块对比更直接");
         var titles = plan.putArray("title_candidates");
         titles.addObject().put("formula", "数字清单").put("text", TITLE).put("evidence_quote", QUOTES.get(0));
         titles.addObject().put("formula", "疑问悬念").put("text", "桌面同步开始开放，为什么平板端还要手动开").put("evidence_quote", QUOTES.get(3));

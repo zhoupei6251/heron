@@ -1,0 +1,47 @@
+{
+  "id": "isometric-diagram",
+  "label": "等轴图解",
+  "colors": {
+    "background": "#edf2f5",
+    "backgroundAlt": "#dfe9ee",
+    "panel": "#ffffff",
+    "panelAlt": "#e6eef2",
+    "ink": "#15222b",
+    "muted": "#4d6170",
+    "accent": "#1b6c80",
+    "accent2": "#d97706",
+    "accent3": "#4f7a8c",
+    "line": "#243642",
+    "grid": "#ccd9e0",
+    "onAccent": "#ffffff"
+  },
+  "font": {
+    "family": "NotoSansSC",
+    "titleWeight": 700,
+    "bodyWeight": 400,
+    "valueWeight": 700
+  },
+  "shape": {
+    "radius": 2,
+    "borderWidth": 2,
+    "lineWidth": 2.5,
+    "panelOpacity": 1,
+    "sketchy": false,
+    "shadow": false,
+    "gridOpacity": 0.7
+  },
+  "layout": {
+    "margin": 0.06,
+    "titleScale": 1.0,
+    "subtitleScale": 0.96,
+    "bodyScale": 0.98,
+    "valueScale": 1.0,
+    "titleLineHeight": 1.28
+  },
+  "decor": {
+    "pattern": "isometric",
+    "panelStyle": "slab",
+    "barStyle": "solid",
+    "accentShape": "slab"
+  }
+}

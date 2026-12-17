@@ -39,6 +39,14 @@ public class ArticleAutoProperties {
      * 这里只列「允许用哪几个」。</p>
      */
     private String illustrationModels = "modelscope@qwen-image-2.1-turbo,agnes@agnes-image-2.1-flash,cloudflare-workers-ai@flux-2-klein-4b,magpie@heron-image,zhipu@cogview-3-flash";
+    /**
+     * 默认生图链的质量准入门槛（0–100）：模型 JSON 的 {@code quality.score} 缺失或低于此值的模型
+     * 不进默认候选链（仍保留注册表，供显式指定/对照实验调用）；{@code <= 0} 表示不按分数过滤。
+     *
+     * <p>初值 60 依据现有模型 quality.score 记录（zhipu 45 带官方水印、flux-1-schnell 55 画面偏简），
+     * 待 P3 A/B/C 对照实验校准，见 {@code docs/plans/2026-12-17-p3-visual-route-comparison.md}。</p>
+     */
+    private int illustrationMinQualityScore = 60;
     /** 模型族缺省值；modelId 含 flux 时自动按 flux 选风格卡提示词片段。 */
     private String illustrationModelFamily = "default";
     /** 每个 concept 段生成的候选数（不同 seed）。 */

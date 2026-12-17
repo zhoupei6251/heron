@@ -2,6 +2,7 @@ package org.dromara.heron.video.pipeline;
 
 import org.dromara.heron.video.media.SubtitleBurn;
 import lombok.extern.slf4j.Slf4j;
+import org.dromara.heron.video.quality.VideoMotionProfile;
 import org.dromara.heron.video.quality.VideoSignalCheck;
 import org.dromara.heron.api.contract.ProductionGate;
 import org.dromara.heron.config.properties.HeronProductionProperties;
@@ -304,6 +305,15 @@ void writeSilentAudio(ProductionRunVo run, Path work, Path voice, double seconds
      */
     ProductionGate videoSignalGate(ProductionRunVo run, Path work, Path finalFile,
                                    List<VideoSignalCheck.ShotWindow> shots) {
+        return videoSignalGate(run, work, finalFile, shots, null);
+    }
+
+    /**
+     * 画面信号闸。给出分镜表时把冻结段映射到镜头，返工才知道该改哪几镜；
+     * 给出运动曲线时一并写进 measured，审片与交付校验能读到整片能量形状。
+     */
+    ProductionGate videoSignalGate(ProductionRunVo run, Path work, Path finalFile,
+                                   List<VideoSignalCheck.ShotWindow> shots, VideoMotionProfile.Result motion) {
         double seconds = probeDuration(run, finalFile);
         VideoSignalCheck.Result signal = VideoSignalCheck.run(processes, run, work, relative(work, finalFile), seconds);
         Map<String, Object> measured = new TreeMap<>();
@@ -321,6 +331,12 @@ void writeSilentAudio(ProductionRunVo run, Path work, Path voice, double seconds
             freezeDetail.add(item);
         }
         measured.put("freezeSpans", freezeDetail);
+        if (motion != null) {
+            measured.put("motionFlatSeconds", motion.flatSeconds());
+            measured.put("motionCurve", motion.motionCurve());
+            measured.put("motionPeaks", motion.motionPeaks().stream()
+                .map(peak -> Map.<String, Object>of("sec", peak.sec(), "diff", peak.diff())).toList());
+        }
         VideoSignalCheck.Span black = VideoSignalCheck.blockingBlack(signal);
         if (black != null) {
             log.warn("画面信号闸拦截 taskId={} blackStart={} blackEnd={} seconds={}", run.taskId(),
@@ -329,13 +345,29 @@ void writeSilentAudio(ProductionRunVo run, Path work, Path voice, double seconds
                 "画面信号闸：成片第 " + round2(black.start()) + "–" + round2(black.end())
                     + " 秒整段纯黑（" + round2(black.seconds()) + " 秒），画面上没有内容可讲");
         }
-        String reason = signal.freeze().isEmpty()
+        String reason = (signal.freeze().isEmpty()
             ? "全片没有黑场与冻结段"
             : "无黑场；检出冻结 " + signal.freeze().size() + " 段（最长 "
-                + round2(signal.longestFreeze()) + " 秒），冻结只记不拦" + freezeHint(freezeDetail);
+                + round2(signal.longestFreeze()) + " 秒），冻结只记不拦" + freezeHint(freezeDetail))
+            + motionHint(motion);
         log.info("画面信号检查完成 taskId={} videoSeconds={} blackSpans={} freezeSpans={}",
             run.taskId(), round2(seconds), signal.black().size(), signal.freeze().size());
         return new ProductionGate("video_signal", FINAL_FILE + ":vf", reason, measured);
+    }
+
+    /** 运动曲线只补一句平秒摘要；曲线明细在 measured，审片输入另有完整 JSON。 */
+    private static String motionHint(VideoMotionProfile.Result motion) {
+        return motion == null ? "" : "；运动曲线平秒 " + motion.flatSeconds() + " 秒";
+    }
+
+    /**
+     * 量成片的每秒运动曲线、峰值秒与平秒数；口径与 data/tools/benchmark/measure.mjs 一致。
+     *
+     * @return 运动曲线结果；检测失败抛 {@code news_video_motion_failed}
+     */
+    VideoMotionProfile.Result motionProfile(ProductionRunVo run, Path work, Path finalFile) {
+        double seconds = probeDuration(run, finalFile);
+        return VideoMotionProfile.run(processes, run, work, relative(work, finalFile), seconds);
     }
 
     /** 冻结段涉及的镜头写进 reason，审片报告不翻 measured 也读得到。 */

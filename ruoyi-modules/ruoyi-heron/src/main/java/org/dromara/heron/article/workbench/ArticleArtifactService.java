@@ -10,6 +10,8 @@ import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.persistence.mapper.HeronArticleArtifactMapper;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -17,6 +19,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 
 /**
  * 图文产物存储：内容寻址写入本地对象目录，MySQL 只保存元数据。
@@ -30,6 +35,7 @@ import java.time.ZoneOffset;
 public class ArticleArtifactService {
 
     private static final Path ROOT = Path.of("data", "article-artifacts");
+    private static final JsonMapper JSON = JsonMapper.builder().build();
     private final HeronArticleArtifactMapper artifacts;
 
     @Transactional(rollbackFor = Exception.class)
@@ -127,5 +133,36 @@ public class ArticleArtifactService {
             .eq(HeronArticleArtifact::getStatus, "AVAILABLE")
             .orderByDesc(HeronArticleArtifact::getId)
             .last("LIMIT 1").build());
+    }
+
+    /**
+     * 近期策划已选视觉方向统计：读 PLAN 产物元数据里的 {@code visualStyleCard}，按最近优先统计出现次数。
+     *
+     * <p>仅供策划做防重复参考，不是闸；旧产物没有该字段或元数据不可解析时忽略并记 WARN。</p>
+     *
+     * @param limit 最多回看的 PLAN 产物数（夹在 1-50）
+     * @return 风格卡 id → 近期出现次数，保持首次出现顺序
+     */
+    public Map<String, Integer> recentPlanStyleCards(int limit) {
+        int capped = Math.max(1, Math.min(50, limit));
+        List<HeronArticleArtifact> plans = artifacts.selectList(QueryBuilder.lambda(HeronArticleArtifact.class)
+            .eq(HeronArticleArtifact::getKind, "PLAN")
+            .eq(HeronArticleArtifact::getStatus, "AVAILABLE")
+            .orderByDesc(HeronArticleArtifact::getId)
+            .last("LIMIT " + capped).build());
+        Map<String, Integer> counts = new LinkedHashMap<>();
+        for (HeronArticleArtifact plan : plans) {
+            String metadata = plan.getMetadataJson();
+            if (metadata == null || metadata.isBlank()) continue;
+            try {
+                JsonNode node = JSON.readTree(metadata);
+                String card = node.path("visualStyleCard").asString("").strip();
+                if (!card.isEmpty()) counts.merge(card, 1, Integer::sum);
+            } catch (RuntimeException e) {
+                log.warn("PLAN 产物元数据不可解析，忽略视觉方向摘要 artifactId={} reason={}",
+                    plan.getId(), e.getClass().getSimpleName());
+            }
+        }
+        return counts;
     }
 }

@@ -301,4 +301,39 @@ class ModelRegistryTest {
         assertTrue(registry.registeredIds().contains("future"));
         assertFalse(registry.require("future").enabled());
     }
+
+    @Test
+    void textModelDeclaresReasoningEffortWithinOptions() {
+        ModelRegistry registry = new ModelRegistry(stubAdapters());
+        IllustrationModelSpec author = registry.textModelByRole("author").orElseThrow();
+
+        assertEquals("high", author.reasoning().effort());
+        assertEquals(List.of("off", "low", "high", "max"), author.reasoning().options());
+        assertEquals("high", registry.textReasoningEffort("deepseek/deepseek-v4.1-flash").orElseThrow());
+        assertEquals("high", registry.textReasoningEffort("z-ai/glm-5.3-flash").orElseThrow());
+        assertTrue(registry.textReasoningEffort("typesafe/jev").isEmpty());
+        assertTrue(registry.textReasoningEffort(null).isEmpty());
+    }
+
+    @Test
+    void reasoningEffortOutsideOptionsFailsStartup(@TempDir Path dir) throws IOException {
+        Files.createDirectories(dir);
+        Files.writeString(dir.resolve("author.json"), """
+            {
+              "id": "author",
+              "modality": "text",
+              "vendor": "commandcode",
+              "model": "deepseek/deepseek-v4.1-flash",
+              "role": "author",
+              "baseUrl": "https://example.invalid/v1",
+              "capabilities": { "chatCompletions": true },
+              "cost": { "unit": "provider-billing", "amount": 0, "currency": "USD" },
+              "reasoning": { "options": ["off", "low"], "effort": "max" },
+              "enabled": true
+            }
+            """, StandardCharsets.UTF_8);
+
+        IllegalStateException ex = assertThrows(IllegalStateException.class, () -> registryFor(dir));
+        assertTrue(ex.getMessage().contains("reasoning.effort"));
+    }
 }

@@ -417,8 +417,10 @@ heron:
       # concept 段 AI 插画：缺凭据/闸不过/超预算时该段降级检索链，不影响启动。
       illustration-enabled: ${HERON_ARTICLE_ILLUSTRATION_ENABLED:true}
       illustration-style-card: plain-sketch
-      # 顺序不决定优先级：运行期按模型 JSON 的 quality.score 从高到低重排
+      # 顺序不决定优先级：运行期先按 quality.score 准入门槛过滤，再从高到低重排
       illustration-models: modelscope@qwen-image-2.1-turbo,agnes@agnes-image-2.1-flash,cloudflare-workers-ai@flux-2-klein-4b,magpie@heron-image,zhipu@cogview-3-flash
+      # 初值 60（依据现有 quality.score 记录），待 P3 对照实验校准；0 表示不按分数过滤
+      illustration-min-quality-score: ${HERON_ARTICLE_ILLUSTRATION_MIN_QUALITY_SCORE:60}
       illustration-model-family: default
       illustration-candidates: 2
       illustration-retries: 1

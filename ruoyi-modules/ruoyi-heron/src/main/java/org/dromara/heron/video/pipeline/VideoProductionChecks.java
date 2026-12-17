@@ -299,9 +299,38 @@ final class VideoProductionChecks {
             case "cover.headline" -> diagnosticText(text, CoverBrief.MAX_HEADLINE);
             // 历史成片只存冻结计数，新版保留实测时间窗与关联镜头，供审片定位。
             case "video_signal.freezeSpans" -> value.isIntegralNumber() && value.asLong() >= 0 || validFreezeSpans(value);
+            // 运动曲线只收非负有限数：每秒平均帧间差不可能为负，畸形形状直接拒收。
+            case "video_signal.motionCurve" -> validMotionCurve(value);
+            case "video_signal.motionPeaks" -> validMotionPeaks(value);
+            case "video_signal.motionFlatSeconds" -> value.isIntegralNumber() && value.asLong() >= 0;
             default -> value.isNumber() || value.isBoolean()
                 || "assetId".equals(key) && text != null && text.matches("[1-9][0-9]{0,18}");
         };
+    }
+
+    /** 每秒运动曲线：1~600 个 0–255 的有限数；空曲线与负值都不是合法实测。 */
+    private static boolean validMotionCurve(JsonNode curve) {
+        if (!curve.isArray() || curve.isEmpty() || curve.size() > 600) return false;
+        for (JsonNode value : curve) {
+            if (!value.isNumber()) return false;
+            double diff = value.asDouble();
+            if (!Double.isFinite(diff) || diff < 0 || diff > 255) return false;
+        }
+        return true;
+    }
+
+    /** 峰值秒：最多 3 个 {sec, diff}，只允许这两个键，sec 非负整数、diff 为 0–255 的有限数。 */
+    private static boolean validMotionPeaks(JsonNode peaks) {
+        if (!peaks.isArray() || peaks.size() > 3) return false;
+        for (JsonNode peak : peaks) {
+            if (!peak.isObject() || peak.size() != 2 || !peak.path("sec").isIntegralNumber()
+                || peak.path("sec").asLong() < 0 || !peak.path("diff").isNumber()) {
+                return false;
+            }
+            double diff = peak.path("diff").asDouble();
+            if (!Double.isFinite(diff) || diff < 0 || diff > 255) return false;
+        }
+        return true;
     }
 
     private static boolean diagnosticText(String text, int maxLength) {

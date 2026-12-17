@@ -1,0 +1,21 @@
+{
+  "id": "isometric-diagram",
+  "version": "1",
+  "name": "等距结构示意",
+  "promptFragments": {
+    "default": "Clean isometric vector diagram on a pure white background, simple geometric blocks and cutaway shapes with thin grey outlines and a few soft pastel accent fills (sky blue, sand, sage), clear gaps and connecting lines showing process or structure, minimal composition with generous white space, subject occupying roughly half to seven tenths of the frame, landscape 16:9. Flat shading only, no gradients, no realistic shadows, no 3D rendering, no mascot and no human faces. Strictly no text, no letters, no numbers, no title, no captions, no labels and no speech bubbles anywhere in the image.",
+    "flux": "A clean isometric vector diagram on a pure white background, simple geometric blocks with thin grey outlines and soft pastel accent fills (sky blue, sand, sage), clear gaps and connecting lines showing a structure or flow, lots of white space, subject occupying roughly half to seven tenths of the frame, landscape 16:9 composition, flat shading only, no gradients, no realistic shadows, no 3D rendering, no mascot, no human faces. Strictly no text, no letters, no numbers, no title, no captions, no labels and no speech bubbles anywhere; no PPT infographic style."
+  },
+  "thresholds": {
+    "minWhiteRatio": 0.30,
+    "maxWhiteRatio": 0.93,
+    "minInkRatio": 0.07,
+    "maxInkRatio": 0.70,
+    "maxColorRatio": 0.30,
+    "maxTitleInkDensity": 0.10
+  },
+  "labels": {
+    "maxLabels": 4,
+    "maxCharsPerLabel": 6
+  }
+}

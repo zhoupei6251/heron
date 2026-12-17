@@ -1,0 +1,21 @@
+{
+  "id": "flat-editorial",
+  "version": "1",
+  "name": "扁平编辑插画",
+  "promptFragments": {
+    "default": "Flat editorial vector illustration on a pure white background, clean shapes with thin dark-grey outlines, a restrained palette of two to four muted accent colors (slate blue, ochre, deep green) used to separate the elements, minimal composition with generous white space, subject occupying roughly half to two thirds of the frame, landscape 16:9. No gradients, no shadows, no 3D, no texture, no cartoon mascot and no human faces. Strictly no text, no letters, no numbers, no title, no captions, no labels and no speech bubbles anywhere in the image.",
+    "flux": "A flat editorial vector illustration on a clean pure white background, bold simple shapes with thin dark-grey outlines, two to four muted accent colors (slate blue, ochre, deep green), flat fills without gradients, shadows or texture, lots of white space, subject occupying roughly half to two thirds of the frame, landscape 16:9 composition, no mascot, no cartoon character, no human faces. Strictly no text, no letters, no numbers, no title, no captions, no labels and no speech bubbles anywhere; no PPT infographic style."
+  },
+  "thresholds": {
+    "minWhiteRatio": 0.35,
+    "maxWhiteRatio": 0.92,
+    "minInkRatio": 0.08,
+    "maxInkRatio": 0.65,
+    "maxColorRatio": 0.40,
+    "maxTitleInkDensity": 0.08
+  },
+  "labels": {
+    "maxLabels": 4,
+    "maxCharsPerLabel": 6
+  }
+}

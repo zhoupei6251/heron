@@ -4,14 +4,19 @@ import cn.hutool.crypto.digest.DigestUtil;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 import org.dromara.common.core.utils.StringUtils;
 import org.dromara.heron.article.quality.ArticleFormatProfile;
 import org.dromara.heron.article.strategy.ArticleTopicStrategy;
 import org.dromara.heron.article.workbench.ArticleVoiceService;
 import org.dromara.heron.domain.AccountProfileSnapshot;
+import org.dromara.heron.kernel.illustration.StyleCard;
+import org.dromara.heron.kernel.illustration.style.StyleCardRegistry;
+import org.dromara.heron.kernel.visual.VisualThemes;
 import static org.dromara.heron.article.pipeline.ArticleAutoContent.LEAD_MAX;
 import static org.dromara.heron.article.pipeline.ArticleAutoContent.MAX_PARAGRAPH;
 import static org.dromara.heron.article.pipeline.ArticleAutoContent.MIN_PARAGRAPH;
@@ -62,19 +67,28 @@ final class ArticlePrompts {
 
     static String planInput(String title, String modelSource, String researchBrief,
                              AccountProfileSnapshot profile, ArticleFormatProfile format) {
-        return planInput(title, modelSource, researchBrief, null, profile, format);
+        return planInput(title, modelSource, researchBrief, null, profile, format, null, List.of(), Map.of());
     }
 
     /** 人工「一句话意图」随策划输入下发：只影响角度与承诺，不替代语料。 */
     static String planInput(String title, String modelSource, String researchBrief, String intent,
                              AccountProfileSnapshot profile, ArticleFormatProfile format) {
-        return planInput(title, modelSource, researchBrief, intent, profile, format, null);
+        return planInput(title, modelSource, researchBrief, intent, profile, format, null, List.of(), Map.of());
     }
 
     /** 带题材策略的策划输入：把编辑目标、叙事、证据/配图要求和禁区一起交给模型。 */
     static String planInput(String title, String modelSource, String researchBrief, String intent,
                              AccountProfileSnapshot profile, ArticleFormatProfile format,
                              ArticleTopicStrategy topicStrategy) {
+        return planInput(title, modelSource, researchBrief, intent, profile, format, topicStrategy,
+            List.of(), Map.of());
+    }
+
+    /** 完整策划输入：附可用风格卡清单与近期已用方向统计，供 visual_direction 候选与选定。 */
+    static String planInput(String title, String modelSource, String researchBrief, String intent,
+                             AccountProfileSnapshot profile, ArticleFormatProfile format,
+                             ArticleTopicStrategy topicStrategy, List<StyleCard> styleCards,
+                             Map<String, Integer> recentVisualDirections) {
         Map<String, Object> input = new LinkedHashMap<>();
         input.put("topic", title);
         input.put("body", modelSource);
@@ -113,7 +127,27 @@ final class ArticlePrompts {
             strategy.put("forbidden", topicStrategy.forbidden());
             input.put("topic_strategy", strategy);
         }
+        List<Map<String, Object>> catalog = styleCardInputs(styleCards);
+        if (!catalog.isEmpty()) input.put("style_cards", catalog);
+        if (recentVisualDirections != null && !recentVisualDirections.isEmpty()) {
+            input.put("recent_visual_directions", recentVisualDirections);
+        }
         return JSON.writeValueAsString(input);
+    }
+
+    /** 风格卡输入视图：给策划与策划修复看的可用卡清单（id、显示名、风格 DNA）。 */
+    static List<Map<String, Object>> styleCardInputs(List<StyleCard> styleCards) {
+        if (styleCards == null || styleCards.isEmpty()) return List.of();
+        List<Map<String, Object>> catalog = new ArrayList<>();
+        for (StyleCard card : styleCards) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("id", card.id());
+            item.put("name", card.name());
+            item.put("style_dna", card.styleDna());
+            item.put("code_theme", VisualThemes.supports(card.id()));
+            catalog.add(item);
+        }
+        return catalog;
     }
 
     static String profileAware(String system, AccountProfileSnapshot profile) {
@@ -176,6 +210,14 @@ final class ArticlePrompts {
 
     static String planPromptVersion() {
         return fingerprint(PROFILE_SYSTEM + "\n" + PLAN_SYSTEM + "\n" + PLAN_REPAIR_SYSTEM);
+    }
+
+    /** 风格卡库指纹进入策划缓存键；新增或改版风格卡时旧阶段缓存自动失效。 */
+    static String styleCatalogVersion() {
+        String catalog = new StyleCardRegistry().all().stream()
+            .map(card -> card.id() + "@" + card.version())
+            .collect(Collectors.joining("|"));
+        return fingerprint(catalog);
     }
 
     static String draftPromptVersion() {

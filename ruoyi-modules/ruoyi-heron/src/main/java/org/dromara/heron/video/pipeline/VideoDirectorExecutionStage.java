@@ -14,6 +14,9 @@ import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.video.quality.QualityReviewer;
 import org.dromara.heron.kernel.artifact.ProductionArtifactService;
 import org.dromara.heron.kernel.support.ProductionProcessService;
+import org.dromara.heron.kernel.visual.VisualRenderer;
+import org.dromara.common.core.utils.SpringUtils;
+import org.springframework.context.ApplicationContext;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -176,7 +179,24 @@ public final class VideoDirectorExecutionStage {
     /** 阶段 DAG 重试时复用已过审镜头；缓存键包含分镜 id 与场景输入，不会串到另一份分镜。 */
     CreativeScenes creativeScenes(VideoAudioStage audio, boolean resume) {
         return new CreativeScenes(shotDirector, qualityReviewer, renderStage, audio, creativeKnowledgeRoot(), resume,
-            fileShelf());
+            fileShelf(), null, visualRenderer());
+    }
+
+    /**
+     * 共享静态视觉渲染器按需查找：应用上下文里由 P3a 注册；测试或未装配时返回 null，
+     * 镜头生产会把声明了 visualSpec 的镜头回落到现有 SceneSpec/HTML 路径。
+     */
+    private static VisualRenderer visualRenderer() {
+        try {
+            ApplicationContext context = SpringUtils.context();
+            if (context == null) {
+                return null;
+            }
+            return context.getBeanProvider(VisualRenderer.class).getIfAvailable();
+        } catch (RuntimeException e) {
+            log.warn("静态视觉渲染器不可用，镜头静态信息图资产将回落现有路径：{}", e.toString());
+            return null;
+        }
     }
 
     /** 导演选卡的候选清单：id + 一句话摘要，让「本片该用哪几张」这步真的发生。 */

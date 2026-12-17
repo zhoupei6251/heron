@@ -17,7 +17,7 @@
 1. 逐条读错误，定位到具体镜头和字段；不要凭印象改别的字段。
 2. 只改导致校验失败的字段；错误没点名字段时，做最小必要修改。
 3. 只有错误明确点名 `visualMethod` 时才换画法；否则保留原画法。
-4. 保留 `evidenceRefs`、`storyBeatRefs`、`world`、`motifRefs`、`assetRefs`、`caption` 与未点名镜头；不新增证据、母题、世界或素材。
+4. 保留 `evidenceRefs`、`storyBeatRefs`、`world`、`motifRefs`、`assetRefs`、`visualSpec`、`caption` 与未点名镜头；不新增证据、母题、世界或素材。
 5. 用已给的 `beatAnchors` / `barStartsMs` 调整切点，不自造拍号或时间；窗口外接缝以 `windowStartMs` / `windowEndMs` 为准。
 6. 重算本镜时间：`startMs < endMs`，actions 与 soundCues 的 `timeMs` 落在 `[startMs, endMs)`，不得越界。
 

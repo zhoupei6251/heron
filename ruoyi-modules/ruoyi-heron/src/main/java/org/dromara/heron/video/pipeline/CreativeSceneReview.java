@@ -7,6 +7,7 @@ import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.kernel.observability.RunMetrics;
 import org.dromara.heron.video.quality.QualityReviewer;
 import org.dromara.heron.video.quality.RepairClassification;
+import tools.jackson.databind.JsonNode;
 
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
@@ -64,8 +65,14 @@ final class CreativeSceneReview {
 
     QualityReport finalReview(ProductionRunVo run, CreativeDirector.Plan plan, Path sheet,
                               List<DirectorVisualRework.Sample> samples) {
+        return finalReview(run, plan, sheet, samples, null);
+    }
+
+    /** 整片审片；motionProfile 是成片每秒运动曲线、峰值与平秒数，缺失时按旧输入送审。 */
+    QualityReport finalReview(ProductionRunVo run, CreativeDirector.Plan plan, Path sheet,
+                              List<DirectorVisualRework.Sample> samples, JsonNode motionProfile) {
         QualityReport report = review(run, "full-film", plan.storyboard().id(), plan, plan.storyboard().body().shots(),
-            sheet, samples, Map.of());
+            sheet, samples, Map.of(), motionProfile);
         String failure = reviewParseFailure.get();
         if (failure != null && report.verdict() == Verdict.PASS) {
             // 有范围没拿到有效裁决就不能整片放行：保留分数与取样，改判 REJECT，整片闸失败关闭。
@@ -109,6 +116,15 @@ final class CreativeSceneReview {
     QualityReport review(ProductionRunVo run, String scope, String target, CreativeDirector.Plan plan,
                                  List<ShotPlan> shots, Path sheet, List<DirectorVisualRework.Sample> samples,
                                  Map<String, String> rendered) {
+        return review(run, scope, target, plan, shots, sheet, samples, rendered, null);
+    }
+
+    /**
+     * 送审一个范围；motionProfile 只在整片审片给，开场与单镜证据仍以联络表为准。
+     */
+    QualityReport review(ProductionRunVo run, String scope, String target, CreativeDirector.Plan plan,
+                                 List<ShotPlan> shots, Path sheet, List<DirectorVisualRework.Sample> samples,
+                                 Map<String, String> rendered, JsonNode motionProfile) {
         var frames = samples.stream().map(sample -> new ReviewFrame(sample.shotId(), sample.atMs())).toList();
         var worldIds = shots.stream().map(ShotPlan::world).toList();
         var visual = plan.visual().body();
@@ -133,6 +149,9 @@ final class CreativeSceneReview {
             return view;
         }).toList());
         input.put("samples", frames);
+        if (motionProfile != null && !motionProfile.isNull() && !motionProfile.isEmpty()) {
+            input.put("motionProfile", motionProfile);
+        }
         input.put("facts", plan.direction().knowledge().body().facts().stream().filter(fact -> facts.contains(fact.id())).toList());
         input.put("worlds", visual.worlds().stream().filter(world -> worldIds.contains(world.id())).toList());
         // 审片点名母题漂移的前提是它知道每个母题该长什么样；只给被取样镜头引用的那些。

@@ -123,6 +123,7 @@
 
 - 完整 `<!DOCTYPE html><html><head>…</head><body>…</body></html>`，长度 **200–60000 字符**。
 - 本地加载 `tokens.css` 与 `vendor/gsap.min.js`；无远程资源、网络请求、`import`、`require`、子组合或动态依赖。
+- 任务卡若给出已渲染的静态视觉资产（如 `assets/visual/<shotId>/image.png`），它是本镜可用的静态信息图/知识卡素材：用本地相对路径 `<img src="...">` 引用即可，不要重复绘制它已呈现的数据或结构，不要修改或删除这些文件；未给出时按原方式绘制。
 - 根节点 `data-composition-id="shot"`，宽高与时长用任务卡值（时长以秒计），文档与根填满画布；成片时长与任务卡相差超过一帧会被退回。
 - 没有由 Java 统一叠角标的普通镜头，右上角保留 `<div id="aigc-badge">内容由 AI 生成</div>`，并在 0.2 秒内出现、全程留在画面内；创意任务由 Java 统一叠角标时不重复。
 - 一条 `gsap.timeline({paused:true})` 挂到 `window.__timelines["shot"]`（先 `window.__timelines = window.__timelines || {}`）。seek 到 0 时画面与变量就位：静态状态用 HTML/CSS 或 `gsap.set`，不依赖时间线 0 点回调；不使用墙钟、随机数或无限循环。

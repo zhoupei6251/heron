@@ -17,6 +17,20 @@ import static org.mockito.Mockito.*;
 
 class CreativeDirectorTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
+    /** 导演输出必须带 2–3 个实质不同的视觉方向候选；各夹具共用两份，高下只在测试自身覆盖的字段上区分。 */
+    private static final String DIRECTIONS = """
+        "visualDirections":[
+          {"id":"d1","school":"剖面图鉴","motif":"会分裂的木块","world":"深蓝工坊：深底米白前景橘黄强调，侧光木纹",
+           "recipeRefs":[],"experienceArc":"从一块到满墙，看见倍增停不下来","evidenceFit":"直接演 f1「数量每轮翻倍」",
+           "scores":{"hook_3s":4,"early_payoff":4,"mid_progression":5,"peak_focus":4,"visual_sync":5,"picture_motion":4,
+             "style_consistency":4,"pacing_variation":4,"no_redundancy":4,"closing_value":4,
+             "A1":4,"A2":4,"A3":4,"A4":4,"A5":4,"A6":4}},
+          {"id":"d2","school":"纸艺微距","motif":"折叠纸张","world":"米白纸面：米白底墨色前景朱红强调，顶光纸纹",
+           "recipeRefs":[],"experienceArc":"从一张纸到一叠层，看见翻倍的厚度","evidenceFit":"用纸张层数对应 f1 的倍数",
+           "scores":{"hook_3s":4,"early_payoff":4,"mid_progression":4,"peak_focus":4,"visual_sync":4,"picture_motion":5,
+             "style_consistency":4,"pacing_variation":4,"no_redundancy":4,"closing_value":4,
+             "A1":4,"A2":4,"A3":4,"A4":4,"A5":4,"A6":4}}
+        ]""";
     private static final ProductionRunVo RUN = new ProductionRunVo(1, ProductionBizType.news_explainer, 2, 3, 1, "test", "{}");
     private static final KnowledgeBrief KNOWLEDGE = new KnowledgeBrief("指数增长", "何谓倍增？", "数量每轮翻倍",
         List.of(new Fact("f1", "数量每轮翻倍", List.of("e1"))), List.of(new Evidence("e1", "https://example.org", "数量每轮翻倍")), List.of());
@@ -126,8 +140,9 @@ class CreativeDirectorTest {
              "hookPlan":{"type":"counterintuitive","firstFramePromise":"一块木块在画面中央变成两块",
               "curiosityGap":"为什么每次都会多出一倍","hookText":"一块变两块，再变四块？",
               "score":{"specificity":4,"address":4,"stakes":3,"curiosity":5,"brevity":4}},
-             "storyBeats":[{"id":"b1","purpose":"看见翻倍","audienceEmotion":"惊讶"}]}
-            """;
+             "storyBeats":[{"id":"b1","purpose":"看见翻倍","audienceEmotion":"惊讶"}],
+             __DIRS__}
+            """.replace("__DIRS__", DIRECTIONS);
         when(model.chat(eq(RUN), eq("creative-narrative"), anyString(), anyString()))
             .thenReturn(response, response.replace("landscape-16-9", "vertical-60-90s"));
         var brief = new CreativeDirector(model).brief(RUN, KNOWLEDGE).creative().body();
@@ -146,8 +161,9 @@ class CreativeDirectorTest {
              "hookPlan":{"type":"counterintuitive","firstFramePromise":"一块木块在空画面里分裂成两块",
               "curiosityGap":"为什么分裂会停不下来","hookText":"如果它每次都会变成两块？",
               "score":{"specificity":4,"address":4,"stakes":3,"curiosity":5,"brevity":4}},
-             "storyBeats":[{"id":"b1","purpose":"看见翻倍","audienceEmotion":"惊讶"}]}
-            """;
+             "storyBeats":[{"id":"b1","purpose":"看见翻倍","audienceEmotion":"惊讶"}],
+             __DIRS__}
+            """.replace("__DIRS__", DIRECTIONS);
         String weak = strong.replace("\"specificity\":4,\"address\":4,\"stakes\":3,\"curiosity\":5,\"brevity\":4",
             "\"specificity\":2,\"address\":2,\"stakes\":2,\"curiosity\":2,\"brevity\":2");
         when(model.chat(eq(RUN), eq("creative-narrative"), anyString(), anyString())).thenReturn(weak, strong);
@@ -169,8 +185,9 @@ class CreativeDirectorTest {
               "curiosityGap":"你会选哪个，以及为什么它会让你吃亏","hookText":"你会选左边，还是右边？",
               "score":{"specificity":4,"address":5,"stakes":4,"curiosity":4,"brevity":4}},
              "storyBeats":[{"id":"b1","purpose":"看见偏差","audienceEmotion":"惊讶"}],
-             "narrationReason":"概念需要口头推演反例，否则观众看不出偏差"}
-            """);
+             "narrationReason":"概念需要口头推演反例，否则观众看不出偏差",
+             __DIRS__}
+            """.replace("__DIRS__", DIRECTIONS));
         var plan = new CreativeDirector(model).plan(RUN, new CreativeDirector(model).brief(RUN, KNOWLEDGE), MUSIC,
             "music", List.of(), List.of());
         assertEquals("VOICE", plan.storyboard().body().videoSpec().audioMode());
@@ -379,8 +396,9 @@ class CreativeDirectorTest {
              "hookPlan":{"type":"counterintuitive","firstFramePromise":"一块木块在空画面里分裂成两块",
               "curiosityGap":"为什么分裂会停不下来","hookText":"如果它每次都会变成两块？",
               "score":{"specificity":4,"address":4,"stakes":3,"curiosity":5,"brevity":4}},
-             "storyBeats":[{"id":"b1","purpose":"看见翻倍","audienceEmotion":"惊讶"}]}
-            """);
+             "storyBeats":[{"id":"b1","purpose":"看见翻倍","audienceEmotion":"惊讶"}],
+             __DIRS__}
+            """.replace("__DIRS__", DIRECTIONS));
         when(model.chat(eq(RUN), eq("creative-visual"), anyString(), anyString())).thenReturn("""
             {"artDirection":"木工台微距","visualMotifs":["木块"],"palette":"墨蓝和橘黄","typography":"本地黑体",
              "materials":"木纹","lighting":"侧光","camera":"俯拍","motion":"逐轮增量","layout":"保留底部字幕带",

@@ -1,0 +1,47 @@
+{
+  "id": "flat-editorial",
+  "label": "扁平编辑",
+  "colors": {
+    "background": "#f8f7f3",
+    "backgroundAlt": "#e8f0f1",
+    "panel": "#ffffff",
+    "panelAlt": "#eef4f3",
+    "ink": "#102026",
+    "muted": "#506069",
+    "accent": "#1b6c80",
+    "accent2": "#d97706",
+    "accent3": "#64748b",
+    "line": "#1f2d33",
+    "grid": "#d8e1e3",
+    "onAccent": "#ffffff"
+  },
+  "font": {
+    "family": "NotoSansSC",
+    "titleWeight": 700,
+    "bodyWeight": 400,
+    "valueWeight": 700
+  },
+  "shape": {
+    "radius": 18,
+    "borderWidth": 0,
+    "lineWidth": 3,
+    "panelOpacity": 1,
+    "sketchy": false,
+    "shadow": true,
+    "gridOpacity": 0.35
+  },
+  "layout": {
+    "margin": 0.065,
+    "titleScale": 1.02,
+    "subtitleScale": 1.0,
+    "bodyScale": 1.0,
+    "valueScale": 1.02,
+    "titleLineHeight": 1.28
+  },
+  "decor": {
+    "pattern": "blocks",
+    "panelStyle": "solid",
+    "barStyle": "solid",
+    "accentShape": "band"
+  }
+}

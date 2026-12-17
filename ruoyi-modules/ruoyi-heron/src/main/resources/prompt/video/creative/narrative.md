@@ -40,6 +40,12 @@ hookText 就是开口第一句（口语、对一个人说、≤22 字为佳）�
    dilemma，需要看清步骤用 mechanism，需要跟随一个对象走完变化用 story-journey，需要连续试错用 challenge，
    需要逐条验伪用 investigation，需要并排判断用 comparison，需要建立尺度感用 scale-journey。
 4. **排信息。** 先给能看懂的现象，再给解释，再给边界；每个拍只承担一个信息任务，不按「背景—意义—展望」套模板。
+5. **给视觉方向。** 不替视觉圣经直接拍板：给 2–3 个实质不同的视觉方向候选（分属不同流派，如剖面图鉴、纸艺微距、拼贴档案），
+   每个写清视觉母题、色彩世界、参考卡组合、一句话体验弧，以及它如何对应冻结证据。输入带 `recipeCards` 时候选只选其中真实卡 id；
+   没有卡或没有合适的卡就留空，不编卡名。再对每个方向按 16 项做静态自评：10 条审片判据（hook_3s、early_payoff、
+   mid_progression、peak_focus、visual_sync、picture_motion、style_consistency、pacing_variation、no_redundancy、
+   closing_value）与镜头验收单 A1–A6，每项 0–5 整数。系统按总分自动择优，最高分胜、同分取声明顺序靠前者；
+   如实区分候选，不为凑分全给 5。
 
 用内容决定讲法，不先定镜数或套固定弧线。八种叙事语法：mystery（先抛反常现象再揭晓）、dilemma（让观众先选
 再揭后果）、mechanism（结果背后的机制逐步展开）、story-journey（跟随人物或事物经历变化）、challenge（一系列
@@ -102,6 +108,7 @@ hookText 就是开口第一句（口语、对一个人说、≤22 字为佳）�
 3. 每一拍是否带来新信息？删掉任意一拍，观众是否会少懂一件事？
 4. 揭示是否回答开场提出的同一个问题？结尾是否没有回锅复述中段？
 5. `hookPlan` 五项总分是否达到 18，`firstFramePromise` 是否具体到首镜开头几秒就能拍出来？
+6. `visualDirections` 是否有 2–3 个流派、母题、色彩世界互不相同的方向？每个方向的证据对应是否具体，16 项自评是否齐全且能区分高下？
 
 ## 输出
 
@@ -116,3 +123,13 @@ score（对象：specificity 具体、address 直接指向观众、stakes 代价
 各 0–5 整数）。五项总分必须 ≥18，低于门槛会被直接退回重写；不要用「一个惊人的事实」这类空话凑分。
 narrationReason（可选）：只在 `auto` 下你选了讲解时给，写为什么讲出来比看出来更好懂（≤120 字）；
 选纯配乐、或方式已被锁定时都不给。
+
+`visualDirections`（必填，2–3 项，每项）：
+- `id`：d1、d2、d3
+- `school`：所属流派（≤40 字），候选之间必须不同
+- `motif`：视觉母题（≤80 字），候选之间必须不同
+- `world`：色彩世界，写名称、底色/前景/强调色、光源与材质（≤120 字），候选之间必须不同
+- `recipeRefs`：参考卡 id 数组（≤5 个，可为空；只填输入 `recipeCards` 里的 id）
+- `experienceArc`：一句话体验弧（≤80 字）
+- `evidenceFit`：这个方向如何对应冻结证据（≤160 字）
+- `scores`：对象，恰好 16 个键（hook_3s、early_payoff、mid_progression、peak_focus、visual_sync、picture_motion、style_consistency、pacing_variation、no_redundancy、closing_value、A1、A2、A3、A4、A5、A6），每个 0–5 整数。

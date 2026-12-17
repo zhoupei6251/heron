@@ -71,3 +71,15 @@ test('合成片：全静止被抓出，有运动的没有近静止', { skip: !ha
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('summarize 给出每秒运动曲线、寻峰与平秒数', () => {
+  // 30fps 两秒：第 1 秒几乎不动（0.01），第 2 秒持续运动（1.0）。
+  const frames = [{ luma: 50, diff: 0 }];
+  for (let i = 1; i < 60; i++) frames.push({ luma: 50, diff: i < 30 ? 0.01 : 1.0 });
+  const summary = summarize(frames, 2);
+  assert.equal(summary.motionCurve.length, 2);
+  assert.ok(Math.abs(summary.motionCurve[0] - 0.01) < 0.001, JSON.stringify(summary.motionCurve));
+  assert.ok(Math.abs(summary.motionCurve[1] - 1) < 0.001, JSON.stringify(summary.motionCurve));
+  assert.equal(summary.flatSeconds, 1);
+  assert.deepEqual(summary.motionPeaks.map((peak) => peak.sec), [1]);
+});

@@ -98,7 +98,7 @@
 
 ## 共同模型出口、环境与维护
 
-- `OpenAiModelClient.payload` 实际发送 `model` 和 `messages=[system,user]`；图像路由只是把同一 user 内容变成 text + PNG。客户端可配 `reasoning_effort`；温度可选，先读 `heron.model.temperature.<stage>`，再退回 `heron.model.temperature`，只接受 0–2，未配置就不发送该字段。不主动发送 `max_tokens` 或 `response_format`；JSON 靠 prompt 与本地 parser/validator，不假设供应商 JSON 严格模式。
+- `OpenAiModelClient.payload` 实际发送 `model` 和 `messages=[system,user]`；图像路由只是把同一 user 内容变成 text + PNG。思考强度先读当前模型 JSON 的 `reasoning.effort`（`resources/model/*.json`，按上游 `model` 名匹配），未登记或未声明再退回 `heron.model.reasoning-effort`，都未配置就不发送 `reasoning_effort`；温度可选，先读 `heron.model.temperature.<stage>`，再退回 `heron.model.temperature`，只接受 0–2，未配置就不发送该字段。不主动发送 `max_tokens` 或 `response_format`；JSON 靠 prompt 与本地 parser/validator，不假设供应商 JSON 严格模式。
 - `OpenAiModelClient` 付费生产路径有 callId、模型、用途、输入输出 token、耗时及成本闸；`chatWithoutUsage` 不写生产 ledger。`AgentRuntimeConfig` 现有 AgentScope 生成上限 24576、默认 low reasoning effort；`ShotDirectorAgent` 最多 6 次迭代且有超时/工具预算，每次工具返回再追加到对话。本文不记录 URL 凭据、输入正文、牌照素材或 HTML 工作目录数据。
 - Definitions 用 Git blob/提交；实际 system 需要对拼接后的 UTF-8 字符串取 SHA-256；动态上下文另用冻结产物、上下文 ID、已有 `inputHash` 或样本哈希。不能用文件哈希或总输入哈希冒充 system hash，也不能把成功产物的 hash 认作完整失败轨迹。Article 阶段缓存采用已有 prompt 版本指纹；视频 Creative 产物有父链与 `inputHash`，旧兼容调用、Agent 的完整工具序列不能从一个资源文件重建。
 - `AGENTS.md`、`CLAUDE.md`、`.claude/agents/`、`.codex/skills/` 属开发指令；demo MCP sampling handler 和 `data/tools/model-stub.mjs` 是演示/测试，不当作产品 Prompt。`data/creative-knowledge` 保存方法母本与可执行配方，只有进入 Java 按任务筛选的货架/候选的卡才会间接传入模型；原始文件存在不代表全量注入。

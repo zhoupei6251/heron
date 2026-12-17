@@ -2,6 +2,7 @@ package org.dromara.heron.article.pipeline;
 
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -14,6 +15,7 @@ import org.dromara.heron.config.properties.ArticleClaimProperties;
 import org.dromara.heron.domain.AccountProfileSnapshot;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.intake.research.ArticleResearchBrief;
+import org.dromara.heron.kernel.illustration.style.StyleCardRegistry;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
@@ -51,10 +53,16 @@ final class ArticlePlanner {
 
     private final ArticleModelCall model;
     private final ArticleClaimProperties claimPolicy;
+    private final StyleCardRegistry styles;
 
     ArticlePlanner(ArticleModelCall model, ArticleClaimProperties claimPolicy) {
+        this(model, claimPolicy, null);
+    }
+
+    ArticlePlanner(ArticleModelCall model, ArticleClaimProperties claimPolicy, StyleCardRegistry styles) {
         this.model = model;
         this.claimPolicy = claimPolicy;
+        this.styles = styles == null ? new StyleCardRegistry() : styles;
     }
 
     /** 策划同时消费多来源研究简报：确认事实、冲突与推断只作为编辑依据，不替代原语料。 */
@@ -73,16 +81,26 @@ final class ArticlePlanner {
     PlanStage planStage(String title, String source, String researchBrief, String intent, String account,
                         AccountProfileSnapshot frozenProfile, ArticleFormatProfile format,
                         ArticleTopicStrategy topicStrategy) {
+        return planStage(title, source, researchBrief, intent, account, frozenProfile, format, topicStrategy, Map.of());
+    }
+
+    /** 带题材策略与近期已用方向摘要的策划：风格卡清单来自注册表，摘要只作防重复参考。 */
+    PlanStage planStage(String title, String source, String researchBrief, String intent, String account,
+                        AccountProfileSnapshot frozenProfile, ArticleFormatProfile format,
+                        ArticleTopicStrategy topicStrategy, Map<String, Integer> recentVisualDirections) {
         if (!model.approvedModel()) throw denied("article_auto_model", "自动图文须使用批准的写作模型");
         ArticleFormatProfile effectiveFormat = format == null ? ArticleFormatProfile.standard() : format;
         String modelSource = sourceForModel(source, claimPolicy);
         String planSystem = frozenProfile != null ? profileAware(PLAN_SYSTEM, frozenProfile) : PLAN_SYSTEM;
         planSystem = formatAware(planSystem, effectiveFormat);
         JsonNode plan = model.call(planSystem,
-            planInput(title, modelSource, researchBrief, intent, frozenProfile, effectiveFormat, topicStrategy));
+            planInput(title, modelSource, researchBrief, intent, frozenProfile, effectiveFormat, topicStrategy,
+                styles.all(), recentVisualDirections));
         dump("plan", plan);
         plan = ensurePlan(plan, source, effectiveFormat, frozenProfile);
         freezeIllustrationBriefs(plan);
+        ArticleVisualContract.freezeVisualKinds(plan);
+        ArticleVisualContract.freezeTopicIntoPlan(plan, topicStrategy == null ? "" : topicStrategy.id());
         rankTitleCandidates(plan, source);
         freezeProfileIntoPlan(plan, frozenProfile);
         freezeFormatIntoPlan(plan, effectiveFormat);
@@ -120,8 +138,12 @@ final class ArticlePlanner {
                 List<String> issues = e instanceof PlanIssuesException planIssues
                     ? planIssues.issues() : List.of(e.getMessage());
                 log.info("图文策划未过，进入定向修复：{}", e.getMessage());
-                JsonNode repaired = model.call(repairSystem, JSON.writeValueAsString(Map.of(
-                    "body", source, "brief", plan, "issues", issues)));
+                Map<String, Object> repairInput = new LinkedHashMap<>();
+                repairInput.put("body", source);
+                repairInput.put("brief", plan);
+                repairInput.put("issues", issues);
+                repairInput.put("style_cards", ArticlePrompts.styleCardInputs(styles.all()));
+                JsonNode repaired = model.call(repairSystem, JSON.writeValueAsString(repairInput));
                 dump("plan-repair-" + round, repaired);
                 // 模型偶尔把策划包在 {"brief":...} 里；取内层对象，不因此白耗一轮。
                 if (!isPlan(repaired) && isPlan(repaired.path("brief"))) {
@@ -301,6 +323,7 @@ final class ArticlePlanner {
         if (outline.isArray()) collectEvidenceCards(plan, outline.size(), source, issues);
         collectTitleIssues(plan, source, issues);
         collectImageIntentIssues(plan, outline.size(), effective, issues);
+        collectVisualDirectionIssues(plan, issues);
         if (plan.has("cover_brief")) collectCoverBrief(plan.path("cover_brief"), issues);
         if (!issues.isEmpty()) throw new PlanIssuesException(issues);
     }
@@ -390,8 +413,8 @@ final class ArticlePlanner {
         node.put("body_target", target);
     }
 
-    private static void collectImageIntentIssues(JsonNode plan, int outlineSize, ArticleFormatProfile format,
-                                                 List<String> issues) {
+    private void collectImageIntentIssues(JsonNode plan, int outlineSize, ArticleFormatProfile format,
+                                          List<String> issues) {
         var intents = plan.path("image_intents");
         if (!intents.isArray()) return;
         if (intents.size() < format.minImages() || intents.size() > format.maxImages()) {
@@ -409,19 +432,29 @@ final class ArticlePlanner {
                 issues.add("配图意图第 " + (i + 1) + " 条的 image_role 只能是 scene、history、science 或 concept");
             }
             if ("concept".equals(imageRole)) validateIllustrationBrief(intent, i, issues);
+            else if (intent.has("illustration_brief")) {
+                if (intent.path("illustration_brief").isObject()) validateIllustrationBrief(intent, i, issues);
+                else issues.add("配图意图第 " + (i + 1) + " 条的 illustration_brief 必须是对象");
+            }
+            ArticleVisualContract.collectIntentIssues(plan, intent, i, issues, styles);
         }
     }
 
     /** concept 插画简报校验：字段名与共用域 {@code IllustrationBrief} 对齐，标注词受风格卡上限约束。 */
-    private static void validateIllustrationBrief(JsonNode intent, int index, List<String> issues) {
+    private void validateIllustrationBrief(JsonNode intent, int index, List<String> issues) {
         String prefix = "配图意图第 " + (index + 1) + " 条的 illustration_brief ";
         JsonNode brief = intent.path("illustration_brief");
         if (!brief.isObject()) {
             issues.add(prefix + "缺失：image_role=concept 必须提供该对象");
             return;
         }
-        if (brief.has("style_card") && !textWithin(brief.path("style_card"), 64)) {
-            issues.add(prefix + "style_card 必须是非空文本且不超过 64 字");
+        if (brief.has("style_card")) {
+            if (!textWithin(brief.path("style_card"), 64)) {
+                issues.add(prefix + "style_card 必须是非空文本且不超过 64 字");
+            } else if (!styles.ids().contains(brief.path("style_card").asString("").strip())) {
+                issues.add(prefix + "style_card 未登记：" + brief.path("style_card").asString("").strip()
+                    + "（article_illustration_style_card_unknown；可用风格卡：" + String.join("、", styles.ids()) + "）");
+            }
         }
         if (!textWithin(brief.path("anchor"), 80)) issues.add(prefix + "anchor 必须是非空文本且不超过 80 字");
         if (!textWithin(brief.path("structure_type"), 40)) issues.add(prefix + "structure_type 必须是非空文本且不超过 40 字");
@@ -459,19 +492,77 @@ final class ArticlePlanner {
         return !value.isEmpty() && value.length() <= max;
     }
 
+    private static boolean textBetween(JsonNode node, int min, int max) {
+        if (!node.isString()) return false;
+        String value = node.asString("").strip();
+        return value.length() >= min && value.length() <= max;
+    }
+
     /**
-     * 策划通过后冻结 concept 简报的 seed：模型未给出时按意图内容取稳定整数，
-     * 写稿不能改写简报，生成链与溯源只用这份冻结值。
+     * 视觉方向闸：多候选（2-3 个不同风格卡）→ 选定一个 → 写清理由，防止全篇只用默认风格卡。
+     * 候选与选定必须命中已登记的风格卡库；失败进 plan-repair 一轮修正，修不回按 article_auto_plan 拒绝。
+     */
+    private void collectVisualDirectionIssues(JsonNode plan, List<String> issues) {
+        JsonNode direction = plan.path("visual_direction");
+        if (!direction.isObject()) {
+            issues.add("visual_direction 缺失（article_visual_direction_invalid）：新策划必须给出 2-3 个视觉方向候选、选定的风格卡与理由");
+            return;
+        }
+        JsonNode candidates = direction.path("candidates");
+        boolean candidatesShaped = candidates.isArray() && candidates.size() >= 2 && candidates.size() <= 3;
+        Set<String> candidateIds = new HashSet<>();
+        if (!candidatesShaped) {
+            issues.add("visual_direction 的 candidates 应为 2-3 个不同流派的方向（article_visual_direction_invalid）");
+        }
+        if (candidates.isArray()) {
+            Set<String> seen = new HashSet<>();
+            for (int i = 0; i < candidates.size(); i++) {
+                JsonNode candidate = candidates.get(i);
+                String label = "visual_direction 第 " + (i + 1) + " 个候选";
+                String card = candidate.path("style_card").asString("").strip();
+                candidateIds.add(card);
+                if (!textWithin(candidate.path("style_card"), 64) || !styles.ids().contains(card)) {
+                    issues.add(label + "的 style_card 未登记：" + card + "（article_visual_direction_style_card_unknown；可用风格卡："
+                        + String.join("、", styles.ids()) + "）");
+                } else if (!seen.add(card)) {
+                    issues.add(label + "与前面候选用了同一风格卡「" + card
+                        + "」（article_visual_direction_duplicate）：候选需分属不同流派或明显不同的画法");
+                }
+                if (!textBetween(candidate.path("direction"), 8, 80)) {
+                    issues.add(label + "的 direction 须为 8-80 字（article_visual_direction_invalid）");
+                }
+                if (!textBetween(candidate.path("reason"), 8, 80)) {
+                    issues.add(label + "的 reason 须为 8-80 字（article_visual_direction_reason_missing）");
+                }
+            }
+        }
+        String selected = direction.path("selected").asString("").strip();
+        if (!textWithin(direction.path("selected"), 64) || !styles.ids().contains(selected)) {
+            issues.add("visual_direction 的 selected 必须是可用风格卡库中的一张（article_visual_direction_selected_invalid；可用风格卡："
+                + String.join("、", styles.ids()) + "）");
+        } else if (!candidateIds.contains(selected)) {
+            issues.add("visual_direction 的 selected 必须是候选之一（article_visual_direction_selected_invalid）");
+        }
+        if (!textBetween(direction.path("reason"), 8, 120)) {
+            issues.add("visual_direction 的 reason 须为 8-120 字（article_visual_direction_reason_missing）");
+        }
+    }
+
+    /**
+     * 策划通过后冻结 concept 简报：未写 style_card 的沿用本篇 visual_direction.selected，
+     * 模型未给出 seed 时按意图内容取稳定整数；写稿不能改写简报，生成链与溯源只用这份冻结值。
      */
     static void freezeIllustrationBriefs(JsonNode plan) {
         if (!(plan instanceof ObjectNode root)) return;
         JsonNode intents = root.path("image_intents");
         if (!intents.isArray()) return;
+        String selectedStyle = root.path("visual_direction").path("selected").asString("").strip();
         for (JsonNode intent : intents) {
             if (!(intent instanceof ObjectNode item)) continue;
             String role = item.path("image_role").asString("").strip().toLowerCase(java.util.Locale.ROOT);
             if (!"concept".equals(role)) continue;
             if (!(item.path("illustration_brief") instanceof ObjectNode brief)) continue;
+            if (!brief.has("style_card") && !selectedStyle.isEmpty()) brief.put("style_card", selectedStyle);
             if (brief.path("seed").isIntegralNumber()) continue;
             String key = item.path("section").asInt(0) + "|" + brief.path("anchor").asString("") + "|"
                 + brief.path("structure_type").asString("") + "|" + brief.path("metaphor").asString("") + "|"

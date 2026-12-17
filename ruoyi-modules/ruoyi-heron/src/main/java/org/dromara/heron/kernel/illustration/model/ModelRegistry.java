@@ -97,6 +97,7 @@ public class ModelRegistry {
                 throw new IllegalStateException("模型 " + spec.id() + " 缺少 cost");
             }
             validateQuality(spec);
+            validateReasoning(spec);
             if ("image".equals(modality)) {
                 ImageModelAdapter adapter = adapterMap.get(spec.vendor());
                 if (adapter == null) {
@@ -150,6 +151,24 @@ public class ModelRegistry {
             .findFirst();
     }
 
+    /**
+     * 按上游模型名查已启用文本模型声明的思考强度。
+     *
+     * @param model 上游模型 id（如 {@code deepseek/deepseek-v4.1-flash}）
+     * @return 模型 JSON 的 {@code reasoning.effort}；未登记或未声明时为空
+     */
+    public java.util.Optional<String> textReasoningEffort(String model) {
+        if (model == null || model.isBlank()) {
+            return java.util.Optional.empty();
+        }
+        return specs.values().stream()
+            .filter(spec -> "text".equals(spec.modality()) && spec.enabled() && model.equals(spec.model()))
+            .map(IllustrationModelSpec::reasoning)
+            .filter(java.util.Objects::nonNull)
+            .map(IllustrationModelSpec.Reasoning::effort)
+            .findFirst();
+    }
+
     /** 已登记的 image 模型 id，供插画链配置校验与日志。 */
     public Set<String> imageIds() {
         return specs.values().stream().filter(spec -> "image".equals(spec.modality()))
@@ -189,7 +208,7 @@ public class ModelRegistry {
      * 按模型质量评分从高到低重排一条已校验的模型链；同分保持调用方给定的顺序。
      *
      * <p>链的调用顺序由质量决定，而不是配置书写顺序：配置里只表达「用哪几个」，
-     * 质量由模型 JSON 的 {@code quality.score} 人工维护。
+     * 质量由模型 JSON 的 {@code quality.score} 人工维护。</p>
      *
      * @param ids 模型 id 列表，可含未登记项（按质量最低处理，交由调用方决定是否跳过）
      * @return 按质量降序的新列表
@@ -202,6 +221,50 @@ public class ModelRegistry {
             return spec == null || spec.quality() == null ? Integer.MIN_VALUE : spec.quality().sortScore();
         }).reversed());
         return List.copyOf(ordered);
+    }
+
+    /**
+     * 默认候选链准入：先过滤未启用、非 image 模态、缺失 {@code quality.score} 或分数低于准入门槛的模型，
+     * 再按质量分从高到低排序；被跳过的模型逐条记 WARN（模型 id、分数、门槛、原因）。
+     *
+     * <p>准入门槛只影响默认候选链；模型仍留在注册表中，供显式指定或对照实验调用。
+     * {@code minQualityScore <= 0} 表示不按质量分过滤（保留旧行为）；未登记 id 原样返回，
+     * 由调用方按「模型不可用」跳过。</p>
+     *
+     * @param ids             配置的模型链
+     * @param minQualityScore 最低准入 quality.score（0–100）；{@code <= 0} 不过滤
+     * @return 通过准入的模型链，按 quality.score 降序
+     */
+    public List<String> admittedChain(List<String> ids, int minQualityScore) {
+        List<String> admitted = new ArrayList<>();
+        for (String id : ids) {
+            IllustrationModelSpec spec = specs.get(id);
+            if (spec == null || !"image".equals(spec.modality())) {
+                // 未登记与非插画模型交给调用方按「不可用」跳过，保持原日志与降级语义。
+                admitted.add(id);
+                continue;
+            }
+            Integer score = spec.quality() == null ? null : spec.quality().score();
+            if (!spec.enabled()) {
+                log.warn("插画模型未启用，跳过默认候选链 modelId={} score={} threshold={} reason=未启用",
+                    id, score, minQualityScore);
+                continue;
+            }
+            if (minQualityScore > 0) {
+                if (score == null) {
+                    log.warn("插画模型缺少 quality.score，跳过默认候选链 modelId={} score=null threshold={} reason=缺少质量评分",
+                        id, minQualityScore);
+                    continue;
+                }
+                if (score < minQualityScore) {
+                    log.warn("插画模型质量分低于准入线，跳过默认候选链 modelId={} score={} threshold={} reason=低于门槛",
+                        id, score, minQualityScore);
+                    continue;
+                }
+            }
+            admitted.add(id);
+        }
+        return orderByQuality(admitted);
     }
 
     /** 已登记的模型 id（含未启用），供配置校验与日志。 */
@@ -307,6 +370,25 @@ public class ModelRegistry {
             return Integer.parseInt(parts[0]) > 0 && Integer.parseInt(parts[1]) > 0;
         } catch (NumberFormatException e) {
             return false;
+        }
+    }
+
+    /** 思考强度声明自校验：options 非空，effort 必须落在 options 内。 */
+    private static void validateReasoning(IllustrationModelSpec spec) {
+        IllustrationModelSpec.Reasoning reasoning = spec.reasoning();
+        if (reasoning == null) return;
+        List<String> options = reasoning.options();
+        if (options == null || options.isEmpty()
+            || options.stream().anyMatch(option -> option == null || option.isBlank())) {
+            throw new IllegalStateException("模型 " + spec.id() + " 的 reasoning.options 必须是非空档位列表");
+        }
+        String effort = reasoning.effort();
+        if (effort == null || effort.isBlank()) {
+            throw new IllegalStateException("模型 " + spec.id() + " 缺少 reasoning.effort");
+        }
+        if (!options.contains(effort)) {
+            throw new IllegalStateException("模型 " + spec.id() + " 的 reasoning.effort=" + effort
+                + " 不在 reasoning.options " + options + " 内");
         }
     }
 

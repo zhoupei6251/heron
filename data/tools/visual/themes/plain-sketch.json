@@ -1,0 +1,47 @@
+{
+  "id": "plain-sketch",
+  "label": "素描绘本",
+  "colors": {
+    "background": "#f7f3e8",
+    "backgroundAlt": "#efe8d8",
+    "panel": "#fffdf6",
+    "panelAlt": "#ece4d2",
+    "ink": "#26303a",
+    "muted": "#5b6772",
+    "accent": "#b45309",
+    "accent2": "#1b6c80",
+    "accent3": "#8b7d6b",
+    "line": "#2c3741",
+    "grid": "#d6cdb9",
+    "onAccent": "#fffdf6"
+  },
+  "font": {
+    "family": "NotoSansSC",
+    "titleWeight": 700,
+    "bodyWeight": 400,
+    "valueWeight": 700
+  },
+  "shape": {
+    "radius": 6,
+    "borderWidth": 2,
+    "lineWidth": 2.5,
+    "panelOpacity": 1,
+    "sketchy": true,
+    "shadow": false,
+    "gridOpacity": 0.5
+  },
+  "layout": {
+    "margin": 0.065,
+    "titleScale": 1.0,
+    "subtitleScale": 1.0,
+    "bodyScale": 1.0,
+    "valueScale": 1.05,
+    "titleLineHeight": 1.3
+  },
+  "decor": {
+    "pattern": "hatch",
+    "panelStyle": "outline",
+    "barStyle": "outline",
+    "accentShape": "tape"
+  }
+}

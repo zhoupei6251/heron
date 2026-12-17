@@ -111,6 +111,8 @@ application-ga.yml
 !/data/tools/douyin-trend/trend.py
 # 视觉验收基准脚本：measure（成片可量指标）与 verify-recipes（配方卡骨架复验），验收时必跑
 !/data/tools/benchmark/
+# 共享程序化绘图渲染器：模板、主题与渲染脚本是生产依赖，进仓库（node_modules 不进）
+!/data/tools/visual/
 !/data/tools/toutiao/
 /data/tools/toutiao/*
 !/data/tools/toutiao/*.mjs

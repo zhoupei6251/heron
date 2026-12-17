@@ -141,6 +141,8 @@ public final class VibeStageOrchestrator {
         public JsonNode renderCheck;
         public String finalFile;
         public String finalSheet;
+        /** 成片每秒运动曲线、峰值与平秒数；随返工重算，审片输入读取。 */
+        public JsonNode motionProfile;
         public JsonNode samples;
         public JsonNode finalReview;
         public JsonNode repairReviews;
@@ -164,6 +166,7 @@ public final class VibeStageOrchestrator {
             openingCandidate = present(openingCandidate);
             openingScenes = present(openingScenes);
             openingAnchors = present(openingAnchors);
+            motionProfile = present(motionProfile);
             samples = present(samples);
             finalReview = present(finalReview);
             repairReviews = present(repairReviews);

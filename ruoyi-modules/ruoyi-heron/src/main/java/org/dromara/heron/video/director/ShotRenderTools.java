@@ -141,7 +141,7 @@ public class ShotRenderTools {
      * @return {@code written} 文件名与 {@code chars} 字符数
      * @throws HeronBusinessException 校验不通过时抛 400，写入失败时抛 503
      */
-    @Tool(name = "write_shot_html", description = "写入当前镜头的 HTML 代码（完整文档；只允许引用本地 tokens.css、vendor/gsap.min.js 与可选的货架 vendor/heron-kit.js）")
+    @Tool(name = "write_shot_html", description = "写入当前镜头的 HTML 代码（完整文档；只允许引用本地 tokens.css、vendor/gsap.min.js、可选货架 vendor/heron-kit.js 与任务卡给出的本地静态视觉资产 assets/visual/...）")
     public Map<String, Object> writeShotHtml(
         @ToolParam(name = "html", description = "完整 HTML；呈现业务数值时以本镜证据和冻结数据为准，画布与时间参数用任务卡", required = true) String html) {
         acquire();

@@ -2,6 +2,7 @@ package org.dromara.heron.article.pipeline;
 
 import org.dromara.heron.article.image.ArticleImageSources;
 import org.dromara.heron.article.image.IllustrationSource;
+import org.dromara.heron.article.image.VisualImageSource;
 import org.dromara.heron.article.workbench.ArticleMarkdown;
 import cn.hutool.crypto.digest.DigestUtil;
 import com.fasterxml.jackson.annotation.JsonIgnore;
@@ -11,6 +12,8 @@ import org.commonmark.renderer.html.HtmlRenderer;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.api.contract.ToutiaoArticleContract;
 import org.dromara.heron.kernel.artifact.ImageInspector;
+import org.dromara.heron.kernel.visual.VisualRenderer;
+import org.dromara.heron.domain.visual.VisualProvenance;
 import org.dromara.heron.kernel.illustration.IllustrationProvenance;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -70,17 +73,35 @@ public class ArticleBundleService {
     private static final int IMAGE_BYTES = 900_000;
     private final ArticleImageSources sources;
     private final IllustrationSource illustrations;
+    private VisualImageSource programmatic;
+    /** 直接注入渲染器的兼容入口；正常 Spring 装配走 {@link VisualImageSource} Bean。 */
+    @Autowired(required = false)
+    private VisualRenderer visualRenderer;
+    private VisualImageSource fallbackProgrammatic;
 
-    /** 单测与只含检索图源的构造：生成图不在装配范围内。 */
+    /** 单测与只含检索图源的构造：生成图与程序化图不在装配范围内。 */
     public ArticleBundleService(ArticleImageSources sources) {
-        this(sources, null);
+        this(sources, null, null);
     }
 
     /** Spring 装配入口：检索图走 {@link ArticleImageSources}，生成图走 {@link IllustrationSource}。 */
     @Autowired
     public ArticleBundleService(ArticleImageSources sources, IllustrationSource illustrations) {
+        this(sources, illustrations, null);
+    }
+
+    /** 显式三源组合：检索图、生成图与程序化绘图源。 */
+    public ArticleBundleService(ArticleImageSources sources, IllustrationSource illustrations,
+                                VisualImageSource programmatic) {
         this.sources = sources;
         this.illustrations = illustrations;
+        this.programmatic = programmatic;
+    }
+
+    /** Spring 构造后补注入程序化绘图源；缺失时代码图在加载时具名失败。 */
+    @Autowired(required = false)
+    public void setProgrammatic(VisualImageSource programmatic) {
+        this.programmatic = programmatic;
     }
 
     /** 检查成稿与选图映射，返回 article.md、assets.json、article.html 和图片文件。 */
@@ -160,8 +181,21 @@ public class ArticleBundleService {
         }
     }
 
-    /** 生成图从插画结果缓存读取，检索图回查图库；两种来源不混用。 */
+    /** 程序化图从视觉结果缓存读取，生成图从插画缓存读取，检索图回查图库；来源不混用。 */
     private ArticleImageSources.VerifiedImage loadOnce(Selection pick) {
+        if (VisualImageSource.PROVIDER.equalsIgnoreCase(pick.provider())) {
+            VisualImageSource source = programmatic();
+            if (source == null) {
+                throw new HeronBusinessException(503, "visual_unavailable", "程序化绘图源未装配");
+            }
+            var image = source.load(pick.id());
+            if (pick.verificationSha256() != null
+                && !pick.verificationSha256().equals(image.verificationSha256())) {
+                throw new HeronBusinessException(409, "article_image_changed",
+                    "审核后的图片、署名或授权凭据已变化，请重新选图审核");
+            }
+            return image;
+        }
         if (IllustrationSource.PROVIDER.equalsIgnoreCase(pick.provider())) {
             if (illustrations == null) {
                 throw new HeronBusinessException(503, "illustration_unavailable", "插画生成源未装配");
@@ -170,6 +204,13 @@ public class ArticleBundleService {
         }
         return pick.verificationSha256() == null ? sources.load(pick.provider(), pick.id())
             : sources.loadVerified(pick.provider(), pick.id(), pick.verificationSha256());
+    }
+
+    private VisualImageSource programmatic() {
+        if (programmatic != null) return programmatic;
+        if (visualRenderer == null) return null;
+        if (fallbackProgrammatic == null) fallbackProgrammatic = new VisualImageSource(visualRenderer);
+        return fallbackProgrammatic;
     }
 
     private static final Pattern TEXT_PARAGRAPH = Pattern.compile("<p>([^<]+)</p>");
@@ -225,7 +266,8 @@ public class ArticleBundleService {
             }
             var image = new ArticleImageSources.VerifiedImage(source.provider(), source.id(), source.title(),
                 source.creator(), source.creatorUrl(), source.sourcePage(), source.imageUrl(), source.license(),
-                source.licenseUrl(), source.evidence(), source.credit(), "image/jpeg", bytes, source.generated(), source.retrievedAt());
+                source.licenseUrl(), source.evidence(), source.credit(), "image/jpeg", bytes, source.generated(),
+                source.retrievedAt(), source.visual());
             return new PreparedImage(image, ImageInspector.inspect(bytes));
         } catch (IOException e) {
             throw conflict("article_image_invalid", "图文组装闸：图片压缩失败");
@@ -324,6 +366,9 @@ public class ArticleBundleService {
             int position = slots.get(id);
             String rightsStatus = ArticleVisuals.rightsStatus(source.license());
             IllustrationProvenance generated = source.generated();
+            VisualProvenance visual = source.visual();
+            String route = VisualImageSource.PROVIDER.equalsIgnoreCase(source.provider()) ? "code"
+                : IllustrationSource.PROVIDER.equalsIgnoreCase(source.provider()) ? "generate" : "search";
             var node = list.addObject().put("id", id).put("file", asset.file()).put("cover", id.equals(cover))
                 .put("provider", source.provider()).put("provider_id", source.id()).put("title", source.title())
                 .put("source_url", source.imageUrl().toASCIIString()).put("source_page_url", source.sourcePage().toASCIIString())
@@ -334,15 +379,26 @@ public class ArticleBundleService {
                 // 商业可用由许可白名单推出：授权状态未知的一律 false，不靠人工填。
                 .put("commercial_allowed", !"UNKNOWN".equals(rightsStatus))
                 .put("rights_status", rightsStatus).put("ai_generated", generated != null)
+                .put("route", route).put("visual_route", route)
                 .put("retrieved_at", source.retrievedAt().toString());
             if (generated != null) {
                 var trace = node.putObject("generated");
                 trace.put("model_id", generated.modelId()).put("vendor", generated.vendor())
                     .put("style_card", generated.styleCard()).put("style_card_version", generated.styleCardVersion())
-                    .put("prompt", generated.prompt());
+                    .put("prompt", generated.prompt()).put("route", "generate");
                 if (generated.seed() == null) trace.putNull("seed");
                 else trace.put("seed", generated.seed());
                 trace.put("generated_at", generated.generatedAt());
+            }
+            if (visual != null) {
+                var trace = node.putObject("visual");
+                trace.put("provider", visual.provider()).put("kind", visual.kind())
+                    .put("template", visual.template()).put("rendererVersion", visual.rendererVersion())
+                    .put("renderer_version", visual.rendererVersion()).put("theme", visual.theme())
+                    .put("specHash", visual.specHash()).put("spec_hash", visual.specHash())
+                    .put("seed", visual.seed()).put("route", route);
+                var refs = trace.putArray("refs");
+                if (visual.refs() != null) visual.refs().forEach(refs::add);
             }
             if (source.creatorUrl() != null) node.put("creator_url", source.creatorUrl().toASCIIString());
             if (position > 0) node.put("paragraph", position)

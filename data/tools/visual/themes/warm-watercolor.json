@@ -1,0 +1,47 @@
+{
+  "id": "warm-watercolor",
+  "label": "暖调水彩",
+  "colors": {
+    "background": "#fbf3e8",
+    "backgroundAlt": "#f6e4d3",
+    "panel": "#fff9f1",
+    "panelAlt": "#f5e6d7",
+    "ink": "#4a352a",
+    "muted": "#8a6f5f",
+    "accent": "#c96f4a",
+    "accent2": "#6e9a8b",
+    "accent3": "#d9a35b",
+    "line": "#7d5c47",
+    "grid": "#ecd6c0",
+    "onAccent": "#fffaf3"
+  },
+  "font": {
+    "family": "NotoSansSC",
+    "titleWeight": 700,
+    "bodyWeight": 400,
+    "valueWeight": 700
+  },
+  "shape": {
+    "radius": 24,
+    "borderWidth": 1.5,
+    "lineWidth": 2,
+    "panelOpacity": 0.86,
+    "sketchy": false,
+    "shadow": false,
+    "gridOpacity": 0.3
+  },
+  "layout": {
+    "margin": 0.07,
+    "titleScale": 1.0,
+    "subtitleScale": 1.02,
+    "bodyScale": 1.0,
+    "valueScale": 1.0,
+    "titleLineHeight": 1.32
+  },
+  "decor": {
+    "pattern": "wash",
+    "panelStyle": "soft",
+    "barStyle": "soft",
+    "accentShape": "blobs"
+  }
+}

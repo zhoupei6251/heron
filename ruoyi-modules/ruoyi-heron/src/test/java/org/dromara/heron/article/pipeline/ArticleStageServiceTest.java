@@ -150,7 +150,7 @@ class ArticleStageServiceTest {
         when(artifacts.storeText(anyLong(), any(), anyLong(), any(), eq("PLAN"), anyString(), anyString(), anyLong()))
             .thenReturn(artifact(99L));
         var planNode = JSON.createObjectNode().put("category", "knowledge");
-        when(content.planStage(anyString(), anyString(), anyString(), anyString(), anyString(), any(), eq(format), any()))
+        when(content.planStage(anyString(), anyString(), anyString(), anyString(), anyString(), any(), eq(format), any(), any()))
             .thenReturn(new ArticleAutoContent.PlanStage(planNode, null, "acct", evidence, evidence, format));
         when(content.sourceForModel(anyString())).thenReturn(evidence);
         var service = service(content, cache, artifacts, mock(HeronProductionTaskMapper.class),
@@ -165,7 +165,7 @@ class ArticleStageServiceTest {
         var output = JSON.readTree(service.executeStage(run(), ArticleStageService.NODE_PLAN, input.toString()).resultJson());
 
         assertThat(output.path("planArtifactId").asLong()).isEqualTo(99L);
-        verify(content).planStage(eq("样本"), eq(evidence), anyString(), eq(""), eq("acct"), any(), eq(format), any());
+        verify(content).planStage(eq("样本"), eq(evidence), anyString(), eq(""), eq("acct"), any(), eq(format), any(), any());
     }
 
     @Test

@@ -6,10 +6,12 @@ import org.dromara.heron.api.contract.NewsArticleBody;
 import org.dromara.heron.article.claim.ArticleClaimCompiler;
 import org.dromara.heron.article.image.ArticleImageSources;
 import org.dromara.heron.article.image.IllustrationSource;
+import org.dromara.heron.article.image.VisualImageSource;
 import org.dromara.heron.article.quality.ArticleFormatProfile;
 import org.dromara.heron.article.strategy.ArticleTopicStrategy;
 import org.dromara.heron.article.quality.ArticleFormatSelector;
 import org.dromara.heron.article.quality.ArticleQualityGate;
+import org.dromara.heron.article.quality.ArticleVisualAudit;
 import org.dromara.heron.article.workbench.ArticleVoiceService;
 import org.dromara.heron.config.properties.ArticleClaimProperties;
 import org.dromara.heron.domain.AccountProfileSnapshot;
@@ -19,6 +21,8 @@ import org.dromara.heron.intake.research.ArticleResearchPackage;
 import org.dromara.heron.intake.research.EvidenceItem;
 import org.dromara.heron.intake.research.SourceType;
 import org.dromara.heron.intake.source.ArticleResearchBodyFetcher;
+import org.dromara.heron.kernel.illustration.style.StyleCardRegistry;
+import org.dromara.heron.kernel.visual.VisualRenderer;
 import org.dromara.heron.kernel.support.OpenAiModelClient;
 import org.jsoup.Jsoup;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -108,6 +112,17 @@ class ArticleAutoContent {
     /** concept 段插画生成链；单测不注入时 concept 降级检索链。 */
     @Autowired(required = false)
     private IllustrationSource illustration;
+    /** 程序化绘图源；单测不注入时代码路线具名失败，旧计划仍走原检索/生成链。 */
+    @Autowired(required = false)
+    private VisualImageSource visualImageSource;
+    /** 直接注入渲染器时的兼容入口：未装配程序化源时按需包装，供单测与外部装配使用。 */
+    @Autowired(required = false)
+    private VisualRenderer visualRenderer;
+    private VisualImageSource fallbackVisualSource;
+    /** 插画风格卡注册表；单测不注入时按 classpath 默认卡库扫描。 */
+    @Autowired(required = false)
+    private StyleCardRegistry styleCards;
+    private StyleCardRegistry defaultStyleCards;
 
     @Autowired
     ArticleAutoContent(OpenAiModelClient llm, ArticleImageSources images) {
@@ -249,7 +264,15 @@ class ArticleAutoContent {
     PlanStage planStage(String title, String source, String researchBrief, String intent, String account,
                         AccountProfileSnapshot frozenProfile, ArticleFormatProfile format,
                         ArticleTopicStrategy topicStrategy) {
-        return planner().planStage(title, source, researchBrief, intent, account, frozenProfile, format, topicStrategy);
+        return planStage(title, source, researchBrief, intent, account, frozenProfile, format, topicStrategy, Map.of());
+    }
+
+    /** 带题材策略与近期已用方向摘要的策划：摘要只作防重复参考，不改变闸与语料。 */
+    PlanStage planStage(String title, String source, String researchBrief, String intent, String account,
+                        AccountProfileSnapshot frozenProfile, ArticleFormatProfile format,
+                        ArticleTopicStrategy topicStrategy, Map<String, Integer> recentVisualDirections) {
+        return planner().planStage(title, source, researchBrief, intent, account, frozenProfile, format, topicStrategy,
+            recentVisualDirections);
     }
 
     /**
@@ -434,7 +457,13 @@ class ArticleAutoContent {
     }
 
     private ArticlePlanner planner() {
-        return new ArticlePlanner(model(), claimPolicy);
+        return new ArticlePlanner(model(), claimPolicy, styleRegistry());
+    }
+
+    private StyleCardRegistry styleRegistry() {
+        if (styleCards != null) return styleCards;
+        if (defaultStyleCards == null) defaultStyleCards = new StyleCardRegistry();
+        return defaultStyleCards;
     }
 
     private ArticleDrafter drafter() {
@@ -442,11 +471,19 @@ class ArticleAutoContent {
     }
 
     private ArticleVisuals visuals() {
-        return new ArticleVisuals(images, illustration);
+        return new ArticleVisuals(images, illustration, visualSource());
     }
 
     private ArticleAuditor auditor() {
-        return new ArticleAuditor(model(), images, illustration, quality, compiler, repairRounds, voiceProfiles, claimPolicy);
+        return new ArticleAuditor(model(), images, illustration, visualSource(), quality, compiler, repairRounds,
+            voiceProfiles, claimPolicy);
+    }
+
+    private VisualImageSource visualSource() {
+        if (visualImageSource != null) return visualImageSource;
+        if (visualRenderer == null) return null;
+        if (fallbackVisualSource == null) fallbackVisualSource = new VisualImageSource(visualRenderer);
+        return fallbackVisualSource;
     }
 
     /** 视觉候选提供者：visual.acquire 与首页审核共用，便于复用已冻结候选。 */
@@ -504,7 +541,8 @@ class ArticleAutoContent {
         }
     }
 
-    record DraftResult(ObjectNode article, Map<String, ArticleBundleService.Selection> picks, String reviewQuote) { }
+    record DraftResult(ObjectNode article, Map<String, ArticleBundleService.Selection> picks, String reviewQuote,
+                       Map<String, ArticleVisualAudit.ImageMetric> imageMetrics) { }
 
     record RepairTarget(int paragraph, String text, EvidenceSpan evidence) {
         boolean sameBlocker(RepairTarget other) {

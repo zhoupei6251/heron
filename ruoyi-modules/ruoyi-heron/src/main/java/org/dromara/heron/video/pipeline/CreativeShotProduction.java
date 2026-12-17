@@ -10,6 +10,7 @@ import org.dromara.heron.video.director.ShotRenderTools;
 import org.dromara.heron.domain.creative.*;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.vo.ProductionRunVo;
+import org.dromara.heron.kernel.visual.VisualRenderer;
 import org.dromara.heron.video.quality.VideoSignalCheck;
 import tools.jackson.databind.JsonNode;
 import org.dromara.heron.video.pipeline.CreativeScenes.Anchor;
@@ -72,15 +73,24 @@ final class CreativeShotProduction {
     private final String kitHash;
     /** 同一任务的外部进程共享监护身份文件，模型生成可并行，媒体工具必须串行。 */
     private final java.util.concurrent.locks.ReentrantLock taskProcess = new java.util.concurrent.locks.ReentrantLock();
+    /** 共享静态视觉渲染器；未装配时为 null，声明了视觉资产的镜头记 WARN 后回落现有镜头路径。 */
+    private final VisualRenderer visualRenderer;
 
     CreativeShotProduction(ShotDirectorAgent agent, VideoRenderStage render, CreativeSceneReview sceneReview,
                            Path references, boolean resume, Map<String, ReferenceCardService.Card> fileShelf) {
+        this(agent, render, sceneReview, references, resume, fileShelf, null);
+    }
+
+    CreativeShotProduction(ShotDirectorAgent agent, VideoRenderStage render, CreativeSceneReview sceneReview,
+                           Path references, boolean resume, Map<String, ReferenceCardService.Card> fileShelf,
+                           VisualRenderer visualRenderer) {
         this.agent = agent;
         this.render = render;
         this.sceneReview = sceneReview;
         this.references = references;
         this.fileShelf = fileShelf;
         this.resume = resume;
+        this.visualRenderer = visualRenderer;
         Path kit = kit();
         this.kitHash = kit == null ? "" : ProductionGates.sha256(kit);
     }
@@ -212,6 +222,9 @@ final class CreativeShotProduction {
         if (resumed != null) {
             return resumed;
         }
+        // 静态视觉资产每镜只渲染一次；渲染/闸/无渲染器都只在日志留因并由现有 SceneSpec/HTML 路径兜底。
+        ShotVisualAssets.Asset visualAsset = ShotVisualAssets.prepare(work, dir, shot,
+            plan.direction().knowledge().body(), visualRenderer);
         String feedback = "";
         String latest = "";
         List<String> failures = new ArrayList<>();
@@ -219,7 +232,7 @@ final class CreativeShotProduction {
         for (int attempt = 1; attempt <= ATTEMPTS; attempt++) {
             try {
                 Artifact<SceneManifest> manifest = attemptShot(run, work, dir, shot, plan, director, dataset, tokens,
-                    anchors, feedback, previous, attempt, reviews);
+                    anchors, feedback, previous, attempt, reviews, visualAsset);
                 publishShot(work, dir, shot, manifest, reviews.getLast());
                 return manifest;
             } catch (HeronBusinessException e) {
@@ -391,6 +404,7 @@ final class CreativeShotProduction {
                 && manifest.parentArtifactIds().equals(List.of(plan.storyboard().id()))
                 && intact(manifest, sceneInput(tokens, brief(plan, List.of(shot)), clip))
                 && review.parentArtifactIds().equals(List.of(manifest.id()))
+                && visualAssetIntact(manifest, dir, shot)
                 && review.body().verdict() == Verdict.PASS && !review.body().dimensions().isEmpty()
                 && Math.abs(render.probeDuration(run, clip) - (shot.endMs() - shot.startMs()) / 1000.0) <= .05;
             if (!intact) {
@@ -405,6 +419,15 @@ final class CreativeShotProduction {
             discardResume(manifestFile, reviewFile);
             return null;
         }
+    }
+
+    /** 续跑校验：manifest 登记过本镜静态视觉资产时，成品文件必须仍在，否则重拍并重新渲染。 */
+    private static boolean visualAssetIntact(Artifact<SceneManifest> manifest, Path dir, ShotPlan shot) {
+        if (!manifest.body().assetIds().contains(ShotVisualAssets.REF_PREFIX + shot.shotId())) {
+            return true;
+        }
+        return Files.isRegularFile(dir.resolve(ShotVisualAssets.VISUAL_DIR).resolve(shot.shotId())
+            .resolve(ShotVisualAssets.IMAGE));
     }
 
     private static <T> Artifact<T> readArtifact(Path file, Class<T> type) throws IOException {
@@ -454,7 +477,7 @@ final class CreativeShotProduction {
                                                 CreativeDirector.Plan plan, CreativeDirector director,
                                                 JsonNode dataset, String tokens,
                                                 Map<String, Anchor> anchors, String feedback, RepairSource previous, int attempt,
-                                                List<Artifact<QualityReport>> reviews) {
+                                                List<Artifact<QualityReport>> reviews, ShotVisualAssets.Asset visualAsset) {
         Path stage = work.resolve("creative-staging").resolve(shot.shotId());
         Path html = stage.resolve("index.html");
         Path clip = stage.resolve("candidate.mp4");
@@ -465,6 +488,10 @@ final class CreativeShotProduction {
             ? "开场预览截止于本镜 " + (Math.min(shot.endMs(), OPENING_MS) - shot.startMs())
                 + "ms。预览内开始的可见动作须在此前完成，让观众看见结果。"
             : "";
+        long started = System.nanoTime();
+        prepareCandidate(dir, stage, tokens);
+        // 资产复制失败时按「本镜无资产」处理，任务卡与 manifest 都不能指向不存在的文件。
+        ShotVisualAssets.Asset asset = visualAsset != null && visualAsset.copyTo(stage) ? visualAsset : null;
         // 已有完整任务卡，不再指示 Agent 重读同一份内容；通用技法与提交契约统一由 system 提供。
         String goal = "创意镜头。音频模式=" + plan.storyboard().body().videoSpec().audioMode()
             + "；Java 统一烧字幕和角标，不要在镜内重复。可见文字只保留最多两个必要标签，"
@@ -474,10 +501,9 @@ final class CreativeShotProduction {
             + openingDeadline + "\n冻结任务卡：" + brief
             + worldLine(plan, shot) + cardLine(shot)
             + kitLine(kit() != null)
+            + (asset == null ? "" : ShotVisualAssets.goalLine(asset, shot.visualSpec()))
             + anchorLine(anchors, shot)
             + motifLine(plan.visual().body(), shot);
-        long started = System.nanoTime();
-        prepareCandidate(dir, stage, tokens);
         List<String> components = List.of();
         try {
             // 声明式镜头返工也在声明里改：退回手写 HTML 会把天平重新画一遍，母题跨镜必然漂移。
@@ -543,8 +569,12 @@ final class CreativeShotProduction {
             taskProcess.unlock();
         }
         String implementation = components.isEmpty() ? "HTML" : "SCENE_SPEC";
+        var assetIds = new ArrayList<String>(shot.assetRefs());
+        if (asset != null) {
+            assetIds.add(asset.ref());
+        }
         var manifest = freeze("SceneManifest", new SceneManifest(shot.shotId(), implementation, "shots/" + shot.shotId() + ".html",
-            "shot", components, shot.assetRefs(), ProductionGates.sha256(html), duration, attempt, "rendered"),
+            "shot", components, List.copyOf(assetIds), ProductionGates.sha256(html), duration, attempt, "rendered"),
             sceneInput(tokens, brief, clip), List.of(plan.storyboard().id()));
         var reviewed = sceneReview.review(run, "shot", shot.shotId(), plan, List.of(shot), frameSheet, samples,
             Map.of(shot.shotId(), implementation));
@@ -593,7 +623,8 @@ final class CreativeShotProduction {
                 + "\n以本镜任务卡为准，纠正画面没有兑现的部分；保持冻结的动作时间、因果顺序和结果。";
             manifest = attemptShot(run, work, dir, shot, plan, director, dataset, tokens, Map.of(),
                 feedback,
-                new RepairSource(production.sources().get(shot.shotId()), null), attempt, candidateReviews);
+                new RepairSource(production.sources().get(shot.shotId()), null), attempt, candidateReviews,
+                ShotVisualAssets.prepare(work, dir, shot, plan.direction().knowledge().body(), visualRenderer));
         } catch (HeronBusinessException e) {
             if (Thread.currentThread().isInterrupted()) {
                 throw e;

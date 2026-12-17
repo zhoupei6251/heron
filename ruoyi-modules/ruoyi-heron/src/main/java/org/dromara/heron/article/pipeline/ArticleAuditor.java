@@ -14,8 +14,10 @@ import org.dromara.heron.article.claim.ArticleClaimCompiler;
 import org.dromara.heron.article.claim.ArticleClaimGate;
 import org.dromara.heron.article.image.ArticleImageSources;
 import org.dromara.heron.article.image.IllustrationSource;
+import org.dromara.heron.article.image.VisualImageSource;
 import org.dromara.heron.article.quality.ArticleFormatProfile;
 import org.dromara.heron.article.quality.ArticleQualityGate;
+import org.dromara.heron.article.quality.ArticleVisualAudit;
 import org.dromara.heron.article.workbench.ArticleVoiceService;
 import org.dromara.heron.config.properties.ArticleClaimProperties;
 import org.dromara.heron.domain.HeronBusinessException;
@@ -86,8 +88,14 @@ final class ArticleAuditor {
     ArticleAuditor(ArticleModelCall model, ArticleImageSources images, IllustrationSource illustrations,
                    ArticleQualityGate quality, ArticleClaimCompiler compiler, int repairRounds,
                    ArticleVoiceService voiceProfiles, ArticleClaimProperties claimPolicy) {
+        this(model, images, illustrations, null, quality, compiler, repairRounds, voiceProfiles, claimPolicy);
+    }
+
+    ArticleAuditor(ArticleModelCall model, ArticleImageSources images, IllustrationSource illustrations,
+                   VisualImageSource visualImages, ArticleQualityGate quality, ArticleClaimCompiler compiler,
+                   int repairRounds, ArticleVoiceService voiceProfiles, ArticleClaimProperties claimPolicy) {
         this.model = model;
-        this.visuals = new ArticleVisuals(images, illustrations);
+        this.visuals = new ArticleVisuals(images, illustrations, visualImages);
         this.drafter = new ArticleDrafter(model, repairRounds, voiceProfiles);
         this.repairer = new ArticleRepairer(model, voiceProfiles);
         this.quality = quality;
@@ -181,6 +189,7 @@ final class ArticleAuditor {
         DraftResult result = null;
         JsonNode review = null;
         ArticleQualityGate.Report report = null;
+        ArticleVisualAudit.Report visualAudit = null;
         ArticleClaimCompiler.Compiled compiled = null;
         String failureCode = "article_auto_quality";
         ArrayNode localRepairs = frozenSources == null ? null : JSON.createArrayNode();
@@ -234,6 +243,13 @@ final class ArticleAuditor {
                     try {
                         result = visuals.materialize(draft, plan, review, source, offers, provider, knowledgeProvider,
                             knowledgeDefault, format);
+                        visualAudit = ArticleVisualAudit.inspect(result.imageMetrics());
+                        if (!visualAudit.pass()) {
+                            var first = visualAudit.findings().getFirst();
+                            throw new HeronBusinessException(409, first.code(),
+                                "配图体检闸：" + visualAudit.findings().stream()
+                                    .map(ArticleVisualAudit.Finding::message).toList());
+                        }
                         report = quality.evaluate(result.article(), plan, source, review, title,
                             format.limitsFor(plan.path("body_target").asInt(0), cardsOf(plan)), format.gate());
                         compiled = compiler.compile(evidence.url(), source, result.article(), plan,
@@ -471,7 +487,8 @@ final class ArticleAuditor {
         }
         if (budget != null) budget.remaining();
         // 达到准入后只保留编辑建议，冻结前仍由独立审稿模型全量核验。
-        ObjectNode qualityReport = qualityReport(result.article(), plan, review, report, evidence, title, compiled);
+        ObjectNode qualityReport = qualityReport(result.article(), plan, review, report, evidence, title, compiled,
+            visualAudit);
         qualityReport.put("title_score", titleScore(draft.path("title").asString(""),
             draft.path("title_formula").asString(""), review.path("title_quote").asString(""), source));
         qualityReport.put("format_profile_id", format.id());
@@ -536,7 +553,8 @@ final class ArticleAuditor {
 
     static ObjectNode qualityReport(ObjectNode article, JsonNode plan, JsonNode review,
                                             ArticleQualityGate.Report report, NewsArticleBody evidence,
-                                            String candidateTitle, ArticleClaimCompiler.Compiled compiled) {
+                                            String candidateTitle, ArticleClaimCompiler.Compiled compiled,
+                                            ArticleVisualAudit.Report visualAudit) {
         var node = JSON.createObjectNode();
         node.put("schema", "heron-article-quality/1");
         node.put("generated_at", Instant.now().toString());
@@ -546,6 +564,7 @@ final class ArticleAuditor {
         node.put("title", article.path("title").asString(""));
         node.set("brief", plan);
         node.set("review", review);
+        if (visualAudit != null) node.set("visual_audit", visualAudit.toJson());
         var scores = node.putObject("scores");
         scores.put("deterministic", report.deterministicScore());
         scores.put("editorial", report.editorialScore());

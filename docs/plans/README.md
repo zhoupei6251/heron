@@ -113,6 +113,12 @@
 - [`2026-12-03-project-run-task-contracts.md`](2026-12-03-project-run-task-contracts.md) —— **主入口**：Project / Run / Task 的契约基线（Run/Task/DAG/租约/恢复/产物）。
 - [`2026-12-03-project-run-task-implementation-plan.md`](2026-12-03-project-run-task-implementation-plan.md) —— 上述契约的 M0–M5 分批落地计划（推进中）。
 
+## 6.1 双线专题
+
+- [`2026-12-17-huashu-visual-methods-borrowing-design.md`](2026-12-17-huashu-visual-methods-borrowing-design.md) —— 花叔视觉方法借鉴（双线分层增量）：图文视觉方向候选/风格库/配图体检，视频审片与返工口径；文档已过审，未开工。
+- [`2026-12-17-p3-shared-visual-drawing-design.md`](2026-12-17-p3-shared-visual-drawing-design.md) —— P3 共享程序化绘图与按需生图路由：`domain.visual` + `kernel.visual` + `data/tools/visual` 两线共用，按题材默认与逐图视觉类型路由，统一质量闸、A/B/C 对照实验与生图模型准入；P3a–P3d 已落代码（未提交），对照实验未运行。
+- [`2026-12-17-p3-visual-route-comparison.md`](2026-12-17-p3-visual-route-comparison.md) —— P3 A/B/C 视觉路线对照实验评估报告骨架：6 组冻结题、指标与盲评流程、记录模板与结论规则；实验未运行，当前准入门槛 60 为现有 `quality.score` 初值，不是实验结论。
+
 ## 7. 资产、OSS 与部署
 
 - [`2026-11-17-wsl2-cloudflare-prod-deploy-design.md`](2026-11-17-wsl2-cloudflare-prod-deploy-design.md) —— 生产环境（WSL2 + Cloudflare 隧道）的部署设计，已实施。

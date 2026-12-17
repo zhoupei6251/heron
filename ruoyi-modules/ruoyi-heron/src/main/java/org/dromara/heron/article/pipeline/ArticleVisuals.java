@@ -15,9 +15,17 @@ import org.dromara.heron.api.contract.ToutiaoArticleContract;
 import org.dromara.heron.article.claim.NumericTokens;
 import org.dromara.heron.article.image.ArticleImageSources;
 import org.dromara.heron.article.image.IllustrationSource;
+import org.dromara.heron.article.image.VisualImageSource;
+import org.dromara.heron.domain.visual.VisualKind;
+import org.dromara.heron.domain.visual.VisualProvenance;
+import org.dromara.heron.domain.visual.VisualRoute;
+import org.dromara.heron.domain.visual.VisualSpec;
+import org.dromara.heron.kernel.visual.VisualRenderer;
+import org.dromara.heron.kernel.visual.VisualThemes;
 import org.dromara.heron.kernel.illustration.IllustrationBrief;
 import org.dromara.heron.article.quality.ArticleFormatProfile;
 import org.dromara.heron.article.quality.ArticleQualityGate;
+import org.dromara.heron.article.quality.ArticleVisualAudit;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.kernel.artifact.ImageInspector;
 import tools.jackson.databind.JsonNode;
@@ -43,14 +51,24 @@ final class ArticleVisuals {
     private final ArticleImageSources images;
     /** 生成链与检索链平行；未装配或生成失败时 concept 段降级检索链。 */
     private final IllustrationSource illustrations;
+    /** 程序化绘图源；未装配时代码路线具名失败，概念插画切备选路线。 */
+    private final VisualImageSource visualImages;
+    /** 直接注入渲染器的兼容入口；正常装配仍把渲染器包在共享 {@link VisualImageSource} 里。 */
+    private VisualRenderer visualRenderer;
+    private VisualImageSource fallbackVisualSource;
 
     ArticleVisuals(ArticleImageSources images) {
-        this(images, null);
+        this(images, null, null);
     }
 
     ArticleVisuals(ArticleImageSources images, IllustrationSource illustrations) {
+        this(images, illustrations, null);
+    }
+
+    ArticleVisuals(ArticleImageSources images, IllustrationSource illustrations, VisualImageSource visualImages) {
         this.images = images;
         this.illustrations = illustrations;
+        this.visualImages = visualImages;
     }
 
     static String defaultCaption(JsonNode plan, int card) {
@@ -90,7 +108,7 @@ final class ArticleVisuals {
         int conceptParagraphs = 0;
         for (int i = 0; i < paragraphs.size(); i++) {
             JsonNode part = paragraphs.get(i);
-            if (imageQuery(part) != null && "concept".equals(imageRole(part))) conceptParagraphs++;
+            if (imageQuery(part) != null && mayGenerate(part)) conceptParagraphs++;
         }
         IllustrationSource.ArticleBudget illustrationBudget = illustrations == null || conceptParagraphs == 0
             ? null : illustrations.openBudget(conceptParagraphs);
@@ -99,72 +117,191 @@ final class ArticleVisuals {
             String query = imageQuery(part);
             if (query == null) continue;
             int paragraph = i + 1;
-            String role = imageRole(part);
+            String role = effectiveRole(part);
             boolean explicitRole = part.path("image_role").isTextual() && !part.path("image_role").asString("").isBlank();
-            if ("concept".equals(role)
+            var explicitKind = ArticleVisualContract.explicitKind(part);
+            if (explicitKind.isPresent()) {
+                if (tryRoutedOffer(part, draft, paragraph, explicitKind.get(), role, query, offers, provider,
+                    knowledgeProvider, knowledgeDefault, explicitRole, illustrationBudget)) {
+                    continue;
+                }
+            } else if ("concept".equals(role)
                 && tryGeneratedOffer(part, paragraph, role, query, offers, illustrationBudget)) {
                 continue;
             }
-            var providers = imageProviders(
-                providerFor(provider, knowledgeProvider, role, knowledgeDefault && !explicitRole));
-            var queries = new ArrayList<String>();
-            queries.add(query);
-            queries.addAll(fallbackQueries(query));
-            var found = new ArrayList<ArticleImageSources.Candidate>();
-            HeronBusinessException upstreamFailure = null;
-            for (String candidateQuery : queries) {
-                if (found.size() >= MIN_OFFERS) break;
-                for (int p = 0; p < providers.size(); p++) {
-                    String candidateProvider = providers.get(p);
-                    try {
-                        // 不在 visual 阶段逐张下载：图源会按请求数限流（429）。
-                        // 只把候选累积去重，下载与授权核验留到 audit 选图时按需进行。
-                        var results = images.search(candidateProvider, candidateQuery);
-                        boolean next = p + 1 < providers.size();
-                        if (results.isEmpty()) {
-                            if (next) log.info("图文图源回退 paragraph={} query={} role={} from={} to={} reason=empty",
-                                paragraph, candidateQuery, role, candidateProvider, providers.get(p + 1));
-                            continue;
-                        }
-                        for (ArticleImageSources.Candidate candidate : results) {
-                            boolean duplicate = found.stream().anyMatch(item ->
-                                item.provider().equals(candidate.provider()) && item.id().equals(candidate.id()));
-                            if (!duplicate) found.add(candidate);
-                            if (found.size() >= OFFER_LIMIT) break;
-                        }
-                        break;
-                    } catch (HeronBusinessException e) {
-                        // 图源搜索偶发 504/连接失败时继续尝试下一图源；授权、参数等确定性错误直接上抛。
-                        if (!"article_image_upstream".equals(e.getCode())) throw e;
-                        upstreamFailure = e;
-                        boolean next = p + 1 < providers.size();
-                        log.warn("图文图源回退 paragraph={} query={} role={} from={} to={} reason=upstream error={}",
-                            paragraph, candidateQuery, role, candidateProvider, next ? providers.get(p + 1) : "<none>",
-                            e.getMessage());
-                    }
-                }
-                if (found.size() < MIN_OFFERS) {
-                    log.info("图文配图候选不足，继续兜底 paragraph={} query={} role={} candidates={}",
-                        paragraph, candidateQuery, role, found.size());
-                }
-            }
-            if (found.isEmpty()) {
-                if (upstreamFailure != null) throw upstreamFailure;
-                throw denied("article_auto_image_missing", "配图闸：第 " + paragraph + " 段的图库检索词「" + query
-                    + "」没有候选图，换成更通用、可拍摄的英文具体名词（如 charging station、smartphone、office），不要品牌名和抽象词");
-            }
-            var relevant = relevantCandidates(part.path("text").asString(""), found);
-            if (relevant.isEmpty()) {
-                log.info("图文配图无实体相关候选，保留通用示意图 paragraph={} query={} candidates={}",
-                    paragraph, query, found.size());
-            } else if (relevant.size() < found.size()) {
-                log.info("图文配图剔除无关候选 paragraph={} kept={} dropped={}",
-                    paragraph, relevant.size(), found.size() - relevant.size());
-                found = new ArrayList<>(relevant);
-            }
-            offers.put(paragraph, found.stream().limit(OFFER_LIMIT).toList());
+            searchOffer(part, paragraph, role, query, explicitRole, offers, provider, knowledgeProvider,
+                knowledgeDefault);
         }
         return offers;
+    }
+
+    private static boolean mayGenerate(JsonNode part) {
+        if (ArticleVisualContract.explicitKind(part).isEmpty()) return "concept".equals(imageRole(part));
+        VisualKind kind = ArticleVisualContract.effectiveKind(part);
+        return kind == VisualKind.CONCEPT_ILLUSTRATION || kind == VisualKind.ATMOSPHERE;
+    }
+
+    private static String effectiveRole(JsonNode part) {
+        if (ArticleVisualContract.explicitKind(part).isPresent()
+            && part.path("image_role").asString("").strip().isEmpty()) {
+            return ArticleVisualContract.roleForKind(ArticleVisualContract.effectiveKind(part));
+        }
+        return imageRole(part);
+    }
+
+    /**
+     * 新视觉契约路由：按 {@code visual_kind}/{@code visual_route}/题材偏好依次尝试 code、generate；
+     * 返回 false 表示应由调用方走现有检索链（概念插画与非结构化回退路径）。
+     */
+    private boolean tryRoutedOffer(JsonNode part, JsonNode draft, int paragraph, VisualKind kind, String role,
+                                   String query, Map<Integer, List<ArticleImageSources.Candidate>> offers,
+                                   String provider, String knowledgeProvider, boolean knowledgeDefault,
+                                   boolean explicitRole, IllustrationSource.ArticleBudget illustrationBudget) {
+        String theme = ArticleVisualContract.paragraphTheme(part);
+        boolean themeSupported = VisualThemes.supports(theme);
+        String format = ArticleVisualContract.valueAt(part, ArticleVisualContract.FORMAT_FIELD,
+            "format_profile_id", "format");
+        if (format.isEmpty()) format = ArticleVisualContract.valueAt(draft, "format_profile_id", "format", "visual_format");
+        String topic = ArticleVisualContract.valueAt(part, ArticleVisualContract.TOPIC_FIELD, "topic_strategy_id",
+            "topic");
+        if (topic.isEmpty()) topic = ArticleVisualContract.valueAt(draft, "topic_strategy_id", "topic", "visual_topic");
+        String category = ArticleVisualContract.valueAt(part, "visual_category", "category");
+        if (category.isEmpty()) category = draft.path("category").asString("").strip();
+        java.util.List<VisualRoute> routes;
+        try {
+            routes = ArticleVisualContract.routeSequence(kind, ArticleVisualContract.requireExplicitRoute(part),
+                format, topic, category, theme, themeSupported);
+        } catch (HeronBusinessException e) {
+            throw wrapVisualFailure(e);
+        }
+        for (VisualRoute route : routes) {
+            switch (route) {
+                case CODE -> {
+                    CodeAttempt attempt = tryCodeOffer(part, paragraph, kind, theme, offers);
+                    if (attempt.success()) return true;
+                    if (kind.programmatic()) throw wrapVisualFailure(attempt.failure());
+                    log.info("图文配图 code 路线未产出，按路由尝试备选 paragraph={} kind={} theme={} reason={}",
+                        paragraph, kind.code(), theme, attempt.failure().getCode());
+                }
+                case GENERATE -> {
+                    if (tryGeneratedOffer(part, paragraph, role, query, offers, illustrationBudget)) return true;
+                }
+                case SEARCH -> {
+                    return false;
+                }
+            }
+        }
+        return false;
+    }
+
+    private CodeAttempt tryCodeOffer(JsonNode part, int paragraph, VisualKind kind, String theme,
+                                     Map<Integer, List<ArticleImageSources.Candidate>> offers) {
+        try {
+            VisualImageSource source = visualSource();
+            if (source == null) {
+                throw new HeronBusinessException(503, "visual_render_failed",
+                    "程序化绘图源未装配（visual_render_failed）：第 " + paragraph + " 段");
+            }
+            VisualSpec spec = ArticleVisualContract.buildSpec(part, kind, theme);
+            var generated = source.render(spec, ArticleVisualContract.numbersByRef(part), "第 " + paragraph + " 段");
+            offers.put(paragraph, List.of(source.candidate(generated)));
+            var provenance = generated.provenance();
+            log.info("图文配图 code 完成 paragraph={} provider={} kind={} theme={} template={} id={} specHash={} "
+                    + "rendererVersion={} seed={} refs={}",
+                paragraph, VisualImageSource.PROVIDER, kind.code(), theme, provenance.template(), generated.id(),
+                provenance.specHash(), provenance.rendererVersion(), provenance.seed(), provenance.refs());
+            return new CodeAttempt(true, null);
+        } catch (HeronBusinessException e) {
+            log.warn("图文配图 code 失败 paragraph={} kind={} theme={} code={} reason={}",
+                paragraph, kind.code(), theme, e.getCode(), e.getMessage());
+            return new CodeAttempt(false, e);
+        } catch (RuntimeException e) {
+            log.warn("图文配图 code 异常 paragraph={} kind={} theme={} reason={}",
+                paragraph, kind.code(), theme, e.toString());
+            return new CodeAttempt(false,
+                new HeronBusinessException(503, "visual_render_failed", "程序化绘图异常：" + e.getMessage(), e));
+        }
+    }
+
+    private static HeronBusinessException wrapVisualFailure(HeronBusinessException e) {
+        String code = e.getCode() == null ? "" : e.getCode();
+        if (code.startsWith("article_auto_")) return e;
+        String wrapped = switch (code) {
+            case "visual_spec_invalid" -> "article_auto_visual_spec_invalid";
+            case "visual_render_failed" -> "article_auto_visual_render_failed";
+            default -> "article_auto_visual_gate_failed";
+        };
+        String prefix = switch (code) {
+            case "visual_spec_invalid" -> "配图规格闸（visual_spec_invalid）：";
+            case "visual_render_failed" -> "配图渲染闸（visual_render_failed）：";
+            case "visual_ref_invalid" -> "配图闸（visual_gate_failed / visual_ref_invalid）：";
+            default -> "配图闸（visual_gate_failed）：";
+        };
+        return new HeronBusinessException(e.getStatus(), wrapped, prefix + e.getMessage(), e);
+    }
+
+    /** 现有检索链：按段落用途选图源链、按 query 兜底并做实体相关性过滤。 */
+    private void searchOffer(JsonNode part, int paragraph, String role, String query, boolean explicitRole,
+                             Map<Integer, List<ArticleImageSources.Candidate>> offers, String provider,
+                             String knowledgeProvider, boolean knowledgeDefault) {
+        var providers = imageProviders(
+            providerFor(provider, knowledgeProvider, role, knowledgeDefault && !explicitRole));
+        var queries = new ArrayList<String>();
+        queries.add(query);
+        queries.addAll(fallbackQueries(query));
+        var found = new ArrayList<ArticleImageSources.Candidate>();
+        HeronBusinessException upstreamFailure = null;
+        for (String candidateQuery : queries) {
+            if (found.size() >= MIN_OFFERS) break;
+            for (int p = 0; p < providers.size(); p++) {
+                String candidateProvider = providers.get(p);
+                try {
+                    // 不在 visual 阶段逐张下载：图源会按请求数限流（429）。
+                    // 只把候选累积去重，下载与授权核验留到 audit 选图时按需进行。
+                    var results = images.search(candidateProvider, candidateQuery);
+                    boolean next = p + 1 < providers.size();
+                    if (results.isEmpty()) {
+                        if (next) log.info("图文图源回退 paragraph={} query={} role={} from={} to={} reason=empty",
+                            paragraph, candidateQuery, role, candidateProvider, providers.get(p + 1));
+                        continue;
+                    }
+                    for (ArticleImageSources.Candidate candidate : results) {
+                        boolean duplicate = found.stream().anyMatch(item ->
+                            item.provider().equals(candidate.provider()) && item.id().equals(candidate.id()));
+                        if (!duplicate) found.add(candidate);
+                        if (found.size() >= OFFER_LIMIT) break;
+                    }
+                    break;
+                } catch (HeronBusinessException e) {
+                    // 图源搜索偶发 504/连接失败时继续尝试下一图源；授权、参数等确定性错误直接上抛。
+                    if (!"article_image_upstream".equals(e.getCode())) throw e;
+                    upstreamFailure = e;
+                    boolean next = p + 1 < providers.size();
+                    log.warn("图文图源回退 paragraph={} query={} role={} from={} to={} reason=upstream error={}",
+                        paragraph, candidateQuery, role, candidateProvider, next ? providers.get(p + 1) : "<none>",
+                        e.getMessage());
+                }
+            }
+            if (found.size() < MIN_OFFERS) {
+                log.info("图文配图候选不足，继续兜底 paragraph={} query={} role={} candidates={}",
+                    paragraph, candidateQuery, role, found.size());
+            }
+        }
+        if (found.isEmpty()) {
+            if (upstreamFailure != null) throw upstreamFailure;
+            throw denied("article_auto_image_missing", "配图闸：第 " + paragraph + " 段的图库检索词「" + query
+                + "」没有候选图，换成更通用、可拍摄的英文具体名词（如 charging station、smartphone、office），不要品牌名和抽象词");
+        }
+        var relevant = relevantCandidates(part.path("text").asString(""), found);
+        if (relevant.isEmpty()) {
+            log.info("图文配图无实体相关候选，保留通用示意图 paragraph={} query={} candidates={}",
+                paragraph, query, found.size());
+        } else if (relevant.size() < found.size()) {
+            log.info("图文配图剔除无关候选 paragraph={} kept={} dropped={}",
+                paragraph, relevant.size(), found.size() - relevant.size());
+            found = new ArrayList<>(relevant);
+        }
+        offers.put(paragraph, found.stream().limit(OFFER_LIMIT).toList());
     }
 
     /**
@@ -461,6 +598,8 @@ final class ArticleVisuals {
         var picks = new LinkedHashMap<String, ArticleBundleService.Selection>();
         var captions = new LinkedHashMap<Integer, String>();
         var rights = new LinkedHashMap<Integer, String>();
+        var metrics = new LinkedHashMap<String, ArticleVisualAudit.ImageMetric>();
+        var chosenOptions = new LinkedHashMap<Integer, Integer>();
         var used = new HashSet<String>();
         var usedHashes = new ArrayList<Long>();
         for (var chosen : review.path("images")) {
@@ -487,6 +626,8 @@ final class ArticleVisuals {
             Pick pick = usablePick(slot, option, used, usedHashes, paragraph,
                 fallbackOffers(paragraphs, paragraph, slot, provider, knowledgeProvider, knowledgeDefault));
             picks.put(Integer.toString(paragraph), pick.selection());
+            metrics.put(Integer.toString(paragraph), metric(Integer.toString(paragraph), pick));
+            chosenOptions.put(paragraph, option);
             captions.put(paragraph, caption);
             rights.put(paragraph, pick.rightsStatus());
         }
@@ -504,6 +645,8 @@ final class ArticleVisuals {
                     Pick pick = usablePick(entry.getValue(), 1, used, usedHashes, paragraph,
                         fallbackOffers(paragraphs, paragraph, entry.getValue(), provider, knowledgeProvider, knowledgeDefault));
                     picks.put(Integer.toString(paragraph), pick.selection());
+                    metrics.put(Integer.toString(paragraph), metric(Integer.toString(paragraph), pick));
+                    chosenOptions.put(paragraph, 1);
                     captions.put(paragraph, defaultCaption(plan, cardIndex(paragraphs, paragraph)));
                     rights.put(paragraph, pick.rightsStatus());
                 } catch (HeronBusinessException ignored) {
@@ -518,6 +661,8 @@ final class ArticleVisuals {
                 coverParagraph = Integer.parseInt(picks.keySet().iterator().next());
             }
         }
+        applyImageFindings(review, picks, metrics, captions, rights, chosenOptions, paragraphs, plan, offers,
+            provider, knowledgeProvider, knowledgeDefault, used, usedHashes);
         var coverOffers = offers.get(coverParagraph);
         if (coverOffers == null || coverOffers.isEmpty()) {
             // 审稿选的封面段没有候选：回落到任意一个有图段落，别让一个编号使整篇退稿。
@@ -533,6 +678,7 @@ final class ArticleVisuals {
         Pick coverPick = usablePick(coverOffers, 1, used, usedHashes, coverParagraph,
             fallbackOffers(paragraphs, coverParagraph, coverOffers, provider, knowledgeProvider, knowledgeDefault));
         picks.put(coverAssetId, coverPick.selection());
+        metrics.put(coverAssetId, metric(coverAssetId, coverPick));
         var article = JSON.createObjectNode().put("title", cleanText(draft.path("title").asString("")))
             .put("cover_asset_id", coverAssetId)
             .put("cover_rights_status", coverPick.rightsStatus());
@@ -550,7 +696,14 @@ final class ArticleVisuals {
         if (!violations.isEmpty()) {
             throw denied("article_auto_contract", "成稿结构闸：" + String.join("；", violations.stream().limit(5).toList()));
         }
-        return new DraftResult(article, Map.copyOf(picks), titleQuote);
+        return new DraftResult(article, Map.copyOf(picks), titleQuote, Map.copyOf(metrics));
+    }
+
+    private VisualImageSource visualSource() {
+        if (visualImages != null) return visualImages;
+        if (visualRenderer == null) return null;
+        if (fallbackVisualSource == null) fallbackVisualSource = new VisualImageSource(visualRenderer);
+        return fallbackVisualSource;
     }
 
     /** 正文 asset_id 固定为段号；封面单独占一个未使用的 ID，避免与正文槽位共用同一张图源。 */
@@ -619,12 +772,16 @@ final class ArticleVisuals {
             JsonNode part = paragraphs.path(paragraph - 1);
             String query = imageQuery(part);
             if (query == null) return List.of();
+            if (ArticleVisualContract.explicitKind(part).isPresent()
+                && ArticleVisualContract.effectiveKind(part).programmatic()) {
+                return List.of();
+            }
             var present = new HashSet<String>();
             slot.forEach(candidate -> present.add(candidate.provider()));
             var queries = new ArrayList<String>();
             queries.add(query);
             queries.addAll(fallbackQueries(query));
-            String role = imageRole(part);
+            String role = effectiveRole(part);
             boolean explicitRole = part.path("image_role").isTextual() && !part.path("image_role").asString("").isBlank();
             for (String next : imageProviders(
                 providerFor(provider, knowledgeProvider, role, knowledgeDefault && !explicitRole))) {
@@ -671,10 +828,12 @@ final class ArticleVisuals {
                         candidate.provider(), candidate.id());
                     continue;
                 }
-                String verification = IllustrationSource.PROVIDER.equals(candidate.provider()) ? null : images.retain(image);
+                String verification = IllustrationSource.PROVIDER.equals(candidate.provider())
+                    || VisualImageSource.PROVIDER.equals(candidate.provider()) ? null : images.retain(image);
                 usedHashes.add(hash);
                 used.add(key);
-                return new Pick(new ArticleBundleService.Selection(candidate.provider(), candidate.id(), verification), rights);
+                return new Pick(new ArticleBundleService.Selection(candidate.provider(), candidate.id(), verification),
+                    rights, info.width(), info.height(), hash, image.visual());
             } catch (HeronBusinessException e) {
                 if ("article_image_upstream".equals(e.getCode())) upstream.add(e);
                 log.warn("图文候选图不可用 paragraph={} provider={} id={} reason={}", paragraph,
@@ -692,6 +851,13 @@ final class ArticleVisuals {
 
     /** 图源瞬时失败再试一次；限流（429）先退避再试。许可、身份等确定性拒绝不重试。 */
     ArticleImageSources.VerifiedImage loadWithRetry(ArticleImageSources.Candidate candidate) {
+        if (VisualImageSource.PROVIDER.equals(candidate.provider())) {
+            VisualImageSource source = visualSource();
+            if (source == null) {
+                throw new HeronBusinessException(503, "visual_unavailable", "程序化绘图源未装配");
+            }
+            return source.load(candidate.id());
+        }
         if (IllustrationSource.PROVIDER.equals(candidate.provider())) {
             if (illustrations == null) {
                 throw new HeronBusinessException(503, "illustration_unavailable", "插画生成源未装配");
@@ -733,6 +899,73 @@ final class ArticleVisuals {
     }
 
     /** 一张已核验候选图：Selection 将图源与审核指纹传给组包，rightsStatus 给版本冻结和发布准入。 */
-    record Pick(ArticleBundleService.Selection selection, String rightsStatus) { }
+    /** 语义配图体检：按审稿点名未兑现表达意图的段换到下一候选；换不到可用候选时具名拒绝。 */
+    private void applyImageFindings(JsonNode review, Map<String, ArticleBundleService.Selection> picks,
+                                    Map<String, ArticleVisualAudit.ImageMetric> metrics,
+                                    Map<Integer, String> captions, Map<Integer, String> rights,
+                                    Map<Integer, Integer> chosenOptions, JsonNode paragraphs, JsonNode plan,
+                                    Map<Integer, List<ArticleImageSources.Candidate>> offers, String provider,
+                                    String knowledgeProvider, boolean knowledgeDefault,
+                                    Set<String> used, List<Long> usedHashes) {
+        for (var entry : imageFindings(review).entrySet()) {
+            int paragraph = entry.getKey();
+            String key = Integer.toString(paragraph);
+            if (!picks.containsKey(key)) continue;
+            var slot = offers.get(paragraph);
+            Integer selectedOption = chosenOptions.get(paragraph);
+            Pick replacement = null;
+            String failure = "";
+            if (slot != null && selectedOption != null) {
+                try {
+                    replacement = usablePick(slot, selectedOption + 1, used, usedHashes, paragraph,
+                        fallbackOffers(paragraphs, paragraph, slot, provider, knowledgeProvider, knowledgeDefault));
+                } catch (HeronBusinessException e) {
+                    failure = "：" + e.getMessage();
+                }
+            }
+            if (replacement == null) {
+                throw denied("article_visual_audit_image_fit", "配图体检：第 " + paragraph
+                    + " 段审稿指出选图未兑现表达意图（" + entry.getValue() + "），且没有可替换候选" + failure);
+            }
+            picks.put(key, replacement.selection());
+            metrics.put(key, metric(key, replacement));
+            captions.put(paragraph, defaultCaption(plan, cardIndex(paragraphs, paragraph)));
+            rights.put(paragraph, replacement.rightsStatus());
+            log.info("图文配图体检按审稿意见换图 paragraph={} fromOption={} toProvider={} id={} reason={}",
+                paragraph, selectedOption, replacement.selection().provider(), replacement.selection().id(),
+                entry.getValue());
+        }
+    }
+
+    /** 审稿输出的语义配图发现：{@code {paragraph, reason}} 列表；不可解析项忽略。 */
+    static Map<Integer, String> imageFindings(JsonNode review) {
+        var found = new LinkedHashMap<Integer, String>();
+        JsonNode items = review.path("image_findings");
+        if (!items.isArray()) return found;
+        for (JsonNode item : items) {
+            int paragraph = item.path("paragraph").asInt(0);
+            String reason = item.path("reason").asString("").strip();
+            if (paragraph <= 0 || reason.isEmpty()) continue;
+            found.putIfAbsent(paragraph, reason.length() > 120 ? reason.substring(0, 120) : reason);
+        }
+        return found;
+    }
+
+    private static ArticleVisualAudit.ImageMetric metric(String assetId, Pick pick) {
+        String provider = pick.selection().provider();
+        String route = VisualImageSource.PROVIDER.equals(provider) ? "code"
+            : IllustrationSource.PROVIDER.equals(provider) ? "generate" : "search";
+        VisualProvenance provenance = pick.visual();
+        return new ArticleVisualAudit.ImageMetric(assetId, provider, pick.selection().id(),
+            pick.width(), pick.height(), pick.differenceHash(), route,
+            provenance == null ? null : provenance.template(),
+            provenance == null ? null : provenance.theme(),
+            provenance == null ? null : provenance.specHash());
+    }
+
+    private record CodeAttempt(boolean success, HeronBusinessException failure) { }
+
+    record Pick(ArticleBundleService.Selection selection, String rightsStatus, int width, int height,
+                long differenceHash, VisualProvenance visual) { }
 }
 

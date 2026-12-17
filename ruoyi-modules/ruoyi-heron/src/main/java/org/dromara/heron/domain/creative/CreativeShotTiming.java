@@ -96,7 +96,7 @@ final class CreativeShotTiming {
                     previous.narrativePurpose(), previous.evidenceRefs(), previous.storyBeatRefs(), previous.caption(),
                     previous.composition(), previous.actions(), previous.cameraMove(), previous.transitionOut(),
                     previous.soundCues(), previous.recipeRefs(), previous.assetRefs(), previous.world(),
-                    previous.scene(), previous.motifRefs(), previous.visualMethod()));
+                    previous.scene(), previous.motifRefs(), previous.visualMethod(), previous.visualSpec()));
             }
             // 过短镜不在接缝上：丢弃该镜，末尾 rechainTimeline 接齐时间轴。
         }
@@ -139,14 +139,14 @@ final class CreativeShotTiming {
         return new ShotPlan(shot.shotId(), 0, shot.endMs() - shot.startMs(), shot.narrativePurpose(),
             shot.evidenceRefs(), shot.storyBeatRefs(), shot.caption(), shot.composition(), shot.actions(),
             shot.cameraMove(), shot.transitionOut(), shot.soundCues(), shot.recipeRefs(), shot.assetRefs(),
-            shot.world(), shot.scene(), shot.motifRefs(), shot.visualMethod());
+            shot.world(), shot.scene(), shot.motifRefs(), shot.visualMethod(), shot.visualSpec());
     }
 
     private static ShotPlan extendEnd(ShotPlan shot, int endMs) {
         return new ShotPlan(shot.shotId(), shot.startMs(), endMs, shot.narrativePurpose(),
             shot.evidenceRefs(), shot.storyBeatRefs(), shot.caption(), shot.composition(), shot.actions(),
             shot.cameraMove(), shot.transitionOut(), shot.soundCues(), shot.recipeRefs(), shot.assetRefs(),
-            shot.world(), shot.scene(), shot.motifRefs(), shot.visualMethod());
+            shot.world(), shot.scene(), shot.motifRefs(), shot.visualMethod(), shot.visualSpec());
     }
 
     /**
@@ -167,7 +167,7 @@ final class CreativeShotTiming {
             shot.narrativePurpose(), shot.evidenceRefs(), shot.storyBeatRefs(), shot.caption(),
             shot.composition(), shot.actions(), shot.cameraMove(), shot.transitionOut(), shot.soundCues(),
             shot.recipeRefs(), shot.assetRefs(), shot.world(), shot.scene(), shot.motifRefs(),
-            shot.visualMethod()));
+            shot.visualMethod(), shot.visualSpec()));
         return true;
     }
 }

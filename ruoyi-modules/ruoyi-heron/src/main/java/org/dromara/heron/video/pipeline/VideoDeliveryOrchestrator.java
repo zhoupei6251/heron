@@ -209,6 +209,11 @@ public final class VideoDeliveryOrchestrator {
         }
         manifest.put("files", new ArrayList<>(files.values()));
         manifest.put("mediaSelections", JSON.readTree(JSON.writeValueAsString(selections)));
+        // 镜头按需静态视觉资产（程序化信息图/知识卡等）的路径与 VisualProvenance 随清单落盘。
+        var visualAssets = ShotVisualAssets.manifestEntries(composition);
+        if (!visualAssets.isEmpty()) {
+            manifest.put("visualAssets", visualAssets);
+        }
         return JSON.writeValueAsString(manifest);
     }
 
@@ -281,7 +286,8 @@ public final class VideoDeliveryOrchestrator {
         if (vibe) {
             stages.beginStage(run, "creative-plan", 13);
             director = treatmentDirector.creativeDirector();
-            var direction = director.brief(run, CreativeTimeline.knowledge(renderScript, input, dataset, pack));
+            var direction = director.brief(run, CreativeTimeline.knowledge(renderScript, input, dataset, pack), null,
+                directorExecutionStage.recipeCards());
             bgmPick = lockCreativeMusic(work, bgmPick);
             var track = bgmPick.track();
             var music = beatAnalysis.analyzeMusic(run, work, bgmPick.file(), track.key(),

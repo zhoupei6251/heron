@@ -33,6 +33,11 @@
 - **actions**：最多 3 项，写成「主体初态 → 因何发生的动作 → 可观察的结束状态」。动词用字幕里的动作或其直接后果（折、叠、越过、分开），不能只写发光、漂浮或换色；第一个主体动作在本镜前 40% 内开始；主体确有增量或位移时，幅度至少占主体的 10%。composition 里凡是会动的元素（刻度亮点、层数、光效位移），都要在 actions 里有对应的一条，写清怎么动、何时动、动到什么程度。
 - **停住**：想让结束状态保持超过 1.2 秒（悬念、等待选择、留时间数层数），在 actions 末尾加一条 description 以「停住：」开头的动作，写明保持什么状态；不写就表示主动作一直持续到结束前 1.2 秒内。
 - **接续**：下一镜承接同一母题时，composition 写清沿用哪个参照点、从上一镜哪个结束状态接起；有意回放或跳步时，让观众看出重置。
+- **可选静态视觉资产 `visualSpec`**：仅当镜头确实需要一张静态信息图 / 数据卡 / 时间轴 / 流程或结构示意时才声明；普通动态镜头不写该字段，保持原画法。声明格式为 `{"kind":"chart","theme":"flat-editorial","aspect":"9:16","title":"短标题","subtitle":"简短副标题","data":[{"key":"a","label":"标签","value":"42","unit":"%","ref":"f1"}],"seed":0}`：
+  - `kind` 只能取 `chart`（数据图表）、`comparison`（并排对比）、`process`（流程/机制）、`timeline`（时间轴）、`diagram`（结构/关系示意）、`knowledge_card`（知识卡/数据卡）、`concept_illustration`（概念插画）；不要声明 `scene_photo`、`history_photo`、`science_photo`、`atmosphere` 等检索或氛围类。
+  - `theme` 从 `plain-sketch`、`flat-editorial`、`editorial-ink`、`warm-watercolor`、`isometric-diagram` 选一，省略时默认 `flat-editorial`；`aspect` 省略时默认 `9:16`。
+  - `data` 每一项的 `value` 与 `unit` 分开写；每个数字、节点、步骤都必须在 `ref` 绑定本镜引用的冻结 `fact id` 或 `evidence id`（无绑定或数值不符会被拒收并回退现有镜头路径）。
+  - 静态资产只作为本镜可用素材，不替代 `actions`、`composition` 和动态演出；不要写自由 SVG/HTML。
 
 ## 开场
 
@@ -65,7 +70,7 @@
 
 ## 输出
 
-只输出 JSON 数组：各镜头含 shotId（s1 等独立标识）、startMs、endMs、narrativePurpose、evidenceRefs（Fact.id）、storyBeatRefs（StoryBeat.id）、caption、composition、actions（每项 timeMs/description/beatAnchorRef，可无 beatAnchorRef）、cameraMove、transitionOut、soundCues（每项 timeMs/assetRef）、recipeRefs、assetRefs、world、motifRefs（字符串数组，可为空）、visualMethod（画法名）。每个镜头以上字段必须给全，缺一个整片退回。
+只输出 JSON 数组：各镜头含 shotId（s1 等独立标识）、startMs、endMs、narrativePurpose、evidenceRefs（Fact.id）、storyBeatRefs（StoryBeat.id）、caption、composition、actions（每项 timeMs/description/beatAnchorRef，可无 beatAnchorRef）、cameraMove、transitionOut、soundCues（每项 timeMs/assetRef）、recipeRefs、assetRefs、world、motifRefs（字符串数组，可为空）、visualMethod（画法名）；需要静态视觉资产时另加可选 `visualSpec`（见上文字段，其余镜头不写）。每个镜头以上必填字段必须给全，缺一个整片退回。
 transitionOut 用 cut、wipe、dip 之一：cut 用于节拍冲击或构图匹配，wipe 用于相同方向的空间推进，dip 用于情绪或世界的段落转换。至少一半分镜边界用 cut，最后一镜用 cut。
 只引用输入明确提供的素材和技法标识，不使用的数组给 []。不选要求 `count_reaches_target` 的数字滚动配方：本入口不能为它提交受事实绑定的读数，改用共享标尺或层缝来解释关系，终值用冻结字幕表达。
 
@@ -86,3 +91,4 @@ transitionOut 用 cut、wipe、dip 之一：cut 用于节拍冲击或构图匹�
 4. 想保持超过 1.2 秒的镜头，写了「停住：」那一条吗？
 5. 世界是否连成段、母题是否至少两镜复用、同一母题几何是否没变？
 6. 切点是否对齐拍点、末镜是否收在 durationMs、所有 timeMs 是否落在本镜区间内？
+7. 若声明了 `visualSpec`：`kind`/`theme` 在闭集内，`data` 每个 `ref` 都绑定本镜冻结的 fact/evidence，数字与冻结文本一致，且没有把检索/氛围类写进静态渲染器？

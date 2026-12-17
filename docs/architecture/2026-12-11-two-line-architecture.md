@@ -84,6 +84,7 @@ org.dromara.heron
 │   ├── artifact             # ← ArtifactCatalogServiceImpl、AssetServiceImpl、RunAssetCatalogService、RunAssetResolver、
 │   │                        #    ProductionCleanupService、ProductionArtifactCleanupRunner、ProductionArtifactService
 │   ├── run / schedule / observability / support   # 现有
+│   ├── visual               # 共享程序化绘图：VisualRenderer/VisualGate/VisualSpecs/VisualThemes（契约在 domain.visual）
 ├── intake                  # 两线共用的上游取材
 │   ├── source               # ← content.source + FrozenArticleService（改名 FrozenSourceBodyService）
 │   ├── topic                # ← content.topic
@@ -142,6 +143,8 @@ org.dromara.heron
 | `app` | 全部 | 被任何包依赖；controller 不碰 mapper |
 
 两条线之间**互不依赖**是本轮的硬规则。线需要共享的东西，下沉到 `intake` 或 `kernel`。
+
+2026-12-17 P3 已落 P3a–P3d（未提交，对照实验未运行）：共享程序化视觉的纯契约（`VisualKind`/`VisualRoute`/`VisualDatum`/`VisualSpec`/`VisualProvenance`/`VisualRenderResult`）放在 `domain.visual`（满足 `domain` 叶子包边界），服务 `kernel.visual`（渲染调用、统一质量闸、主题与校验、溯源）与 Node 模板/渲染脚本 `data/tools/visual` 由图文线与视频线按路由共用、互不依赖；生图默认链新增 `illustration-min-quality-score` 准入门槛。详见 [P3 共享程序化绘图与按需生图路由设计](../plans/2026-12-17-p3-shared-visual-drawing-design.md)。
 
 内核调度线的管线时不认识具体类：`DagRunWorker` / `ProductionRunner` 通过注入 `List<IProductionPipeline>`（`api` 已有该接口）按 `bizType` 选择管线。这是消除 `kernel → studio` 和执行器对 `ArticleV3Pipeline` 硬引用的唯一改动，属于 L2 复用。
 

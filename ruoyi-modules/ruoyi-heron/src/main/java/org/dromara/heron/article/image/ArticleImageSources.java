@@ -6,6 +6,7 @@ import com.github.benmanes.caffeine.cache.Caffeine;
 import lombok.extern.slf4j.Slf4j;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.intake.source.ApacheNewsTransport;
+import org.dromara.heron.domain.visual.VisualProvenance;
 import org.dromara.heron.kernel.illustration.IllustrationProvenance;
 import org.redisson.api.RBucket;
 import org.redisson.api.RedissonClient;
@@ -43,7 +44,7 @@ import java.util.concurrent.ConcurrentHashMap;
 @Service
 public class ArticleImageSources {
     /** 图源检索与授权回查规则版本；变化时必须让 visual.acquire 缓存失效。 */
-    public static final String VERSION = "article-image-sources/7";
+    public static final String VERSION = "article-image-sources/8";
     /** Pixabay 文档要求检索结果缓存 24 小时；同 query 反复跑不再打上游，也避免高频调用触发风控。 */
     private static final Duration SEARCH_TTL = Duration.ofHours(24);
     /** 上游瞬断/风控失败的短时缓存；到期自动重试，避免一条稿里反复触发 403。 */
@@ -273,6 +274,7 @@ public class ArticleImageSources {
             case "pexels" -> "Pexels";
             case "pixabay" -> "Pixabay";
             case "illustration" -> "AI 生成";
+            case "programmatic" -> "Heron 程序化绘图";
             default -> "Wikimedia Commons";
         };
     }
@@ -283,32 +285,43 @@ public class ArticleImageSources {
     /**
      * 来源回查通过并下载的图，进入组装前还要校验真实图片。
      *
-     * @param generated 生成图溯源；图库检索图为 null
+     * @param generated 生图溯源；图库检索图或程序化图为 null
+     * @param visual    程序化绘图溯源；生图、检索图为 null
      */
     public record VerifiedImage(String provider, String id, String title, String creator, URI creatorUrl, URI sourcePage,
                          URI imageUrl, String license, URI licenseUrl, URI evidence, String credit, String mediaType,
-                         byte[] bytes, IllustrationProvenance generated, Instant retrievedAt) {
+                         byte[] bytes, IllustrationProvenance generated, Instant retrievedAt,
+                         VisualProvenance visual) {
+        public VerifiedImage(String provider, String id, String title, String creator, URI creatorUrl, URI sourcePage,
+                             URI imageUrl, String license, URI licenseUrl, URI evidence, String credit,
+                             String mediaType, byte[] bytes, IllustrationProvenance generated, Instant retrievedAt) {
+            this(provider, id, title, creator, creatorUrl, sourcePage, imageUrl, license, licenseUrl, evidence,
+                credit, mediaType, bytes, generated, retrievedAt, null);
+        }
+
         public VerifiedImage(String provider, String id, String title, String creator, URI creatorUrl, URI sourcePage,
                              URI imageUrl, String license, URI licenseUrl, URI evidence, String credit,
                              String mediaType, byte[] bytes, IllustrationProvenance generated) {
             this(provider, id, title, creator, creatorUrl, sourcePage, imageUrl, license, licenseUrl, evidence,
-                credit, mediaType, bytes, generated, Instant.now());
+                credit, mediaType, bytes, generated, Instant.now(), null);
         }
 
         /** 使用稳定的来源页、许可凭据与原图摘要；临时 CDN 下载链接和回查时间不参与比对。 */
         public String verificationSha256() {
-            return DigestUtil.sha256Hex(JSON.writeValueAsBytes(new Object[] {
-                provider, id, title, creator, creatorUrl, sourcePage, license, licenseUrl, evidence, credit,
-                mediaType, DigestUtil.sha256Hex(bytes), generated
-            }));
+            Object[] payload = visual == null
+                ? new Object[] {provider, id, title, creator, creatorUrl, sourcePage, license, licenseUrl, evidence,
+                    credit, mediaType, DigestUtil.sha256Hex(bytes), generated}
+                : new Object[] {provider, id, title, creator, creatorUrl, sourcePage, license, licenseUrl, evidence,
+                    credit, mediaType, DigestUtil.sha256Hex(bytes), generated, visual};
+            return DigestUtil.sha256Hex(JSON.writeValueAsBytes(payload));
         }
 
-        /** 图库检索图构造器：不带生成溯源。 */
+        /** 图库检索图构造器：不带生成与程序化溯源。 */
         public VerifiedImage(String provider, String id, String title, String creator, URI creatorUrl, URI sourcePage,
                              URI imageUrl, String license, URI licenseUrl, URI evidence, String credit,
                              String mediaType, byte[] bytes) {
             this(provider, id, title, creator, creatorUrl, sourcePage, imageUrl, license, licenseUrl, evidence,
-                credit, mediaType, bytes, null);
+                credit, mediaType, bytes, null, Instant.now(), null);
         }
     }
 }

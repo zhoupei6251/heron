@@ -38,9 +38,18 @@
   "title_candidates": [
     {"formula": "数字清单|反转结论|对比站队|疑问悬念|情绪共鸣|实用指南|判断分析", "text": "18-30 字", "evidence_quote": "支持标题的连续原文"}
   ],
+  "visual_direction": {
+    "candidates": [
+      {"style_card": "输入 style_cards 中的风格卡 id", "direction": "一句话构图与母题方向（8-80 字）", "reason": "为什么适合本篇（8-80 字）"},
+      {"style_card": "另一张风格卡 id（与上一个分属不同流派）", "direction": "一句话构图与母题方向（8-80 字）", "reason": "为什么适合本篇（8-80 字）"}
+    ],
+    "selected": "候选之一的风格卡 id",
+    "reason": "为何选它、舍弃其他方向的理由（8-120 字）"
+  },
   "image_intents": [
-    {"section": 1, "role": "scene|contrast|data", "image_role": "scene|history|science|concept", "query": "2-5 个英文视觉词", "caption_hint": "资料图：具体画面"},
-    {"section": 2, "role": "contrast", "image_role": "concept", "query": "2-5 个英文视觉词（检索兜底）", "caption_hint": "资料图：具体画面", "illustration_brief": {"style_card": "可省略，默认由系统配置决定", "anchor": "画面锚点（英文）", "structure_type": "结构类型，如对比/流程/因果（英文）", "metaphor": "隐喻说明（英文）", "elements": ["1-6 个画面元素（英文）"], "labels": ["1-4 个中文标注词，每词不超过 6 字"], "seed": 42}}
+    {"section": 1, "role": "scene|contrast|data", "image_role": "scene|history|science|concept", "visual_kind": "chart|comparison|process|timeline|diagram|knowledge_card|scene_photo|history_photo|science_photo|concept_illustration|atmosphere", "query": "2-5 个英文视觉词", "caption_hint": "资料图：具体画面"},
+    {"section": 2, "role": "contrast", "image_role": "concept", "visual_kind": "concept_illustration", "visual_route": "code|generate（可省略，按题材默认）", "query": "2-5 个英文视觉词（检索兜底）", "caption_hint": "资料图：具体画面", "illustration_brief": {"style_card": "可省略，省略沿用 visual_direction.selected；写了必须是 style_cards 中的 id", "anchor": "画面锚点（英文）", "structure_type": "结构类型，如对比/流程/因果（英文）", "metaphor": "隐喻说明（英文）", "elements": ["1-6 个画面元素（英文）"], "labels": ["1-4 个中文标注词，每词不超过 6 字"], "seed": 42}},
+    {"section": 3, "role": "data", "image_role": "concept", "visual_kind": "chart", "query": "2-5 个英文视觉词（检索兜底）", "caption_hint": "资料图：具体画面", "illustration_brief": {"anchor": "画面锚点（英文）", "structure_type": "chart", "metaphor": "数据关系说明（英文）", "elements": ["1-6 个画面元素（英文）"], "labels": ["1-4 个中文标注词，每词不超过 6 字"]}}
   ],
   "cover_brief": {
     "promise": "封面要让读者一眼看到的利益或冲突",
@@ -64,6 +73,11 @@
 - 给 6 条不同标题，覆盖至少 3 种公式；至少 3 条用可信的数字或具体动作。标题 18-30 字，前 16 字出现主体或数字；每条 `evidence_quote` 是 `body` 中 20-80 字的连续原文，支持同一条标题的主体、口径和结论。疑问句也不能暗示一个材料不支持的答案。前两段无法兑现的标题不要入选。
 - `image_intents` 条数按冻结格式的配图区间（未给时 4-8 条），`section` 写证据卡序号（不是段落号），一张卡最多一条；优先配给需要视觉帮助的卡。图库图只当资料图，检索词用 2-5 个具体、可拍摄的英文词，不用品牌 Logo、真人特写或图内文字；`concept` 段也保留同规则 `query` 作为检索兜底词。`cover_brief.promise`、`avoid` 各 8-60 字；`visual` 用同样的英文检索规则。
 - `image_role` 选这条配图的用途：`scene`（默认，具体可拍摄的真实场景或物件，不用品牌名）、`history`（历史事件、人物、古建筑、老地图，允许人名地名）、`science`（科学原理、结构图、自然现象，允许专业名词）、`concept`（抽象判断、流程、结构、对比等检索不到对应图的示意画面）。数据说明类卡片优先不配图，把名额留给更需要视觉帮助的卡；不确定就写 `scene`。
-- 只有 `image_role=concept` 必须带 `illustration_brief` 对象：`anchor` 画面锚点（英文）、`structure_type` 结构类型（英文）、`metaphor` 隐喻（英文）、`elements` 1-6 个画面元素（英文）、`labels` 1-4 个中文短词且每词不超过 6 字、`seed` 可选整数、`style_card` 可省略（省略用系统默认风格卡）。除 `labels` 外的字段必须用英文：生图模型见到中文会画出伪汉字。画面不会直接写字，`labels` 只用于系统叠加，不发给模型；简报只写结构与语义，不要在简报里要求模型画文字、Logo 或标题。
+- `visual_kind` 是每条配图必填的闭集实际绘制技术：结构化视觉 `chart`（数据图表）、`comparison`（并排对比）、`process`（流程/机制步骤）、`timeline`（时间轴）、`diagram`（结构/关系示意）、`knowledge_card`（知识卡/要点卡）只走代码绘图；图像资产 `scene_photo`（现场纪实）、`history_photo`（历史资料）、`science_photo`（真实科学自然图）走检索图源；`concept_illustration`（抽象概念插画）按题材选代码绘图或生图；`atmosphere`（氛围背景）走生图或检索，不可写 `code`。旧 `image_role` 仍按用途保留：`scene`→`scene_photo`、`history`→`history_photo`、`science`→`science_photo`、`concept`→`concept_illustration`；`visual_kind` 为结构化六类或 `concept_illustration` 时 `image_role` 写 `concept`。
+- `visual_route` 可选，只能写 `code`、`generate` 或 `search`，且不得越权：结构化六类只接受 `code`（省略仍按 `code`），`scene_photo`/`history_photo`/`science_photo` 只接受 `search`，`concept_illustration` 可写 `code` 或 `generate`，`atmosphere` 只能 `generate` 或 `search`。`concept_illustration` 题材默认：数据类、知识类、实用指南（`data-story`、`knowledge`、`deep-explainer`、`practical-guide`）优先 `code`；故事、人物、观点、新闻（`breaking-news`、`opinion`、标准/叙事类）优先 `generate`。走 `code` 的风格卡必须有代码绘图主题映射（见输入 `style_cards` 的 `code_theme=true`）：省略 `style_card` 时沿用 `visual_direction.selected`，该卡不支持代码主题就改走 `generate` 或换一张支持的卡，不能拿生图提示词硬套代码图。
+- 结构化六类只走程序化绘图，图中的数字、单位、步骤逐项绑定到本条 `section` 对应的证据卡引文与断言，不能写证据卡里没有的数字；无绑定或数字不一致会被具名拒绝，不能拿无关图库图顶替。
+- `visual_direction` 必填：`candidates` 2-3 个，风格卡 id 必须来自输入 `style_cards` 且互不相同（分属不同流派或明显不同的画法，不要同一方向的微调）；每个候选的 `direction`、`reason` 各 8-80 字；`selected` 必须是候选之一；顶层 `reason` 8-120 字。输入 `recent_visual_directions` 是近期已用方向统计，某风格卡近期已反复出现而仍选它时，必须在顶层 `reason` 写明为何仍选。
+- 只有 `image_role=concept` 或 `visual_kind` 为结构化六类/`concept_illustration` 必须带 `illustration_brief` 对象（同时作为代码绘图的意图与标注依据）：`anchor` 画面锚点（英文）、`structure_type` 结构类型（英文）、`metaphor` 隐喻（英文）、`elements` 1-6 个画面元素（英文）、`labels` 1-4 个中文短词且每词不超过 6 字、`seed` 可选整数、`style_card` 可省略（省略沿用 `visual_direction.selected`；写了必须是 `style_cards` 中已登记的 id）。除 `labels` 外的字段必须用英文：生图模型见到中文会画出伪汉字。画面不会直接写字，`labels` 只用于系统叠加，不发给模型；简报只写结构与语义，不要在简报里要求模型画文字、Logo 或标题。
+- `illustration_brief.labels` 与 `structure_type` 中的数字必须来自该 `section` 证据卡的 `quote` 或 `claim`，代码图只渲染有绑定的数字与标注；`chart`/`comparison` 所在段正文至少有一个可绑定的数字。
 
 只输出一个 JSON 对象，不要 Markdown 代码块，不输出检查过程，不增减字段。

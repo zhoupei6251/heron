@@ -10,11 +10,15 @@
     "messages": true,
     "contextLength": 1048576
   },
+  "reasoning": {
+    "options": ["low", "high", "max"],
+    "effort": "max"
+  },
   "cost": {
     "unit": "provider-billing",
     "amount": 0,
     "currency": "USD"
   },
   "enabled": true,
-  "_comment": "与 heron.article.quality.reviewer-model / HERON_REVIEW_MODEL 对齐；须与作者模型不同厂商或型号"
+  "_comment": "与 heron.article.quality.reviewer-model / HERON_REVIEW_MODEL 对齐；须与作者模型不同厂商或型号。reasoning.options 来自 CommandCode /provider/v1/models?view=client 的 reasoningEfforts（2026-12-17 核实，该模型不接受 off），effort 为默认思考强度"
 }

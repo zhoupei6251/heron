@@ -1,0 +1,47 @@
+{
+  "id": "editorial-ink",
+  "label": "墨色社论",
+  "colors": {
+    "background": "#121820",
+    "backgroundAlt": "#1b2430",
+    "panel": "#1c2632",
+    "panelAlt": "#25313f",
+    "ink": "#f4ead7",
+    "muted": "#b8ad9a",
+    "accent": "#f2a65a",
+    "accent2": "#8fb3a3",
+    "accent3": "#d96c5f",
+    "line": "#f4ead7",
+    "grid": "#324050",
+    "onAccent": "#121820"
+  },
+  "font": {
+    "family": "NotoSansSC",
+    "titleWeight": 700,
+    "bodyWeight": 400,
+    "valueWeight": 700
+  },
+  "shape": {
+    "radius": 4,
+    "borderWidth": 1.5,
+    "lineWidth": 2,
+    "panelOpacity": 1,
+    "sketchy": false,
+    "shadow": false,
+    "gridOpacity": 0.4
+  },
+  "layout": {
+    "margin": 0.065,
+    "titleScale": 1.04,
+    "subtitleScale": 0.98,
+    "bodyScale": 0.98,
+    "valueScale": 1.0,
+    "titleLineHeight": 1.26
+  },
+  "decor": {
+    "pattern": "lines",
+    "panelStyle": "outline",
+    "barStyle": "solid",
+    "accentShape": "rule"
+  }
+}

@@ -8,6 +8,7 @@ import org.dromara.heron.domain.creative.*;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.vo.ProductionRunVo;
 import org.dromara.heron.kernel.observability.RunMetrics;
+import org.dromara.heron.kernel.visual.VisualRenderer;
 import org.dromara.heron.video.media.SubtitleBurn;
 import org.dromara.heron.video.quality.QualityReviewer;
 import tools.jackson.databind.JsonNode;
@@ -77,13 +78,21 @@ final class CreativeScenes {
     CreativeScenes(ShotDirectorAgent agent, QualityReviewer reviewer, VideoRenderStage render,
                    VideoAudioStage audio, Path references, boolean resume,
                    Map<String, ReferenceCardService.Card> fileShelf, RunMetrics metrics) {
+        this(agent, reviewer, render, audio, references, resume, fileShelf, metrics, null);
+    }
+
+    /** 可注入共享静态视觉渲染器；未注入时声明了 visualSpec 的镜头记 WARN 后走现有 SceneSpec/HTML 路径。 */
+    CreativeScenes(ShotDirectorAgent agent, QualityReviewer reviewer, VideoRenderStage render,
+                   VideoAudioStage audio, Path references, boolean resume,
+                   Map<String, ReferenceCardService.Card> fileShelf, RunMetrics metrics, VisualRenderer visualRenderer) {
         this.agent = agent;
         this.reviewer = reviewer;
         this.render = render;
         this.audio = audio;
         this.metrics = metrics == null ? RunMetrics.noop() : metrics;
         this.sceneReview = new CreativeSceneReview(reviewer, this.metrics);
-        this.shotProduction = new CreativeShotProduction(agent, render, sceneReview, references, resume, fileShelf);
+        this.shotProduction = new CreativeShotProduction(agent, render, sceneReview, references, resume, fileShelf,
+            visualRenderer);
     }
 
     record Result(List<Artifact<SceneManifest>> scenes, List<Artifact<QualityReport>> reviews, Map<String, String> sources,

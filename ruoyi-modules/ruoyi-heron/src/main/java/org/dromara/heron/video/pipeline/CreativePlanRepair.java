@@ -27,7 +27,7 @@ final class CreativePlanRepair {
         }
         return new VisualBible(visual.artDirection(), visual.visualMotifs(), visual.palette(), visual.typography(),
             visual.materials(), visual.lighting(), visual.camera(), visual.motion(), visual.layout(),
-            visual.continuityRules(), worlds, visual.recipeRefs(), visual.motifs());
+            visual.continuityRules(), worlds, visual.recipeRefs(), visual.motifs(), visual.directionChoice());
     }
 
     private static World readable(World world) {
@@ -85,7 +85,7 @@ final class CreativePlanRepair {
         log.warn("视觉圣经丢弃 {} 个不存在的参考卡：{}", visual.recipeRefs().size() - kept.size(), visual.recipeRefs());
         return new VisualBible(visual.artDirection(), visual.visualMotifs(), visual.palette(), visual.typography(),
             visual.materials(), visual.lighting(), visual.camera(), visual.motion(), visual.layout(),
-            visual.continuityRules(), visual.worlds(), kept, visual.motifs());
+            visual.continuityRules(), visual.worlds(), kept, visual.motifs(), visual.directionChoice());
     }
 
     /**
@@ -119,7 +119,7 @@ final class CreativePlanRepair {
                 : new ShotPlan(shot.shotId(), shot.startMs(), shot.endMs(), shot.narrativePurpose(), refs,
                     shot.storyBeatRefs(), shot.caption(), shot.composition(), shot.actions(), shot.cameraMove(),
                     shot.transitionOut(), shot.soundCues(), shot.recipeRefs(), shot.assetRefs(), shot.world(),
-                    shot.scene(), shot.motifRefs(), shot.visualMethod()));
+                    shot.scene(), shot.motifRefs(), shot.visualMethod(), shot.visualSpec()));
         }
         return List.copyOf(filled);
     }
@@ -167,7 +167,7 @@ final class CreativePlanRepair {
             ShotPlan trimmed = new ShotPlan(shot.shotId(), shot.startMs(), shot.endMs(), shot.narrativePurpose(),
                 shot.evidenceRefs(), shot.storyBeatRefs(), caption, compositionText, actions,
                 shot.cameraMove(), shot.transitionOut(), normalizeCues(shot, keptCues, music, actions),
-                keptRecipes, keptAssets, shot.world(), shot.scene(), shot.motifRefs(), method);
+                keptRecipes, keptAssets, shot.world(), shot.scene(), shot.motifRefs(), method, shot.visualSpec());
             int duration = shot.endMs() - shot.startMs();
             int latest = Math.max(600, duration * 2 / 5);
             if (actions.isEmpty() || actions.getFirst().timeMs() - shot.startMs() > latest) {
@@ -183,7 +183,7 @@ final class CreativePlanRepair {
                     trimmed.evidenceRefs(), trimmed.storyBeatRefs(), trimmed.caption(), trimmed.composition(), actions,
                     trimmed.cameraMove(), trimmed.transitionOut(), normalizeCues(shot, keptCues, music, actions),
                     trimmed.recipeRefs(), trimmed.assetRefs(), trimmed.world(), trimmed.scene(), trimmed.motifRefs(),
-                    method);
+                    method, trimmed.visualSpec());
             }
             sanitized.add(trimmed);
         }

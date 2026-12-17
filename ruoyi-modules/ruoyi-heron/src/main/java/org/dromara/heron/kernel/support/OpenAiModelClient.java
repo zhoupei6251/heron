@@ -6,6 +6,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.enums.ProductionBizType;
 import org.dromara.heron.domain.vo.ProductionRunVo;
+import org.dromara.heron.kernel.illustration.model.ModelRegistry;
 import org.dromara.system.api.ConfigService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
@@ -49,23 +50,25 @@ public class OpenAiModelClient {
     private final Environment environment;
     private final ProductionUsageService usage;
     private final RunCostService costs;
+    private final ModelRegistry models;
     private final HttpClient http;
     private final Duration timeout;
     /** 模型 → 限流冷却状态；成功一次即清除。 */
     private final Map<String, Cooldown> cooldowns = new ConcurrentHashMap<>();
 
-    /** 测试与旧调用点：不接成本闸，保持原行为。 */
+    /** 测试与旧调用点：不接成本闸与模型注册表，保持原行为。 */
     public OpenAiModelClient(ConfigService config, Environment environment, ProductionUsageService usage) {
-        this(config, environment, usage, null);
+        this(config, environment, usage, null, null);
     }
 
     @Autowired
     public OpenAiModelClient(ConfigService config, Environment environment, ProductionUsageService usage,
-                             RunCostService costs) {
+                             RunCostService costs, ModelRegistry models) {
         this.config = config;
         this.environment = environment;
         this.usage = usage;
         this.costs = costs;
+        this.models = models;
         this.timeout = timeout();
         this.http = HttpClient.newBuilder().connectTimeout(this.timeout).build();
     }
@@ -520,8 +523,8 @@ public class OpenAiModelClient {
         body.put("messages", List.of(
             Map.of("role", "system", "content", systemPrompt),
             Map.of("role", "user", "content", userContent)));
-        // 结构化 JSON 不需要长推理；可配 off/low 让规划在预算内返回，默认不改变既有行为。
-        String effort = setting("heron.model.reasoning-effort");
+        // 模型 JSON 声明的 reasoning.effort 优先；未声明再退回全局配置，都没有则不发送。
+        String effort = reasoningEffort(model);
         if (effort != null && !effort.isBlank()) {
             body.put("reasoning_effort", effort);
         }
@@ -530,6 +533,20 @@ public class OpenAiModelClient {
             body.put("temperature", temperature);
         }
         return JSON.writeValueAsString(body);
+    }
+
+    /**
+     * 思考强度：模型 JSON 的 {@code reasoning.effort} 优先，未登记或未声明时退回全局
+     * {@code heron.model.reasoning-effort}。
+     */
+    private String reasoningEffort(String model) {
+        if (models != null) {
+            String declared = models.textReasoningEffort(model).orElse(null);
+            if (declared != null) {
+                return declared;
+            }
+        }
+        return setting("heron.model.reasoning-effort");
     }
 
     /** 阶段专属温度优先于全局温度；阶段值非法时退回全局，两者都不可用则不发送字段。 */

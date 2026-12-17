@@ -78,10 +78,12 @@ final class VibeFinalStages {
             plan.music().body().durationMs(), SHEET_TILES);
         Path sheet = video.renderStage().contactSheet(run, work, finalFile, work.resolve(SHEET_FILE), samples);
         gates.add(visualGate(state.renderCheck, sheet));
-        gates.add(video.renderStage().videoSignalGate(run, work, finalFile, shotWindows(plan)));
+        var motion = video.renderStage().motionProfile(run, work, finalFile);
+        gates.add(video.renderStage().videoSignalGate(run, work, finalFile, shotWindows(plan), motion));
         gates.add(aigcVisibleGate(state.renderCheck, composition));
         state.finalFile = finalFile.toString();
         state.finalSheet = sheet.toString();
+        state.motionProfile = JSON.valueToTree(motion.toMap());
         state.samples = JSON.valueToTree(samples);
         state.gates = JSON.valueToTree(gates);
         save(work, state);
@@ -100,7 +102,10 @@ final class VibeFinalStages {
         var produced = produced(state, work, composition);
         Path finalFile = Path.of(state.finalFile);
         Path sheet = Path.of(state.finalSheet);
-        var report = scenes.finalReview(run, plan, sheet, samples);
+        if (state.motionProfile == null) {
+            state.motionProfile = JSON.valueToTree(video.renderStage().motionProfile(run, work, finalFile).toMap());
+        }
+        var report = scenes.finalReview(run, plan, sheet, samples, state.motionProfile);
         int repairRounds = 0;
         for (int round = 1; round <= CreativeScenes.GROUP_ROUNDS && report.verdict() == Verdict.REPAIR; round++) {
             CreativeScenes.RepairBatch batch;
@@ -126,9 +131,18 @@ final class VibeFinalStages {
                 gates.add(SubtitleBurn.verify(video.processes(), run, work, RAW_FILE, FINAL_FILE, burned));
             }
             gates.add(video.renderStage().aigcMetadataGate(run, finalFile));
-            sheet = video.renderStage().contactSheet(run, work, finalFile, work.resolve(SHEET_FILE), samples);
-            gates.add(video.renderStage().videoSignalGate(run, work, finalFile, shotWindows(plan)));
-            report = scenes.finalReview(run, plan, sheet, samples);
+            // 上一轮意见点名了镜内时刻（shotId@atSec）就补成联络表取样帧，并重算运动曲线：
+            // 复审看到的是返工后的成片，不是上一版留下的曲线。
+            samples = CreativeReview.withFindingTimes(samples, plan.storyboard().body().shots(), report,
+                plan.music().body().durationMs());
+            int columns = 3;
+            int rows = Math.max(1, Math.ceilDiv(samples.size(), columns));
+            sheet = video.renderStage().contactSheet(run, work, finalFile, work.resolve(SHEET_FILE), samples,
+                columns, rows, 360);
+            var motion = video.renderStage().motionProfile(run, work, finalFile);
+            state.motionProfile = JSON.valueToTree(motion.toMap());
+            gates.add(video.renderStage().videoSignalGate(run, work, finalFile, shotWindows(plan), motion));
+            report = scenes.finalReview(run, plan, sheet, samples, state.motionProfile);
         }
         if (report.verdict() != Verdict.PASS) {
             throw new HeronBusinessException(409, "failed_quality", "整片与镜头组返工后仍未通过："
@@ -146,6 +160,7 @@ final class VibeFinalStages {
         state.sceneReviews = JSON.valueToTree(produced.reviews());
         state.finalFile = finalFile.toString();
         state.finalSheet = sheet.toString();
+        state.samples = JSON.valueToTree(samples);
         state.finalReview = JSON.valueToTree(creativeReview);
         state.repairReviews = JSON.valueToTree(repairs);
         state.repairRounds = repairRounds;
