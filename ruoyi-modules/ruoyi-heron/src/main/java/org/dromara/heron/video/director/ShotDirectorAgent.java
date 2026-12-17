@@ -205,9 +205,9 @@ public class ShotDirectorAgent {
     /** 镜头导演 system：导演规则 + 与审片共用的镜头验收单，拍的人和审的人看同一张单。 */
     static String systemPrompt() {
         try {
-            return new ClassPathResource("/prompt/shot-director/shot-director.md").getContentAsString(StandardCharsets.UTF_8)
+            return new ClassPathResource("/prompt/video/shot-director/shot-director.md").getContentAsString(StandardCharsets.UTF_8)
                 + "\n\n---\n\n"
-                + new ClassPathResource("/prompt/creative/shot-acceptance.md").getContentAsString(StandardCharsets.UTF_8);
+                + new ClassPathResource("/prompt/video/contracts/shot-acceptance.md").getContentAsString(StandardCharsets.UTF_8);
         } catch (IOException e) {
             throw new IllegalStateException("镜头导演提示词不可读", e);
         }

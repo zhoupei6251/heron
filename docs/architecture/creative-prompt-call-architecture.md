@@ -45,7 +45,7 @@
 
 ### 3.1 一张单，多处消费
 
-`prompt/creative/shot-acceptance.md` 定义 A1–A6：主体尺度、可见事件、结束状态、停留与静止、镜内文字、连续性。拼接点只有三处：`CreativeDirector.storyboard()` / `scenePlan()`、`ShotDirectorAgent.systemPrompt()`、`QualityReviewer.CREATIVE_REVIEW_SYSTEM`。`PromptGoldenContractTest.shotAcceptanceIsTheSharedShotStandard` 守住四份提示词都引用它、镜头导演不再声称创意链路不执行的阈值；`ShotAcceptanceWiringTest`、`CreativeReviewSystemTest`、`ShotDirectorSystemPromptTest` 守住拼接。
+`prompt/video/contracts/shot-acceptance.md` 定义 A1–A6：主体尺度、可见事件、结束状态、停留与静止、镜内文字、连续性。拼接点只有三处：`CreativeDirector.storyboard()` / `scenePlan()`、`ShotDirectorAgent.systemPrompt()`、`QualityReviewer.CREATIVE_REVIEW_SYSTEM`。`PromptGoldenContractTest.shotAcceptanceIsTheSharedShotStandard` 守住四份提示词都引用它、镜头导演不再声称创意链路不执行的阈值；`ShotAcceptanceWiringTest`、`CreativeReviewSystemTest`、`ShotDirectorSystemPromptTest` 守住拼接。
 
 ### 3.2 返工协议
 

@@ -112,14 +112,14 @@
 
 | 规则 | 落地位置 | 强度 |
 |---|---|---|
-| 七段式、每段信息增量、开头破冰与兑现 | `prompt/toutiao-article/plan.md`、`writing-style.md`、`draft-contract.md` | 提示词约束 + 语义审稿 |
+| 七段式、每段信息增量、开头破冰与兑现 | `prompt/article/plan.md`、`writing-style.md`、`draft-contract.md` | 提示词约束 + 语义审稿 |
 | 标题 18-30 字、无标题党词 | `ArticleV2Gate.title_length`、`title_no_clickbait` | 硬门禁 |
 | 标题前 16 字出现主体或数字 | `ArticleV2Gate.title_lead_concrete` | 观测项，不单独卡稿 |
 | 正文 1300-2200 字、6-8 段、单段 100-320 字 | `ArticleV2Gate.body_length`、`body_blocks` | 硬门禁 |
 | AI 味黑名单（假对比、自问自答、伪深度、模糊权威、空泛大词） | `ArticleV2Gate.ai_slop`（上限 2 处） | 硬门禁，按命中数计 |
 | 结尾用编辑简报的 `ending_question` 收束 | `ArticleV2Gate.ending_question` | 硬门禁（策划提供问题时生效） |
 | 数字、日期、主体、引语只能来自原文 | `ClaimExtractor` + `ClaimVerifier` + `ArticleV2Gate.claims` | 硬门禁 |
-| 发布前整篇复核 | `prompt/toutiao-article/editorial-review.md`、`review/quality-review.md` | 语义审稿 + 人工 |
+| 发布前整篇复核 | `prompt/article/editorial-review-core.md`、`prompt/video/review/quality-review.md` | 语义审稿 + 人工 |
 
 ## 十、不做什么
 

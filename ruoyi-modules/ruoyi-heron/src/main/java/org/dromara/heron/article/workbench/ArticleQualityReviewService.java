@@ -45,7 +45,7 @@ public class ArticleQualityReviewService {
     private static final Set<String> STATUSES = Set.of("SUPPORTED", "CONTRADICTED", "INSUFFICIENT");
     private static final int DEFAULT_BATCH_SIZE = 20;
     private static final int MAX_SOURCE_CHARS = 24_000;
-    private static final String SYSTEM = resource("/prompt/toutiao-article/semantic-review.md");
+    private static final String SYSTEM = resource("/prompt/article/semantic-review.md");
 
     private final OpenAiModelClient llm;
     private final ArticleQualityProperties policy;

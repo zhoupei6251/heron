@@ -71,7 +71,7 @@ Heron 业务管理系统，基座 RuoYi-Vue-Plus 6.1.0（Spring Boot 4.1.2 / JDK
 - 不引入多租户、套餐、配额、计费、自助注册、微服务、第二套 RBAC；账号、审计、存储、定时任务、在线会话、代码生成都用基座
 - 发布与交付默认人确认。唯一例外是新闻线「自动模式」（业务规格 §3.10）：只关人工闸，其余闸照常；必须逐源开启 + 灰度准入 + 可下架 + 槽位幂等，且发布出口未拿到开放平台凭据前只走 `publish_source = "sandbox"`。任何"一个全局开关就全线直发"的实现都不接受
 - 每个失败必须能回答：哪条闸 + 哪段输入 + 为什么拒
-- 风格卡 / 参考卡 / 配方卡等静态弹药桶数据进 `ruoyi-modules/ruoyi-heron/src/main/resources/prompt/reference-cards/<article|video>/`，不写数据库；插画风格卡沿用 `prompt/illustration/styles/<id>/card.json`（见该目录 README）
+- 提示词模板只在 `ruoyi-modules/ruoyi-heron/src/main/resources/prompt/<shared|article|video>/`（命名与归属见 `prompt/README.md`）；风格卡 / 参考卡 / 配方卡等静态弹药桶数据进 `ruoyi-modules/ruoyi-heron/src/main/resources/ammo/<line>/...`（视频参考卡 `ammo/video/reference-cards/`，插画风格卡 `ammo/article/illustration/styles/<id>/card.json`），不写数据库，见 `ammo/README.md`
 
 ## Harness（自动加载）
 

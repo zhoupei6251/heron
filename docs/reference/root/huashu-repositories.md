@@ -20,7 +20,7 @@
 
 ## 收录边界
 
-- [创意知识库](../../../data/creative-knowledge/README.md) 与 [来源和许可](../../../data/creative-knowledge/reference-cards/ATTRIBUTION.md) 是卡层现状真源；导演如何读卡见 [shot-director.md](../../../ruoyi-modules/ruoyi-heron/src/main/resources/prompt/shot-director/shot-director.md#L7)。与已有的 `repo-refs/huashu-art-motion` 本地副本（`a97c450`）逐文件对照，忽略 Heron 增加的头部元数据和首尾空白后，57 份风格目录文档与 9 份解说语法的文件名、正文均一致；这不是与上游最新提交的全量对照。
+- [创意知识库](../../../data/creative-knowledge/README.md) 与 [来源和许可](../../../data/creative-knowledge/reference-cards/ATTRIBUTION.md) 是卡层现状真源；导演如何读卡见 [shot-director.md](../../../ruoyi-modules/ruoyi-heron/src/main/resources/prompt/video/shot-director/shot-director.md#L7)。与已有的 `repo-refs/huashu-art-motion` 本地副本（`a97c450`）逐文件对照，忽略 Heron 增加的头部元数据和首尾空白后，57 份风格目录文档与 9 份解说语法的文件名、正文均一致；这不是与上游最新提交的全量对照。
 - 本次只登记公开来源；批量浅克隆超时，未新增可用的本地克隆。不新增参考卡，不改数据库，不挂 Skill，不启用上游自动流程。
 - 参考登记不等于全量可商用。将来若复制代码或素材，按固定版本查 LICENSE、第三方声明及演示角色、贴纸、字体、音源等例外，保留适用的版权及许可声明。
 - 没有执行上游脚本、测 Windows 兼容性或跑 Heron 样本对照；表中的用途是建议，不是实测收益。

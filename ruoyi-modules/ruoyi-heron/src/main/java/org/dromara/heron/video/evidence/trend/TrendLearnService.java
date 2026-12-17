@@ -44,7 +44,7 @@ public class TrendLearnService {
     private static final Pattern ATTEMPT = Pattern.compile("attempt=(\\d+)");
     private static final Pattern LEASE = Pattern.compile("lease_until=(\\d+)");
     private static final Pattern RESUME = Pattern.compile("(?:^|;\\s*)resume=([a-z]+)");
-    private static final String SELECTION_PROMPT = "/prompt/trend-learn/selection.md";
+    private static final String SELECTION_PROMPT = "/prompt/video/trend-learn/selection.md";
 
     private final HeronTrendVideoMapper videos;
     private final OpenAiModelClient model;

@@ -45,7 +45,7 @@ import java.util.regex.Pattern;
 public class StrategyHypothesisService {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
-    private static final String SYSTEM = resource("/prompt/strategy/hypothesis.md");
+    private static final String SYSTEM = resource("/prompt/video/strategy/hypothesis.md");
     private static final String SCHEMA_VERSION = "strategy-hypothesis/1";
     private static final String PROMPT_VERSION = "strategy-hypothesis-v1";
     /** 只看能从冻结输入直接读出来的四维，外加机会信号；别的维度与策略无关。 */

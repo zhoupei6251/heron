@@ -30,7 +30,7 @@ import java.util.function.Predicate;
 @RequiredArgsConstructor
 public class TrendLearningAgent {
 
-    private static final String PROMPT = "/prompt/trend-learn/technique-card.md";
+    private static final String PROMPT = "/prompt/video/trend-learn/technique-card.md";
     private static final Set<String> REQUIRED_TOOLS = Set.of(
         "read_breakdown", "list_profiles", "read_profile", "view_frame");
 

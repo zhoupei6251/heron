@@ -73,7 +73,7 @@
 
 ## 五、参考用法
 
-- 改提示词：`ruoyi-modules/ruoyi-heron/src/main/resources/prompt/toutiao-article/`
+- 改提示词：`ruoyi-modules/ruoyi-heron/src/main/resources/prompt/article/`
 - 改结构/质量闸：`ArticleAutoContent.java`、`ArticleQualityGate.java`
 - 改发布包：`ArticleBundleService.java`、`ArticleSandboxPublisher.java`
 - 真实预演：`ArticleLivePreviewTest`，需 `-Dheron.article.live=true`

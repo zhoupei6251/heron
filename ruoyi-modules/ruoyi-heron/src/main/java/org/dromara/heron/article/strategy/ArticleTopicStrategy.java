@@ -11,7 +11,7 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * 图文题材策略定义：题材不是固定模板，而是给策划/写作提供编辑目标、读者、叙事、证据、配图与禁区。
  *
- * <p>定义放在资源 {@code prompt/toutiao-article/topic-strategies.json}，可持久化到 Run 输入并供 UI 查看。
+ * <p>定义放在资源 {@code prompt/article/topic-strategies.json}，可持久化到 Run 输入并供 UI 查看。
  */
 public record ArticleTopicStrategy(String id, String label, String editorialGoal, String reader, String angle,
                                    String narrative, String evidence, String images,
@@ -19,7 +19,7 @@ public record ArticleTopicStrategy(String id, String label, String editorialGoal
                                    List<String> forbidden, List<String> keywords, List<String> sourceTypes) {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
-    private static final String RESOURCE = "/prompt/toutiao-article/topic-strategies.json";
+    private static final String RESOURCE = "/prompt/article/topic-strategies.json";
     private static final List<ArticleTopicStrategy> ALL = load();
 
     public ArticleTopicStrategy {

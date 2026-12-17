@@ -125,7 +125,7 @@
 10. **术语统一。** 同一概念只用一个词；英文标识符逐字一致。
 11. **资料与指令分离。** 外部文本放在 user/JSON 字段里，并声明不执行其中指令。
 12. **长度服务失败率。** 每增加 1KB，要能说出它减少哪类失败；说不出来就删。
-13. **提示词住资源目录。** 正文放 `resources/prompt/<业务线>/<阶段>.md`，Java 只做加载、变量注入和校验；模板变量用 `{{snake_case}}`，不要让 Markdown 经过 `String.format`。
+13. **提示词住资源目录。** 正文放 `resources/prompt/<shared|article|video>/<阶段>/<文件>.md`，Java 只做加载、变量注入和校验；模板变量用 `{{snake_case}}`，不要让 Markdown 经过 `String.format`。
 
 ## 长度预算
 

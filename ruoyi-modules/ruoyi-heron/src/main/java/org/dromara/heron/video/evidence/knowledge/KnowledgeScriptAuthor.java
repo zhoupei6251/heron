@@ -30,8 +30,8 @@ import java.util.List;
 public class KnowledgeScriptAuthor implements IVideoScriptAuthor {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
-    private static final String SYSTEM = resource("/prompt/knowledge-explainer/writing-style.md")
-        + "\n\n---\n\n" + resource("/prompt/news-explainer/script-contract.md");
+    private static final String SYSTEM = resource("/prompt/video/knowledge-explainer/writing-style.md")
+        + "\n\n---\n\n" + resource("/prompt/video/contracts/script-contract.md");
 
     private final OpenAiModelClient model;
     private final HeronProductionProperties properties;

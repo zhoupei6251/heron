@@ -26,7 +26,7 @@ import java.util.Map;
  * 段数与正文长度。质量闸门策略（权重、通过线、AI 腔上限）随档案冻结：不同叙事承诺的
  * 稿子不能被别的格式的风格标准扣分。
  *
- * <p>档案、闸门策略与选题形态选择规则都来自 {@code prompt/toutiao-article/article-formats.json}；
+ * <p>档案、闸门策略与选题形态选择规则都来自 {@code prompt/article/article-formats.json}；
  * 改档案即改资源，版本与哈希随文件变化，不需要改 Java。
  */
 public record ArticleFormatProfile(String id, String version, String narrative, List<String> skeletons,
@@ -204,8 +204,8 @@ public record ArticleFormatProfile(String id, String version, String narrative, 
 
     private static JsonNode readDefinition() {
         try (InputStream stream = ArticleFormatProfile.class
-            .getResourceAsStream("/prompt/toutiao-article/article-formats.json")) {
-            if (stream == null) throw new IllegalStateException("缺少文章格式定义 prompt/toutiao-article/article-formats.json");
+            .getResourceAsStream("/prompt/article/article-formats.json")) {
+            if (stream == null) throw new IllegalStateException("缺少文章格式定义 prompt/article/article-formats.json");
             return JSON.readTree(stream);
         } catch (IOException e) {
             throw new IllegalStateException("文章格式定义不可读", e);

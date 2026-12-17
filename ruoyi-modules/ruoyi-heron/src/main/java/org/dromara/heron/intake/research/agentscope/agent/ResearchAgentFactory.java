@@ -33,10 +33,10 @@ import org.dromara.heron.intake.research.agentscope.toolkit.ResearchVerification
 public class ResearchAgentFactory {
 
     static final String AGENT_NAME = "heron-research";
-    private static final String SYSTEM_PROMPT = "/prompt/research/researcher.md";
+    private static final String SYSTEM_PROMPT = "/prompt/shared/research/researcher.md";
     /** 核验员是另一个 Agent：独立会话、独立提示词，看不到研究员的过程，只看数据本身。 */
     static final String VERIFIER_NAME = "heron-verifier";
-    private static final String VERIFIER_PROMPT = "/prompt/research/verifier.md";
+    private static final String VERIFIER_PROMPT = "/prompt/shared/research/verifier.md";
 
     private final Model model;
     private final HeronResearchTools tools;

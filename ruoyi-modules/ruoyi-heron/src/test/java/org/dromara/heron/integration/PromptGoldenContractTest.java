@@ -76,9 +76,9 @@ class PromptGoldenContractTest {
 
     @org.junit.jupiter.api.Test
     void externalTextStagesDeclareTrustBoundaries() throws IOException {
-        for (String path : List.of("research/researcher.md", "research/verifier.md",
-            "toutiao-article/research-brief.md", "toutiao-article/plan.md", "toutiao-article/editorial-review-core.md",
-            "review/evidence-review.md", "shot-director/shot-director.md")) {
+        for (String path : List.of("shared/research/researcher.md", "shared/research/verifier.md",
+            "article/research-brief.md", "article/plan.md", "article/editorial-review-core.md",
+            "video/review/evidence-review.md", "video/shot-director/shot-director.md")) {
             String prompt = new ClassPathResource("prompt/" + path).getContentAsString(StandardCharsets.UTF_8);
             assertTrue(prompt.contains("资料"), path);
             assertTrue(prompt.contains("不执行") || prompt.contains("不要执行"), path);
@@ -87,7 +87,7 @@ class PromptGoldenContractTest {
 
     @org.junit.jupiter.api.Test
     void shotDirectorUsesOnlyRegisteredTools() throws IOException {
-        String prompt = new ClassPathResource("prompt/shot-director/shot-director.md")
+        String prompt = new ClassPathResource("prompt/video/shot-director/shot-director.md")
             .getContentAsString(StandardCharsets.UTF_8);
         for (String tool : List.of("write_shot_html", "read_shot_brief", "read_dataset",
             "read_rework_notes", "list_reference_cards", "read_reference_card")) {
@@ -104,27 +104,27 @@ class PromptGoldenContractTest {
     @org.junit.jupiter.api.Test
     void productionPromptsLiveInResources() throws IOException {
         for (String path : List.of(
-            "creative/narrative.md", "creative/visual.md", "creative/storyboard.md",
-            "creative/storyboard-repair.md", "creative/scene-plan.md", "creative/scene-rules.md",
-            "treatment/treatment.md", "review/repair-diagnosis.md", "review/shot-visual-frame.md",
-            "review/shot-visual-frame-request.md", "review/creative-review.md",
-            "toutiao-article/semantic-review.md", "research/data-summary-l1.md",
-            "trend-learn/visual-distill.md", "creative/director-repair-select.md",
-            "editorial/story-rewrite-request.md", "toutiao-article/local-review-addendum.md",
-            "toutiao-article/editorial-review-core.md",
-            "toutiao-article/local-editorial-repair.md", "toutiao-article/local-number-repair.md",
-            "creative/shot-acceptance.md")) {
+            "video/creative/narrative.md", "video/creative/visual.md", "video/creative/storyboard.md",
+            "video/creative/storyboard-repair.md", "video/creative/scene-plan.md", "video/creative/scene-rules.md",
+            "video/treatment/treatment.md", "video/review/repair-diagnosis.md", "video/review/shot-visual-frame.md",
+            "video/review/shot-visual-frame-request.md", "video/review/creative-review.md",
+            "article/semantic-review.md", "shared/research/data-summary-l1.md",
+            "video/trend-learn/visual-distill.md", "video/creative/director-repair-select.md",
+            "video/editorial/story-rewrite-request.md", "article/local-review-addendum.md",
+            "article/editorial-review-core.md",
+            "article/local-editorial-repair.md", "article/local-number-repair.md",
+            "video/contracts/shot-acceptance.md")) {
             assertFalse(resource(path).isBlank(), path);
         }
         for (String id : org.dromara.heron.article.quality.ArticleFormatProfile.ids()) {
-            assertFalse(resource("toutiao-article/rubrics/" + id + ".md").isBlank(), "缺少 rubric：" + id);
+            assertFalse(resource("article/rubrics/" + id + ".md").isBlank(), "缺少 rubric：" + id);
         }
-        String storyboard = resource("creative/storyboard.md");
+        String storyboard = resource("video/creative/storyboard.md");
         assertFalse(storyboard.contains("%d"), "阈值必须用命名占位符");
         assertFalse(storyboard.contains("%%"), "Markdown 不再经过 String.format 转义");
         assertTrue(storyboard.contains("{{opening_ms}}"));
         assertTrue(storyboard.contains("{{action_evidence_ms}}"));
-        String shotRequest = resource("review/shot-visual-frame-request.md");
+        String shotRequest = resource("video/review/shot-visual-frame-request.md");
         for (String placeholder : List.of("{{shot_id}}", "{{shot_purpose}}", "{{visual_world}}")) {
             assertTrue(shotRequest.contains(placeholder), placeholder);
         }
@@ -136,21 +136,21 @@ class PromptGoldenContractTest {
      */
     @org.junit.jupiter.api.Test
     void shotAcceptanceIsTheSharedShotStandard() throws IOException {
-        String acceptance = resource("creative/shot-acceptance.md");
+        String acceptance = resource("video/contracts/shot-acceptance.md");
         for (String item : List.of("A1", "A2", "A3", "A4", "A5", "A6", "一半", "三分之二", "40%", "10%",
             "1.2 秒", "2.5 秒", "3 秒")) {
             assertTrue(acceptance.contains(item), item);
         }
-        for (String path : List.of("creative/storyboard.md", "creative/scene-plan.md",
-            "shot-director/shot-director.md", "review/creative-review.md")) {
+        for (String path : List.of("video/creative/storyboard.md", "video/creative/scene-plan.md",
+            "video/shot-director/shot-director.md", "video/review/creative-review.md")) {
             assertTrue(resource(path).contains("《镜头验收单》"), path + " 应引用共用验收单");
         }
-        String director = resource("shot-director/shot-director.md");
+        String director = resource("video/shot-director/shot-director.md");
         for (String stale : List.of("≥18%", "ΔE ≤18", "≥8%", "≥1%")) {
             assertFalse(director.contains(stale), "镜头导演不应声称创意链路不执行的程序闸：" + stale);
         }
-        assertFalse(resource("creative/scene-rules.md").contains("至少一个实体的一边"), "主体尺度只认被动作作用的实体");
-        assertTrue(resource("review/creative-review.md").contains("只示范判断"));
+        assertFalse(resource("video/creative/scene-rules.md").contains("至少一个实体的一边"), "主体尺度只认被动作作用的实体");
+        assertTrue(resource("video/review/creative-review.md").contains("只示范判断"));
     }
 
     /** Markdown 也是生产资源：标题、空行、行尾和文件末尾统一，避免提示词退化成随手文本。 */
@@ -189,9 +189,9 @@ class PromptGoldenContractTest {
     @org.junit.jupiter.api.Test
     void judgementPromptsCarryContrastExamples() throws IOException {
         for (String path : List.of(
-            "data-board/title-contract.md", "review/editorial-review.md", "strategy/hypothesis.md",
-            "news-explainer/selection.md", "research/verifier.md", "creative/visual.md",
-            "trend-learn/technique-card.md")) {
+            "video/data-board/title-contract.md", "video/review/editorial-review.md", "video/strategy/hypothesis.md",
+            "video/news-explainer/selection.md", "shared/research/verifier.md", "video/creative/visual.md",
+            "video/trend-learn/technique-card.md")) {
             String prompt = resource(path);
             assertTrue(prompt.contains("只示范判断"), path + " 的示例应标明只示范判断");
             assertTrue(prompt.contains("不合格") || prompt.contains("淘汰") || prompt.contains("DISAGREE")
@@ -202,29 +202,29 @@ class PromptGoldenContractTest {
     /** 复杂创作与审稿提示词必须有可执行的交付前闸门，而不是只列规则。 */
     @org.junit.jupiter.api.Test
     void criticalPromptsCarryQualityGates() throws IOException {
-        assertTrue(resource("creative/narrative.md").contains("## 交付前自检"));
-        assertTrue(resource("creative/visual.md").contains("## 工作流"));
-        assertTrue(resource("creative/visual.md").contains("## 交付前自检"));
-        assertTrue(resource("treatment/treatment.md").contains("## 交付前自检"));
-        assertTrue(resource("creative/storyboard.md").contains("## 提交前自检"));
-        assertTrue(resource("review/quality-review.md").contains("## 判定顺序"));
-        assertTrue(resource("review/editorial-review.md").contains("## 判定顺序"));
-        assertTrue(resource("publish-curator/curator.md").contains("## 评分证据"));
-        assertTrue(resource("publish-curator/curator.md").contains("## 动作对照"));
+        assertTrue(resource("video/creative/narrative.md").contains("## 交付前自检"));
+        assertTrue(resource("video/creative/visual.md").contains("## 工作流"));
+        assertTrue(resource("video/creative/visual.md").contains("## 交付前自检"));
+        assertTrue(resource("video/treatment/treatment.md").contains("## 交付前自检"));
+        assertTrue(resource("video/creative/storyboard.md").contains("## 提交前自检"));
+        assertTrue(resource("video/review/quality-review.md").contains("## 判定顺序"));
+        assertTrue(resource("video/review/editorial-review.md").contains("## 判定顺序"));
+        assertTrue(resource("video/publish-curator/curator.md").contains("## 评分证据"));
+        assertTrue(resource("video/publish-curator/curator.md").contains("## 动作对照"));
     }
 
     /** 高风险提示词必须把常见借口/红旗写成可检查的段落，而不是只靠模型自觉。 */
     @org.junit.jupiter.api.Test
     void highRiskPromptsCarryRebuttalsOrRedFlags() throws IOException {
-        assertTrue(resource("creative/narrative.md").contains("## 常见偏差与纠正"));
-        assertTrue(resource("creative/visual.md").contains("## 常见偏差与纠正"));
-        assertTrue(resource("treatment/treatment.md").contains("## 常见偏差与纠正"));
-        assertTrue(resource("review/quality-review.md").contains("## 常见借口与驳回"));
-        assertTrue(resource("research/verifier.md").contains("## 常见借口与驳回"));
-        assertTrue(resource("publish-curator/curator.md").contains("## 红旗"));
-        assertTrue(resource("review/editorial-review.md").contains("## 红旗"));
-        assertTrue(resource("trend-learn/technique-card.md").contains("## 红旗"));
-        assertTrue(resource("news-explainer/selection.md").contains("## 红旗"));
+        assertTrue(resource("video/creative/narrative.md").contains("## 常见偏差与纠正"));
+        assertTrue(resource("video/creative/visual.md").contains("## 常见偏差与纠正"));
+        assertTrue(resource("video/treatment/treatment.md").contains("## 常见偏差与纠正"));
+        assertTrue(resource("video/review/quality-review.md").contains("## 常见借口与驳回"));
+        assertTrue(resource("shared/research/verifier.md").contains("## 常见借口与驳回"));
+        assertTrue(resource("video/publish-curator/curator.md").contains("## 红旗"));
+        assertTrue(resource("video/review/editorial-review.md").contains("## 红旗"));
+        assertTrue(resource("video/trend-learn/technique-card.md").contains("## 红旗"));
+        assertTrue(resource("video/news-explainer/selection.md").contains("## 红旗"));
     }
 
     private static String resource(String path) throws IOException {

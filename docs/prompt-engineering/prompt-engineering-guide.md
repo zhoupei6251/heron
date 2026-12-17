@@ -18,10 +18,10 @@
 
 ## 提示词只住资源目录
 
-- 生产提示词一律放 `ruoyi-modules/ruoyi-heron/src/main/resources/prompt/<业务线>/<阶段>.md`；Java 只保留 `resource("/prompt/...")` 加载、`{{变量}}` 注入和契约校验。禁止新增文本块 system。
+- 生产提示词一律放 `ruoyi-modules/ruoyi-heron/src/main/resources/prompt/<shared|article|video>/<阶段>/<文件>.md`；Java 只保留 `resource("/prompt/...")` 加载、`{{变量}}` 注入和契约校验。禁止新增文本块 system。
 - 资源缺失或不可读时启动/调用即失败，不静默回退到空提示或默认文案。
 - 模板变量用 `{{snake_case}}`，由 Java 注入；不要让 Markdown 经过 `String.format`，也不要在资源里写 `%d`/`%%`。
-- 目录按业务线命名（`creative`、`treatment`、`review`、`toutiao-article`、`research`、`trend-learn`），文件名对应阶段；不用 `auto`、`news` 这类跨线模糊词。
+- 目录按归属分 `shared` / `article` / `video`：`shared/` 放两条线共用能力（如 `research`），`article/` 放图文线专用，`video/` 放视频线专用；同一线跨阶段共用标准放 `video/contracts/`。文件名用小写 kebab-case；不用 `auto`、`news` 这类跨线模糊词。弹药桶（参考卡、风格卡）不进 `prompt/`，放 `resources/ammo/`。
 - 新增资源必须进 Inventory，并在 `PromptGoldenContractTest` 增加“资源存在且关键占位符仍在”的静态检查。
 
 ## Markdown 文件规范

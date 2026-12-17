@@ -27,15 +27,15 @@ final class CreativeDirector {
     static final String MODE = VIBE_MODE;
     private static final JsonMapper JSON = JsonMapper.builder()
         .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS, DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES).build();
-    private static final String NARRATIVE = resource("/prompt/creative/narrative.md");
-    private static final String VISUAL = resource("/prompt/creative/visual.md");
-    private static final String STORYBOARD_TEMPLATE = resource("/prompt/creative/storyboard.md");
-    private static final String STORYBOARD_REPAIR = resource("/prompt/creative/storyboard-repair.md");
-    private static final String SCENE_PLAN = resource("/prompt/creative/scene-plan.md");
-    private static final String SCENE_RULES = resource("/prompt/creative/scene-rules.md");
-    private static final String VOICEOVER = resource("/prompt/creative/voiceover.md");
+    private static final String NARRATIVE = resource("/prompt/video/creative/narrative.md");
+    private static final String VISUAL = resource("/prompt/video/creative/visual.md");
+    private static final String STORYBOARD_TEMPLATE = resource("/prompt/video/creative/storyboard.md");
+    private static final String STORYBOARD_REPAIR = resource("/prompt/video/creative/storyboard-repair.md");
+    private static final String SCENE_PLAN = resource("/prompt/video/creative/scene-plan.md");
+    private static final String SCENE_RULES = resource("/prompt/video/creative/scene-rules.md");
+    private static final String VOICEOVER = resource("/prompt/video/creative/voiceover.md");
     /** 镜头验收单：分镜、声明式场景、镜头导演与审片共用，生成侧与审片看同一张单。 */
-    private static final String SHOT_ACCEPTANCE = resource("/prompt/creative/shot-acceptance.md");
+    private static final String SHOT_ACCEPTANCE = resource("/prompt/video/contracts/shot-acceptance.md");
     /** 完整场景提示词：固定规则 + 由注册表生成的组件段落 + 镜头验收单，登记即对模型可见。 */
     static String scenePlan() {
         return SCENE_PLAN + CreativeSceneSpec.componentPrompt() + "\n" + SCENE_RULES

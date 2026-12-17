@@ -38,7 +38,7 @@ import java.util.Set;
 public class KnowledgeCandidateCollector {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
-    private static final String SYSTEM = resource("/prompt/knowledge-explainer/selection.md");
+    private static final String SYSTEM = resource("/prompt/video/knowledge-explainer/selection.md");
     /** 一次给模型看的条目数：太多会稀释判断，太少跨章串联的选择空间不够。 */
     private static final int SLICE = 60;
     private static final int MAX_ENTRY_IDS = 5;

@@ -111,7 +111,7 @@ public class TreatmentDirector {
         return new CreativeDirector(model);
     }
 
-    private static final String SYSTEM = resource("/prompt/treatment/treatment.md");
+    private static final String SYSTEM = resource("/prompt/video/treatment/treatment.md");
 
     public Treatment parseForTest(String reply) {
         return parse(reply);

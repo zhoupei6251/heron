@@ -32,9 +32,9 @@ import java.util.Set;
 public class EditorialReviewer {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
-    private static final String SYSTEM = resource("/prompt/review/editorial-review.md");
+    private static final String SYSTEM = resource("/prompt/video/review/editorial-review.md");
     /** 解说线：依据是证据片段，不是已验证事实，规则完全不同，不能共用一份提示词。 */
-    private static final String SYSTEM_EVIDENCE = resource("/prompt/review/evidence-review.md");
+    private static final String SYSTEM_EVIDENCE = resource("/prompt/video/review/evidence-review.md");
     private static final Set<String> SEVERITIES = Set.of("BLOCKER", "MAJOR", "MINOR");
     /** 核心断言的证据状态：核得住 / 核不了 / 没依据。只有第一种能通过。 */
     private static final Set<String> CORE_FACTS = Set.of("supported", "unverifiable", "unsupported");

@@ -33,7 +33,7 @@ import java.util.concurrent.atomic.AtomicLong;
 public class DirectorRepairAgent {
 
     private static final String STAGE = "visual-rework-plan";
-    private static final String SELECT_SYSTEM = resource("/prompt/creative/director-repair-select.md");
+    private static final String SELECT_SYSTEM = resource("/prompt/video/creative/director-repair-select.md");
     private final ObjectProvider<Model> models;
     private final ProductionUsageService usage;
 

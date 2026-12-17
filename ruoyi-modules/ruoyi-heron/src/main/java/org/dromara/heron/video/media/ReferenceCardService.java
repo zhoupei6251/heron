@@ -16,17 +16,16 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 导演参考卡货架：读取 classpath 弹药桶 {@code prompt/reference-cards/video/} 下的 Markdown 卡。
+ * 导演参考卡货架：读取 classpath 弹药桶 {@code ammo/video/reference-cards/} 下的 Markdown 卡。
  *
- * <p>{@code video/_drafts/} 归档未上架草稿，不进入货架；卡片文件即唯一真源，增删文件即刻生效，不再维护数据库表。</p>
+ * <p>卡片文件即唯一真源，增删文件即刻生效，不再维护数据库表；未上架草稿归档在仓库数据目录，不随资源打包。</p>
  */
 @Slf4j
 @Service
 public class ReferenceCardService {
 
-    static final String DEFAULT_PATTERN = "classpath*:prompt/reference-cards/video/**/*.md";
-    private static final String ROOT_MARKER = "/prompt/reference-cards/video/";
-    private static final String DRAFT_ROOT = "_drafts/";
+    static final String DEFAULT_PATTERN = "classpath*:ammo/video/reference-cards/**/*.md";
+    private static final String ROOT_MARKER = "/ammo/video/reference-cards/";
     private static final String CARD_ID = "[\\w\\u4e00-\\u9fa5-]{1,80}(/[\\w\\u4e00-\\u9fa5-]{1,80}){1,2}";
 
     private final String cardPattern;
@@ -40,7 +39,7 @@ public class ReferenceCardService {
     /**
      * 按资源模式扫描参考卡；单测可传入测试资源模式。
      *
-     * @param cardPattern Spring 资源 Ant 模式，例如 {@code classpath*:prompt/reference-cards/video/**}{@code /*.md}
+     * @param cardPattern Spring 资源 Ant 模式，例如 {@code classpath*:ammo/video/reference-cards/**}{@code /*.md}
      */
     ReferenceCardService(String cardPattern) {
         this.cardPattern = cardPattern;
@@ -51,7 +50,7 @@ public class ReferenceCardService {
     public record Card(String title, String body) { }
 
     /**
-     * @return 已上架参考卡，按 id 索引；{@code video/_drafts/} 与说明文件不会返回
+     * @return 已上架参考卡，按 id 索引；说明文件不会返回
      * @throws HeronBusinessException 503 {@code reference_cards_unavailable}：资源扫描或读取失败
      */
     public Map<String, Card> loadShelf() {
@@ -67,8 +66,7 @@ public class ReferenceCardService {
         Map<String, Card> cards = new LinkedHashMap<>();
         for (Resource resource : ordered) {
             String relative = relativePath(urlOf(resource));
-            if (relative == null || relative.startsWith(DRAFT_ROOT) || relative.equals("README.md")
-                || !relative.endsWith(".md")) {
+            if (relative == null || relative.equals("README.md") || !relative.endsWith(".md")) {
                 continue;
             }
             String id = relative.substring(0, relative.length() - 3);

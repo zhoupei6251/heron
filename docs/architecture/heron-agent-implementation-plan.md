@@ -240,7 +240,7 @@ public interface IAgentResearchService {
 | 9 | `query_news_events` | `heron_news_candidate` | 二期 |
 | 10 | `query_published_performance` | `heron_news_metric` | 二期（数据起来后才有意义） |
 | 11 | `query_content_history` | 历史选题与表现 | 二期 |
-| 12 | `query_columns` | `prompt/data-board/columns/*` | 二期 |
+| 12 | `query_columns` | `prompt/video/data-board/columns/*` | 二期 |
 
 ### 4.3 不提供的工具（明确不做）
 

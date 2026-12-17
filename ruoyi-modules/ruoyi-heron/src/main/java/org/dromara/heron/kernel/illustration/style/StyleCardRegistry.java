@@ -25,7 +25,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * 插画风格卡注册表：启动期扫描 {@code classpath*:prompt/illustration/styles/*}{@code /card.json}。
+ * 插画风格卡注册表：启动期扫描 {@code classpath*:ammo/article/illustration/styles/*}{@code /card.json}。
  *
  * <p>每张卡要求 {@code card.json} 的 id 等于目录名、id 不重复、{@code labels} 与
  * {@code thresholds} 存在且合法；不满足即抛 {@link IllegalStateException}，不静默跳过。
@@ -34,7 +34,7 @@ import java.util.Set;
 @Component
 public class StyleCardRegistry {
 
-    private static final String DEFAULT_PATTERN = "classpath*:prompt/illustration/styles/*/card.json";
+    private static final String DEFAULT_PATTERN = "classpath*:ammo/article/illustration/styles/*/card.json";
     private static final String STYLE_FILE = "style.md";
     private static final String CARD_FILE = "card.json";
     private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -50,7 +50,7 @@ public class StyleCardRegistry {
     /**
      * 按资源模式扫描并校验风格卡；单测可传入测试资源模式。
      *
-     * @param cardPattern Spring 资源 Ant 模式，例如 {@code classpath*:prompt/illustration/styles/{id}/card.json}
+     * @param cardPattern Spring 资源 Ant 模式，例如 {@code classpath*:ammo/article/illustration/styles/{id}/card.json}
      * @throws IllegalStateException 未找到卡、卡解析失败、id 与目录不符或配置非法
      */
     public StyleCardRegistry(String cardPattern) {

@@ -34,12 +34,12 @@ import java.util.List;
 public class DatasetScriptAuthor {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
-    private static final String BASE_SYSTEM = resource("/prompt/data-board/script-contract.md");
-    private static final String PLAN_SYSTEM = resource("/prompt/data-board/story-plan-contract.md");
+    private static final String BASE_SYSTEM = resource("/prompt/video/data-board/script-contract.md");
+    private static final String PLAN_SYSTEM = resource("/prompt/video/data-board/story-plan-contract.md");
     private static final String PLAN_STAGE = "dataset-story-plan";
     /** 趋势稿在数据看板契约之上再加一层：方向由 trend/1 说了算，推测与证据必须分开。 */
     private static final String TREND_SYSTEM = BASE_SYSTEM + "\n\n---\n\n"
-        + resource("/prompt/data-board/trend-script.md");
+        + resource("/prompt/video/data-board/trend-script.md");
     private static final String STAGE = "dataset-script";
     private static final String TREND_STAGE = "trend-script";
     private static final int MAX_REPAIRS = 2;

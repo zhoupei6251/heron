@@ -47,7 +47,7 @@ import java.util.Set;
 public class DatasetStoryPlanner {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
-    private static final String SYSTEM = resource("/prompt/data-board/story-contract.md");
+    private static final String SYSTEM = resource("/prompt/video/data-board/story-contract.md");
     private static final String STAGE = "dataset-story";
     /** 与 {@link DatasetRouter} 的 7 天去重同口径：同源最近出过片就不重复讲同一份数据。 */
     private static final int DEDUP_DAYS = 7;

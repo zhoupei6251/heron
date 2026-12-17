@@ -32,7 +32,7 @@ import java.util.Map;
 public class PublishCuratorService {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
-    private static final String SYSTEM = "/prompt/publish-curator/curator.md";
+    private static final String SYSTEM = "/prompt/video/publish-curator/curator.md";
     private static final List<String> ACTIONS = List.of("keep", "hold", "reject");
     private static final int MAX_BATCH = 12;
     /** 评分维度闭集与分值上限：总和恰好 100。模型只能在这个集合里打分，多一个少一个都作废。 */

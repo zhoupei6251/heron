@@ -23,7 +23,7 @@ Heron 是单租户、自部署内容生产工作台。后端 `ruoyi-modules/ruoy
 ### 2.1 入口与题材策略
 
 - **三种入口**：自主选题（Topic 快照 → 决策 → `TopicArticleLaunchService`）、人工指定（`ArticleProjectController /production-runs` → `ArticleLaunchService`）、选题池选择（`TopicController.launchArticle`，走同一启动服务）。人工可传 `intent` 与 `topic`（题材 id），启动时冻结进 Run 输入，人工指定优先。
-- **12 种图文题材**：资源位于 `ruoyi-modules/ruoyi-heron/src/main/resources/prompt/toutiao-article/topic-strategies.json`（`article-topic-strategies/1`）：HOT_NEWS、BREAKING_NEWS、KNOWLEDGE、SCIENCE、DATA_STORY、TREND_ANALYSIS、INDUSTRY_ANALYSIS、PRACTICAL_GUIDE、HISTORY_STORY、COMPARISON、HUMAN_STORY、EXPLAINER。由 `ArticleTopicStrategy` 加载，按「人工指定 > 关键词/来源类型自动打分」路由，随策划输入下发。每题定义编辑目标、读者、角度、叙事、证据、配图、质量维度、适用格式、禁止项、触发关键词与来源类型。UI 经 `/heron/article/topic-strategies` 展示并允许人工指定。
+- **12 种图文题材**：资源位于 `ruoyi-modules/ruoyi-heron/src/main/resources/prompt/article/topic-strategies.json`（`article-topic-strategies/1`）：HOT_NEWS、BREAKING_NEWS、KNOWLEDGE、SCIENCE、DATA_STORY、TREND_ANALYSIS、INDUSTRY_ANALYSIS、PRACTICAL_GUIDE、HISTORY_STORY、COMPARISON、HUMAN_STORY、EXPLAINER。由 `ArticleTopicStrategy` 加载，按「人工指定 > 关键词/来源类型自动打分」路由，随策划输入下发。每题定义编辑目标、读者、角度、叙事、证据、配图、质量维度、适用格式、禁止项、触发关键词与来源类型。UI 经 `/heron/article/topic-strategies` 展示并允许人工指定。
 - **格式档案**：8 个档案位于同目录 `article-formats.json`（正文长度区间、卡片、数字、图片数量与选择规则）；`ArticleFormatSelector` 先看来源类型再按关键词/分类选择，显式选择优先。格式、画像版本与哈希进入阶段指纹。
 
 ### 2.2 六阶段 DAG
@@ -89,7 +89,7 @@ Heron 是单租户、自部署内容生产工作台。后端 `ruoyi-modules/ruoy
 
 ### 3.3 视觉与音频质量
 
-- 质量不只看渲染成功：程序闸（时长 ±1 帧、黑场、冻结、版式、画面信号、响度、AIGC 元数据）+ 视觉审片（首镜主体/事件/结束状态/停留/世界色板/连续性、开场与整片叙事）+ 单元测试；导演/镜头/审片共用[镜头验收单](../../ruoyi-modules/ruoyi-heron/src/main/resources/prompt/creative/shot-acceptance.md) 与 [creative-review.md](../../ruoyi-modules/ruoyi-heron/src/main/resources/prompt/review/creative-review.md)。
+- 质量不只看渲染成功：程序闸（时长 ±1 帧、黑场、冻结、版式、画面信号、响度、AIGC 元数据）+ 视觉审片（首镜主体/事件/结束状态/停留/世界色板/连续性、开场与整片叙事）+ 单元测试；导演/镜头/审片共用[镜头验收单](../../ruoyi-modules/ruoyi-heron/src/main/resources/prompt/video/contracts/shot-acceptance.md) 与 [creative-review.md](../../ruoyi-modules/ruoyi-heron/src/main/resources/prompt/video/review/creative-review.md)。
 - 音轨：`NarrationMode` 选择 music/voiceover；无旁白仍从脚本估字幕窗；BGM 受目录授权约束，混音链目标 −16±1 LUFS、真峰值限制。
 - 渲染：HyperFrames 本地确定性 CLI（`data/tools`，`render --no-best-effort`，`check --json`），不引入 Studio/云渲染；依赖固定在 `data/tools/package.json`（`hyperframes@^0.10.4`）。
 - 验收现状：2026-12-03 数学片真实验收 15/15 镜 + 开场 + 整片审片 PASS，产出 23.9MB/75s 成片（见 `docs/architecture/golden-video-benchmark.md`；measure 仅响度 −16.2 与 −14 基准存在口径差）；其余题材与最新版未做完整重新验收。

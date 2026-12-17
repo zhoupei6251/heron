@@ -33,8 +33,8 @@ import java.util.Map;
 public class StoryRewriter {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
-    private static final String SYSTEM = resource("/prompt/editorial/story-rewrite.md");
-    private static final String REQUEST_TEMPLATE = resource("/prompt/editorial/story-rewrite-request.md");
+    private static final String SYSTEM = resource("/prompt/video/editorial/story-rewrite.md");
+    private static final String REQUEST_TEMPLATE = resource("/prompt/video/editorial/story-rewrite-request.md");
 
     private final OpenAiModelClient model;
     private final HeronNewsWorkMapper workMapper;

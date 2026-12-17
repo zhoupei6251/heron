@@ -30,7 +30,7 @@ import java.util.Set;
 public class DatasetTitleAuthor {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
-    private static final String SYSTEM = resource("/prompt/data-board/title-contract.md");
+    private static final String SYSTEM = resource("/prompt/video/data-board/title-contract.md");
     private static final String STAGE = "dataset-title";
     /** 标题契约的五类钩子；落 content_profile 前必须仍是这五类之一，未知一律不落。 */
     public static final java.util.Set<String> KINDS = java.util.Set.of(

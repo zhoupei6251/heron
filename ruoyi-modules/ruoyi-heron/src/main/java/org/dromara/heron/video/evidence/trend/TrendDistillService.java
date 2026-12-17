@@ -40,7 +40,7 @@ public class TrendDistillService {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final int MIN_CARDS = 1;
     private static final int MAX_STYLE_ID = 60;
-    private static final String DISTILL_TEMPLATE = resource("/prompt/trend-learn/visual-distill.md");
+    private static final String DISTILL_TEMPLATE = resource("/prompt/video/trend-learn/visual-distill.md");
 
     private final TrendLearnDocuments documents;
     private final OpenAiModelClient model;

@@ -120,7 +120,7 @@ class AgentResearchRealRunTest {
 
         try (HarnessAgent agent = HarnessAgent.builder()
             .name("heron-research")
-            .sysPrompt(resource("/prompt/research/researcher.md"))
+            .sysPrompt(resource("/prompt/shared/research/researcher.md"))
             .model(model)
             .toolkit(toolkit)
             .maxIters(8)

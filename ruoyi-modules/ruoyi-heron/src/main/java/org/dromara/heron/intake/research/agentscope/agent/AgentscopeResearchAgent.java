@@ -51,7 +51,7 @@ public class AgentscopeResearchAgent implements IResearchAgent {
     private static final Pattern L1_REASON =
         Pattern.compile("REASON\\s*[:：]\\s*(.+)", Pattern.CASE_INSENSITIVE);
     /** L1 的系统提示词：只做摘要，不做调查，也不假装查过数据。 */
-    private static final String SYSTEM_PROMPT_L1 = resource("/prompt/research/data-summary-l1.md");
+    private static final String SYSTEM_PROMPT_L1 = resource("/prompt/shared/research/data-summary-l1.md");
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 

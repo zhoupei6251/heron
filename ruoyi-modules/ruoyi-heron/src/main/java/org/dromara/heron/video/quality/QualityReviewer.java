@@ -46,10 +46,10 @@ import java.util.Set;
 public class QualityReviewer {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
-    private static final String SYSTEM = resource("/prompt/review/quality-review.md");
+    private static final String SYSTEM = resource("/prompt/video/review/quality-review.md");
     /** 创意审片 system：审片规则 + 与生成侧共用的镜头验收单，审的人和拍的人看同一张单。 */
-    static final String CREATIVE_REVIEW_SYSTEM = resource("/prompt/review/creative-review.md")
-        + "\n\n---\n\n" + resource("/prompt/creative/shot-acceptance.md");
+    static final String CREATIVE_REVIEW_SYSTEM = resource("/prompt/video/review/creative-review.md")
+        + "\n\n---\n\n" + resource("/prompt/video/contracts/shot-acceptance.md");
     private static final String STAGE = "quality-review";
     private static final String REFLECT_STAGE = "quality-reflect";
 
@@ -84,7 +84,7 @@ public class QualityReviewer {
         "caption", "world", "motifRefs", "recipeRefs", "assetRefs");
 
     /** 返修诊断的独立契约：只诊断，不判 PASS/REJECT，也不改写稿子。 */
-    private static final String REFLECT_SYSTEM = resource("/prompt/review/repair-diagnosis.md");
+    private static final String REFLECT_SYSTEM = resource("/prompt/video/review/repair-diagnosis.md");
 
     private final OpenAiModelClient model;
 
@@ -142,12 +142,12 @@ public class QualityReviewer {
                 log.warn("单镜帧为空或超过上限，跳过视觉审稿 shot={} bytes={}", shotId, png.length);
                 return null;
             }
-            String prompt = resource("/prompt/review/shot-visual-frame-request.md")
+            String prompt = resource("/prompt/video/review/shot-visual-frame-request.md")
                 .replace("{{shot_id}}", shotId)
                 .replace("{{shot_purpose}}", shotPurpose)
                 .replace("{{visual_world}}", visualWorld == null ? "（未提供）" : visualWorld);
             return model.chatWithContactSheet(run, "shot-visual-rework", visionModel,
-                resource("/prompt/review/shot-visual-frame.md"), prompt, png);
+                resource("/prompt/video/review/shot-visual-frame.md"), prompt, png);
         } catch (IOException | RuntimeException e) {
             log.warn("单镜视觉审稿不可用，退回无图审稿 shot={} taskId={} reason={}",
                 shotId, run == null ? null : run.taskId(), e.toString());

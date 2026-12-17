@@ -27,26 +27,26 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j(topic = "org.dromara.heron.article.pipeline.ArticleAutoContent")
 final class ArticlePrompts {
 
-    static final String PROFILE_SYSTEM = resource("/prompt/toutiao-article/account-profile.md");
-    static final String PLAN_SYSTEM = PROFILE_SYSTEM + "\n\n---\n\n" + resource("/prompt/toutiao-article/plan.md");
-    static final String PLAN_REPAIR_SYSTEM = resource("/prompt/toutiao-article/plan-repair.md");
+    static final String PROFILE_SYSTEM = resource("/prompt/article/account-profile.md");
+    static final String PLAN_SYSTEM = PROFILE_SYSTEM + "\n\n---\n\n" + resource("/prompt/article/plan.md");
+    static final String PLAN_REPAIR_SYSTEM = resource("/prompt/article/plan-repair.md");
     static final String DRAFT_SYSTEM = PROFILE_SYSTEM + "\n\n---\n\n"
-        + resource("/prompt/toutiao-article/writing-style.md")
-        + "\n\n---\n\n" + resource("/prompt/toutiao-article/draft-contract.md");
-    static final String REVIEW_CORE = resource("/prompt/toutiao-article/editorial-review-core.md");
+        + resource("/prompt/article/writing-style.md")
+        + "\n\n---\n\n" + resource("/prompt/article/draft-contract.md");
+    static final String REVIEW_CORE = resource("/prompt/article/editorial-review-core.md");
     static final String LOCAL_REVIEW_ADDENDUM =
-        resource("/prompt/toutiao-article/local-review-addendum.md");
+        resource("/prompt/article/local-review-addendum.md");
     /** 每格式自己的编辑 rubric；与格式档案一一对应，缺文件时启动即失败而不是静默套通用标准。 */
     static final Map<String, String> REVIEW_RUBRICS = rubrics();
     static final String LOCAL_EDITORIAL_REPAIR_SYSTEM =
-        resource("/prompt/toutiao-article/local-editorial-repair.md");
+        resource("/prompt/article/local-editorial-repair.md");
     static final String LOCAL_NUMBER_REPAIR_SYSTEM =
-        resource("/prompt/toutiao-article/local-number-repair.md");
-    static final String REPAIR_SYSTEM = resource("/prompt/toutiao-article/article-repair.md");
+        resource("/prompt/article/local-number-repair.md");
+    static final String REPAIR_SYSTEM = resource("/prompt/article/article-repair.md");
     /** 事实判负后的修复规划与证据定点修复：先诊断定策略，再按计划改授权段落。 */
-    static final String FACT_REPAIR_PLAN_SYSTEM = resource("/prompt/toutiao-article/fact-repair-plan.md");
-    static final String FACT_EVIDENCE_REPAIR_SYSTEM = resource("/prompt/toutiao-article/fact-evidence-repair.md");
-    static final String RESEARCH_BRIEF_SYSTEM = resource("/prompt/toutiao-article/research-brief.md");
+    static final String FACT_REPAIR_PLAN_SYSTEM = resource("/prompt/article/fact-repair-plan.md");
+    static final String FACT_EVIDENCE_REPAIR_SYSTEM = resource("/prompt/article/fact-evidence-repair.md");
+    static final String RESEARCH_BRIEF_SYSTEM = resource("/prompt/article/research-brief.md");
 
     static String voiceAware(String system, String account, ArticleVoiceService voiceProfiles) {
         if (voiceProfiles == null || account == null || account.isBlank()) return system;
@@ -160,7 +160,7 @@ final class ArticlePrompts {
     static Map<String, String> rubrics() {
         Map<String, String> map = new LinkedHashMap<>();
         for (String id : ArticleFormatProfile.ids()) {
-            map.put(id, resource("/prompt/toutiao-article/rubrics/" + id + ".md"));
+            map.put(id, resource("/prompt/article/rubrics/" + id + ".md"));
         }
         return Map.copyOf(map);
     }
