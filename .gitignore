@@ -77,6 +77,10 @@ application-ga.yml
 !/data/profiles/_shared/vendor/
 !/data/profiles/_shared/fonts/*
 !/data/profiles/_shared/vendor/*
+# 风格语义槽：compose-tokens.mjs 的输入，令牌编译可重放
+!/data/profiles/_shared/styles/
+# 镜头技术词汇表（video-director 契约引用）
+!/data/profiles/techniques.json
 # 每个 profile 目录整体进仓库（tokens.css / profile.json / 后续 caption.css、skeleton-rules.json）
 !/data/profiles/article/
 !/data/profiles/data-board/
@@ -111,6 +115,11 @@ application-ga.yml
 !/data/tools/douyin-trend/trend.py
 # 视觉验收基准脚本：measure（成片可量指标）与 verify-recipes（配方卡骨架复验），验收时必跑
 !/data/tools/benchmark/
+# 视觉能力工具脚本：被 data/tools/benchmark/*.test.mjs 与文档引用，clone 后可复验
+!/data/tools/compose-tokens.mjs
+!/data/tools/extract-rhythm-cues.mjs
+!/data/tools/ocr-readback.mjs
+!/data/tools/tag-card-runtime.mjs
 # 共享程序化绘图渲染器：模板、主题与渲染脚本是生产依赖，进仓库（node_modules 不进）
 !/data/tools/visual/
 !/data/tools/toutiao/

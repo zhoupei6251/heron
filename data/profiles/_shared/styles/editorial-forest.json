@@ -1,0 +1,29 @@
+{
+  "styleId": "editorial-forest",
+  "source": "hand-authored",
+  "license": "project-internal",
+  "intent": "深林底、米白字、赤陶警示色：适合自然、农业、能源与长期趋势题材，冷静但不冰冷。",
+  "slots": {
+    "bg": "#0f1a14",
+    "fg": "#f2f5ef",
+    "muted": "#7d8f81",
+    "muted-2": "#93a597",
+    "body": "#b8c7ba",
+    "legend": "#dbe6dc",
+    "down": "#c9765f",
+    "rule-faint": "rgba(242, 245, 239, 0.10)",
+    "rule-soft": "rgba(242, 245, 239, 0.14)",
+    "rule-strong": "rgba(242, 245, 239, 0.26)",
+    "panel": "rgba(242, 245, 239, 0.06)",
+    "glow-color": "rgba(122, 178, 138, 0.18)",
+    "accent-glow": "rgba(122, 178, 138, 0.32)",
+    "chart-max-annot": "#7ab28a",
+    "chart-min-annot": "#c9765f",
+    "focus-dim": "0.58"
+  },
+  "typography": {
+    "fontBody": "Noto Sans SC",
+    "fontNum": "Noto Sans SC",
+    "scale": 1.0
+  }
+}

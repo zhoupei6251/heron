@@ -1,0 +1,29 @@
+{
+  "styleId": "blue-professional",
+  "source": "hand-authored",
+  "license": "project-internal",
+  "intent": "深蓝底、冷白字、单一蓝强调：金融、企业、政策与流程题材的默认安全盘。",
+  "slots": {
+    "bg": "#0b1622",
+    "fg": "#eef4fb",
+    "muted": "#6d8299",
+    "muted-2": "#8a9db2",
+    "body": "#a9bccf",
+    "legend": "#d5e2f0",
+    "down": "#d9736a",
+    "rule-faint": "rgba(238, 244, 251, 0.10)",
+    "rule-soft": "rgba(238, 244, 251, 0.14)",
+    "rule-strong": "rgba(238, 244, 251, 0.26)",
+    "panel": "rgba(238, 244, 251, 0.06)",
+    "glow-color": "rgba(74, 144, 217, 0.18)",
+    "accent-glow": "rgba(74, 144, 217, 0.34)",
+    "chart-max-annot": "#4a90d9",
+    "chart-min-annot": "#d9736a",
+    "focus-dim": "0.60"
+  },
+  "typography": {
+    "fontBody": "Noto Sans SC",
+    "fontNum": "Noto Sans SC",
+    "scale": 1.0
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "styleId": "code-editorial",
+  "source": "hand-authored",
+  "license": "project-internal",
+  "intent": "近黑暖底、米白字、琥珀强调：技术解读、代码与工程题材，像编辑器里的排版而不是 PPT。",
+  "slots": {
+    "bg": "#12110f",
+    "fg": "#f4efe6",
+    "muted": "#8a8177",
+    "muted-2": "#a39a8e",
+    "body": "#c3b9aa",
+    "legend": "#e6ddcf",
+    "down": "#d1694f",
+    "rule-faint": "rgba(244, 239, 230, 0.09)",
+    "rule-soft": "rgba(244, 239, 230, 0.13)",
+    "rule-strong": "rgba(244, 239, 230, 0.24)",
+    "panel": "rgba(244, 239, 230, 0.05)",
+    "glow-color": "rgba(214, 138, 74, 0.16)",
+    "accent-glow": "rgba(214, 138, 74, 0.32)",
+    "chart-max-annot": "#d68a4a",
+    "chart-min-annot": "#d1694f",
+    "focus-dim": "0.56"
+  },
+  "typography": {
+    "fontBody": "Noto Sans SC",
+    "fontNum": "JetBrains Mono",
+    "scale": 1.0
+  }
+}

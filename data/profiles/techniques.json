@@ -1,0 +1,20 @@
+{
+  "schemaVersion": "techniques/1",
+  "techniques": [
+    { "id": "kinetic-type-beats", "label": "动态字体节拍", "category": "typography", "components": ["headline-slam", "soft-blur-in"], "supportsLines": ["news_explainer", "data_board", "trend_insight", "knowledge_explainer", "music_video"] },
+    { "id": "typewriter-reveal", "label": "打字机逐字揭示", "category": "typography", "components": ["soft-blur-in"], "supportsLines": ["news_explainer", "trend_insight", "knowledge_explainer"] },
+    { "id": "svg-line-draw", "label": "折线一笔生长", "category": "dataviz", "components": ["mk-line-graph", "chart-story", "data-chart"], "behaviors": ["chart.js"], "supportsLines": ["data_board", "trend_insight", "knowledge_explainer"] },
+    { "id": "count-up", "label": "数字滚屏定格", "category": "dataviz", "components": ["count-up", "number-wheel", "mk-progress-stat"], "behaviors": ["focus.js"], "supportsLines": ["data_board", "trend_insight", "news_explainer", "knowledge_explainer"] },
+    { "id": "bar-race", "label": "排行动态竞速", "category": "dataviz", "components": ["bar-chart-race", "animated-bar-chart"], "behaviors": ["race.js"], "supportsLines": ["data_board", "trend_insight"] },
+    { "id": "comparison-split", "label": "双栏对照揭示", "category": "layout", "components": ["comparison-split", "before-after-wipe", "decline-chart"], "behaviors": ["compare.js"], "supportsLines": ["data_board", "trend_insight", "news_explainer", "knowledge_explainer"] },
+    { "id": "stagger-in", "label": "错峰瀑布入场", "category": "choreography", "components": ["social-proof-card", "lt-stack-bars"], "supportsLines": ["news_explainer", "data_board", "trend_insight", "knowledge_explainer"] },
+    { "id": "diagram-flow", "label": "SVG 因果图解演绎", "category": "explainer", "components": ["svg-stroke-trace", "conic-progress-ring", "beat-timeline"], "supportsLines": ["knowledge_explainer", "trend_insight", "data_board"] },
+    { "id": "spatial-pan", "label": "大画布空间平移", "category": "camera", "components": ["beat-timeline", "world-map", "us-map"], "supportsLines": ["trend_insight", "knowledge_explainer", "data_board"] },
+    { "id": "focus-spotlight", "label": "焦点聚光与压暗", "category": "emphasis", "components": ["chart-story"], "behaviors": ["focus.js"], "supportsLines": ["data_board", "trend_insight", "news_explainer"] },
+    { "id": "news-ticker-banner", "label": "快讯信息条叠加", "category": "broadcast", "components": ["news-ticker", "lower-third-bild", "lt-clean-bar", "lt-side-rule"], "supportsLines": ["news_explainer", "data_board", "trend_insight"] },
+    { "id": "media-ken-burns", "label": "实拍/图素缓推拉", "category": "media", "components": ["soft-blur-in", "lt-dark-card"], "supportsLines": ["news_explainer", "trend_insight", "knowledge_explainer", "music_video"] },
+    { "id": "map-pan", "label": "地理空间高亮", "category": "geo", "components": ["world-map", "us-map", "spain-map"], "behaviors": ["globe.js"], "supportsLines": ["data_board", "trend_insight", "knowledge_explainer"] },
+    { "id": "lyric-silhouette-flow", "label": "情绪剪影与光影流转", "category": "mood", "components": ["soft-blur-in"], "behaviors": ["mood.js"], "supportsLines": ["music_video"] },
+    { "id": "cta-lockup", "label": "收尾观点定格与引导", "category": "outro", "components": ["cta-lockup", "lt-accent-underline"], "supportsLines": ["news_explainer", "data_board", "trend_insight", "knowledge_explainer", "music_video"] }
+  ]
+}
