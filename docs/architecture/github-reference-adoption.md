@@ -22,6 +22,7 @@
 | [HKUDS/ViMax](https://github.com/HKUDS/ViMax) | main | `06cb0daff886cff13f94d80db3e0ca45b5dd8410` | MIT | 2026-12-16 | 13,455 | 只借「当前计划优先」等设计，不引入 Python 运行时 |
 | [heygen-com/hyperframes](https://github.com/heygen-com/hyperframes) | main | `b8a50264a1fcef0b08e4d3a7ada1562fc64915b1` | Apache-2.0 | 2026-12-16 | 107,699 | 已是唯一渲染器；保持本地确定性用法 |
 | [JuneYaooo/rea-video](https://github.com/JuneYaooo/rea-video) | main | `172c32da3a325fd6b3d21f579c20cab6e6bb007e` | Apache-2.0 | 2026-12-16 | 19,501 | 参考分析/审片优先级设计借鉴，未引运行时 |
+| [xikhar/papercraft](https://github.com/xikhar/papercraft) | main | `0419b9c66057f4aa0a2a6e32846393755433b123` | MIT | 2026-12-15 | 4,844 | 纸艺风格母本已收录；1 条 2D 配方落地，3D 与运行时未接入 |
 
 > 单独核实 Wikimedia Commons：不是 Git 仓库，`commons.wikimedia.org/w/api.php` 当天可用；MediaWiki 软件仓库（`wikimedia/mediawiki`）与 Heron 无关，不采用。Openverse 旧 `openverse-api` 仓库已迁入 monorepo，本报告只按 monorepo 核对。
 
@@ -168,3 +169,13 @@
   - 前端：选题雷达支持图文题材与视频题材人工选择/自动；图文运行详情阶段弹窗展示审核终态与结构化问题计数/下一步。
 - 仍未落地/暂缓：`DATASET → DATA_BOARD` 故事的自动预策划（LLM 不放在启动事务内）、AntV 信息图（P6 未进入）、huashu-design 多方向候选、ViMax 镜头依赖图、rea-video 分层证据、vibe-knowledge OCR 回读——维持上表「暂缓/未采用」判定。
 - 合规：`heron` 与 `heron-ui` 均已核对为 MIT（RuoYi-Vue-Plus 上游署名保留）；不新增上游资产拷贝。本轮未引入新第三方依赖，部署仍为 Java + Node≥22 + Chromium/Puppeteer + FFmpeg（无 NVIDIA/GPU 假设）。
+
+## 9. 2026-12-18 papercraft：纸艺立体书母本与 2D 配方
+
+- **上游真实源码**：[SKILL.md](https://github.com/xikhar/papercraft/blob/0419b9c66057f4aa0a2a6e32846393755433b123/skills/papercraft/SKILL.md) 的材质模型 12 条；[references/motion.md](https://github.com/xikhar/papercraft/blob/0419b9c66057f4aa0a2a6e32846393755433b123/skills/papercraft/references/motion.md) 的合页数字（0.18–0.32s 到位、8–15% 过冲、4–6Hz 颤动 2–3 次、约 1s 停稳）；`assets/lib/paperkit-2d.js` 是无依赖 Canvas 2D 纸面/切边/层印实现，`paperkit-3d.js` 依赖 three r187。
+- **Heron 落点**：
+  - 母本收在 `data/creative-knowledge/reference-cards/papercraft/`，钉 `0419b9c`（0.8.0，MIT）：保留 SKILL.md、17 份 references、6 个运行时、2D/3D 模板与参考脚本；剔除 `assets/gallery`（约 15MB 演示媒体）与上游 `tests/`，本地 README 与 `ATTRIBUTION.md` 记明。
+  - 货架卡两张：`papercraft/style/pop-up-diorama`、`papercraft/motion/hinge-motion`（`portability: reference-only`，读回剥代码，防止把 ES module / three 代码抄进 composition）。
+  - 配方 `data/creative-knowledge/recipes/paper-diorama/`：Canvas 2D + GSAP，颜色只从 tokens 混出；只取法 paperkit-2d 的纸纹/切边/层印，未引上游运行时。`verify-recipes` 通过：check/render 成功，帧间差 0.4、最长近静止 0s、4.2s；卡体 14,981 字符（装载上限 16,000）。
+- **不采用**：three.js / paperkit-3d 运行时与新增 three 依赖；paper-sound / paper-music 接入（heron BGM 走既有目录）；Python 截帧/审片工具链（HyperFrames + puppeteer + ffmpeg 已覆盖）；演示媒体与上游 tests；第二渲染器；图文线不适用。
+- **成本/风险**：零新依赖、无 Java 改动。3D 纸艺若要做，需单独立项 vendor three 并复验无头 WebGL 确定性；本包 `scripts/` 仅作方法参考，未接入工具链。

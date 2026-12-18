@@ -13,6 +13,7 @@
 | `huashu-art-motion/animation-grammar/` | 同上 `references/动画语法/` | MIT | 9 份解说语法（3b1b / Kurzgesagt / Vox / 白板 / kinetic type 等）；2026-12-02 复核上游 9febcec 无内容增量 |
 | `mg-styles-15/` | [Vincentwei1021/mg-styles-15](https://github.com/Vincentwei1021/mg-styles-15) @ `51703de5`（2026-11-29） | MIT | 15 套 MG 风格参考母本：每套 = 完整生成提示词 + 全部源码（网页画面 + audio.py 配乐 + cues.json 帧级 cue 表），另含 AI 评审提示词（rubric.md）与风格提示词模板（template.md）；学习笔记 `docs/plans/2026-12-02-mg-styles-15-study.md` |
 | `vibe-knowledge/` | [andyhuo520/vibe-knowledge](https://github.com/andyhuo520/vibe-knowledge) @ `c3a13a8`（2026-10-28） | MIT | know.js 组件参考母本、qa.py/fit_bgm.py/bgm_force.py 质检与音频工具、sources/facts JSON Schema、方法文档（六母版/精品标准/旁白对位/组件 API/时长/踩坑）；学习笔记 `docs/plans/2026-12-02-vibe-knowledge-study.md`。上游 NOTICE 排除的 still.jpg/示例视频/默认 BGM 未收录 |
+| `papercraft/` | [xikhar/papercraft](https://github.com/xikhar/papercraft) @ `0419b9c`（2026-12-15，0.8.0） | MIT | 纸艺立体书风格参考母本：SKILL.md + 17 份 references + 6 个 JS 运行时（2D 无依赖 / 3D 需 three r187）+ 2D/3D 模板 + 参考脚本。剔除 assets/gallery 演示媒体（~15MB）与上游 tests；吸收判定见 `docs/architecture/github-reference-adoption.md` §9 |
 
 ## hyperframes-registry 子目录内容
 
@@ -31,7 +32,7 @@ blocks（整景，自画布尺寸）与 components（片段，继承宿主尺寸
 
 - **Apache-2.0**（hyperframes、video-shotcraft）：保留 LICENSE 副本（已随目录收录）；
   改写后分发需保留版权与许可声明。产品代码使用无需开源 heron 本身。
-- **MIT**（huashu-art-motion、mg-styles-15、vibe-knowledge）：保留 LICENSE 副本（已随目录收录）；使用需保留版权声明。
+- **MIT**（huashu-art-motion、mg-styles-15、vibe-knowledge、papercraft）：保留 LICENSE 副本（已随目录收录）；使用需保留版权声明。
   mg-styles-15 上游第三方资产（VCSL 采样、HDRI、照片、字体等）未随目录收录，取用前回上游仓库按其 README「License」节核对；
   vibe-knowledge 需遵守上游 NOTICE.md 排除清单（作者作品截图、默认 BGM、默认音色，均未收录）。
 - **修改版 Apache-2.0**（hypit，附加多租户服务禁令与商业再分发禁令）：**不收录任何文件**，

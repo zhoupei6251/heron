@@ -1,0 +1,14 @@
+{
+  "recipeId": "paper-diorama",
+  "version": 1,
+  "category": "scene-style",
+  "summary": "纸艺立体书：印刷纸页上分层立卡按合页错峰翻起，暗切边加受光亮唇边，世界色软阴影，过冲后停稳。",
+  "supportedWorlds": ["*"],
+  "inputSchema": {
+    "caption": "string(1-10)",
+    "pieces": "int(3-6)"
+  },
+  "runtime": "hyperframes",
+  "deterministic": true,
+  "qualityChecks": ["subject_visibility", "motion_continuity", "single_continuous_shot"]
+}

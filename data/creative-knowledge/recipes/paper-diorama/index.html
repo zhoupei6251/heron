@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-composition-variables='[
+  {"id":"caption","type":"string","label":"纸带标题","default":"纸艺舞台","maxLength":10},
+  {"id":"pieces","type":"number","label":"立卡数量","default":4,"min":3,"max":6,"step":1}
+]'>
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="tokens.css">
+<script src="vendor/gsap.min.js"></script>
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; background: #000; }
+  #root { width: 100%; height: 100%; }
+  canvas { display: block; width: 100%; height: 100%; }
+</style>
+</head>
+<body>
+<div id="root" data-composition-id="shot" data-width="1080" data-height="1920" data-duration="4.2"></div>
+<script>
+(function () {
+  var input = window.__hyperframes && window.__hyperframes.getVariables ? window.__hyperframes.getVariables() : {};
+  var caption = typeof input.caption === "string" ? input.caption.trim().slice(0, 10) : "";
+  if (!caption) caption = "纸艺舞台";
+  var pieces = Number.isInteger(input.pieces) ? Math.max(3, Math.min(6, input.pieces)) : 4;
+
+  var W = 1080, H = 1920, GROUND = 1215, DUR = 4.2;
+  var cv = document.createElement("canvas");
+  cv.width = W;
+  cv.height = H;
+  document.getElementById("root").appendChild(cv);
+  var ctx = cv.getContext("2d");
+
+  var css = getComputedStyle(document.documentElement);
+  function token(name, fallback) {
+    var value = css.getPropertyValue(name).trim();
+    return value || fallback;
+  }
+  var BG = token("--bg", "#20242b"), FG = token("--fg", "#efe6d4"), AC = token("--accent", "#e8b75a");
+
+  function rgb(hex) {
+    var h = hex.replace("#", "");
+    if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+    var n = parseInt(h.slice(0, 6), 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+  function mix(a, b, t) {
+    var A = rgb(a), B = rgb(b);
+    return "rgb(" + A.map(function (v, i) { return Math.round(v + (B[i] - v) * t); }).join(",") + ")";
+  }
+  // 纸材中性明暗锚点：只做明暗，色相由 tokens 混出。
+  var UMBER = "#2b1a0e", CREAM = "#fff7e8";
+  function shade(c, k) {
+    return k < 0 ? mix(c, UMBER, Math.min(1, -k)) : mix(c, CREAM, Math.min(1, k));
+  }
+  function alpha(c, a) {
+    var v = rgb(c);
+    return "rgba(" + v[0] + "," + v[1] + "," + v[2] + "," + a + ")";
+  }
+
+  function mulberry32(seed) {
+    var a = seed >>> 0 || 0x9e3779b9;
+    return function () {
+      a = (a + 0x6d2b79f5) | 0;
+      var t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  // 纸纤维纹一次生成，逐帧只贴图案；不用滤镜，避免帧间抖动。
+  var fib = document.createElement("canvas");
+  fib.width = fib.height = 512;
+  (function () {
+    var g = fib.getContext("2d"), r = mulberry32(7), i, x, y, a;
+    g.fillStyle = "#ffffff";
+    g.fillRect(0, 0, 512, 512);
+    for (i = 0; i < 1400; i++) {
+      g.strokeStyle = "rgba(70,50,30," + (0.03 + r() * 0.05).toFixed(3) + ")";
+      x = r() * 512; y = r() * 512; a = r() * Math.PI;
+      g.beginPath();
+      g.moveTo(x, y);
+      g.lineTo(x + Math.cos(a) * (2 + r() * 9), y + Math.sin(a) * (2 + r() * 9));
+      g.stroke();
+    }
+    for (i = 0; i < 900; i++) {
+      g.fillStyle = "rgba(255,255,255," + (0.05 + r() * 0.08).toFixed(3) + ")";
+      g.fillRect(r() * 512, r() * 512, 1 + r() * 2, 1 + r() * 2);
+    }
+  })();
+  var fibre = ctx.createPattern(fib, "repeat");
+
+  function paperRect(color, x, y, w, h) {
+    ctx.fillStyle = color;
+    ctx.fillRect(x, y, w, h);
+    ctx.save();
+    ctx.globalAlpha = 0.16;
+    ctx.globalCompositeOperation = "overlay";
+    ctx.fillStyle = fibre;
+    ctx.fillRect(x, y, w, h);
+    ctx.restore();
+  }
+
+  // 立卡轮廓：底座在 (0,0)，负 y 向上；每片是一张纸，层与层各自带切边。
+  function blob(cx, cy, rx, ry, wobble, seed) {
+    var r = mulberry32(seed), i, n = 9;
+    ctx.beginPath();
+    for (i = 0; i <= n; i++) {
+      var ang = (i / n) * Math.PI * 2, rr = 1 + (r() - 0.5) * wobble;
+      var px = cx + Math.cos(ang) * rx * rr, py = cy + Math.sin(ang) * ry * rr;
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+  }
+
+  var kinds = [
+    function (s) {
+      return [{ tint: 0.50, path: function () { blob(0, -86, 96, 80, 0.18, s); } }];
+    },
+    function (s) {
+      return [
+        { tint: 0.40, path: function () { blob(0, -226, 112, 96, 0.20, s); } },
+        { tint: 0.28, path: function () { ctx.beginPath(); ctx.rect(-14, -130, 28, 130); } }
+      ];
+    },
+    function (s) {
+      return [
+        { tint: 0.44, path: function () { blob(0, -58, 82, 54, 0.14, s); } },
+        { tint: 0.52, path: function () { blob(-62, -124, 33, 30, 0.20, s + 1); } }
+      ];
+    },
+    function (s) {
+      return [
+        { tint: 0.34, path: function () { ctx.beginPath(); ctx.moveTo(-82, 0); ctx.lineTo(-58, -250); ctx.lineTo(58, -250); ctx.lineTo(82, 0); ctx.closePath(); } },
+        { tint: 0.48, path: function () { ctx.beginPath(); ctx.moveTo(-72, -250); ctx.lineTo(0, -336); ctx.lineTo(72, -250); ctx.closePath(); } }
+      ];
+    }
+  ];
+
+  var cards = [];
+  (function () {
+    var r = mulberry32(23), i;
+    for (i = 0; i < pieces; i++) {
+      var scale = 0.78 + r() * 0.34;
+      cards.push({
+        x: 150 + (W - 300) * (pieces === 1 ? 0.5 : i / (pieces - 1)) + (r() - 0.5) * 46,
+        scale: scale,
+        kind: i % kinds.length,
+        seed: 11 + i * 17,
+        start: 0.55 + i * 0.08
+      });
+    }
+  })();
+
+  function backOut(u) {
+    var s = 1.70158, v = u - 1;
+    return 1 + (s + 1) * v * v * v + s * v * v;
+  }
+  // 合页投影：0 平躺 → 1 立起；0.26s 到位，约 10% 过冲，随后 2-3 次衰减颤动。
+  function rise(card, t) {
+    var u = (t - card.start) / 0.26;
+    if (u <= 0) return 0;
+    if (u < 1) return backOut(u);
+    var q = t - card.start - 0.26;
+    return 1 + 0.08 * Math.exp(-q * 6) * Math.sin(q * Math.PI * 2 * 4.8);
+  }
+
+  function drawCard(card, t) {
+    var p = rise(card, t);
+    if (p <= 0.004) return;
+    var parts = kinds[card.kind](card.seed);
+    var eq = Math.PI * 0.5 * (1 - Math.min(1.15, p));
+    var sx = card.x, sy = GROUND - 26;
+    var sway = Math.sin(t * 1.35 + card.seed) * 0.018;
+    var body = mix(BG, FG, 0.42);
+
+    ctx.save();
+    ctx.translate(sx, sy);
+    var radius = 120 * card.scale * (0.55 + 0.55 * Math.min(1, p));
+    var shadow = ctx.createRadialGradient(0, 0, 0, 0, 0, radius);
+    shadow.addColorStop(0, alpha(shade(mix(BG, AC, 0.30), -0.35), 0.34 * Math.min(1, p)));
+    shadow.addColorStop(1, alpha(shade(mix(BG, AC, 0.30), -0.35), 0));
+    ctx.fillStyle = shadow;
+    ctx.beginPath();
+    ctx.ellipse(0, 6, radius, radius * 0.22, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    ctx.translate(sx, sy);
+    ctx.scale(card.scale, card.scale * Math.max(0.001, Math.min(1.12, p)));
+    ctx.transform(1, 0, sway, 1, 0, 0);
+    var edge = shade(mix(BG, FG, 0.30), -0.62);
+    var i, part;
+    for (i = 0; i < parts.length; i++) {
+      part = parts[i];
+      var base = mix(BG, i % 2 ? AC : FG, part.tint);
+      // 后层纸：同形错位一层，读作叠纸而不是单张色块。
+      ctx.save();
+      ctx.translate(-11, -9);
+      part.path();
+      ctx.fillStyle = shade(base, -0.24);
+      ctx.fill();
+      ctx.restore();
+      // 印刷层：底纸 + 对比母题（点与条），母题随卡片底部同裁。
+      part.path();
+      ctx.save();
+      ctx.clip();
+      ctx.fillStyle = base;
+      ctx.fill();
+      ctx.globalAlpha = 0.14;
+      ctx.globalCompositeOperation = "overlay";
+      ctx.fillStyle = fibre;
+      ctx.fillRect(-220, -380, 440, 400);
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = "source-over";
+      var mr = mulberry32(card.seed + i * 5);
+      ctx.fillStyle = alpha(shade(mix(base, AC, 0.45), -0.12), 0.85);
+      var m;
+      for (m = 0; m < 4; m++) {
+        ctx.beginPath();
+        ctx.arc(-70 + mr() * 140, -40 - mr() * 240, 14 + mr() * 16, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = alpha(shade(base, 0.45), 0.7);
+      for (m = 0; m < 3; m++) {
+        ctx.fillRect(-80 + mr() * 120, -60 - mr() * 220, 40 + mr() * 30, 8);
+      }
+      ctx.restore();
+      part.path();
+      ctx.strokeStyle = edge;
+      ctx.lineWidth = 4;
+      ctx.stroke();
+      ctx.save();
+      part.path();
+      ctx.clip();
+      ctx.translate(-2.2, -2.2);
+      part.path();
+      ctx.strokeStyle = alpha(shade(base, 0.5), 0.85);
+      ctx.lineWidth = 2.6;
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  function printCloud(x, y, s, color) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(s, s);
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(-52, 0, 30, 0, Math.PI * 2);
+    ctx.arc(-10, -18, 40, 0, Math.PI * 2);
+    ctx.arc(38, -2, 28, 0, Math.PI * 2);
+    ctx.rect(-64, 0, 116, 20);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function printBand(y, amp, color, phase) {
+    ctx.beginPath();
+    ctx.moveTo(-60, H + 60);
+    ctx.lineTo(-60, y);
+    ctx.bezierCurveTo(200, y - amp, 430, y + amp, 660, y - amp * 0.5 + phase);
+    ctx.bezierCurveTo(860, y - amp * 0.9, 980, y + amp * 0.25, W + 60, y - amp * 0.15);
+    ctx.lineTo(W + 60, H + 60);
+    ctx.closePath();
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.strokeStyle = alpha(shade(color, -0.45), 0.75);
+    ctx.lineWidth = 3;
+    ctx.stroke();
+  }
+
+  function drawTitle() {
+    ctx.save();
+    ctx.translate(W / 2, 236);
+    ctx.rotate(-0.026);
+    ctx.shadowColor = alpha(shade(mix(BG, AC, 0.2), -0.5), 0.35);
+    ctx.shadowBlur = 18;
+    ctx.shadowOffsetY = 10;
+    paperRect(FG, -420, -96, 840, 192);
+    ctx.shadowColor = "transparent";
+    ctx.strokeStyle = shade(FG, -0.55);
+    ctx.lineWidth = 5;
+    ctx.strokeRect(-420, -96, 840, 192);
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    var size = 96;
+    ctx.font = "900 " + size + 'px "Noto Sans SC", sans-serif';
+    while (size > 44 && ctx.measureText(caption).width > 700) {
+      size -= 4;
+      ctx.font = "900 " + size + 'px "Noto Sans SC", sans-serif';
+    }
+    ctx.fillStyle = BG;
+    ctx.fillText(caption, 0, -4);
+    ctx.fillStyle = AC;
+    ctx.fillRect(-110, 62, 220, 10);
+    ctx.restore();
+  }
+
+  // 飘落的纸叶：7 片错峰落下，保证 0.15-4.2s 内始终有真实运动。
+  function drawPetals(t) {
+    var i;
+    for (i = 0; i < 7; i++) {
+      var start = 0.15 + i * 0.55, life = 2.2 + (i % 3) * 0.25;
+      var q = (t - start) / life;
+      if (q <= 0 || q >= 1) continue;
+      var x = 110 + ((i * 149) % 860) + Math.sin(q * 5 + i) * 46 + q * 30;
+      var y = 430 + 980 * q + Math.sin(q * 7 + i * 2) * 14;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(q * (2 + i * 0.4));
+      ctx.globalAlpha = Math.min(1, 6 * Math.min(q, 1 - q));
+      ctx.fillStyle = mix(AC, FG, i % 2 ? 0.42 : 0.08);
+      ctx.beginPath();
+      ctx.moveTo(-20, 0);
+      ctx.quadraticCurveTo(0, -14, 20, 0);
+      ctx.quadraticCurveTo(0, 14, -20, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = alpha(shade(mix(AC, FG, 0.2), -0.42), 0.75);
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  function draw(t) {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    ctx.textAlign = "left";
+    ctx.textBaseline = "alphabetic";
+    // 微距缓推：整场 0→5% 推近，加一点手持横移，静置段也不冻结。
+    var zoom = 1 + 0.05 * (t / DUR);
+    ctx.save();
+    ctx.translate(W * 0.5 + Math.sin(t * 0.7) * 7, H * 0.52);
+    ctx.scale(zoom, zoom);
+    ctx.translate(-W * 0.5, -H * 0.52);
+
+    paperRect(BG, 0, 0, W, H);
+    // 印刷天空：无切边的太阳与云。
+    ctx.fillStyle = alpha(AC, 0.9);
+    ctx.beginPath();
+    ctx.arc(790, 470, 148, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = alpha(shade(AC, 0.4), 0.55);
+    ctx.lineWidth = 8;
+    ctx.beginPath();
+    ctx.arc(790, 470, 172, 0, Math.PI * 2);
+    ctx.stroke();
+    printCloud(250, 560, 1.0, alpha(mix(BG, FG, 0.18), 0.9));
+    printCloud(700, 700, 0.7, alpha(mix(BG, FG, 0.12), 0.9));
+
+    // 纸页地与三层印刷地垄。
+    paperRect(mix(BG, FG, 0.10), 0, 1060, W, H - 1060);
+    printBand(1170, 40, mix(BG, FG, 0.16), 0);
+    printBand(1290, 26, mix(BG, FG, 0.22), 14);
+    ctx.fillStyle = mix(BG, FG, 0.06);
+    ctx.fillRect(0, 1420, W, H - 1420);
+
+    // 云影缓慢漂移，给静置段保底微动。
+    var drift = (t * 70) % 1500 - 250;
+    ctx.fillStyle = alpha(shade(BG, -0.4), 0.14);
+    ctx.beginPath();
+    ctx.ellipse(drift, 1380, 300, 70, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(drift + 760, 1500, 220, 52, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    var order = cards.slice().sort(function (a, b) { return a.scale - b.scale; });
+    order.forEach(function (card) { drawCard(card, t); });
+    drawPetals(t);
+
+    // 前景大件轻虚，卖出微缩镜头感；不支持滤镜时只是不虚。
+    ctx.save();
+    if ("filter" in ctx) ctx.filter = "blur(9px)";
+    ctx.fillStyle = alpha(shade(mix(BG, FG, 0.2), -0.05), 0.95);
+    ctx.beginPath();
+    ctx.ellipse(-40, 1910, 300, 210, -0.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(1140, 1950, 340, 230, 0.15, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    drawTitle();
+
+    if (t > 1.55 && t < 3.7) {
+      var bx = -90 + ((t - 1.55) / 2.15) * 1280;
+      var flap = Math.sin(t * 15);
+      ctx.save();
+      ctx.translate(bx, 600 + Math.sin(t * 2.1) * 30);
+      ctx.rotate(-0.08);
+      ctx.scale(1.6, 1.6);
+      ctx.fillStyle = mix(BG, FG, 0.72);
+      ctx.beginPath();
+      ctx.moveTo(-26, 0);
+      ctx.quadraticCurveTo(-9, -12 - flap * 12, 0, -3);
+      ctx.quadraticCurveTo(9, -12 - flap * 12, 26, 0);
+      ctx.quadraticCurveTo(9, 7, 0, 2);
+      ctx.quadraticCurveTo(-9, 7, -26, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  var tl = gsap.timeline({ paused: true });
+  tl.to({ v: 0 }, { v: 1, duration: DUR, ease: "none", onUpdate: function () { draw(tl.time()); } });
+  draw(0);
+  if (document.fonts && document.fonts.load) {
+    document.fonts.load('900 96px "Noto Sans SC"').then(function () { draw(tl.time()); }, function () {});
+  }
+  window.__timelines = window.__timelines || {};
+  window.__timelines["shot"] = tl;
+}());
+</script>
+</body>
+</html>
