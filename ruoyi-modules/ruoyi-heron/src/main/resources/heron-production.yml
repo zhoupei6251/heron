@@ -76,6 +76,8 @@ heron:
   vibe:
     # 模板、渲染器、字体与音色都锁定后才注册 Vibe 流水线 bean
     pipeline-enabled: false
+    # 审片模式：AI_VISION（视觉模型）/ HUMAN_REVIEW（确定性技术检查 + 人工审片）；旧配置缺省 AI_VISION
+    review-mode: AI_VISION
     # 自动产出：关闭时既不装配调度也不做自动确认；slots 是 cron 列表，几条就是每天最多几条
     auto:
       enabled: false

@@ -478,6 +478,8 @@ heron:
         enabled: true
   vibe:
     pipeline-enabled: true
+    # 视觉模型尚未获准调用：开发环境只跑确定性技术检查，成片进入待人工审片，不伪造视觉 PASS。
+    review-mode: HUMAN_REVIEW
     auto:
       # 自动产出：按下述三条 cron 各产出一条并自动确认（沙箱发布）
       enabled: false

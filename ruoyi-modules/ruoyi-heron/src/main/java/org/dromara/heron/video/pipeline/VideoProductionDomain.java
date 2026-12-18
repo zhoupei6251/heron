@@ -7,6 +7,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.dromara.common.json.utils.JsonUtils;
 import org.dromara.heron.config.properties.HeronProductionProperties;
+import org.dromara.heron.config.properties.HeronVibeProperties;
 import org.dromara.heron.domain.*;
 import org.dromara.heron.domain.bo.ProductionSubmitBo;
 import org.dromara.heron.domain.vo.*;
@@ -37,7 +38,7 @@ import static org.dromara.heron.video.pipeline.VideoProductionChecks.conflict;
 /** 新闻固定业务接缝。只依赖持久层、文件校验和能力，不反向注入生产提交服务。 */
 @Slf4j
 @Service("videoProductionDomain")
-@RequiredArgsConstructor
+@RequiredArgsConstructor(onConstructor_ = @Autowired)
 public class VideoProductionDomain implements IProductionDomain, IProductionObjectScope, IProductionDomainView {
     private final HeronNewsCandidateMapper candidateMapper;
     private final FrozenContextService contexts;
@@ -49,6 +50,17 @@ public class VideoProductionDomain implements IProductionDomain, IProductionObje
     private final ProductionArtifactService artifacts;
     private final HeronProductionProperties properties;
     private final ObjectProvider<Clock> clocks;
+    private final HeronVibeProperties vibeProperties;
+
+    /** 兼容旧测试构造：没有 Vibe 配置时按默认 AI_VISION 冻结。 */
+    public VideoProductionDomain(HeronNewsCandidateMapper candidateMapper, FrozenContextService contexts,
+                                 HeronNewsWorkMapper workMapper, HeronVideoVersionMapper versionMapper,
+                                 HeronDatasetUsageMapper datasetUsageMapper, PublishInventoryService inventory,
+                                 ProductionCapabilityService capabilities, ProductionArtifactService artifacts,
+                                 HeronProductionProperties properties, ObjectProvider<Clock> clocks) {
+        this(candidateMapper, contexts, workMapper, versionMapper, datasetUsageMapper, inventory, capabilities,
+            artifacts, properties, clocks, new HeronVibeProperties());
+    }
     /** 跨图文/Vibe 的账号画像服务；可选注入，旧链路无画像时制作单不写画像引用。 */
     @Autowired(required = false)
     private AccountProfileService accountProfiles;
@@ -135,7 +147,7 @@ public class VideoProductionDomain implements IProductionDomain, IProductionObje
         long versionId = IdUtil.getSnowflakeNextId();
         // 冻结：内容与 hash 先落独立上下文行，版本与任务再引用同一份字节。
         // 三个地方（context / version / task）字节相同，谁被改都能立刻发现。
-        String input = new VideoProductionSnapshot(properties, accountProfiles, topicDecisionMapper)
+        String input = new VideoProductionSnapshot(properties, vibeProperties, accountProfiles, topicDecisionMapper)
             .build(command, work, candidate, source, lane);
         boundedJson(input);
         contexts.freeze(work.getId(), versionId, taskId, work.getNextVersion(), actorId, input);
@@ -326,6 +338,11 @@ public class VideoProductionDomain implements IProductionDomain, IProductionObje
 
     public static boolean creativeVersion(HeronVideoVersion version) {
         return VideoProductionChecks.creativeVersion(version);
+    }
+
+    /** 版本冻结输入是否要求人工审片（不调用视觉模型，成片停在待审）。 */
+    public static boolean humanReview(HeronVideoVersion version) {
+        return VideoProductionChecks.humanReview(version);
     }
 
     /** 创作模式附加独立 QA 闸，不去掉原线的事实与授权闸。 */

@@ -145,6 +145,8 @@ public final class VibeStageOrchestrator {
         public JsonNode motionProfile;
         public JsonNode samples;
         public JsonNode finalReview;
+        /** HUMAN_REVIEW 模式的确定性技术审片报告；AI_VISION 为空。 */
+        public JsonNode technicalReview;
         public JsonNode repairReviews;
         public Integer repairRounds;
         public String qualityReport;
@@ -169,6 +171,7 @@ public final class VibeStageOrchestrator {
             motionProfile = present(motionProfile);
             samples = present(samples);
             finalReview = present(finalReview);
+            technicalReview = present(technicalReview);
             repairReviews = present(repairReviews);
             renderCheck = present(renderCheck);
         }

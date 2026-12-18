@@ -58,6 +58,11 @@ final class VideoWorkVersions {
             for (String key : List.of("schemaVersion", "status", "mediaPublishEligible", "plan", "scenes", "reviews", "finalReview")) {
                 summary.set(key, delivery.path(key));
             }
+            for (String key : List.of("reviewMode", "technicalReview")) {
+                if (delivery.has(key)) {
+                    summary.set(key, delivery.path(key));
+                }
+            }
             // 工作台看事实标识，不把原始摘录和 HTML 通过普通版本详情返回。
             var direction = (tools.jackson.databind.node.ObjectNode) summary.path("plan").path("direction").deepCopy();
             direction.remove("knowledge");
@@ -129,6 +134,11 @@ final class VideoWorkVersions {
             || !VideoWorkSupport.sha(bo.contactSha256()) || !VideoWorkSupport.sha(bo.videoSha256()) || bo.reason() != null && bo.reason().length() > 1000
             || "rejected".equals(bo.decision()) && (bo.reason() == null || bo.reason().isBlank())) throw VideoWorkSupport.invalid("审核决议、双指纹或驳回理由不合法");
         List<ProductionArtifactVo> files = support.readyFiles(version);
+        if (VideoProductionDomain.creativeVersion(version) && VideoProductionDomain.humanReview(version)) {
+            // 人工审片前先验证冻结技术报告和双指纹所属版本都完整，再允许落批准/驳回决议。
+            domain.creativeDelivery(files);
+            PublishGateChecks.checkHumanReviewTechnical(version.getQualityReport());
+        }
         ProductionArtifactVo video = support.byKind(files, "mp4"), contact = support.byKind(files, "contact_sheet");
         if (!video.sha256().equals(bo.videoSha256()) || !contact.sha256().equals(bo.contactSha256())) throw VideoWorkSupport.conflict("review_hash", "审核指纹与该版本不一致");
         if (!"pending".equals(version.getReviewStatus())) {

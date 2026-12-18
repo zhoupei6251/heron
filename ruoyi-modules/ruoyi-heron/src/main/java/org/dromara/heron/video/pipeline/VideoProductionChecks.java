@@ -73,6 +73,19 @@ final class VideoProductionChecks {
             .readTree(version.getInputSnapshot()).path("creativeMode").asString(""));
     }
 
+    /** 版本冻结输入是否要求人工审片；旧快照缺省 AI_VISION。 */
+    static boolean humanReview(HeronVideoVersion version) {
+        if (version == null || version.getInputSnapshot() == null || version.getInputSnapshot().isBlank()) {
+            return false;
+        }
+        try {
+            return ReviewMode.HUMAN_REVIEW == ReviewMode.parse(JsonUtils.getJsonMapper()
+                .readTree(version.getInputSnapshot()).path("reviewMode").asString(""));
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
     /** 创作模式附加独立 QA 闸，不去掉原线的事实与授权闸。 */
     static Set<String> requiredGates(HeronVideoVersion version) {
         Set<String> required = laneGates(version);
@@ -190,14 +203,33 @@ final class VideoProductionChecks {
             var qa = report.path("finalReview");
             var plan = report.path("plan");
             var body = qa.path("body");
-            if (report.path("schemaVersion").asInt(0) != 1 || !"CREATION_COMPLETE".equals(report.path("status").asText())
-                || !report.path("mediaPublishEligible").isBoolean() || !report.path("scenes").isArray() || !report.path("reviews").isArray()
-                || !plan.path("direction").path("creative").path("body").isObject() || !plan.path("visual").path("body").isObject()
-                || !plan.path("music").path("body").isObject() || !plan.path("storyboard").path("body").path("shots").isArray()
-                || !"PASS".equals(body.path("verdict").asText()) || !body.path("findings").isArray() || !body.path("findings").isEmpty()
-                || !body.path("score").isNumber() || body.path("score").asDouble() < 80 || body.path("score").asDouble() > 100
-                || !DigestUtil.sha256Hex(video.sha256()).equals(qa.path("inputHash").asText())) {
-                throw conflict("creative_delivery_invalid", "成片未通过对应的创意质量闸");
+            String reviewMode = report.path("reviewMode").asString("AI_VISION");
+            boolean baseValid = report.path("schemaVersion").asInt(0) == 1
+                && "CREATION_COMPLETE".equals(report.path("status").asText())
+                && report.path("mediaPublishEligible").isBoolean() && report.path("scenes").isArray()
+                && report.path("reviews").isArray()
+                && plan.path("direction").path("creative").path("body").isObject()
+                && plan.path("visual").path("body").isObject() && plan.path("music").path("body").isObject()
+                && plan.path("storyboard").path("body").path("shots").isArray()
+                && DigestUtil.sha256Hex(video.sha256()).equals(qa.path("inputHash").asText());
+            if (!baseValid) {
+                throw conflict("creative_delivery_invalid", "成片创意交付记录不完整或指纹不匹配");
+            }
+            if ("HUMAN_REVIEW".equals(reviewMode)) {
+                if (!"HUMAN_REVIEW".equals(body.path("verdict").asText())
+                    || !body.path("findings").isArray() || !body.path("findings").isEmpty()) {
+                    throw conflict("creative_delivery_invalid", "HUMAN_REVIEW 成片必须以待人工审片裁决冻结");
+                }
+                validateTechnicalReview(report.path("technicalReview"));
+            } else if ("AI_VISION".equals(reviewMode)) {
+                if (!"PASS".equals(body.path("verdict").asText()) || !body.path("findings").isArray()
+                    || !body.path("findings").isEmpty()
+                    || !body.path("score").isNumber() || body.path("score").asDouble() < 80
+                    || body.path("score").asDouble() > 100) {
+                    throw conflict("creative_delivery_invalid", "成片未通过对应的创意质量闸");
+                }
+            } else {
+                throw conflict("creative_delivery_invalid", "未知审片模式：" + reviewMode);
             }
             if (report.path("mediaPublishEligible").asBoolean()) {
                 JsonNode music = plan.path("music").path("body");
@@ -210,6 +242,31 @@ final class VideoProductionChecks {
             return report;
         } catch (IOException | tools.jackson.core.JacksonException e) {
             throw conflict("creative_delivery_invalid", "创意交付记录不可读");
+        }
+    }
+
+    /** 人工审片技术报告必须完整覆盖全部确定性检查且无阻断项；不得伪装成视觉 PASS。 */
+    static void validateTechnicalReview(JsonNode technical) {
+        if (!technical.isObject()
+            || !HumanReviewTechnicalCheck.SCHEMA.equals(technical.path("schemaVersion").asString(""))
+            || !"HUMAN_REVIEW".equals(technical.path("reviewMode").asString(""))
+            || !technical.path("passed").isBoolean() || !technical.path("passed").asBoolean()
+            || !technical.path("visualReviewRan").isBoolean() || technical.path("visualReviewRan").asBoolean()
+            || !technical.path("humanReviewRequired").asBoolean(false)
+            || !technical.path("blocking").isArray() || !technical.path("blocking").isEmpty()
+            || !technical.path("checks").isArray()) {
+            throw conflict("creative_delivery_invalid", "HUMAN_REVIEW 确定性技术报告缺失、未通过或包含阻断项");
+        }
+        Set<String> seen = new HashSet<>();
+        for (JsonNode check : technical.path("checks")) {
+            String id = check.path("id").asString("");
+            if (!check.isObject() || !check.path("passed").asBoolean(false)
+                || !HumanReviewTechnicalCheck.REQUIRED_CHECKS.contains(id) || !seen.add(id)) {
+                throw conflict("creative_delivery_invalid", "HUMAN_REVIEW 技术检查项不完整、重复或未通过：" + id);
+            }
+        }
+        if (!seen.containsAll(HumanReviewTechnicalCheck.REQUIRED_CHECKS)) {
+            throw conflict("creative_delivery_invalid", "HUMAN_REVIEW 缺少必需的技术检查项");
         }
     }
 

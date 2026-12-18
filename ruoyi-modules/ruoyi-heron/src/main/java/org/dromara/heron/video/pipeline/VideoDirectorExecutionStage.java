@@ -178,8 +178,13 @@ public final class VideoDirectorExecutionStage {
 
     /** 阶段 DAG 重试时复用已过审镜头；缓存键包含分镜 id 与场景输入，不会串到另一份分镜。 */
     CreativeScenes creativeScenes(VideoAudioStage audio, boolean resume) {
+        return creativeScenes(audio, resume, ReviewMode.AI_VISION);
+    }
+
+    /** 按冻结的审片模式构建阶段执行：HUMAN_REVIEW 不调用视觉评委。 */
+    CreativeScenes creativeScenes(VideoAudioStage audio, boolean resume, ReviewMode reviewMode) {
         return new CreativeScenes(shotDirector, qualityReviewer, renderStage, audio, creativeKnowledgeRoot(), resume,
-            fileShelf(), null, visualRenderer());
+            fileShelf(), null, visualRenderer(), reviewMode);
     }
 
     /**

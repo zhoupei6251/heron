@@ -5,6 +5,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.dromara.common.json.utils.JsonUtils;
 import org.dromara.heron.config.properties.HeronProductionProperties;
+import org.dromara.heron.config.properties.HeronVibeProperties;
 import org.dromara.heron.domain.*;
 import org.dromara.heron.domain.bo.ProductionSubmitBo;
 import org.dromara.heron.domain.enums.ProductionBizType;
@@ -23,6 +24,7 @@ import static org.dromara.heron.video.pipeline.VideoProductionChecks.conflict;
 final class VideoProductionSnapshot {
 
     private final HeronProductionProperties properties;
+    private final HeronVibeProperties vibeProperties;
     private final AccountProfileService accountProfiles;
     private final HeronTopicDecisionMapper topicDecisionMapper;
 
@@ -68,6 +70,8 @@ final class VideoProductionSnapshot {
             }
             snapshot.put("sourceType", sourceTypeOf(source, JsonUtils.getJsonMapper().readTree(candidate.getEvidence())));
             snapshot.put("creativeMode", CreativeDirector.MODE);
+            // 审片模式随冻结输入落盘：同一版本重放/审核不读运行期配置，AI 视觉与人工审片口径不会漂移。
+            snapshot.put("reviewMode", reviewMode().name());
             Map<String, Object> brief = productionBriefFrozen(work, selection, source, kind, resolveAccountProfile(command)).toMap();
             if (brief != null) {
                 // 制作单闸：证据 pending 不开拍（业务设计 §5）；在冻结前拒绝，不占用版本号与任务行。
@@ -193,6 +197,11 @@ final class VideoProductionSnapshot {
             log.warn("制作单账号画像读取失败 accountId={} reason={}", accountId, e.getClass().getSimpleName());
             return null;
         }
+    }
+
+    private ReviewMode reviewMode() {
+        return vibeProperties == null || vibeProperties.getReviewMode() == null
+            ? ReviewMode.AI_VISION : vibeProperties.getReviewMode();
     }
 
     /** 纯手工证据单独标记，混合来源仍按新闻引用处理。 */

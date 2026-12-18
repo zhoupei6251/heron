@@ -22,6 +22,7 @@ import org.dromara.heron.distribution.publish.PublishInventorySync;
 import org.dromara.heron.distribution.publish.SandboxPublishAdapter;
 import org.dromara.heron.distribution.publish.YouTubePublishAdapter;
 import org.dromara.heron.kernel.support.HeronAccessService;
+import org.dromara.heron.kernel.support.PublishGateChecks;
 import tools.jackson.databind.JsonNode;
 
 import java.io.IOException;
@@ -114,6 +115,9 @@ final class VideoWorkPublishing {
     VideoWorkServiceImpl.PreparedPublish prepareConfirm(long workId, long versionId, VideoReviewBo bo, long actor, boolean system) {
         if (system) {
             HeronVideoVersion version = support.lockVersionAny(workId, versionId);
+            if (VideoProductionDomain.humanReview(version)) {
+                throw conflict("human_review_required", "人工审片版本必须由审片人批准，不能自动确认发布");
+            }
             VideoWorkVersions.requireEditorialPass(version);
             VideoWorkServiceImpl.checkVisualPass(version.getQualityReport());
             List<ProductionArtifactVo> files = support.readyFiles(version);
@@ -143,7 +147,14 @@ final class VideoWorkPublishing {
             if (!creative.path("mediaPublishEligible").asBoolean(false)) {
                 throw conflict("creative_media_not_cleared", "创意视频仅供试听：配乐或音效缺少可发布的授权记录");
             }
-            VideoWorkServiceImpl.checkVisualPass(version.getQualityReport());
+            if (VideoProductionDomain.humanReview(version)) {
+                if (!"approved".equals(version.getReviewStatus())) {
+                    throw conflict("human_review_required", "人工审片版本发布前必须由审片人批准");
+                }
+                PublishGateChecks.checkHumanReviewTechnical(version.getQualityReport());
+            } else {
+                VideoWorkServiceImpl.checkVisualPass(version.getQualityReport());
+            }
         }
         Path file = artifacts.localPath(support.byKind(publishFiles, "mp4"));
         publishAdapter.validate();

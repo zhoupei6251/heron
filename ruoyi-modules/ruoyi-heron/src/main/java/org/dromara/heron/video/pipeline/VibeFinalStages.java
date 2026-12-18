@@ -94,7 +94,8 @@ final class VibeFinalStages {
     ProductionResultVo finalReview(ProductionRunVo run, Path work, State state) {
         var plan = plan(state);
         Path composition = work.resolve(COMPOSITION_DIR);
-        var scenes = video.directorExecutionStage().creativeScenes(video.audioStage(), true);
+        ReviewMode mode = reviewMode(run);
+        var scenes = video.directorExecutionStage().creativeScenes(video.audioStage(), true, mode);
         scenes.restoreReviewParseFailure(state.reviewParseFailure);
         var samples = samples(state);
         List<ProductionGate> gates = gates(state);
@@ -144,7 +145,19 @@ final class VibeFinalStages {
             gates.add(video.renderStage().videoSignalGate(run, work, finalFile, shotWindows(plan), motion));
             report = scenes.finalReview(run, plan, sheet, samples, state.motionProfile);
         }
-        if (report.verdict() != Verdict.PASS) {
+        JsonNode technicalReview = null;
+        if (mode == ReviewMode.HUMAN_REVIEW) {
+            if (report.verdict() != Verdict.HUMAN_REVIEW) {
+                throw new HeronBusinessException(409, "failed_quality", "HUMAN_REVIEW 整片审片未得到待人工审片结论："
+                    + report.findings().stream().map(QualityFinding::description).toList());
+            }
+            var profile = video.beginStage(run, source(run, state)).profile();
+            technicalReview = HumanReviewTechnicalCheck.check(run, work, finalFile, sheet, video.renderStage(), gates,
+                profile.width(), profile.height(), state.audioSeconds == null ? 0 : state.audioSeconds,
+                plan.storyboard().body().shots().getLast().endMs());
+            HumanReviewTechnicalCheck.requirePassed(technicalReview);
+            state.technicalReview = technicalReview;
+        } else if (report.verdict() != Verdict.PASS) {
             throw new HeronBusinessException(409, "failed_quality", "整片与镜头组返工后仍未通过："
                 + report.findings().stream().map(QualityFinding::description).toList());
         }
@@ -153,9 +166,17 @@ final class VibeFinalStages {
         gates.add(CreativeBeatCheck.gate(video.processes(), run, work, FINAL_FILE,
             CreativeTimeline.hardCuts(plan.storyboard().body().shots()),
             plan.music().body().barStartsMs()));
-        gates.add(new ProductionGate("creative_qa", "creative.json#finalReview", "逐镜、开头及整片联系表审片通过",
-            Map.of("shots", produced.scenes().size(), "score", report.score(),
-                "repairRounds", repairRounds)));
+        if (mode == ReviewMode.HUMAN_REVIEW) {
+            gates.add(new ProductionGate("creative_qa", "creative.json#finalReview",
+                "HUMAN_REVIEW 确定性技术检查通过，成片待人工审片",
+                Map.of("shots", produced.scenes().size(),
+                    "technicalChecks", technicalReview.path("checks").size(),
+                    "technicalPassed", true, "humanReviewRequired", true, "visualReviewRan", false)));
+        } else {
+            gates.add(new ProductionGate("creative_qa", "creative.json#finalReview", "逐镜、开头及整片联系表审片通过",
+                Map.of("shots", produced.scenes().size(), "score", report.score(),
+                    "repairRounds", repairRounds)));
+        }
         state.scenes = JSON.valueToTree(produced.scenes());
         state.sceneReviews = JSON.valueToTree(produced.reviews());
         state.finalFile = finalFile.toString();
@@ -166,7 +187,9 @@ final class VibeFinalStages {
         state.repairRounds = repairRounds;
         state.gates = JSON.valueToTree(gates);
         save(work, state);
-        log.info("阶段 final.review 完成 runId={} score={} repairRounds={}", run.taskId(), report.score(), repairRounds);
+        log.info("阶段 final.review 完成 runId={} mode={} score={} repairRounds={} technicalPassed={}",
+            run.taskId(), mode, report.score(), repairRounds,
+            technicalReview != null && technicalReview.path("passed").asBoolean(false));
         return stageResult(FINAL_REVIEW, state);
     }
 
@@ -200,7 +223,10 @@ final class VibeFinalStages {
         }
         gates.sort((left, right) -> left.gate().compareTo(right.gate()));
         String checks = gateJson(gates);
-        String qualityReport = video.qualityStage().qualityReport(run, script, dataset, checks, subtitles, sheet, profile);
+        ReviewMode mode = reviewMode(run);
+        String qualityReport = mode == ReviewMode.HUMAN_REVIEW
+            ? HumanReviewTechnicalCheck.qualityReport(state.technicalReview, samples.size(), sheet.getFileName().toString())
+            : video.qualityStage().qualityReport(run, script, dataset, checks, subtitles, sheet, profile);
         String manifest = assetManifest(composition, lane.snapshot().path("assets"), List.of(), null);
         if (!samples.isEmpty()) {
             ObjectNode directorManifest = (ObjectNode) JSON.readTree(manifest);
@@ -220,12 +246,17 @@ final class VibeFinalStages {
         var creative = JSON.createObjectNode();
         creative.put("schemaVersion", 1);
         creative.put("status", "CREATION_COMPLETE");
+        creative.put("reviewMode", mode.name());
         creative.put("mediaPublishEligible", bgm(state).track().publishCleared() && soundBed(state) == null);
         creative.set("plan", JSON.valueToTree(plan));
         creative.set("scenes", JSON.valueToTree(produced.scenes()));
         creative.set("reviews", JSON.valueToTree(produced.reviews()));
         creative.set("repairReviews", state.repairReviews == null ? JSON.createArrayNode() : state.repairReviews);
         creative.set("finalReview", state.finalReview);
+        if (mode == ReviewMode.HUMAN_REVIEW) {
+            // 人工审片报告与裁决一起冻结；状态仍是待审，不冒充视觉 PASS。
+            creative.set("technicalReview", state.technicalReview == null ? JSON.createObjectNode() : state.technicalReview);
+        }
         creative.set("sources", JSON.valueToTree(produced.sources()));
         files.add(finalize(run, "creative", write(work.resolve("creative.json"), creative.toString()), "application/json"));
         files.add(finalize(run, "opening_preview", produced.opening(), "video/mp4"));
@@ -278,7 +309,7 @@ final class VibeFinalStages {
         state.qualityReport = qualityReport;
         state.manifest = manifest;
         save(work, state);
-        log.info("阶段 finalize.main 完成 runId={} artifacts={}", run.taskId(), files.size());
+        log.info("阶段 finalize.main 完成 runId={} mode={} artifacts={}", run.taskId(), mode, files.size());
         return new ProductionResultVo(files, JSON.writeValueAsString(result), JSON.writeValueAsString(state));
     }
 

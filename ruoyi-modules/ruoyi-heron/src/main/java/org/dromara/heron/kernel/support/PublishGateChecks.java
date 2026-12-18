@@ -15,6 +15,8 @@ public final class PublishGateChecks {
 
     private static final Set<String> REVIEW_SEVERITIES = Set.of("BLOCKER", "MAJOR", "MINOR");
     private static final Set<String> REVIEW_SCHEMAS = Set.of("1.0");
+    private static final Set<String> HUMAN_TECHNICAL_CHECKS = Set.of(
+        "ffprobe_decode", "resolution", "audio_track", "duration", "video_signal", "timeline", "contact_sheet", "gates");
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     private PublishGateChecks() {
@@ -92,5 +94,44 @@ public final class PublishGateChecks {
         JsonNode shot = report.path("screenshot");
         return "pass".equals(shot.path("verdict").asString("")) && shot.path("frames").asInt(0) > 0
             && shot.path("findings").isArray() && shot.path("findings").isEmpty();
+    }
+
+    /**
+     * HUMAN_REVIEW 版本发布前复核确定性技术报告：不要求视觉 PASS，但技术检查必须全过且不冒充视觉 PASS。
+     * 人工批准状态与双指纹由版本审核流程另外核对。
+     */
+    public static void checkHumanReviewTechnical(String qualityReport) {
+        if (qualityReport == null || qualityReport.isBlank()) {
+            throw new HeronBusinessException(409, "human_review_technical_missing", "该版本没有 HUMAN_REVIEW 技术报告");
+        }
+        JsonNode report;
+        try {
+            report = JSON.readTree(qualityReport);
+        } catch (RuntimeException e) {
+            throw new HeronBusinessException(409, "human_review_technical_invalid", "HUMAN_REVIEW 技术报告无法解析");
+        }
+        JsonNode technical = report.path("technicalReview");
+        boolean checksValid = technical.path("checks").isArray()
+            && technical.path("checks").size() >= HUMAN_TECHNICAL_CHECKS.size();
+        if (!"HUMAN_REVIEW".equals(report.path("reviewMode").asString(""))
+            || !"human_review_required".equals(report.path("screenshot").path("verdict").asString(""))
+            || !technical.isObject() || !"HUMAN_REVIEW".equals(technical.path("reviewMode").asString(""))
+            || !technical.path("passed").asBoolean(false)
+            || technical.path("visualReviewRan").asBoolean(true)
+            || !technical.path("blocking").isArray() || !technical.path("blocking").isEmpty()
+            || !checksValid) {
+            throw new HeronBusinessException(409, "human_review_technical_failed", "HUMAN_REVIEW 确定性技术检查未通过或报告不完整");
+        }
+        Set<String> seen = new java.util.HashSet<>();
+        for (JsonNode check : technical.path("checks")) {
+            String id = check.path("id").asString("");
+            if (!check.path("passed").asBoolean(false) || !HUMAN_TECHNICAL_CHECKS.contains(id) || !seen.add(id)) {
+                throw new HeronBusinessException(409, "human_review_technical_failed",
+                    "HUMAN_REVIEW 技术检查项未通过或不合规：" + id);
+            }
+        }
+        if (!seen.containsAll(HUMAN_TECHNICAL_CHECKS)) {
+            throw new HeronBusinessException(409, "human_review_technical_failed", "HUMAN_REVIEW 缺少必需的技术检查项");
+        }
     }
 }

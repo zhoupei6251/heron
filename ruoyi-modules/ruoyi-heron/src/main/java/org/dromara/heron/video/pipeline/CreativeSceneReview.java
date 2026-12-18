@@ -9,6 +9,8 @@ import org.dromara.heron.video.quality.QualityReviewer;
 import org.dromara.heron.video.quality.RepairClassification;
 import tools.jackson.databind.JsonNode;
 
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -28,13 +30,24 @@ final class CreativeSceneReview {
     static final int REVIEW_RETRIES = 2;
     private final QualityReviewer reviewer;
     private final RunMetrics metrics;
+    private final ReviewMode reviewMode;
     /** 任一范围审片拿不到有效裁决就置位：整片审片不得以 PASS 收尾，否则会漏审一块画面。 */
     private final java.util.concurrent.atomic.AtomicReference<String> reviewParseFailure =
         new java.util.concurrent.atomic.AtomicReference<>();
 
     CreativeSceneReview(QualityReviewer reviewer, RunMetrics metrics) {
+        this(reviewer, metrics, ReviewMode.AI_VISION);
+    }
+
+    CreativeSceneReview(QualityReviewer reviewer, RunMetrics metrics, ReviewMode reviewMode) {
         this.reviewer = reviewer;
         this.metrics = metrics;
+        this.reviewMode = reviewMode == null ? ReviewMode.AI_VISION : reviewMode;
+    }
+
+    /** 本实例使用的审片模式；HUMAN_REVIEW 不调用视觉评委。 */
+    ReviewMode reviewMode() {
+        return reviewMode;
     }
 
     /** 跨阶段续跑时保留「审片解析失败」：任何范围没拿到有效裁决，整片都不能以 PASS 收尾。 */
@@ -73,6 +86,9 @@ final class CreativeSceneReview {
                               List<DirectorVisualRework.Sample> samples, JsonNode motionProfile) {
         QualityReport report = review(run, "full-film", plan.storyboard().id(), plan, plan.storyboard().body().shots(),
             sheet, samples, Map.of(), motionProfile);
+        if (reviewMode == ReviewMode.HUMAN_REVIEW) {
+            return report;
+        }
         String failure = reviewParseFailure.get();
         if (failure != null && report.verdict() == Verdict.PASS) {
             // 有范围没拿到有效裁决就不能整片放行：保留分数与取样，改判 REJECT，整片闸失败关闭。
@@ -125,7 +141,17 @@ final class CreativeSceneReview {
     QualityReport review(ProductionRunVo run, String scope, String target, CreativeDirector.Plan plan,
                                  List<ShotPlan> shots, Path sheet, List<DirectorVisualRework.Sample> samples,
                                  Map<String, String> rendered, JsonNode motionProfile) {
-        var frames = samples.stream().map(sample -> new ReviewFrame(sample.shotId(), sample.atMs())).toList();
+        var frames = samples == null ? List.<ReviewFrame>of()
+            : samples.stream().map(sample -> new ReviewFrame(sample.shotId(), sample.atMs())).toList();
+        if (reviewMode == ReviewMode.HUMAN_REVIEW) {
+            if (sheet == null || !Files.isRegularFile(sheet) || fileEmpty(sheet)) {
+                throw new HeronBusinessException(503, "creative_review_unavailable", scope + "：缺少联络表");
+            }
+            log.info("HUMAN_REVIEW 跳过视觉模型审片 scope={} target={} frames={} taskId={}",
+                scope, target, frames.size(), run == null ? null : run.taskId());
+            // 仅记录确定性技术检查后的待人工状态；不写 PASS，视觉质量结论留给审片人。
+            return new QualityReport(target, scope, Verdict.HUMAN_REVIEW, null, List.of(), List.of(), frames, Map.of());
+        }
         var worldIds = shots.stream().map(ShotPlan::world).toList();
         var visual = plan.visual().body();
         var facts = shots.stream().flatMap(shot -> shot.evidenceRefs().stream()).collect(java.util.stream.Collectors.toSet());
@@ -186,6 +212,14 @@ final class CreativeSceneReview {
             return new QualityReport(target, REVIEW_PARSE_FAILED, Verdict.REJECT, null,
                 List.of(new QualityFinding(REVIEW_PARSE_FAILED, "MAJOR", detail,
                     "shot".equals(scope) ? target : null, evidence)), List.of(), frames, Map.of());
+        }
+    }
+
+    private static boolean fileEmpty(Path file) {
+        try {
+            return Files.size(file) <= 0;
+        } catch (IOException e) {
+            return true;
         }
     }
 

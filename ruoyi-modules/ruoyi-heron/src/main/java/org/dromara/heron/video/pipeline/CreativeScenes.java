@@ -52,6 +52,7 @@ final class CreativeScenes {
     private final VideoAudioStage audio;
     /** 指标出口：契约拒绝、修复类别与出片结果都从这里记录；单测默认 noop。 */
     private final RunMetrics metrics;
+    private final ReviewMode reviewMode;
     private final CreativeSceneReview sceneReview;
     private final CreativeShotProduction shotProduction;
     /** 评委结论解析失败时的质量类型：技术类失败，不判 PASS，由整片闸失败关闭。 */
@@ -85,14 +86,29 @@ final class CreativeScenes {
     CreativeScenes(ShotDirectorAgent agent, QualityReviewer reviewer, VideoRenderStage render,
                    VideoAudioStage audio, Path references, boolean resume,
                    Map<String, ReferenceCardService.Card> fileShelf, RunMetrics metrics, VisualRenderer visualRenderer) {
+        this(agent, reviewer, render, audio, references, resume, fileShelf, metrics, visualRenderer,
+            ReviewMode.AI_VISION);
+    }
+
+    /** 带审片模式构造：HUMAN_REVIEW 跳过视觉模型调用，只记确定性技术检查后的待人工审片状态。 */
+    CreativeScenes(ShotDirectorAgent agent, QualityReviewer reviewer, VideoRenderStage render,
+                   VideoAudioStage audio, Path references, boolean resume,
+                   Map<String, ReferenceCardService.Card> fileShelf, RunMetrics metrics, VisualRenderer visualRenderer,
+                   ReviewMode reviewMode) {
         this.agent = agent;
         this.reviewer = reviewer;
         this.render = render;
         this.audio = audio;
         this.metrics = metrics == null ? RunMetrics.noop() : metrics;
-        this.sceneReview = new CreativeSceneReview(reviewer, this.metrics);
+        this.reviewMode = reviewMode == null ? ReviewMode.AI_VISION : reviewMode;
+        this.sceneReview = new CreativeSceneReview(reviewer, this.metrics, this.reviewMode);
         this.shotProduction = new CreativeShotProduction(agent, render, sceneReview, references, resume, fileShelf,
-            visualRenderer);
+            visualRenderer, this.reviewMode);
+    }
+
+    /** 当前实例的审片模式。 */
+    ReviewMode reviewMode() {
+        return reviewMode;
     }
 
     record Result(List<Artifact<SceneManifest>> scenes, List<Artifact<QualityReport>> reviews, Map<String, String> sources,
@@ -405,9 +421,19 @@ final class CreativeScenes {
         }
         // 解析失败已经写成失败报告：镜头与成片继续生产，整片审片会失败关闭，不在这里中止整个题材。
         if (!REVIEW_PARSE_FAILED.equals(result.qualityType())) {
-            requirePass(result);
+            requireAccepted(result);
         }
         return opening;
+    }
+
+    /** HUMAN_REVIEW 的正式结论是待人工审片；AI_VISION 仍只接受视觉 PASS。 */
+    private void requireAccepted(QualityReport report) {
+        if (report.verdict() == Verdict.PASS
+            || (reviewMode == ReviewMode.HUMAN_REVIEW && report.verdict() == Verdict.HUMAN_REVIEW)) {
+            return;
+        }
+        throw new HeronBusinessException(409, "failed_quality", report.qualityType() + " 未过："
+            + report.findings().stream().map(QualityFinding::description).toList());
     }
 
     /** 跑确定性注意力契约；旧片无 HookPlan 时契约直接放行。 */

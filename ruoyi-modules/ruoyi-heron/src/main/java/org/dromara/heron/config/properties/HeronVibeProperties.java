@@ -1,6 +1,7 @@
 package org.dromara.heron.config.properties;
 
 import lombok.Data;
+import org.dromara.heron.video.pipeline.ReviewMode;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 import java.util.ArrayList;
@@ -19,6 +20,12 @@ public class HeronVibeProperties {
 
     /** Vibe 生产管线总开关；关闭时新闻流水线 bean 不装配。 */
     private boolean pipelineEnabled;
+
+    /**
+     * 视频审片模式：AI_VISION 调视觉模型；HUMAN_REVIEW 只跑确定性技术检查并停在待人工审片。
+     * 旧配置缺省为 AI_VISION。
+     */
+    private ReviewMode reviewMode = ReviewMode.AI_VISION;
 
     /** 自动产出与发布。 */
     private Auto auto = new Auto();

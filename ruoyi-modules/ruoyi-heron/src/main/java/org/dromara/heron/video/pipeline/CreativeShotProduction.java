@@ -75,15 +75,22 @@ final class CreativeShotProduction {
     private final java.util.concurrent.locks.ReentrantLock taskProcess = new java.util.concurrent.locks.ReentrantLock();
     /** 共享静态视觉渲染器；未装配时为 null，声明了视觉资产的镜头记 WARN 后回落现有镜头路径。 */
     private final VisualRenderer visualRenderer;
+    private final ReviewMode reviewMode;
 
     CreativeShotProduction(ShotDirectorAgent agent, VideoRenderStage render, CreativeSceneReview sceneReview,
                            Path references, boolean resume, Map<String, ReferenceCardService.Card> fileShelf) {
-        this(agent, render, sceneReview, references, resume, fileShelf, null);
+        this(agent, render, sceneReview, references, resume, fileShelf, null, ReviewMode.AI_VISION);
     }
 
     CreativeShotProduction(ShotDirectorAgent agent, VideoRenderStage render, CreativeSceneReview sceneReview,
                            Path references, boolean resume, Map<String, ReferenceCardService.Card> fileShelf,
                            VisualRenderer visualRenderer) {
+        this(agent, render, sceneReview, references, resume, fileShelf, visualRenderer, ReviewMode.AI_VISION);
+    }
+
+    CreativeShotProduction(ShotDirectorAgent agent, VideoRenderStage render, CreativeSceneReview sceneReview,
+                           Path references, boolean resume, Map<String, ReferenceCardService.Card> fileShelf,
+                           VisualRenderer visualRenderer, ReviewMode reviewMode) {
         this.agent = agent;
         this.render = render;
         this.sceneReview = sceneReview;
@@ -91,6 +98,7 @@ final class CreativeShotProduction {
         this.fileShelf = fileShelf;
         this.resume = resume;
         this.visualRenderer = visualRenderer;
+        this.reviewMode = reviewMode == null ? ReviewMode.AI_VISION : reviewMode;
         Path kit = kit();
         this.kitHash = kit == null ? "" : ProductionGates.sha256(kit);
     }
@@ -405,7 +413,7 @@ final class CreativeShotProduction {
                 && intact(manifest, sceneInput(tokens, brief(plan, List.of(shot)), clip))
                 && review.parentArtifactIds().equals(List.of(manifest.id()))
                 && visualAssetIntact(manifest, dir, shot)
-                && review.body().verdict() == Verdict.PASS && !review.body().dimensions().isEmpty()
+                && acceptedReview(review.body())
                 && Math.abs(render.probeDuration(run, clip) - (shot.endMs() - shot.startMs()) / 1000.0) <= .05;
             if (!intact) {
                 discardResume(manifestFile, reviewFile);
@@ -588,7 +596,8 @@ final class CreativeShotProduction {
             sceneReview.recordShotParseFailure(reviewed);
             return manifest;
         }
-        if (reviewed.verdict() == Verdict.PASS) {
+        if (reviewed.verdict() == Verdict.PASS
+            || (reviewMode == ReviewMode.HUMAN_REVIEW && reviewed.verdict() == Verdict.HUMAN_REVIEW)) {
             return manifest;
         }
         if (reviewed.verdict() == Verdict.REJECT) {
@@ -690,6 +699,16 @@ final class CreativeShotProduction {
         } finally {
             SHOT_RENDER_SLOT.release();
         }
+    }
+
+    private boolean acceptedReview(QualityReport review) {
+        if (review == null) {
+            return false;
+        }
+        if (reviewMode == ReviewMode.HUMAN_REVIEW) {
+            return review.verdict() == Verdict.HUMAN_REVIEW;
+        }
+        return review.verdict() == Verdict.PASS && !review.dimensions().isEmpty();
     }
 
     private String sceneInput(String tokens, String brief, Path clip) {

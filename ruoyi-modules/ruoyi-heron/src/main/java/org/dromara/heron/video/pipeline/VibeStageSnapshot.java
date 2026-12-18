@@ -108,6 +108,11 @@ final class VibeStageSnapshot {
         return JSON.readTree(run.inputJson());
     }
 
+    /** 冻结输入里的审片模式；旧 Run 未写 reviewMode 时按 AI_VISION 兼容。 */
+    static ReviewMode reviewMode(ProductionRunVo run) {
+        return ReviewMode.parse(stateInput(run).path("reviewMode").asString(""));
+    }
+
     static JsonNode script(State state) {
         return JSON.readTree(state.scriptJson);
     }

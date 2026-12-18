@@ -248,6 +248,7 @@ public final class VideoDeliveryOrchestrator {
                                VideoProductionPipeline.DataInput evidence, JsonNode trendDoc, String citations, KnowledgePack pack) {
         JsonNode input = lane.snapshot();
         boolean vibe = CreativeDirector.MODE.equals(input.path("creativeMode").asString(""));
+        ReviewMode reviewMode = ReviewMode.parse(input.path("reviewMode").asString(""));
         JsonNode locked = input.path("assets");
         var profile = lane.profile();
         if (vibe && (profile == null || profile.landscape() || !"2d".equals(profile.mode())
@@ -390,7 +391,8 @@ public final class VideoDeliveryOrchestrator {
         }
         // 镜头数错配不能整片失败：Treatment 与实测旁白段数对不上时降级确定性分镜，
         // 规划是自由度不是可用性依赖（错配只说明这一版规划不可用，不说明这条片子不可交付）
-        CreativeScenes creativeScenes = vibe ? directorExecutionStage.creativeScenes(audioStage) : null;
+        CreativeScenes creativeScenes = vibe
+            ? directorExecutionStage.creativeScenes(audioStage, false, reviewMode) : null;
         CreativeScenes.Result produced = null;
         if (vibe) {
             try {
@@ -451,6 +453,7 @@ public final class VideoDeliveryOrchestrator {
         gates.add(aigcVisibleGate(check, composition));
         Artifact<QualityReport> creativeReview = null;
         List<Artifact<QualityReport>> creativeRepairs = List.of();
+        JsonNode technicalReview = null;
         if (vibe) {
             var report = creativeScenes.finalReview(run, creativePlan, sheet, samples);
             var repairs = new java.util.ArrayList<Artifact<QualityReport>>();
@@ -480,7 +483,16 @@ public final class VideoDeliveryOrchestrator {
                 gates.add(renderStage.videoSignalGate(run, work, finalFile, shotWindows(creativePlan)));
                 report = creativeScenes.finalReview(run, creativePlan, sheet, samples);
             }
-            if (report.verdict() != Verdict.PASS) {
+            if (reviewMode == ReviewMode.HUMAN_REVIEW) {
+                if (report.verdict() != Verdict.HUMAN_REVIEW) {
+                    throw new HeronBusinessException(409, "failed_quality",
+                        "HUMAN_REVIEW 整片审片未得到待人工审片结论："
+                            + report.findings().stream().map(QualityFinding::description).toList());
+                }
+                technicalReview = HumanReviewTechnicalCheck.check(run, work, finalFile, sheet, renderStage, gates,
+                    canvas[0], canvas[1], audioSeconds, creativePlan.storyboard().body().shots().getLast().endMs());
+                HumanReviewTechnicalCheck.requirePassed(technicalReview);
+            } else if (report.verdict() != Verdict.PASS) {
                 throw new HeronBusinessException(409, "failed_quality", "整片与镜头组返工后仍未通过："
                     + report.findings().stream().map(QualityFinding::description).toList());
             }
@@ -490,8 +502,16 @@ public final class VideoDeliveryOrchestrator {
             gates.add(CreativeBeatCheck.gate(processes, run, work, FINAL_FILE,
                 CreativeTimeline.hardCuts(creativePlan.storyboard().body().shots()),
                 creativePlan.music().body().barStartsMs()));
-            gates.add(new ProductionGate("creative_qa", "creative.json#finalReview", "逐镜、开头及整片联系表审片通过",
-                Map.of("shots", produced.scenes().size(), "score", report.score(), "repairRounds", repairRounds)));
+            if (reviewMode == ReviewMode.HUMAN_REVIEW) {
+                gates.add(new ProductionGate("creative_qa", "creative.json#finalReview",
+                    "HUMAN_REVIEW 确定性技术检查通过，成片待人工审片",
+                    Map.of("shots", produced.scenes().size(),
+                        "technicalChecks", technicalReview.path("checks").size(),
+                        "technicalPassed", true, "humanReviewRequired", true, "visualReviewRan", false)));
+            } else {
+                gates.add(new ProductionGate("creative_qa", "creative.json#finalReview", "逐镜、开头及整片联系表审片通过",
+                    Map.of("shots", produced.scenes().size(), "score", report.score(), "repairRounds", repairRounds)));
+            }
         }
         VideoCover.Result cover = newsProperties.getCover().isEnabled()
             ? VideoCover.create(processes, run, work, finalFile, canvas[0], canvas[1], timeline.get(0), work,
@@ -502,7 +522,9 @@ public final class VideoDeliveryOrchestrator {
         gates.sort((left, right) -> left.gate().compareTo(right.gate()));
 
         String checks = gateJson(gates);
-        String qualityReport = qualityStage.qualityReport(run, script, dataset, checks, subtitles, sheet, profile);
+        String qualityReport = vibe && reviewMode == ReviewMode.HUMAN_REVIEW
+            ? HumanReviewTechnicalCheck.qualityReport(technicalReview, samples.size(), sheet.getFileName().toString())
+            : qualityStage.qualityReport(run, script, dataset, checks, subtitles, sheet, profile);
         ObjectNode visualRework = null;
         if (!vibe && profile != null && qualityReport != null) {
             ObjectNode originalReport = (ObjectNode) JSON.readTree(qualityReport);
@@ -576,12 +598,16 @@ public final class VideoDeliveryOrchestrator {
             var creative = JSON.createObjectNode();
             creative.put("schemaVersion", 1);
             creative.put("status", "CREATION_COMPLETE");
+            creative.put("reviewMode", reviewMode.name());
             creative.put("mediaPublishEligible", bgmPick.track().publishCleared() && sound.bed() == null);
             creative.set("plan", JSON.valueToTree(creativePlan));
             creative.set("scenes", JSON.valueToTree(produced.scenes()));
             creative.set("reviews", JSON.valueToTree(produced.reviews()));
             creative.set("repairReviews", JSON.valueToTree(creativeRepairs));
             creative.set("finalReview", JSON.valueToTree(creativeReview));
+            if (reviewMode == ReviewMode.HUMAN_REVIEW) {
+                creative.set("technicalReview", technicalReview);
+            }
             creative.set("sources", JSON.valueToTree(produced.sources()));
             files.add(artifacts.finalizeFile(run, "creative", write(work.resolve("creative.json"), creative.toString()), "application/json"));
             files.add(artifacts.finalizeFile(run, "opening_preview", produced.opening(), "video/mp4"));

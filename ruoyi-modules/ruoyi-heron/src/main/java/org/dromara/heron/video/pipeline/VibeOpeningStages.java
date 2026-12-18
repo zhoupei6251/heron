@@ -47,7 +47,7 @@ final class VibeOpeningStages {
         var storyboard = plan.storyboard().body();
         Path composition = work.resolve(COMPOSITION_DIR);
         prepareAudio(run, work, composition, state, plan);
-        var scenes = video.directorExecutionStage().creativeScenes(video.audioStage(), true);
+        var scenes = video.directorExecutionStage().creativeScenes(video.audioStage(), true, reviewMode(run));
         var opening = scenes.renderOpening(run, work, composition, plan,
             video.treatmentDirector().creativeDirector(), state.dataset, bgm(state).file(),
             soundBed(state), burned(state));
@@ -67,7 +67,7 @@ final class VibeOpeningStages {
         var plan = plan(state);
         Path composition = work.resolve(COMPOSITION_DIR);
         var rendered = openingState(work, composition, state, plan);
-        var scenes = video.directorExecutionStage().creativeScenes(video.audioStage(), true);
+        var scenes = video.directorExecutionStage().creativeScenes(video.audioStage(), true, reviewMode(run));
         scenes.restoreReviewParseFailure(state.reviewParseFailure);
         var reviewed = scenes.reviewOpeningStage(run, work, composition, plan,
             video.treatmentDirector().creativeDirector(), state.dataset, bgm(state).file(),
@@ -85,7 +85,7 @@ final class VibeOpeningStages {
     ProductionResultVo sceneRender(ProductionRunVo run, Path work, State state) throws IOException {
         var plan = plan(state);
         Path composition = work.resolve(COMPOSITION_DIR);
-        var scenes = video.directorExecutionStage().creativeScenes(video.audioStage(), true);
+        var scenes = video.directorExecutionStage().creativeScenes(video.audioStage(), true, reviewMode(run));
         scenes.restoreReviewParseFailure(state.reviewParseFailure);
         var opening = openingState(work, composition, state, plan);
         var produced = scenes.produceScenes(run, work, composition, plan,
