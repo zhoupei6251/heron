@@ -1,0 +1,25 @@
+{
+  "projectId": "2133495508642291712",
+  "versionId": "2133763495660007424",
+  "workId": "2133763495660007425",
+  "runId": "2133760996530106368",
+  "version": {
+    "no": 1,
+    "reviewStatus": "sandbox_approved",
+    "reviewBy": "1761100000000000001",
+    "reviewAt": "2026-12-18 03:19:20.456000",
+    "reviewReason": "开发环境人工复核通道：事实/Claim 独立复核 13/13 通过，综合 88（结构 100/编辑 75）低于自动发布线，冻结候选稿仅用于沙箱演练；批准由本会话以 admin 账号记录，非头条真实发布",
+    "contentSha256": "88d13d7e5273106e4bf5d104bf225f3d6ad28b21c2611ab7ddb9e1512240f9dd"
+  },
+  "sandboxAttempt": {
+    "attemptId": "2133764142325215232",
+    "bundleId": "2133764069126221824",
+    "bundleSha256": "3831070d533dbb90c61dc148c4609db674c5d85662dda5565c0d089d04c3c48b",
+    "account": "test",
+    "sourceId": "2133512409422405632",
+    "slotKey": "2026-12-18-article-dev-1",
+    "status": "sandbox_completed",
+    "publishSource": "sandbox",
+    "platformPublished": false
+  }
+}
