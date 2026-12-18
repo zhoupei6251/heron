@@ -15,6 +15,7 @@
 - 字幕按 6 字/秒加 0.6 秒入场分配镜头时长（20 字约需 3.9 秒）。
 - 每个镜头起点（第一个除外）对齐 beatAnchors 的 timeMs，容差 ±120ms，至少过半切点落在拍点上；引用拍点时复制拍点的 id。
 - actions 与 soundCues 的 timeMs 一律写全片绝对毫秒，且落在本镜头 [startMs, endMs) 内。
+- 每个镜头 soundCues 最多 2 条，只放与画面动作同步的关键音效；没有就给 []，超过 2 条整片退回。
 - music.barStartsMs 非空时，每个世界的第一次换场（该世界第一个 startMs>0 的镜头）必须正好落在 barStartsMs 的某一条小节线上，逐帧容差。排镜头时先把每个世界的入场时刻定成 barStartsMs 里的值，再让其它镜头无缝衔接。
 
 ## 世界、母题与画法
@@ -92,3 +93,4 @@ transitionOut 用 cut、wipe、dip 之一：cut 用于节拍冲击或构图匹�
 5. 世界是否连成段、母题是否至少两镜复用、同一母题几何是否没变？
 6. 切点是否对齐拍点、末镜是否收在 durationMs、所有 timeMs 是否落在本镜区间内？
 7. 若声明了 `visualSpec`：`kind`/`theme` 在闭集内，`data` 每个 `ref` 都绑定本镜冻结的 fact/evidence，数字与冻结文本一致，且没有把检索/氛围类写进静态渲染器？
+8. 每个镜头的 `soundCues` 是否不超过 2 条？

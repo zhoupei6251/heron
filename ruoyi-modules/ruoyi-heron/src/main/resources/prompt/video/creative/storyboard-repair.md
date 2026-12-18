@@ -19,7 +19,7 @@
 3. 只有错误明确点名 `visualMethod` 时才换画法；否则保留原画法。
 4. 保留 `evidenceRefs`、`storyBeatRefs`、`world`、`motifRefs`、`assetRefs`、`visualSpec`、`caption` 与未点名镜头；不新增证据、母题、世界或素材。
 5. 用已给的 `beatAnchors` / `barStartsMs` 调整切点，不自造拍号或时间；窗口外接缝以 `windowStartMs` / `windowEndMs` 为准。
-6. 重算本镜时间：`startMs < endMs`，actions 与 soundCues 的 `timeMs` 落在 `[startMs, endMs)`，不得越界。
+6. 重算本镜时间：`startMs < endMs`，actions 与 soundCues 的 `timeMs` 落在 `[startMs, endMs)`，不得越界；每个镜头 `soundCues` 最多 2 条，超限时只保留最关键的音效。
 
 ## 完成标准
 

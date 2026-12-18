@@ -876,7 +876,16 @@ final class CreativeDirector {
                 return value;
             }
         } catch (RuntimeException e) {
-            throw new HeronBusinessException(409, "creative_contract_invalid", stage + "：模型输出不符合结构化契约", e);
+            String cause = e.getCause() == null ? e.getMessage() : e.getCause().getMessage();
+            String detail = cause == null ? "" : cause.replaceAll("\\s+", " ").trim();
+            if (detail.length() > 180) {
+                detail = detail.substring(0, 180);
+            }
+            if (!detail.isBlank()) {
+                log.warn("{} 输出解析失败：{}", stage, detail);
+            }
+            throw new HeronBusinessException(409, "creative_contract_invalid",
+                stage + "：模型输出不符合结构化契约" + (detail.isBlank() ? "" : "（" + detail + "）"), e);
         }
         throw new HeronBusinessException(409, "creative_contract_invalid", stage + "：模型输出为空");
     }

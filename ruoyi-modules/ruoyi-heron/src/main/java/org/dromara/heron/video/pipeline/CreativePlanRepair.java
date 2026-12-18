@@ -131,11 +131,17 @@ final class CreativePlanRepair {
         for (ShotPlan shot : mergeShortShots(java.util.Arrays.asList(shots))) {
             List<String> keptRecipes = shot.recipeRefs().stream().filter(recipes::contains).toList();
             List<String> keptAssets = shot.assetRefs().stream().filter(assets::contains).toList();
-            List<SoundCuePlan> keptCues = shot.soundCues().stream().filter(cue -> assets.contains(cue.assetRef())).toList();
+            List<SoundCuePlan> legalCues = shot.soundCues().stream().filter(cue -> assets.contains(cue.assetRef()))
+                .sorted(java.util.Comparator.comparingInt(cue -> cue.timeMs() == null ? Integer.MAX_VALUE : cue.timeMs()))
+                .toList();
+            List<SoundCuePlan> keptCues = legalCues.stream().limit(2).toList();
             int dropped = shot.recipeRefs().size() - keptRecipes.size() + shot.assetRefs().size() - keptAssets.size()
-                + shot.soundCues().size() - keptCues.size();
+                + shot.soundCues().size() - legalCues.size();
             if (dropped > 0) {
                 log.warn("分镜 {} 丢弃 {} 个未冻结的技法/素材引用", shot.shotId(), dropped);
+            }
+            if (legalCues.size() > keptCues.size()) {
+                log.warn("分镜 {} soundCues 超过 2 条，已保留最早 {} 条", shot.shotId(), keptCues.size());
             }
             // 一句字幕超长不该毁掉整条产线：按标点截到读得完，截完仍过短才交给硬校验。
             // 镜头本身太短（<1000ms）时先把字幕压到装得下的字数，再走正常预算截短。

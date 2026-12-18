@@ -104,6 +104,7 @@ public class VideoScriptModelAuthor implements IVideoScriptAuthor {
             .append("上一版稿件没有通过契约校验，问题如下：\n")
             .append("- ").append(String.join("\n- ", violations)).append('\n')
             .append("只修改不符合要求的字段，其余字段原样保留，输出完整 JSON。\n")
+            .append("修改后逐字段核对长度上限：title ≤15 字、lead ≤20 字、body ≤70 字、on_screen_text ≤18 字；被点名的超长字段必须缩到上限内。\n")
             .append(sceneCapability).append('\n')
             .append("上一版稿件：\n").append(script.toString()).toString();
     }
