@@ -135,6 +135,18 @@ public class ArticleProjectController {
             .withTopic(input.topic()), actor));
     }
 
+    /** 从失败 Run 的冻结阶段恢复：默认复用初稿，reviseDraft=true 时先按预检查生成一次最小修订稿。 */
+    @PostMapping("/projects/{id}/production-runs/{runId}/resume")
+    @SaCheckPermission("heron:articleProject:generate")
+    @Log(title = "图文 Run 恢复", businessType = BusinessType.INSERT, isSaveRequestData = false)
+    public R<ArticleLaunchService.Receipt> resume(@PathVariable long id, @PathVariable long runId,
+                                                  @RequestBody(required = false) Resume input) {
+        boolean reviseDraft = input != null && input.reviseDraft();
+        return R.ok(productionLaunches.resume(id, runId, reviseDraft, access.requireActor()));
+    }
+
+    public record Resume(boolean reviseDraft) { }
+
     @PostMapping("/projects/{id}/production-runs/{runId}/rework")
     @SaCheckPermission("heron:articleProject:generate")
     @Log(title = "图文同篇修订", businessType = BusinessType.INSERT, isSaveRequestData = false)

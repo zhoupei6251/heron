@@ -18,6 +18,7 @@ import org.dromara.heron.article.image.VisualImageSource;
 import org.dromara.heron.article.quality.ArticleFormatProfile;
 import org.dromara.heron.article.quality.ArticleQualityGate;
 import org.dromara.heron.article.quality.ArticleVisualAudit;
+import org.dromara.heron.article.strategy.ArticleTopicStrategy;
 import org.dromara.heron.article.workbench.ArticleVoiceService;
 import org.dromara.heron.config.properties.ArticleClaimProperties;
 import org.dromara.heron.domain.HeronBusinessException;
@@ -25,6 +26,8 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 import org.dromara.heron.article.pipeline.ArticleAutoContent.DraftResult;
+import org.dromara.heron.article.pipeline.ArticleAutoContent.AuditCheckpoint;
+import org.dromara.heron.article.pipeline.ArticleAutoContent.AuditHooks;
 import org.dromara.heron.article.pipeline.ArticleAutoContent.LocalRepair;
 import org.dromara.heron.article.pipeline.ArticleAutoContent.NumberGateException;
 import org.dromara.heron.article.pipeline.ArticleAutoContent.PlanStage;
@@ -109,6 +112,17 @@ final class ArticleAuditor {
         return ArticlePrompts.voiceAware(system, account, voiceProfiles);
     }
 
+    /** 策划冻结的题材策略；旧计划缺字段或值非法时不阻断审核，按无题材附加块继续。 */
+    private static ArticleTopicStrategy topicStrategy(JsonNode plan) {
+        String id = plan.path("topic_strategy_id").asString("").strip();
+        if (id.isEmpty()) return null;
+        try {
+            return ArticleTopicStrategy.require(id);
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
     private ArticleClaimGate.Options claimOptions(ArticleFormatProfile format, JsonNode plan) {
         return ArticlePlanner.claimOptions(format, claimPolicy, plan.path("body_target").asInt(0),
             ArticleDrafter.cardsOf(plan));
@@ -151,11 +165,22 @@ final class ArticleAuditor {
     Result auditStage(String title, NewsArticleBody evidence, PlanStage planned, JsonNode draft,
                               VisualPlanner visualPlanner, String provider, String knowledgeProvider,
                               boolean knowledgeDefault, List<String> frozenSources) {
+        return auditStage(title, evidence, planned, draft, visualPlanner, provider, knowledgeProvider,
+            knowledgeDefault, frozenSources, null);
+    }
+
+    /**
+     * 带检查点挂钩的审核：六阶段节点传入 {@link AuditHooks} 持久化每轮摘要与最佳候选，
+     * 重试从候选恢复；事实与硬门通过而质量分低于自动线时返回 NEEDS_REVIEW 候选而非整篇丢弃。
+     */
+    Result auditStage(String title, NewsArticleBody evidence, PlanStage planned, JsonNode draft,
+                              VisualPlanner visualPlanner, String provider, String knowledgeProvider,
+                              boolean knowledgeDefault, List<String> frozenSources, AuditHooks hooks) {
         // 六阶段才有冻结语料可做证据定位；旧整稿入口保持原修复方式。
         ArticleFactRepairLoop factLoop = frozenSources == null ? null : factRepairLoop(planned);
         try {
             return audit(title, evidence, planned, draft, visualPlanner, provider, knowledgeProvider,
-                knowledgeDefault, frozenSources, factLoop);
+                knowledgeDefault, frozenSources, factLoop, hooks);
         } catch (HeronBusinessException e) {
             // 修过事实再在别的闸停下，也要带出修复记录；错误码与原因保持原样。
             if (factLoop == null || !factLoop.started()) throw e;
@@ -177,7 +202,8 @@ final class ArticleAuditor {
 
     private Result audit(String title, NewsArticleBody evidence, PlanStage planned, JsonNode draft,
                          VisualPlanner visualPlanner, String provider, String knowledgeProvider,
-                         boolean knowledgeDefault, List<String> frozenSources, ArticleFactRepairLoop factLoop) {
+                         boolean knowledgeDefault, List<String> frozenSources, ArticleFactRepairLoop factLoop,
+                         AuditHooks hooks) {
         JsonNode plan = planned.plan();
         String source = planned.source();
         String modelSource = planned.modelSource();
@@ -192,26 +218,45 @@ final class ArticleAuditor {
         ArticleVisualAudit.Report visualAudit = null;
         ArticleClaimCompiler.Compiled compiled = null;
         String failureCode = "article_auto_quality";
+        boolean resumable = hooks != null;
         ArrayNode localRepairs = frozenSources == null ? null : JSON.createArrayNode();
-        // 一轮「审核 → 局部修订 → 复审」约 3-4 分钟；事实修复每轮另有规划与修订两次调用，
-        // 3 轮事实修复加初审与润色约 13 次，留 3 次给数字、编辑类修订。
-        ModelBudget budget = localRepairs == null ? null : new ModelBudget("quality.audit", 16, Duration.ofMinutes(40));
+        // 阶段预算与 Run 级预算取小值：同一任务重试前后共享用量账本，不能用阶段重试再刷一份额度。
+        int remaining = model.remainingRunCalls();
+        ModelBudget budget = localRepairs == null ? null
+            : new ModelBudget("quality.audit", Math.min(16, Math.max(0, remaining)), Duration.ofMinutes(40));
         Set<RepairTarget> previousTargets = Set.of();
         Set<String> seenCandidates = new HashSet<>();
         Set<String> seenTitles = new HashSet<>();
+        // 本轮最佳可复核候选：事实/Claim 通过且无硬阻断，按综合分择优；失败时保存并转人工复核。
+        DraftResult bestMaterialized = null;
+        ArticleQualityGate.Report bestReport = null;
+        JsonNode bestReview = null;
+        JsonNode bestDraftNode = null;
+        ArticleClaimCompiler.Compiled bestCompiled = null;
+        ArticleVisualAudit.Report bestVisualAudit = null;
+        Map<Integer, List<ArticleImageSources.Candidate>> bestOffers = Map.of();
+        int bestScore = -1;
+        int bestRound = -1;
         // 无可定位段落的整体编辑问题按轮次整稿修订，受 repairRounds 与预算限流；同稿由 seenCandidates 拦截。
-
+        try {
         for (int round = 0; round <= repairRounds; round++) {
             if (localRepairs != null) {
                 seenCandidates.add(draftFingerprint(draft));
                 seenTitles.add(ArticleQualityGate.normalize(draft.path("title").asString("")));
             }
             List<String> issues = new ArrayList<>();
+            review = null;
+            report = null;
+            compiled = null;
+            result = null;
+            visualAudit = null;
+            boolean checkpointed = false;
             // 数字闸失败时由异常带回段号与无依据的数字；其他失败保持为空，不走数字修订。
             NumberGateException numberGate = null;
             // 审核判负但没有 fact_findings 时，可定位到单个正文段的 must_fix 转成修订目标。
             List<ReviewTarget> reviewTargets = null;
             boolean titleRejected = false;
+            ArticlePrecheck.Report precheck = null;
             // 搜图放在修复循环内：检索词在图库没有候选时退回让写稿模型换词，而不是整篇报废。
             try {
                 offers = visualPlanner.acquire(draft, provider, knowledgeProvider, knowledgeDefault);
@@ -220,10 +265,29 @@ final class ArticleAuditor {
                 failureCode = e.getCode();
                 issues.add(e.getMessage());
             }
+            if (issues.isEmpty() && resumable) {
+                // 模型审核前的确定性预检查：硬项直接阻断，软项进入轨迹并交给修订，不花调用重复发现。
+                precheck = ArticlePrecheck.inspect(draft, plan, source, format, offers.keySet());
+                if (precheck.hardBlocked()) {
+                    failureCode = "article_auto_precheck";
+                    issues.add(precheck.summary());
+                    precheck.findings().stream().filter(ArticlePrecheck.Finding::hard).limit(3)
+                        .forEach(finding -> issues.add(finding.detail()));
+                }
+            }
             if (issues.isEmpty()) {
-                review = model.call(localRepairs == null ? reviewSystem(format) : localReviewSystem(format),
-                    JSON.writeValueAsString(Map.of(
-                        "body", modelSource, "brief", plan, "draft", draft, "offers", offersPayload(offers))), budget);
+                String reviewSystemPrompt = localRepairs == null
+                    ? reviewSystem(format, topicStrategy(plan)) : localReviewSystem(format, topicStrategy(plan));
+                String reviewInput = JSON.writeValueAsString(Map.of(
+                    "body", modelSource, "brief", plan, "draft", draft, "offers", offersPayload(offers)));
+                String reviewKey = ArticleStageSupport.sha(reviewSystemPrompt + "\n" + reviewInput);
+                review = hooks == null ? null : hooks.cachedReview(reviewKey);
+                if (review != null) {
+                    log.info("图文审核复用同候选审稿 round={} draftSha={}", round + 1, DigestUtil.sha256Hex(draft.toString()));
+                } else {
+                    review = model.call(reviewSystemPrompt, reviewInput, budget);
+                    if (hooks != null) hooks.rememberReview(reviewKey, review);
+                }
                 dump("review-" + round, review);
 
                 if (!review.path("pass").isBoolean()) {
@@ -240,6 +304,7 @@ final class ArticleAuditor {
                     titleRejected = "title".equals(review.path("part").asString(""))
                         && review.path("fact_findings").isEmpty();
                 } else {
+                    boolean passed = false;
                     try {
                         result = visuals.materialize(draft, plan, review, source, offers, provider, knowledgeProvider,
                             knowledgeDefault, format);
@@ -254,13 +319,17 @@ final class ArticleAuditor {
                             format.limitsFor(plan.path("body_target").asInt(0), cardsOf(plan)), format.gate());
                         compiled = compiler.compile(evidence.url(), source, result.article(), plan,
                             claimOptions(format, plan));
-                        if (report.pass() && compiled.pass()) break;
-                        if (!report.pass()) {
+                        if (report.pass() && compiled.pass()) {
+                            passed = true;
+                        } else if (!report.pass()) {
                             failureCode = "article_auto_quality";
                             issues.add(report.summary());
                             issues.addAll(report.hardViolations());
                             issues.addAll(report.mustFix());
                             issues.addAll(report.repairHints());
+                            if (precheck != null) {
+                                for (String hint : precheck.hints()) if (!issues.contains(hint)) issues.add(hint);
+                            }
                             // 编辑分未达线时把审稿的润色建议一并交给整稿修复，避免复述、元叙述和笔误拉高分。
                             JsonNode polish = review.path("quality").path("polish");
                             if (polish.isArray()) {
@@ -291,12 +360,47 @@ final class ArticleAuditor {
                         }
                     }
                     if (reviewTargets == null) reviewTargets = localReviewTargets(review);
+                    boolean eligible = review.path("pass").asBoolean(false) && compiled != null && compiled.pass()
+                        && report != null && result != null && report.hardViolations().isEmpty()
+                        && report.mustFix().isEmpty();
+                    if (eligible) {
+                        int score = report.combinedScore();
+                        if (bestMaterialized == null || score > bestScore) {
+                            bestMaterialized = result;
+                            bestReport = report;
+                            bestReview = review;
+                            bestDraftNode = draft.deepCopy();
+                            bestCompiled = compiled;
+                            bestVisualAudit = visualAudit;
+                            bestOffers = offers;
+                            bestScore = score;
+                            bestRound = round + 1;
+                        }
+                    }
+                    if (resumable) {
+                        hooks.checkpoint(new AuditCheckpoint(round + 1, draft, review, report, compiled, result,
+                            visualAudit, offers, List.copyOf(issues), failureCode, eligible,
+                            passed ? "passed" : "evaluated"));
+                        checkpointed = true;
+                    }
+                    if (passed) break;
                 }
             }
 
             if (issues.isEmpty()) issues.add("未通过发布前审核，但模型没有给出具体原因");
             String failure = "发布前闸：" + String.join("；", issues.stream().limit(6).toList());
+            if (!checkpointed && resumable) {
+                hooks.checkpoint(new AuditCheckpoint(round + 1, draft, review, report, compiled, result, visualAudit,
+                    offers, List.copyOf(issues), failureCode, false, "review_not_passed"));
+            }
             if (round == repairRounds) {
+                if (resumable && bestMaterialized != null) {
+                    log.info("图文审核未达自动发布线，保留最佳候选转人工复核 rounds={} gate={} combined={}",
+                        round, failureCode, bestScore);
+                    return provisionalResult(plan, evidence, title, format, planned, localRepairs, bestMaterialized,
+                        bestReport, bestReview, bestDraftNode, bestCompiled, bestVisualAudit, bestOffers,
+                        "quality_threshold_not_met", failure, hooks, factLoop, bestRound);
+                }
                 if (localRepairs != null) {
                     log.info("图文局部修订停止 reason=budget_exhausted rounds={} gate={} draftSha={}",
                         round, failureCode, DigestUtil.sha256Hex(draft.toString()));
@@ -447,6 +551,13 @@ final class ArticleAuditor {
                     }
                     log.info("图文局部修订停止 round={} gate={} reason={} detail={} draftSha={}",
                         round + 1, failureCode, e.getCode(), e.getMessage(), beforeSha);
+                    if (resumable && bestMaterialized != null) {
+                        log.info("图文审核在修订阶段停止，保留最佳候选转人工复核 round={} code={}", round + 1, e.getCode());
+                        return provisionalResult(plan, evidence, title, format, planned, localRepairs, bestMaterialized,
+                            bestReport, bestReview, bestDraftNode, bestCompiled, bestVisualAudit, bestOffers,
+                            "article_auto_model_budget".equals(e.getCode()) ? "run_budget_exhausted" : "repair_stopped",
+                            "局部修订停止：" + e.getMessage() + "；" + failure, hooks, factLoop, bestRound);
+                    }
                     if (!"article_auto_local_repair".equals(e.getCode())) throw e;
                     throw denied(failureCode, "局部修订停止：" + e.getMessage() + "；" + failure);
                 }
@@ -470,6 +581,18 @@ final class ArticleAuditor {
             result = null;
             report = null;
             compiled = null;
+        }
+        } catch (HeronBusinessException e) {
+            if (resumable && bestMaterialized != null && e.getCode() != null
+                && e.getCode().startsWith("article_auto_")) {
+                log.info("图文审核停止，保留最佳候选转人工复核 round={} code={} reason={}",
+                    bestRound, e.getCode(), e.getMessage());
+                return provisionalResult(plan, evidence, title, format, planned, localRepairs, bestMaterialized,
+                    bestReport, bestReview, bestDraftNode, bestCompiled, bestVisualAudit, bestOffers,
+                    "article_auto_model_budget".equals(e.getCode()) ? "run_budget_exhausted" : "repair_stopped",
+                    e.getMessage(), hooks, factLoop, bestRound);
+            }
+            throw e;
         }
 
         boolean claimBlocked = compiled == null || !compiled.pass();
@@ -508,6 +631,50 @@ final class ArticleAuditor {
             qualityReport.put("account_profile_hash", planned.profile().contentHash());
         }
         return new Result(result.article(), result.picks(), result.reviewQuote(), qualityReport, compiled, draft, offers);
+    }
+
+    /**
+     * 质量分低于自动发布线时的候选稿返回：事实与硬门已通过，冻结可预览版本转人工复核。
+     * 质量报告保留真实分数（scores.pass=false），由 {@link ArticleGateVerdict} 判为 NEEDS_REVIEW。
+     */
+    private Result provisionalResult(JsonNode plan, NewsArticleBody evidence, String title,
+                                     ArticleFormatProfile format, PlanStage planned, ArrayNode localRepairs,
+                                     DraftResult materialized, ArticleQualityGate.Report report, JsonNode review,
+                                     JsonNode draftNode, ArticleClaimCompiler.Compiled compiled,
+                                     ArticleVisualAudit.Report visualAudit,
+                                     Map<Integer, List<ArticleImageSources.Candidate>> offers,
+                                     String stop, String reason, AuditHooks hooks, ArticleFactRepairLoop factLoop,
+                                     int round) {
+        if (hooks != null) {
+            hooks.checkpoint(new AuditCheckpoint(round, draftNode, review, report, compiled, materialized, visualAudit,
+                offers, List.of(reason == null ? "" : reason), "article_auto_quality", true, "provisional_candidate"));
+        }
+        ObjectNode qualityReport = qualityReport(materialized.article(), plan, review, report, evidence, title,
+            compiled, visualAudit);
+        qualityReport.put("title_score", titleScore(draftNode.path("title").asString(""),
+            draftNode.path("title_formula").asString(""),
+            review == null ? "" : review.path("title_quote").asString(""), planned.source()));
+        qualityReport.put("format_profile_id", format.id());
+        qualityReport.put("format_profile_version", format.version());
+        qualityReport.put("format_profile_hash", format.contentHash());
+        if (localRepairs != null) {
+            qualityReport.set("local_repairs", localRepairs);
+            qualityReport.put("local_repair_stop", stop);
+            qualityReport.put("polish_applied", false);
+        }
+        if (factLoop != null && factLoop.started()) {
+            factLoop.passed();
+            qualityReport.set("fact_repair", factLoop.trace());
+        }
+        if (planned.profile() != null) {
+            qualityReport.put("account_profile_version", planned.profile().version());
+            qualityReport.put("account_profile_hash", planned.profile().contentHash());
+        }
+        qualityReport.put("candidate_only", true);
+        qualityReport.put("candidate_stop", stop);
+        qualityReport.put("candidate_reason", reason == null ? "" : reason);
+        return new Result(materialized.article(), materialized.picks(), materialized.reviewQuote(), qualityReport,
+            compiled, draftNode, offers);
     }
 
     /** 只有审稿判负且给出正文事实阻断时才进修复闭环；标题、配图类拒因另有处理。 */
@@ -572,6 +739,9 @@ final class ArticleAuditor {
         scores.put("grade", report.grade());
         scores.put("excellent", report.pass() && "A".equals(report.grade()));
         scores.put("pass", report.pass());
+        // 硬门通过但编辑/结构分未达自动发布线时，候选稿可冻结预览、转人工复核；此字段区分两类未过。
+        scores.put("hard_pass", report.hardViolations().isEmpty() && report.mustFix().isEmpty()
+            && review.path("pass").asBoolean(false));
         var dimensions = node.putObject("dimensions");
         report.dimensions().forEach(dimensions::put);
         var checks = node.putArray("checks");

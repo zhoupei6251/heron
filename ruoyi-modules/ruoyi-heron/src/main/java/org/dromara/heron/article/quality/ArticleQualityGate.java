@@ -371,14 +371,15 @@ public final class ArticleQualityGate {
                 repairGoal(type), type == Type.FACT_EVIDENCE && needsResearch(item), true));
         }
         if (deterministic < policy.threshold()) {
+            // 分数未达自动发布线是软门：事实与硬门通过时冻结候选进入人工复核，不把整篇稿子判死。
             issues.add(new Issue("G" + sequence++, Severity.MAJOR, Type.STRUCTURE, "article",
                 "结构分 " + deterministic + " 低于本格式通过线 " + policy.threshold(),
-                "按修复提示补齐结构短板后局部复审", false, true));
+                "按修复提示补齐结构短板后局部复审", false, false));
         }
         if (editorial < policy.threshold()) {
             issues.add(new Issue("G" + sequence++, Severity.MAJOR, Type.EDITORIAL, "article",
                 "编辑分 " + editorial + " 低于本格式通过线 " + policy.threshold(),
-                "按编辑建议做有限局部修订后复审，禁止整篇重写", false, true));
+                "按编辑建议做有限局部修订后复审，禁止整篇重写", false, false));
         }
         if (!factPass) {
             issues.add(new Issue("G" + sequence++, Severity.BLOCKER, Type.FACT_EVIDENCE, "article",
@@ -516,12 +517,19 @@ public final class ArticleQualityGate {
         return hits;
     }
 
+    /** 只认跨段重复的 16 字片段：同一事实在不同位置解释不同角度是合法的；同段内重复不算复述。 */
     private static boolean repeatedPhrase(String body) {
-        String clean = body.replaceAll("\\s+", "");
-        Set<String> seen = new LinkedHashSet<>();
-        for (int i = 0; i + 16 <= clean.length(); i++) {
-            String window = clean.substring(i, i + 16);
-            if (!seen.add(window)) return true;
+        String[] paragraphs = body.split("\n");
+        Map<String, Integer> firstParagraph = new java.util.HashMap<>();
+        for (int p = 0; p < paragraphs.length; p++) {
+            String clean = paragraphs[p].replaceAll("\\s+", "");
+            Set<String> local = new java.util.HashSet<>();
+            for (int i = 0; i + 16 <= clean.length(); i++) {
+                String window = clean.substring(i, i + 16);
+                if (!local.add(window)) continue;
+                Integer before = firstParagraph.putIfAbsent(window, p);
+                if (before != null && before != p) return true;
+            }
         }
         return false;
     }

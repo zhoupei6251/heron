@@ -90,6 +90,17 @@ class ArticleGateVerdictTest {
     }
 
     @Test
+    @DisplayName("质量分低于自动发布线但无硬阻断 → NEEDS_REVIEW，可冻结预览稿但不得自动发布")
+    void belowThresholdWithoutHardBlockNeedsReview() {
+        var verdict = ArticleGateVerdict.evaluate(report(false,
+            "{\"blocksPublish\":false,\"severity\":\"MAJOR\",\"detail\":\"第 3 段复述第 2 段\"}"), true, true, true, 0, 0, true);
+        assertEquals(ArticleGateVerdict.State.NEEDS_REVIEW, verdict.state());
+        assertTrue(verdict.reason().contains("不得自动发布"));
+        assertTrue(verdict.nextActions().stream().anyMatch(action -> action.contains("有限局部修订")));
+        assertEquals(0, verdict.blockingIssues());
+    }
+
+    @Test
     @DisplayName("独立编辑复核要求修改 → NEEDS_REVIEW")
     void editorialChangesRequested() {
         var verdict = ArticleGateVerdict.evaluate(report(true), true, true, true, 0, 0, false);

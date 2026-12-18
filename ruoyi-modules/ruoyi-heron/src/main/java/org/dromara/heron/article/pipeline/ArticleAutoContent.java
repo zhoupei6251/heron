@@ -123,6 +123,9 @@ class ArticleAutoContent {
     @Autowired(required = false)
     private StyleCardRegistry styleCards;
     private StyleCardRegistry defaultStyleCards;
+    /** 图文流水线策略；单测不注入时按默认 Run 级调用上限运行。 */
+    @Autowired(required = false)
+    private org.dromara.heron.config.properties.ArticlePipelineProperties pipelinePolicy;
 
     @Autowired
     ArticleAutoContent(OpenAiModelClient llm, ArticleImageSources images) {
@@ -294,6 +297,14 @@ class ArticleAutoContent {
         return drafter().draftStage(title, evidence, planned);
     }
 
+    /**
+     * 最小修订稿：复用冻结证据与已冻结初稿，一次最小修订消除复述段、拆长句并守住冻结结构。
+     * 不重新抓取来源、不重新调用策划模型。
+     */
+    JsonNode reviseDraftStage(String title, NewsArticleBody evidence, PlanStage planned, JsonNode original) {
+        return drafter().reviseDraftStage(title, evidence, planned, original);
+    }
+
     /** 视觉候选：按初稿的 image_query 搜图，返回按段落分组的候选；不做最终选图。 */
     Map<Integer, List<ArticleImageSources.Candidate>> visualStage(JsonNode draft, String provider) {
         return visuals().buildOffers(draft, provider);
@@ -338,8 +349,17 @@ class ArticleAutoContent {
     Result auditStage(String title, NewsArticleBody evidence, PlanStage planned, JsonNode draft,
                       Map<Integer, List<ArticleImageSources.Candidate>> frozenOffers, String provider,
                       String knowledgeProvider, boolean knowledgeDefault, List<String> frozenSources) {
+        return auditStage(title, evidence, planned, draft, frozenOffers, provider, knowledgeProvider, knowledgeDefault,
+            frozenSources, null);
+    }
+
+    /** 六阶段图审核（带检查点/审稿复用挂钩）：失败也保留台账与最佳候选，重试从候选恢复。 */
+    Result auditStage(String title, NewsArticleBody evidence, PlanStage planned, JsonNode draft,
+                      Map<Integer, List<ArticleImageSources.Candidate>> frozenOffers, String provider,
+                      String knowledgeProvider, boolean knowledgeDefault, List<String> frozenSources,
+                      AuditHooks hooks) {
         return auditor().auditStage(title, evidence, planned, draft, (candidate, source) -> frozenOffers, provider,
-            knowledgeProvider, knowledgeDefault, List.copyOf(frozenSources));
+            knowledgeProvider, knowledgeDefault, List.copyOf(frozenSources), hooks);
     }
 
     String source(NewsArticleBody evidence, String bodySelector) {
@@ -453,8 +473,34 @@ class ArticleAutoContent {
     }
 
     private ArticleModelCall model() {
-        return new ArticleModelCall(llm);
+        int cap = pipelinePolicy == null
+            ? org.dromara.heron.config.properties.ArticlePipelineProperties.DEFAULT_MAX_MODEL_CALLS_PER_RUN
+            : pipelinePolicy.getMaxModelCallsPerRun();
+        return new ArticleModelCall(llm, cap);
     }
+
+    /** 审核阶段持久化挂钩：检查点、审稿缓存由六阶段节点实现；旧入口不传，保持原行为。 */
+    interface AuditHooks {
+        /** 同一候选稿与同一审稿提示词配置已成功审过时返回旧审稿 JSON，避免重试重复付费。 */
+        default JsonNode cachedReview(String reviewKey) {
+            return null;
+        }
+
+        /** 记下本次审稿 JSON 供同候选重试复用。 */
+        default void rememberReview(String reviewKey, JsonNode review) {
+        }
+
+        /** 每轮审核或修复后的结构化检查点；失败也必须落盘。 */
+        default void checkpoint(AuditCheckpoint checkpoint) {
+        }
+    }
+
+    /** 一轮审核（或修复后）的检查点：携带引用和结构化摘要，原始大对象由节点内容寻址落产物。 */
+    record AuditCheckpoint(int round, JsonNode draft, JsonNode review, ArticleQualityGate.Report report,
+                           ArticleClaimCompiler.Compiled compiled, DraftResult result,
+                           ArticleVisualAudit.Report visualAudit,
+                           Map<Integer, List<ArticleImageSources.Candidate>> offers,
+                           List<String> issues, String failureCode, boolean eligible, String action) { }
 
     private ArticlePlanner planner() {
         return new ArticlePlanner(model(), claimPolicy, styleRegistry());

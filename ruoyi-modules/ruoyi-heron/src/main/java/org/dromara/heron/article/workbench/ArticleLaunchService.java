@@ -26,6 +26,7 @@ import org.dromara.heron.persistence.mapper.HeronProductionTaskMapper;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
@@ -141,6 +142,125 @@ public class ArticleLaunchService {
 
     private static HeronBusinessException alignmentConflict() {
         return new HeronBusinessException(409, "article_rework_alignment", "原稿证据卡与成稿段落无法对齐，请重新生产");
+    }
+
+    /**
+     * 从已失败 Run 恢复：逐项核对取证/策划/初稿/视觉候选的产物归属、类型与 SHA-256 后，
+     * 把冻结节点输出放进新 Run 输入，跳过已成功的模型阶段。默认只复用初稿并重跑审核；
+     * {@code reviseDraft=true} 时在复用策划与语料的基础上生成一次最小修订稿，不重做取证和策划。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public Receipt resume(long projectId, long sourceRunId, boolean reviseDraft, long actor) {
+        HeronArticleProject project = requireIdle(projectId, actor);
+        HeronProductionTask source = tasks.selectById(sourceRunId);
+        if (source == null || !ProductionBizType.article_line.name().equals(source.getBizType())
+            || !Objects.equals(source.getProjectId(), projectId) || !Objects.equals(source.getBizId(), projectId)
+            || source.getInputSnapshot() == null || source.getInputSnapshot().isBlank()) {
+            throw new HeronBusinessException(409, "article_resume_missing", "只能从本项目已有图文 Run 恢复");
+        }
+        if (!ProductionStatus.failed.name().equals(source.getStatus())
+            && !ProductionStatus.cancelled.name().equals(source.getStatus())) {
+            throw new HeronBusinessException(409, "article_resume_conflict",
+                "只能从已失败或已取消的图文 Run 恢复：当前状态 " + source.getStatus());
+        }
+        ObjectNode input;
+        try {
+            if (!(JSON.readTree(source.getInputSnapshot()) instanceof ObjectNode parsed)) {
+                throw new IllegalArgumentException("not object");
+            }
+            input = parsed;
+        } catch (RuntimeException e) {
+            throw new HeronBusinessException(409, "article_resume_invalid", "原 Run 输入快照不是合法 JSON 对象", e);
+        }
+        if (input.has("rework")) {
+            throw new HeronBusinessException(409, "article_resume_conflict", "同篇修订 Run 不适用阶段恢复");
+        }
+        JsonNode research = succeededOutput(sourceRunId, ArticleStageService.NODE_RESEARCH);
+        JsonNode plan = succeededOutput(sourceRunId, ArticleStageService.NODE_PLAN);
+        JsonNode draft = succeededOutput(sourceRunId, ArticleStageService.NODE_DRAFT);
+        JsonNode visual = succeededOutput(sourceRunId, ArticleStageService.NODE_VISUAL);
+        verifyResume(projectId, research, plan, draft, visual);
+        ObjectNode resume = JSON.createObjectNode();
+        resume.set(ArticleStageService.NODE_RESEARCH, research);
+        resume.set(ArticleStageService.NODE_PLAN, plan);
+        resume.set(ArticleStageService.NODE_DRAFT, draft);
+        resume.set(ArticleStageService.NODE_VISUAL, visual);
+        if (reviseDraft) resume.put("reviseDraft", true);
+        input.set("resume", resume);
+        input.put("actorId", actor);
+        log.info("图文 Run 恢复入队 projectId={} sourceRunId={} reviseDraft={} planArtifactId={} draftSha={}",
+            projectId, sourceRunId, reviseDraft, plan.path("planArtifactId").asLong(0),
+            shortened(draft.path("draftSha256").asString("")));
+        return enqueue(project, input.toString(), actor);
+    }
+
+    private JsonNode succeededOutput(long runId, String nodeKey) {
+        var stage = stages.byRunNode(runId, nodeKey);
+        if (stage == null || !ProductionStatus.succeeded.name().equals(stage.getStatus())
+            || stage.getOutputSnapshot() == null || stage.getOutputSnapshot().isBlank()) {
+            throw new HeronBusinessException(409, "article_resume_missing", "恢复 Run 缺少已成功的阶段：" + nodeKey);
+        }
+        try {
+            JsonNode node = JSON.readTree(stage.getOutputSnapshot());
+            if (!node.isObject()) throw new IllegalArgumentException("not object");
+            return node;
+        } catch (RuntimeException e) {
+            throw new HeronBusinessException(409, "article_resume_invalid", "阶段输出不是合法 JSON：" + nodeKey, e);
+        }
+    }
+
+    private void verifyResume(long projectId, JsonNode research, JsonNode plan, JsonNode draft, JsonNode visual) {
+        String sourceType = SourceType.normalize(research.path("sourceType").asString(SourceType.NEWS));
+        verifyResumeArtifact(projectId, research.path("sourceArtifactId").asLong(0),
+            SourceType.isNews(sourceType) ? "RAW_SOURCE" : "RESEARCH_PACKAGE", "");
+        verifyResumeArtifact(projectId, research.path("corpusArtifactId").asLong(0), "RESEARCH_CORPUS", "");
+        verifyResumeArtifact(projectId, research.path("researchBriefArtifactId").asLong(0), "RESEARCH_BRIEF",
+            research.path("researchBriefSha256").asString(""));
+        long planId = plan.path("planArtifactId").asLong(0);
+        String planSha = plan.path("planSha256").asString("");
+        verifyResumeArtifact(projectId, planId, "PLAN", planSha);
+        verifyResumeArtifact(projectId, draft.path("draftArtifactId").asLong(0), "DRAFT",
+            draft.path("draftSha256").asString(""));
+        verifyResumeArtifact(projectId, visual.path("draftArtifactId").asLong(0), "DRAFT",
+            visual.path("draftSha256").asString(""));
+        verifyResumeArtifact(projectId, visual.path("visualArtifactId").asLong(0), "VISUAL",
+            visual.path("visualSha256").asString(""));
+        if (draft.path("planArtifactId").asLong(0) != planId || !planSha.equals(draft.path("planSha256").asString(""))
+            || (visual.path("planArtifactId").asLong(0) > 0 && visual.path("planArtifactId").asLong(0) != planId)
+            || (!visual.path("planSha256").asString("").isBlank() && !planSha.equals(visual.path("planSha256").asString("")))
+            || visual.path("draftArtifactId").asLong(0) != draft.path("draftArtifactId").asLong(0)
+            || !visual.path("draftSha256").asString("").equals(draft.path("draftSha256").asString(""))
+            || (plan.path("researchBriefArtifactId").asLong(0) > 0
+                && plan.path("researchBriefArtifactId").asLong(0) != research.path("researchBriefArtifactId").asLong(0))
+            || (draft.path("sourceArtifactId").asLong(0) > 0
+                && draft.path("sourceArtifactId").asLong(0) != research.path("sourceArtifactId").asLong(0))) {
+            throw new HeronBusinessException(409, "article_resume_mismatch", "恢复阶段之间的来源、策划或初稿谱系不一致");
+        }
+    }
+
+    private void verifyResumeArtifact(long projectId, long artifactId, String kind, String expectedSha) {
+        if (artifactId <= 0) {
+            throw new HeronBusinessException(409, "article_resume_missing", "复用产物缺少 ID：" + kind);
+        }
+        var artifact = artifacts.get(artifactId);
+        if (artifact == null || !Long.valueOf(projectId).equals(artifact.getProjectId()) || !kind.equals(artifact.getKind())
+            || !"AVAILABLE".equals(artifact.getStatus())) {
+            throw new HeronBusinessException(409, "article_resume_mismatch", "复用产物归属或类型不符：" + kind + "#" + artifactId);
+        }
+        String actual;
+        try {
+            actual = DigestUtil.sha256Hex(artifacts.read(artifactId));
+        } catch (RuntimeException e) {
+            throw new HeronBusinessException(409, "article_resume_mismatch", "复用产物无法读取：" + kind + "#" + artifactId, e);
+        }
+        if (!actual.equals(artifact.getSha256())
+            || (expectedSha != null && !expectedSha.isBlank() && !actual.equals(expectedSha))) {
+            throw new HeronBusinessException(409, "article_resume_mismatch", "复用产物 SHA-256 不匹配：" + kind + "#" + artifactId);
+        }
+    }
+
+    private static String shortened(String sha) {
+        return sha == null || sha.length() <= 12 ? (sha == null ? "" : sha) : sha.substring(0, 12);
     }
 
     private HeronArticleProject requireIdle(long projectId, long actor) {

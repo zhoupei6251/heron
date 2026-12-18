@@ -29,10 +29,13 @@ import java.time.Instant;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
 
 /**
  * OpenAI 兼容模型入口。逐次记录 HTTP 调用，生产任务在上层决定重试。
@@ -45,6 +48,11 @@ public class OpenAiModelClient {
     private static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(600);
     private static final String FAILURE = "model_failed";
     private static final JsonMapper JSON = JsonMapper.builder().build();
+    /** 用户明确批准的模型白名单；未在此列且未经用户许可的模型在发出 HTTP 请求前直接拒绝。 */
+    public static final Set<String> APPROVED_MODELS = Set.of(
+        "deepseek/deepseek-v4.1-flash", "z-ai/glm-5.3-flash", "typesafe/jev");
+    /** 运维显式追加已批准模型时使用；未配置时只认内置白名单，不能用空配置放宽。 */
+    private static final String APPROVED_MODELS_KEY = "heron.model.approved-names";
 
     private final ConfigService config;
     private final Environment environment;
@@ -147,6 +155,11 @@ public class OpenAiModelClient {
         String apiKey = setting("heron.model.api-key");
         if (baseUrl == null || model == null || apiKey == null) {
             throw new HeronBusinessException(503, "model_not_configured", "模型配置不完整");
+        }
+        if (!approvedModels().contains(model)) {
+            log.warn("模型准入闸拒绝未批准模型 model={} stage={} taskId={}", model, stage,
+                run == null ? null : run.taskId());
+            throw new HeronBusinessException(503, "model_not_approved", "模型不在已批准白名单内：" + model);
         }
         if (run != null && costs != null) {
             costs.enforce(run, stage);
@@ -574,6 +587,23 @@ public class OpenAiModelClient {
     /** 部署侧要记录"这条结果由哪个模型档位产出"，只给逻辑名，不外泄密钥。 */
     public String modelName() {
         return setting("heron.model.name");
+    }
+
+    /** 当前 Run 任务已发出的模型调用数（含失败/未知），供图文 Run 级预算统一扣减。 */
+    public long callsUsed(long taskId) {
+        return usage == null || taskId <= 0 ? 0 : usage.totalCalls(taskId);
+    }
+
+    /** 生效的已批准模型集合：内置白名单 + 运维显式配置项，空白配置不放宽。 */
+    private Set<String> approvedModels() {
+        String configured = setting(APPROVED_MODELS_KEY);
+        if (configured == null) return APPROVED_MODELS;
+        Set<String> extra = Arrays.stream(configured.split(","))
+            .map(String::trim).filter(name -> !name.isBlank()).collect(Collectors.toUnmodifiableSet());
+        if (extra.isEmpty()) return APPROVED_MODELS;
+        java.util.Set<String> merged = new java.util.LinkedHashSet<>(APPROVED_MODELS);
+        merged.addAll(extra);
+        return Set.copyOf(merged);
     }
 
     /** 参数表优先，环境变量与 yml 兜底；空白等同于未配置。 */

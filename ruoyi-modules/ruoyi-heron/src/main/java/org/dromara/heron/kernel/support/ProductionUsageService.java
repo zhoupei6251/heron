@@ -166,6 +166,11 @@ public class ProductionUsageService {
         return changed;
     }
 
+    /** 当前 Run 任务已登记的模型调用总数（含失败与未知），供 Run 级预算检查。 */
+    public long totalCalls(long taskId) {
+        return usageMapper.lambda().eq(HeronUsageRecord::getTaskId, taskId).count();
+    }
+
     /** 本次尝试仍处于 started 的调用数：大于 0 说明外部结果可能未知。 */
     public long startedCount(long taskId, int attemptNo) {
         return usageMapper.lambda()

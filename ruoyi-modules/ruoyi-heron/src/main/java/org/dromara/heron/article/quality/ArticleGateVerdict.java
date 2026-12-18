@@ -59,9 +59,9 @@ public record ArticleGateVerdict(State state, String reason, List<String> nextAc
             }
         }
         boolean reportPass = qualityReport != null && qualityReport.path("scores").path("pass").asBoolean(false);
-        if (!reportPass || !factGatePass || blocking > 0 || contradicted > 0) {
+        if (!factGatePass || blocking > 0 || contradicted > 0) {
             List<String> actions = new ArrayList<>();
-            if (!reportPass || blocking > 0) actions.add("按结构化问题清单做段落级修复后只复审改动段落");
+            if (blocking > 0) actions.add("按结构化问题清单做段落级修复后只复审改动段落");
             if (!factGatePass || contradicted > 0) actions.add("核对矛盾/无据主张并补齐冻结证据，必要时补充研究");
             return new ArticleGateVerdict(State.BLOCKED,
                 "存在阻断项：" + (blockingDetails.isEmpty() ? "事实/证据或结构闸未通过" : String.join("；", blockingDetails)),
@@ -83,6 +83,14 @@ public record ArticleGateVerdict(State state, String reason, List<String> nextAc
             return new ArticleGateVerdict(State.NEEDS_REVIEW,
                 "独立编辑复核要求修改后再发",
                 List.of("按独立编辑意见做有限局部修订并复审"),
+                blocking, warnings);
+        }
+        // 事实、Claim 与硬门都通过，只是编辑/结构分低于自动发布线：冻结可预览候选，转人工复核，
+        // 既不放宽 78 分自动发布线，也不让一篇事实安全的稿子因为软性分数差几分拿不到冻结版本。
+        if (!reportPass) {
+            return new ArticleGateVerdict(State.NEEDS_REVIEW,
+                "硬门与独立事实复核均已通过，质量分低于自动发布线；可冻结预览稿等待人工复核，不得自动发布",
+                List.of("人工查看质量报告与段落问题，按建议做有限局部修订后再复审；未达线前不进入自动发布"),
                 blocking, warnings);
         }
         if (warnings > 0) {

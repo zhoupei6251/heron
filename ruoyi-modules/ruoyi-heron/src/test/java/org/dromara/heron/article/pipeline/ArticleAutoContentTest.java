@@ -1549,6 +1549,77 @@ class ArticleAutoContentTest {
     }
 
     @Test
+    void auditHooksKeepProvisionalCandidateWhenQualityBelowThreshold() {
+        when(llm.modelName()).thenReturn(ArticleAutoContent.MODEL);
+        var low = review();
+        var quality = (ObjectNode) low.path("quality");
+        quality.put("hook", 2).put("clarity", 3).put("specificity", 3).put("insight", 3)
+            .put("emotional_pull", 2).put("readability", 3).put("platform_fit", 3).put("ai_smell", 1);
+        when(llm.chatWithoutUsage(anyString(), anyString(), eq(ArticleAutoContent.MODEL), nullable(Duration.class)))
+            .thenReturn(low.toString());
+        stubImages();
+        var strict = new ArticleAutoContent(llm, images, 0);
+        var points = new java.util.ArrayList<ArticleAutoContent.AuditCheckpoint>();
+        var hooks = new ArticleAutoContent.AuditHooks() {
+            @Override
+            public void checkpoint(ArticleAutoContent.AuditCheckpoint checkpoint) {
+                points.add(checkpoint);
+            }
+        };
+        var planned = new ArticleAutoContent.PlanStage(plan(), null, "", SOURCE, SOURCE, ArticleFormatProfile.standard());
+
+        var result = strict.auditStage("同步功能开始开放", body(true), planned, draft(), auditOffers(), "pexels",
+            null, false, List.of(SOURCE), hooks);
+
+        assertTrue(result.qualityReport().path("candidate_only").asBoolean());
+        assertEquals("quality_threshold_not_met", result.qualityReport().path("local_repair_stop").asString());
+        assertTrue(points.stream().anyMatch(cp -> "provisional_candidate".equals(cp.action()) && cp.eligible()),
+            "达到轮次上限也应把最佳候选写成终态检查点");
+        assertTrue(points.stream().anyMatch(cp -> cp.review() != null && cp.draft() != null));
+    }
+
+    @Test
+    void auditHooksReuseCachedReviewWithoutSecondModelCall() {
+        when(llm.modelName()).thenReturn(ArticleAutoContent.MODEL);
+        when(llm.chatWithoutUsage(anyString(), anyString(), eq(ArticleAutoContent.MODEL), nullable(Duration.class)))
+            .thenReturn(review().toString());
+        stubImages();
+        var strict = new ArticleAutoContent(llm, images, 0);
+        var cache = new java.util.HashMap<String, JsonNode>();
+        int[] hits = {0};
+        var hooks = new ArticleAutoContent.AuditHooks() {
+            @Override
+            public JsonNode cachedReview(String reviewKey) {
+                JsonNode found = cache.get(reviewKey);
+                if (found != null) hits[0]++;
+                return found;
+            }
+
+            @Override
+            public void rememberReview(String reviewKey, JsonNode review) {
+                cache.put(reviewKey, review);
+            }
+        };
+        var planned = new ArticleAutoContent.PlanStage(plan(), null, "", SOURCE, SOURCE, ArticleFormatProfile.standard());
+
+        strict.auditStage("同步功能开始开放", body(true), planned, draft(), auditOffers(), "pexels",
+            null, false, List.of(SOURCE), hooks);
+        strict.auditStage("同步功能开始开放", body(true), planned, draft(), auditOffers(), "pexels",
+            null, false, List.of(SOURCE), hooks);
+
+        assertEquals(1, hits[0], "同候选同提示词配置第二次审核应命中缓存");
+        verify(llm, times(1)).chatWithoutUsage(contains("paragraph_quotes"), anyString(),
+            eq(ArticleAutoContent.MODEL), nullable(Duration.class));
+    }
+
+    private Map<Integer, List<ArticleImageSources.Candidate>> auditOffers() {
+        return Map.of(
+            1, List.of(image("20", "Decorative pattern"), image("21", "Desktop app")),
+            3, List.of(image("22", "Tablet setup")), 5, List.of(image("23", "Storage sync settings")),
+            8, List.of(image("24", "Sync status panel")), 9, List.of(image("25", "Smartphone")));
+    }
+
+    @Test
     void reviewPromptComposesTheFrozenFormatRubric() {
         ArticleFormatProfile standard = ArticleFormatProfile.standard();
         ArticleFormatProfile knowledge = ArticleFormatProfile.resolve("knowledge");

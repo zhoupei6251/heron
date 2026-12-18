@@ -38,6 +38,10 @@ final class ArticlePrompts {
     static final String DRAFT_SYSTEM = PROFILE_SYSTEM + "\n\n---\n\n"
         + resource("/prompt/article/writing-style.md")
         + "\n\n---\n\n" + resource("/prompt/article/draft-contract.md");
+    /** 复用冻结证据与已冻结初稿的最小修订提示词：合并复述段、拆长句、补段落职责，不重新策划。 */
+    static final String DRAFT_REVISION_SYSTEM = PROFILE_SYSTEM + "\n\n---\n\n"
+        + resource("/prompt/article/writing-style.md")
+        + "\n\n---\n\n" + resource("/prompt/article/draft-revision.md");
     static final String REVIEW_CORE = resource("/prompt/article/editorial-review-core.md");
     static final String LOCAL_REVIEW_ADDENDUM =
         resource("/prompt/article/local-review-addendum.md");
@@ -169,9 +173,9 @@ final class ArticlePrompts {
         return system + "\n\n---\n\n## 本次文章格式（冻结档案 " + format.id()
             + "；优先于画像的结构偏好和默认结构，不放宽事实与证据边界）\n- 叙事：" + format.narrative()
             + "\n- 允许的结构骨架：" + String.join("、", format.skeletons())
-            + "\n- 证据卡：" + format.minCards() + "-" + format.maxCards() + " 张（每卡展开一到三段短段）"
-            + "\n- 段落：" + format.minParagraphs() + "-" + format.maxParagraphs() + " 段"
-            + "\n- 正文：" + format.minBody() + "-" + format.maxBody() + " 字"
+            + "\n- 证据卡：" + format.minCards() + "-" + format.maxCards() + " 张（一卡一段是正常形态，确有必要且本卡有新增量时才展开更多段）"
+            + "\n- 段落：实际区间按证据卡数收窄（下限取卡数，上限 " + format.maxParagraphs() + "），以输入 shape 为准；不要为了凑格式原始下限把同一事实拆段复述"
+            + "\n- 正文：" + format.minBody() + "-" + format.maxBody() + " 字（以输入 shape 为准）"
             + "\n- 标题 18-30 字、首段不超过 " + LEAD_MAX + " 字、其余每段 " + MIN_PARAGRAPH + "-" + MAX_PARAGRAPH
             + " 字保持不变"
             + "\n- 配图：" + format.minImages() + "-" + format.maxImages() + " 个 image_query（按本格式，优先于通用提示里的 4-8 个）"
@@ -187,8 +191,31 @@ final class ArticlePrompts {
         return REVIEW_CORE.replace("<!-- EDITORIAL-RUBRIC -->", rubric.strip());
     }
 
+    /** 审稿也要看到冻结的题材策略：题材决定读者承诺、段落职责和取舍标准，不能只在策划端生效。 */
+    static String reviewSystem(ArticleFormatProfile format, ArticleTopicStrategy topic) {
+        String base = reviewSystem(format);
+        if (topic == null) return base;
+        StringBuilder block = new StringBuilder("\n\n---\n\n## 本次题材策略（").append(topic.id()).append("：")
+            .append(topic.label()).append("）\n- 编辑目标：").append(topic.editorialGoal())
+            .append("\n- 目标读者：").append(topic.reader())
+            .append("\n- 叙事：").append(topic.narrative())
+            .append("\n- 角度：").append(topic.angle());
+        if (!topic.qualityDimensions().isEmpty()) {
+            block.append("\n- 质量重点：").append(String.join("、", topic.qualityDimensions()));
+        }
+        if (!topic.forbidden().isEmpty()) {
+            block.append("\n- 禁止：").append(String.join("、", topic.forbidden()));
+        }
+        block.append("\n- 按本题材的核心问题检查段落职责与信息增量；题材偏好不放宽事实与证据边界。");
+        return base + block;
+    }
+
     static String localReviewSystem(ArticleFormatProfile format) {
         return reviewSystem(format) + "\n\n---\n\n" + LOCAL_REVIEW_ADDENDUM;
+    }
+
+    static String localReviewSystem(ArticleFormatProfile format, ArticleTopicStrategy topic) {
+        return reviewSystem(format, topic) + "\n\n---\n\n" + LOCAL_REVIEW_ADDENDUM;
     }
 
     static Map<String, String> rubrics() {
@@ -221,13 +248,14 @@ final class ArticlePrompts {
     }
 
     static String draftPromptVersion() {
-        return fingerprint("draft-gates/3\n" + PROFILE_SYSTEM + "\n" + DRAFT_SYSTEM + "\n" + REPAIR_SYSTEM);
+        return fingerprint("draft-gates/4\n" + PROFILE_SYSTEM + "\n" + DRAFT_SYSTEM + "\n" + DRAFT_REVISION_SYSTEM
+            + "\n" + REPAIR_SYSTEM);
     }
 
     static String auditPromptVersion() {
-        return fingerprint("local-repair/10\n" + REVIEW_CORE + "\n"
+        return fingerprint("local-repair/12\n" + REVIEW_CORE + "\n"
             + String.join("\u0000", REVIEW_RUBRICS.values()) + "\n"
-            + LOCAL_REVIEW_ADDENDUM + "\n"
+            + LOCAL_REVIEW_ADDENDUM + "\n" + ArticleTopicStrategy.VERSION + "\n"
             + LOCAL_EDITORIAL_REPAIR_SYSTEM + "\n" + LOCAL_NUMBER_REPAIR_SYSTEM + "\n" + REPAIR_SYSTEM + "\n"
             + FACT_REPAIR_PLAN_SYSTEM + "\n" + FACT_EVIDENCE_REPAIR_SYSTEM);
     }

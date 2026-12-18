@@ -76,6 +76,8 @@ class ModelClientTest {
         baseUrl = "http://127.0.0.1:" + server.getAddress().getPort();
         configValues.put("heron.model.base-url", baseUrl);
         configValues.put("heron.model.name", "unit-model");
+        // 单测桩模型名不在内置白名单里，通过配置项显式登记，模拟已批准模型
+        configValues.put("heron.model.approved-names", "unit-model,recursive/flint-v1.1:free,review-model,other-model");
         configValues.put("heron.model.api-key", "sk-test");
         StandardEnvironment environment = new StandardEnvironment();
         environment.getPropertySources().addFirst(new MapPropertySource("test", fallbacks));
@@ -412,7 +414,7 @@ class ModelClientTest {
         configValues.put("heron.model.reasoning-effort", "low");
 
         withModels.chat(run, "unit", "契约", "需求");
-        assertTrue(requestBody.contains("\"reasoning_effort\":\"high\""), requestBody);
+        assertTrue(requestBody.contains("\"reasoning_effort\":\"max\""), requestBody);
 
         configValues.put("heron.model.name", "unit-model");
         withModels.chat(run, "unit", "契约", "需求");

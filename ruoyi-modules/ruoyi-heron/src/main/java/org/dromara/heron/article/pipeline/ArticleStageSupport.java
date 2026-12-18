@@ -15,6 +15,7 @@ import org.dromara.heron.article.workbench.ArticleArtifactService;
 import org.dromara.heron.config.properties.ArticleClaimProperties;
 import org.dromara.heron.config.properties.ArticlePipelineProperties;
 import org.dromara.heron.domain.AccountProfileSnapshot;
+import org.dromara.heron.domain.HeronArticleArtifact;
 import org.dromara.heron.domain.HeronBusinessException;
 import org.dromara.heron.domain.vo.ProductionResultVo;
 import org.dromara.heron.domain.vo.ProductionRunVo;
@@ -195,6 +196,36 @@ abstract class ArticleStageSupport {
         }
     }
 
+    /**
+     * 复用冻结产物前的强制校验：归属项目、产物类型、可读字节 SHA 与声明摘要逐项一致。
+     *
+     * @param expectedSha 调用方声明的 SHA-256；空表示只核对产物自身登记摘要与字节
+     */
+    HeronArticleArtifact verifyArtifact(long projectId, long artifactId, String kind, String expectedSha) {
+        if (artifactId <= 0) {
+            throw new HeronBusinessException(409, "article_resume_missing", "复用产物缺少 ID：" + kind);
+        }
+        HeronArticleArtifact artifact = artifacts.get(artifactId);
+        if (!Long.valueOf(projectId).equals(artifact.getProjectId()) || !kind.equals(artifact.getKind())
+            || !"AVAILABLE".equals(artifact.getStatus())) {
+            throw new HeronBusinessException(409, "article_resume_mismatch",
+                "复用产物归属或类型不符：" + kind + "#" + artifactId);
+        }
+        String actual;
+        try {
+            actual = DigestUtil.sha256Hex(artifacts.read(artifactId));
+        } catch (RuntimeException e) {
+            throw new HeronBusinessException(409, "article_resume_mismatch",
+                "复用产物无法读取：" + kind + "#" + artifactId, e);
+        }
+        if (!actual.equals(artifact.getSha256())
+            || (expectedSha != null && !expectedSha.isBlank() && !actual.equals(expectedSha))) {
+            throw new HeronBusinessException(409, "article_resume_mismatch",
+                "复用产物 SHA-256 不匹配：" + kind + "#" + artifactId);
+        }
+        return artifact;
+    }
+
     static String offersJson(Map<Integer, List<ArticleImageSources.Candidate>> offers) {
         ObjectNode root = JSON.createObjectNode();
         ObjectNode rows = root.putObject("offers");
@@ -339,6 +370,16 @@ abstract class ArticleStageSupport {
 
     static String blankToNull(String value) {
         return value == null || value.isBlank() ? null : value.strip();
+    }
+
+    /** 日志与摘要里只显示 SHA 前 12 位，完整值留在产物与检查点。 */
+    static String shortened(String sha) {
+        return sha == null || sha.length() <= 12 ? (sha == null ? "" : sha) : sha.substring(0, 12);
+    }
+
+    static String clipped(String value, int max) {
+        if (value == null) return "";
+        return value.length() <= max ? value : value.substring(0, max);
     }
 }
 

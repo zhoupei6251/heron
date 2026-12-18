@@ -318,9 +318,17 @@ final class ArticleStageFreeze extends ArticleStageSupport {
         return picks;
     }
 
-    /** 仅把与选题冻结快照逐项匹配的来源写给沙箱灰度，不能把请求填的 sourceId 当准入证据。 */
+    /**
+     * 仅把可核验来源写给沙箱灰度，不能把请求填的 sourceId 当准入证据。
+     *
+     * <p>选题预留项目仍逐项匹配冻结线索；没有预留的手工 Run 只登记本项目已冻结并通过字节校验的
+     * 取证产物 ID 作为来源标识，且来源地址必须与 Run 输入一致。</p>
+     */
     String sandboxSourceEvidence(ProductionRunVo run, HeronArticleProject project, JsonNode research) {
-        if (project.getTopicReservationId() == null || project.getTopicId() == null) return null;
+        if (project.getTopicReservationId() == null || project.getTopicId() == null) {
+            return project.getTopicReservationId() == null && project.getTopicId() == null
+                ? manualSandboxEvidence(run, project, research) : null;
+        }
         var reservation = reservations.selectById(project.getTopicReservationId());
         if (reservation == null || !Objects.equals(reservation.getTopicId(), project.getTopicId())) return null;
         JsonNode requested = JSON.readTree(run.inputJson());
@@ -334,6 +342,36 @@ final class ArticleStageFreeze extends ArticleStageSupport {
         var result = JSON.createObjectNode();
         result.putArray("items").addObject().put("sourceId", sourceId).put("sourceUrl", url)
             .put("sourceSha256", text(research, "sourceSha256"));
+        return result.toString();
+    }
+
+    /** 手工 Run 的沙箱来源证据：来源标识为冻结取证产物 ID，而非请求里任意填写的数字。 */
+    private String manualSandboxEvidence(ProductionRunVo run, HeronArticleProject project, JsonNode research) {
+        long projectId = project.getId();
+        JsonNode requested = JSON.readTree(run.inputJson());
+        long artifactId = research.path("sourceArtifactId").asLong(0);
+        String url = text(requested, "url");
+        String sourceUrl = text(research, "sourceUrl");
+        String sourceSha = text(research, "sourceSha256");
+        if (artifactId <= 0 || sourceUrl.isBlank() || sourceSha.isBlank() || !url.equals(sourceUrl)) {
+            log.info("图文手工 Run 没有可登记的沙箱来源 projectId={} taskId={}", projectId, run.taskId());
+            return null;
+        }
+        String sourceType = text(research, "sourceType");
+        String kind = org.dromara.heron.intake.research.SourceType.isNews(
+            org.dromara.heron.intake.research.SourceType.normalize(sourceType)) ? "RAW_SOURCE" : "RESEARCH_PACKAGE";
+        try {
+            verifyArtifact(projectId, artifactId, kind, "");
+        } catch (HeronBusinessException e) {
+            log.warn("图文手工 Run 冻结取证产物校验失败，不登记沙箱来源 projectId={} taskId={} sourceArtifactId={} reason={}",
+                projectId, run.taskId(), artifactId, e.getMessage());
+            return null;
+        }
+        var result = JSON.createObjectNode();
+        result.putArray("items").addObject().put("sourceId", artifactId).put("sourceUrl", sourceUrl)
+            .put("sourceSha256", sourceSha).put("sourceKind", "manual_frozen_artifact");
+        log.info("图文手工 Run 登记冻结取证来源 projectId={} taskId={} sourceId={} url={}",
+            projectId, run.taskId(), artifactId, sourceUrl);
         return result.toString();
     }
 }

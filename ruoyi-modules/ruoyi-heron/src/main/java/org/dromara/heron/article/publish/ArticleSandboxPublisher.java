@@ -58,7 +58,8 @@ public class ArticleSandboxPublisher {
             throw invalid("标题、正文或图片清单未对应冻结稿件");
         }
         var images = manifest.path("images");
-        if (!images.isArray() || images.size() < 3 || images.size() > 7) throw invalid("图片清单数量不合法");
+        // 与 ToutiaoArticleContract 对齐：正文 3–8 张（不含封面），封面单独占一个资产位，最多共 9 张。
+        if (!images.isArray() || images.size() < 3 || images.size() > 9) throw invalid("图片清单数量不合法");
         var checked = new ArrayList<ArchiveImage>(images.size());
         String coverId = manifest.path("cover_asset_id").asString("");
         var referenced = new HashSet<>(REQUIRED_TEXT_FILES);
@@ -87,7 +88,7 @@ public class ArticleSandboxPublisher {
                 bodyImages++;
             } else if (!isCover) throw invalid("图片没有正文位置或封面用途");
         }
-        if (cover != 1 || bodyImages < 3 || bodyImages > 6 || !referenced.equals(files.keySet())) {
+        if (cover != 1 || bodyImages < 3 || bodyImages > 8 || !referenced.equals(files.keySet())) {
             throw invalid("封面、正文图数或 ZIP 文件集合与清单不符");
         }
         return List.copyOf(checked);
@@ -101,7 +102,8 @@ public class ArticleSandboxPublisher {
         try (var zip = new ZipInputStream(new ByteArrayInputStream(archive), StandardCharsets.UTF_8)) {
             for (var entry = zip.getNextEntry(); entry != null; entry = zip.getNextEntry()) {
                 String name = entry.getName();
-                if (files.size() >= 11 || files.containsKey(name) || (!TEXT_FILES.contains(name) && !name.matches("images/[1-9][0-9]{0,18}\\.(png|jpg)"))) {
+                // 4 个文本文件 + 最多 9 张图片 = 13 个条目。
+                if (files.size() >= 14 || files.containsKey(name) || (!TEXT_FILES.contains(name) && !name.matches("images/[1-9][0-9]{0,18}\\.(png|jpg)"))) {
                     throw invalid("ZIP 含未知或重复文件");
                 }
                 byte[] bytes = zip.readNBytes(MAX_ENTRY_BYTES + 1);

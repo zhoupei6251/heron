@@ -43,9 +43,16 @@ final class ArticleModelCall {
     }
 
     private final OpenAiModelClient llm;
+    /** Run 级调用上限：所有节点共享账本，防止阶段预算叠加成不可预期的调用乘数。 */
+    private final int maxRunCalls;
 
     ArticleModelCall(OpenAiModelClient llm) {
+        this(llm, org.dromara.heron.config.properties.ArticlePipelineProperties.DEFAULT_MAX_MODEL_CALLS_PER_RUN);
+    }
+
+    ArticleModelCall(OpenAiModelClient llm, int maxRunCalls) {
         this.llm = llm;
+        this.maxRunCalls = maxRunCalls;
     }
 
     /** 批准模型之外一律拒绝，不做静默 fallback。 */
@@ -67,6 +74,7 @@ final class ArticleModelCall {
     JsonNode call(String system, String input, ModelBudget budget) {
         Stage stage = CURRENT.get();
         for (int attempt = 0; attempt < ATTEMPTS; attempt++) {
+            ensureRunBudget(stage);
             Duration remaining = budget == null ? null : budget.nextCall();
             String prompt = attempt == 0 ? input : input + "\n\n只输出 JSON，不要解释。";
             String answer = stage == null
@@ -91,6 +99,28 @@ final class ArticleModelCall {
             }
         }
         throw denied("article_auto_model_response", "模型返回内容不是合法 JSON");
+    }
+
+    /** 当前 Run 已消耗的模型调用数；没有活跃 Run 上下文（离线评测/单测）时按 0。 */
+    long callsUsed() {
+        Stage stage = CURRENT.get();
+        return stage == null ? 0 : llm.callsUsed(stage.run().taskId());
+    }
+
+    /** 当前 Run 预算剩余可调用次数；未设上限时为 {@link Integer#MAX_VALUE}。 */
+    int remainingRunCalls() {
+        if (maxRunCalls <= 0) return Integer.MAX_VALUE;
+        return (int) Math.max(0, maxRunCalls - callsUsed());
+    }
+
+    private void ensureRunBudget(Stage stage) {
+        if (stage == null || maxRunCalls <= 0) return;
+        long used = llm.callsUsed(stage.run().taskId());
+        if (used >= maxRunCalls) {
+            log.info("图文模型预算耗尽 stage={} taskId={} used={} cap={}",
+                stage.nodeKey(), stage.run().taskId(), used, maxRunCalls);
+            throw denied("article_auto_model_budget", "模型预算闸：Run 已达 " + maxRunCalls + " 次模型请求上限");
+        }
     }
 
     static final class ModelBudget {

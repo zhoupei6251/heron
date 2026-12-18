@@ -31,6 +31,7 @@ import static org.dromara.heron.article.pipeline.ArticleModelCall.JSON;
 import static org.dromara.heron.article.pipeline.ArticleModelCall.denied;
 import static org.dromara.heron.article.pipeline.ArticleModelCall.dump;
 import static org.dromara.heron.article.pipeline.ArticlePlanner.strengthViolation;
+import static org.dromara.heron.article.pipeline.ArticlePrompts.DRAFT_REVISION_SYSTEM;
 import static org.dromara.heron.article.pipeline.ArticlePrompts.DRAFT_SYSTEM;
 import static org.dromara.heron.article.pipeline.ArticlePrompts.REPAIR_SYSTEM;
 import static org.dromara.heron.article.pipeline.ArticlePrompts.formatAware;
@@ -79,12 +80,124 @@ final class ArticleDrafter {
         // 2200-3000 字整篇重写单次约 1-3 分钟，5 轮修复加写稿与形状修复，10 分钟会在最后一轮被截断。
         var budget = new ModelBudget("draft.compose", 8, Duration.ofMinutes(20));
         JsonNode draft = model.call(draftSystem, JSON.writeValueAsString(Map.of(
-            "topic", title, "brief", planned.plan(), "body", planned.modelSource())), budget);
+            "topic", title, "brief", planned.plan(), "body", planned.modelSource(),
+            "shape", shape(planned))), budget);
         dump("draft", draft);
         String repairSystem = planned.profile() != null
             ? profileAware(REPAIR_SYSTEM, planned.profile()) : voiceAware(REPAIR_SYSTEM, planned.account());
         repairSystem = formatAware(repairSystem, planned.format());
         return ensureDraftShape(draft, planned, repairRounds, repairSystem, budget);
+    }
+
+    /**
+     * 最小修订稿：只消费冻结证据、冻结策划和已有初稿，不重抓来源、不重新策划。
+     * 预检查的软项写进 issues，修完按同一结构/证据/数字闸复核；过不了时用一次定向修复兜底。
+     */
+    JsonNode reviseDraftStage(String title, NewsArticleBody evidence, PlanStage planned, JsonNode original) {
+        ArticleFormatProfile effectiveFormat = planned.format() == null
+            ? ArticleFormatProfile.standard() : planned.format();
+        ArticlePrecheck.Report precheck = ArticlePrecheck.inspect(original, planned.plan(), planned.source(),
+            effectiveFormat, null);
+        String revisionSystem = planned.profile() != null
+            ? profileAware(DRAFT_REVISION_SYSTEM, planned.profile()) : voiceAware(DRAFT_REVISION_SYSTEM, planned.account());
+        revisionSystem = formatAware(revisionSystem, effectiveFormat);
+        var budget = new ModelBudget("draft.compose", 2, Duration.ofMinutes(20));
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("title", title);
+        payload.put("brief", planned.plan());
+        payload.put("body", planned.modelSource());
+        payload.put("draft", original);
+        payload.put("issues", precheck.hints());
+        payload.put("shape", shape(planned));
+        JsonNode proposed = model.call(revisionSystem, JSON.writeValueAsString(payload), budget);
+        dump("draft-revision", proposed);
+        JsonNode normalized = normalizeRevision(proposed, original, planned, effectiveFormat);
+        String repairSystem = planned.profile() != null
+            ? profileAware(REPAIR_SYSTEM, planned.profile()) : voiceAware(REPAIR_SYSTEM, planned.account());
+        repairSystem = formatAware(repairSystem, effectiveFormat);
+        try {
+            rejectDraftShape(normalized, planned.plan(), planned.source(), effectiveFormat);
+            return normalized;
+        } catch (HeronBusinessException e) {
+            log.info("图文最小修订稿未过结构闸，按原闸定向修复一次 code={} reason={}", e.getCode(), e.getMessage());
+            return ensureDraftShape(normalized, planned, 1, repairSystem, budget);
+        }
+    }
+
+    /** 最小修订稿的确定性收口：标题与原卡结构沿用冻结初稿；段数变化时只认递增的 card 并按卡补回冻结视觉意图。 */
+    static JsonNode normalizeRevision(JsonNode proposed, JsonNode original, PlanStage planned,
+                                      ArticleFormatProfile format) {
+        if (!(proposed instanceof ObjectNode proposal) || !(original instanceof ObjectNode before)
+            || !proposal.path("paragraphs").isArray() || !before.path("paragraphs").isArray()
+            || proposal.path("paragraphs").isEmpty()) {
+            throw denied("article_auto_contract", "最小修订稿缺少正文段落或不是 JSON 对象");
+        }
+        JsonNode sourceParts = before.path("paragraphs");
+        JsonNode proposedParts = proposal.path("paragraphs");
+        ObjectNode result = before.deepCopy();
+        boolean sameShape = proposedParts.size() == sourceParts.size();
+        if (sameShape) {
+            for (int i = 0; i < proposedParts.size(); i++) {
+                String text = repairText(proposedParts.get(i).path("text")).strip();
+                if (text.isBlank()) throw denied("article_auto_contract", "最小修订稿第 " + (i + 1) + " 段正文为空");
+                ((ObjectNode) result.path("paragraphs").get(i)).put("text", text);
+            }
+            return result;
+        }
+        result.remove("paragraphs");
+        ArrayNode fresh = result.putArray("paragraphs");
+        Set<Integer> seenCards = new HashSet<>();
+        int cards = cardsOf(planned.plan());
+        for (int i = 0; i < proposedParts.size(); i++) {
+            JsonNode part = proposedParts.get(i);
+            String text = repairText(part.path("text")).strip();
+            int card = part.path("card").asInt(0);
+            if (text.isBlank()) throw denied("article_auto_contract", "最小修订稿第 " + (i + 1) + " 段正文为空");
+            if (card < 1 || card > cards) {
+                throw denied("article_auto_contract", "最小修订稿第 " + (i + 1) + " 段 card 不在 1-" + cards);
+            }
+            ObjectNode freshPart = fresh.addObject().put("text", text).put("card", card);
+            // 每张卡只给首个段落挂冻结视觉意图：同卡第二段不该重复配同一张示意图。
+            boolean firstOfCard = seenCards.add(card);
+            String query = firstOfCard ? plannedImageQuery(planned.plan(), card) : null;
+            if (query != null) {
+                freshPart.put("image_query", query);
+                String role = ArticleVisuals.plannedImageRole(planned.plan(), card);
+                if (role != null) freshPart.put("image_role", role);
+                JsonNode brief = plannedIllustrationBrief(planned.plan(), card);
+                if (brief != null) freshPart.set("illustration_brief", brief.deepCopy());
+                ArticleVisualContract.freezeParagraphVisual(planned.plan(), card, freshPart);
+            }
+        }
+        if (cards > 0 && seenCards.size() < cards) {
+            throw denied("article_auto_contract", "最小修订稿必须覆盖全部 " + cards + " 张证据卡，当前缺少 "
+                + (cards - seenCards.size()) + " 张");
+        }
+        result.set("title", before.path("title"));
+        if (before.has("category")) result.set("category", before.path("category"));
+        if (before.has("title_formula")) result.set("title_formula", before.path("title_formula"));
+        if (before.has("hook_type") && HOOK_TYPES.contains(before.path("hook_type").asString(""))) {
+            result.set("hook_type", before.path("hook_type"));
+        } else {
+            result.remove("hook_type");
+        }
+        return result;
+    }
+
+    /** 写稿与最小修订共用同一份收窄后的段数/字数/配图范围，避免提示词按格式原始区间逼出复述段。 */
+    static Map<String, Object> shape(PlanStage planned) {
+        ArticleFormatProfile format = planned.format() == null ? ArticleFormatProfile.standard() : planned.format();
+        var limits = format.limitsFor(planned.plan().path("body_target").asInt(0), cardsOf(planned.plan()));
+        Map<String, Object> shape = new LinkedHashMap<>();
+        shape.put("paragraphs_min", limits.minParagraphs());
+        shape.put("paragraphs_max", limits.maxParagraphs());
+        shape.put("body_min", limits.minBody());
+        shape.put("body_max", limits.maxBody());
+        shape.put("images_min", limits.minImages());
+        shape.put("images_max", limits.maxImages());
+        shape.put("cards", cardsOf(planned.plan()));
+        shape.put("ending_question", planned.plan().path("ending_question").asString(""));
+        return shape;
     }
 
     JsonNode ensureDraftShape(JsonNode draft, PlanStage planned, int maxRounds, String repairSystem, ModelBudget budget) {

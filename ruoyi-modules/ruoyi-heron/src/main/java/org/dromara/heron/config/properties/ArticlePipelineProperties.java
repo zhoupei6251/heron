@@ -20,4 +20,8 @@ public class ArticlePipelineProperties {
 
     /** 阶段缓存语义版本；阶段实现变化但提示词未变时递增，旧缓存随之失效。 */
     private String stageCacheSchemaVersion = "article-stage-cache";
+
+    /** 单篇 Run 级模型调用上限，所有图文节点共享同一用量账本；<=0 表示不设上限。 */
+    public static final int DEFAULT_MAX_MODEL_CALLS_PER_RUN = 12;
+    private int maxModelCallsPerRun = DEFAULT_MAX_MODEL_CALLS_PER_RUN;
 }

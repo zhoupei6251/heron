@@ -38,6 +38,7 @@ import org.dromara.heron.intake.research.ResearchOutcome;
 import org.dromara.heron.intake.research.SourceType;
 import org.dromara.heron.intake.source.ArticleResearchBodyFetcher;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 import lombok.extern.slf4j.Slf4j;
 import static org.dromara.heron.article.pipeline.ArticleStageService.NODE_PLAN;
@@ -51,6 +52,10 @@ import static org.dromara.heron.article.pipeline.ArticleStageService.AUDIT_CHECK
  */
 @Slf4j(topic = "org.dromara.heron.article.pipeline.ArticleStageService")
 final class ArticleStageNodes extends ArticleStageSupport {
+
+    /** 审核最佳候选恢复键与审稿复用键（article_stage_cache.stage_key）。 */
+    static final String AUDIT_CANDIDATE = "quality.audit.candidate";
+    static final String AUDIT_REVIEW_CACHE = "quality.audit.review";
 
     private final ResearchFetchService researchFetch;
     private final ArticleResearchBodyFetcher sourceFetcher;
@@ -89,6 +94,16 @@ final class ArticleStageNodes extends ArticleStageSupport {
                 verifyReworkArtifact(projectId, frozen, "researchBrief", "RESEARCH_BRIEF");
             }
             return result(frozen.toString());
+        }
+        JsonNode resumedResearch = resumedOutput(input, "research.fetch");
+        if (resumedResearch != null) {
+            verifyResearchResume(projectId, resumedResearch);
+            log.info("图文取证复用冻结产物 projectId={} taskId={} corpusArtifactId={} researchBriefArtifactId={}",
+                projectId, run.taskId(), resumedResearch.path("corpusArtifactId").asLong(0),
+                resumedResearch.path("researchBriefArtifactId").asLong(0));
+            ObjectNode out = (ObjectNode) resumedResearch.deepCopy();
+            carryResume(input, out);
+            return result(out.toString());
         }
         long actor = input.path("ownerId").asLong(input.path("actorId").asLong(0));
         ResearchOutcome outcome = researchFetch.fetchFromInput(input);
@@ -239,6 +254,16 @@ final class ArticleStageNodes extends ArticleStageSupport {
     ProductionResultVo plan(ProductionRunVo run, JsonNode input) {
         if (input.has("revisedParagraphs")) return result(input.toString());
         long projectId = run.bizId();
+        JsonNode resumedPlan = resumedOutput(input, "editorial.plan");
+        if (resumedPlan != null) {
+            verifyPlanResume(projectId, resumedPlan);
+            log.info("图文策划复用冻结产物 projectId={} taskId={} planArtifactId={} planSha={}",
+                projectId, run.taskId(), resumedPlan.path("planArtifactId").asLong(0),
+                shortened(resumedPlan.path("planSha256").asString("")));
+            ObjectNode out = (ObjectNode) resumedPlan.deepCopy();
+            carryResume(input, out);
+            return result(out.toString());
+        }
         long actor = input.path("ownerId").asLong(0);
         String title = input.path("title").asString("");
         String account = input.path("accountId").asString("");
@@ -349,6 +374,44 @@ final class ArticleStageNodes extends ArticleStageSupport {
         if (cached.isPresent()) {
             return result(cached.get().outputJson());
         }
+        JsonNode resumedDraft = resumedOutput(input, "draft.compose");
+        if (resumedDraft != null) {
+            verifyDraftResume(projectId, resumedDraft, input);
+            if (input.path("resume").path("reviseDraft").asBoolean(false)) {
+                JsonNode plan = readArtifactJson(planArtifactId, "策划");
+                AccountProfileSnapshot profile = frozenProfile(account, input, plan);
+                ArticleFormatProfile format = format(input);
+                NewsArticleBody body = evidenceBody(input, sourceArtifactId);
+                String source = corpusText(input, body);
+                ArticleAutoContent.PlanStage planned = new ArticleAutoContent.PlanStage(plan, profile, account,
+                    source, content.sourceForModel(source), format);
+                JsonNode originalDraft = readArtifactJson(resumedDraft.path("draftArtifactId").asLong(0), "初稿");
+                JsonNode revised = content.reviseDraftStage(input.path("title").asString(""), body, planned, originalDraft);
+                String payload = revised.toString();
+                HeronArticleArtifact artifact = artifacts.storeText(projectId, null, run.taskId(), null, "DRAFT", payload,
+                    JSON.createObjectNode().put("promptVersion", ArticleAutoContent.draftPromptVersion())
+                        .put("model", ArticleAutoContent.MODEL).put("stage", "revised")
+                        .put("sourceDraftSha256", resumedDraft.path("draftSha256").asString("")).toString(), actor);
+                ObjectNode out = base(input);
+                out.put("planArtifactId", planArtifactId).put("planSha256", input.path("planSha256").asString(""))
+                    .put("draftArtifactId", artifact.getId()).put("draftSha256", sha(payload))
+                    .put("draftPromptVersion", ArticleAutoContent.draftPromptVersion())
+                    .put("accountProfileVersion", profile == null ? "" : value(profile.version()))
+                    .put("accountProfileHash", profile == null ? "" : value(profile.contentHash()));
+                carryResume(input, out);
+                stageCache.put(projectId, NODE_DRAFT, inputHash, configHash, artifact.getId(), out.toString(), actor);
+                log.info("图文最小修订稿完成 projectId={} taskId={} draftArtifactId={} sourceDraftSha={} revisedDraftSha={}",
+                    projectId, run.taskId(), artifact.getId(),
+                    shortened(resumedDraft.path("draftSha256").asString("")), shortened(sha(payload)));
+                return result(out.toString());
+            }
+            ObjectNode out = (ObjectNode) resumedDraft.deepCopy();
+            carryResume(input, out);
+            log.info("图文初稿复用冻结产物 projectId={} taskId={} draftArtifactId={} draftSha={}",
+                projectId, run.taskId(), resumedDraft.path("draftArtifactId").asLong(0),
+                shortened(resumedDraft.path("draftSha256").asString("")));
+            return result(out.toString());
+        }
 
         JsonNode plan = readArtifactJson(planArtifactId, "策划");
         AccountProfileSnapshot profile = frozenProfile(account, input, plan);
@@ -411,6 +474,29 @@ final class ArticleStageNodes extends ArticleStageSupport {
     ProductionResultVo visual(ProductionRunVo run, JsonNode input) {
         if (input.has("previousVersionId")) return result(input.toString());
         long projectId = run.bizId();
+        JsonNode resumedVisual = resumedOutput(input, "visual.acquire");
+        if (resumedVisual != null) {
+            verifyVisualResume(projectId, resumedVisual, input);
+            if (resumedVisual.path("draftSha256").asString("").equals(input.path("draftSha256").asString(""))) {
+                ObjectNode out = (ObjectNode) resumedVisual.deepCopy();
+                out.put("planArtifactId", input.path("planArtifactId").asLong(0))
+                    .put("planSha256", input.path("planSha256").asString(""))
+                    .put("draftArtifactId", input.path("draftArtifactId").asLong(0))
+                    .put("draftSha256", input.path("draftSha256").asString(""))
+                    .put("visualArtifactId", resumedVisual.path("visualArtifactId").asLong(0))
+                    .put("visualSha256", resumedVisual.path("visualSha256").asString(""))
+                    .put("offerCount", resumedVisual.path("offerCount").asInt(0));
+                carryResume(input, out);
+                log.info("图文视觉候选复用冻结产物 projectId={} taskId={} visualArtifactId={} draftSha={}",
+                    projectId, run.taskId(), resumedVisual.path("visualArtifactId").asLong(0),
+                    shortened(input.path("draftSha256").asString("")));
+                return result(out.toString());
+            }
+            // 最小修订稿改变了段号或卡片布局：按新稿与冻结策划重建候选（程序化图确定性生成，不调创作模型）。
+            log.info("图文视觉候选随修订稿重建 projectId={} taskId={} frozenDraftSha={} currentDraftSha={}",
+                projectId, run.taskId(), shortened(resumedVisual.path("draftSha256").asString("")),
+                shortened(input.path("draftSha256").asString("")));
+        }
         long actor = input.path("ownerId").asLong(0);
         long draftArtifactId = input.path("draftArtifactId").asLong(0);
         String provider = input.path("provider").asString("");
@@ -442,8 +528,12 @@ final class ArticleStageNodes extends ArticleStageSupport {
         // 质量审核只依赖 visual.acquire，必须把策划谱系继续传下去，否则审核阶段无法定位 PLAN/DRAFT。
         out.put("planArtifactId", input.path("planArtifactId").asLong(0));
         out.put("planSha256", value(input.path("planSha256").asString("")));
+        carryResume(input, out);
         String json = out.toString();
-        stageCache.put(projectId, NODE_VISUAL, inputHash, configHash, artifact.getId(), json, actor);
+        // 修订稿重建的视觉候选只属于本任务，仍写入阶段缓存供同任务重试复用。
+        if (resumedOutput(input, "visual.acquire") == null) {
+            stageCache.put(projectId, NODE_VISUAL, inputHash, configHash, artifact.getId(), json, actor);
+        }
         log.info("图文视觉候选完成 projectId={} taskId={} visualArtifactId={} offers={}",
             projectId, run.taskId(), artifact.getId(), offers.size());
         return result(json);
@@ -474,6 +564,34 @@ final class ArticleStageNodes extends ArticleStageSupport {
             return result(cached.get().outputJson());
         }
 
+        // 审核检查点恢复：同一输入与配置下已落盘的最佳候选（SHA 校验通过）优先于原始初稿，
+        // 重试不再从 visual.acquire 的旧快照重做；候选所属项目/类型/摘要任一不符立即拒绝。
+        ObjectNode effectiveInput = (ObjectNode) input.deepCopy();
+        ObjectNode resumedFrom = null;
+        int priorCandidateScore = -1;
+        Optional<ArticleStageCacheService.Hit> candidateHit = stageCache.find(projectId, AUDIT_CANDIDATE, inputHash, configHash);
+        if (candidateHit.isPresent()) {
+            JsonNode state = readObject(candidateHit.get().outputJson(), "审核候选检查点不可读");
+            long candidateDraftId = state.path("draftArtifactId").asLong(0);
+            long candidateVisualId = state.path("visualArtifactId").asLong(0);
+            String candidateDraftSha = state.path("draftSha256").asString("");
+            String candidateVisualSha = state.path("visualSha256").asString("");
+            verifyArtifact(projectId, candidateDraftId, "AUDIT_CANDIDATE", candidateDraftSha);
+            verifyArtifact(projectId, candidateVisualId, "AUDIT_VISUAL", candidateVisualSha);
+            effectiveInput.put("draftArtifactId", candidateDraftId).put("draftSha256", candidateDraftSha)
+                .put("visualArtifactId", candidateVisualId).put("visualSha256", candidateVisualSha)
+                .put("offerCount", state.path("offerCount").asInt(0));
+            priorCandidateScore = state.path("combined").asInt(-1);
+            resumedFrom = JSON.createObjectNode();
+            resumedFrom.put("round", state.path("round").asInt(0)).put("combined", priorCandidateScore)
+                .put("draftArtifactId", candidateDraftId).put("draftSha256", candidateDraftSha)
+                .put("visualArtifactId", candidateVisualId).put("visualSha256", candidateVisualSha)
+                .put("originalDraftSha256", state.path("originalDraftSha256").asString(""));
+            log.info("图文审核从最佳候选恢复 projectId={} taskId={} round={} combined={} draftSha={}",
+                projectId, run.taskId(), state.path("round").asInt(0), priorCandidateScore,
+                shortened(candidateDraftSha));
+        }
+
         // 独立复核失败时保留可重放的同 Run 内容检查点，但它不是完整审核结果。
         var checkpoint = stageCache.find(projectId, AUDIT_CHECKPOINT, inputHash, configHash);
         ObjectNode out;
@@ -490,12 +608,14 @@ final class ArticleStageNodes extends ArticleStageSupport {
             }
             compiled = ArticleClaimCompiler.Compiled.restore(ArticleDocument.fromLegacy(document), snapshot, audit.path("claims"), audit);
         } else {
-            var checked = auditContent(run, input);
+            var checked = auditContent(run, effectiveInput, inputHash, configHash, priorCandidateScore,
+                input.path("draftSha256").asString(""));
             out = checked.output();
             compiled = checked.compiled();
             stageCache.put(projectId, AUDIT_CHECKPOINT, inputHash, configHash,
                 out.path("documentArtifactId").asLong(), out.toString(), actor);
         }
+        if (resumedFrom != null) out.set("resumedFrom", resumedFrom);
 
         JsonNode priorSemantic = priorSemantic(input);
         ArticleQualityReviewService.Result semantic = priorSemantic == null
@@ -562,7 +682,8 @@ final class ArticleStageNodes extends ArticleStageSupport {
     }
 
     /** 完成作者侧审核和编译，留下与独立复核结果分离的内容检查点。 */
-    AuditContent auditContent(ProductionRunVo run, JsonNode input) {
+    AuditContent auditContent(ProductionRunVo run, JsonNode input, String inputHash, String configHash,
+                              int priorCandidateScore, String lineageDraftSha) {
         long projectId = run.bizId();
         long actor = input.path("ownerId").asLong(0);
         long planArtifactId = input.path("planArtifactId").asLong(0);
@@ -589,23 +710,52 @@ final class ArticleStageNodes extends ArticleStageSupport {
         // 局部修订只写段落 text，段号、检索词和图源均未改变；冻结候选无需重新搜索。
         boolean knowledgeDefault = SourceType.KNOWLEDGE_PACK.equals(
             SourceType.normalize(input.path("sourceType").asString(SourceType.NEWS)));
+        ObjectNode trace = JSON.createObjectNode();
+        trace.put("schema", "heron-article-audit/1");
+        trace.put("taskId", run.taskId()).put("attemptNo", run.attemptNo());
+        trace.put("inputDraftSha256", draftSha).put("lineageDraftSha256", value(lineageDraftSha));
+        trace.put("planArtifactId", planArtifactId).put("draftArtifactId", draftArtifactId)
+            .put("visualArtifactId", visualArtifactId);
+        ArrayNode rounds = trace.putArray("rounds");
+        int[] bestScore = { priorCandidateScore };
+        ArticleAutoContent.AuditHooks hooks = auditHooks(run, input, plan, body, projectId, actor, inputHash,
+            configHash, trace, rounds, bestScore, value(lineageDraftSha));
         ArticleAutoContent.Result audited;
         try {
             audited = content.auditStage(input.path("title").asString(""), body,
                 planned, draft, offers, input.path("provider").asString(""),
-                input.path("knowledgeProvider").asString(""), knowledgeDefault, frozenSources);
-        } catch (ArticleFactRepairLoop.Terminal e) {
-            // 节点失败时 output_snapshot 不落库：每轮版本、计划、模型输出和校验结果单独存成产物，失败原因里给出产物号。
-            HeronArticleArtifact trace = artifacts.storeText(projectId, null, run.taskId(), null, "REPAIR_TRACE",
-                e.trace().toString(), "{\"schema\":\"" + ArticleFactRepairLoop.TRACE_SCHEMA + "\"}", actor);
-            log.info("图文 事实修复终止 projectId={} taskId={} state={} repairTraceArtifactId={}",
-                projectId, run.taskId(), e.trace().path("state").asString(""), trace.getId());
-            // 产物号放在最前：失败原因落库会截断到 2000 字。
-            throw new HeronBusinessException(409, e.getCode(), "修复记录 " + trace.getId() + "；" + e.getMessage());
+                input.path("knowledgeProvider").asString(""), knowledgeDefault, frozenSources, hooks);
+        } catch (HeronBusinessException e) {
+            trace.put("state", "failed").put("errorCode", e.getCode() == null ? "" : e.getCode())
+                .put("errorReason", clipped(e.getMessage(), 1000)).put("roundsUsed", rounds.size());
+            HeronArticleArtifact auditTrace = artifacts.storeText(projectId, null, run.taskId(), null, "AUDIT_TRACE",
+                trace.toString(), "{\"schema\":\"heron-article-audit/1\",\"state\":\"failed\"}", actor);
+            log.info("图文审核未通过，保留审核轨迹 projectId={} taskId={} auditTraceArtifactId={} code={}",
+                projectId, run.taskId(), auditTrace.getId(), e.getCode());
+            if (e instanceof ArticleFactRepairLoop.Terminal terminal) {
+                // 节点失败时 output_snapshot 不落库：每轮版本、计划、模型输出和校验结果单独存成产物，失败原因里给出产物号。
+                HeronArticleArtifact repairTrace = artifacts.storeText(projectId, null, run.taskId(), null, "REPAIR_TRACE",
+                    terminal.trace().toString(), "{\"schema\":\"" + ArticleFactRepairLoop.TRACE_SCHEMA + "\"}", actor);
+                log.info("图文 事实修复终止 projectId={} taskId={} state={} repairTraceArtifactId={}",
+                    projectId, run.taskId(), terminal.trace().path("state").asString(""), repairTrace.getId());
+                // 产物号放在最前：失败原因落库会截断到 2000 字。
+                throw new HeronBusinessException(409, terminal.getCode(),
+                    "修复记录 " + repairTrace.getId() + "；" + terminal.getMessage());
+            }
+            throw e;
         }
         if (audited.claim() == null) {
             throw new HeronBusinessException(409, "article_compile_missing", "生成结果缺少 Claim 编译账本");
         }
+        boolean provisional = audited.qualityReport().path("candidate_only").asBoolean(false);
+        trace.put("state", "succeeded").put("provisional", provisional)
+            .put("qualityPass", audited.qualityReport().path("scores").path("pass").asBoolean(false))
+            .put("combined", audited.qualityReport().path("scores").path("combined").asInt(0))
+            .put("roundsUsed", rounds.size());
+        HeronArticleArtifact auditTraceArtifact = artifacts.storeText(projectId, null, run.taskId(), null, "AUDIT_TRACE",
+            trace.toString(), "{\"schema\":\"heron-article-audit/1\",\"state\":\"succeeded\"}", actor);
+        log.info("图文审核轨迹已落盘 projectId={} taskId={} auditTraceArtifactId={} rounds={} provisional={}",
+            projectId, run.taskId(), auditTraceArtifact.getId(), rounds.size(), provisional);
         String documentJson = audited.article().toString();
         String qualityJson = audited.qualityReport().toString();
         String snapshotJson = audited.claim().snapshotJson().toString();
@@ -627,6 +777,9 @@ final class ArticleStageNodes extends ArticleStageSupport {
         out.put("visualArtifactId", visualArtifactId);
         out.put("visualSha256", input.path("visualSha256").asString(""));
         out.put("documentArtifactId", documentArtifact.getId());
+        out.put("auditTraceArtifactId", auditTraceArtifact.getId());
+        out.put("auditTraceSha256", auditTraceArtifact.getSha256());
+        out.put("candidateOnly", provisional);
         // 审核中可能删并段落或重选图。修订要按最终卡位恢复，不能盲套初稿的段号。
         ObjectNode revision = base(input);
         revision.put("planArtifactId", planArtifactId).put("planSha256", input.path("planSha256").asString(""));
@@ -655,6 +808,189 @@ final class ArticleStageNodes extends ArticleStageSupport {
         ObjectNode picks = out.putObject("picks");
         audited.picks().forEach((slot, pick) -> pick.writeTo(picks.putObject(slot)));
         return new AuditContent(out, audited.claim());
+    }
+
+    /** 从恢复输入的 {@code resume.<nodeKey>} 读取冻结节点输出；没有该节点时返回 null，损坏直接拒绝。 */
+    private JsonNode resumedOutput(JsonNode input, String nodeKey) {
+        JsonNode resume = input.path("resume");
+        if (!resume.isObject()) return null;
+        JsonNode frozen = resume.path(nodeKey);
+        if (frozen.isMissingNode() || frozen.isNull()) return null;
+        String raw = frozen.isTextual() ? frozen.asString() : frozen.toString();
+        if (raw == null || raw.isBlank()) return null;
+        try {
+            JsonNode parsed = JSON.readTree(raw);
+            if (!parsed.isObject()) throw new IllegalArgumentException("not object");
+            return parsed;
+        } catch (RuntimeException e) {
+            throw new HeronBusinessException(409, "article_resume_invalid", "恢复输入中的冻结节点不是合法 JSON：" + nodeKey);
+        }
+    }
+
+    /** 把恢复标记继续传给下游，后续节点才能识别同一份冻结产物（不进入业务事实）。 */
+    private static void carryResume(JsonNode input, ObjectNode out) {
+        if (input.has("resume")) out.set("resume", input.path("resume"));
+    }
+
+    private void verifyResearchResume(long projectId, JsonNode out) {
+        String sourceType = SourceType.normalize(out.path("sourceType").asString(SourceType.NEWS));
+        String sourceKind = SourceType.isNews(sourceType) ? "RAW_SOURCE" : "RESEARCH_PACKAGE";
+        verifyArtifact(projectId, out.path("sourceArtifactId").asLong(0), sourceKind, "");
+        verifyArtifact(projectId, out.path("corpusArtifactId").asLong(0), "RESEARCH_CORPUS", "");
+        verifyArtifact(projectId, out.path("researchBriefArtifactId").asLong(0), "RESEARCH_BRIEF",
+            out.path("researchBriefSha256").asString(""));
+    }
+
+    private void verifyPlanResume(long projectId, JsonNode out) {
+        verifyResearchResume(projectId, out);
+        verifyArtifact(projectId, out.path("planArtifactId").asLong(0), "PLAN", out.path("planSha256").asString(""));
+    }
+
+    private void verifyDraftResume(long projectId, JsonNode out, JsonNode input) {
+        long planId = out.path("planArtifactId").asLong(0);
+        String planSha = out.path("planSha256").asString("");
+        verifyArtifact(projectId, planId, "PLAN", planSha);
+        if ((input.path("planArtifactId").asLong(0) > 0 && planId != input.path("planArtifactId").asLong(0))
+            || !planSha.equals(input.path("planSha256").asString(""))) {
+            throw new HeronBusinessException(409, "article_resume_mismatch", "冻结初稿与上游策划谱系不一致");
+        }
+        verifyArtifact(projectId, out.path("draftArtifactId").asLong(0), "DRAFT", out.path("draftSha256").asString(""));
+    }
+
+    private void verifyVisualResume(long projectId, JsonNode out, JsonNode input) {
+        long planId = out.path("planArtifactId").asLong(0);
+        String planSha = out.path("planSha256").asString("");
+        if ((planId > 0 && planId != input.path("planArtifactId").asLong(0))
+            || (input.has("planSha256") && !planSha.isBlank() && !planSha.equals(input.path("planSha256").asString("")))) {
+            throw new HeronBusinessException(409, "article_resume_mismatch", "冻结视觉候选与上游策划谱系不一致");
+        }
+        verifyArtifact(projectId, out.path("draftArtifactId").asLong(0), "DRAFT", out.path("draftSha256").asString(""));
+        verifyArtifact(projectId, out.path("visualArtifactId").asLong(0), "VISUAL", out.path("visualSha256").asString(""));
+    }
+
+    /** 审核检查点挂钩实现：原始 JSON 落内容寻址产物，轨迹只留摘要引用；候选/审稿结论按 SHA 键复用。 */
+    private ArticleAutoContent.AuditHooks auditHooks(ProductionRunVo run, JsonNode input, JsonNode plan, NewsArticleBody body,
+                                                     long projectId, long actor, String inputHash, String configHash,
+                                                     ObjectNode trace, ArrayNode rounds, int[] bestScore,
+                                                     String lineageDraftSha) {
+        String title = input.path("title").asString("");
+        return new ArticleAutoContent.AuditHooks() {
+            @Override
+            public JsonNode cachedReview(String reviewKey) {
+                Optional<ArticleStageCacheService.Hit> hit = stageCache.find(projectId, AUDIT_REVIEW_CACHE, reviewKey, configHash);
+                if (hit.isEmpty()) return null;
+                try {
+                    return JSON.readTree(hit.get().outputJson());
+                } catch (RuntimeException e) {
+                    log.warn("图文审稿缓存不可解析，按重新审稿继续 key={} reason={}", shortened(reviewKey), e.getClass().getSimpleName());
+                    return null;
+                }
+            }
+
+            @Override
+            public void rememberReview(String reviewKey, JsonNode review) {
+                try {
+                    String payload = review.toString();
+                    HeronArticleArtifact artifact = artifacts.storeText(projectId, null, run.taskId(), null, "AUDIT_REVIEW", payload,
+                        JSON.createObjectNode().put("schema", "heron-article-review/1").put("promptConfig", shortened(configHash)).toString(), actor);
+                    stageCache.put(projectId, AUDIT_REVIEW_CACHE, reviewKey, configHash, artifact.getId(), payload, actor);
+                } catch (RuntimeException e) {
+                    // 审稿原文落盘失败不能吞掉已成功的审核结论，但必须留 warn 定位缺失的审稿缓存。
+                    log.warn("图文审稿缓存写入失败 projectId={} taskId={} key={} reason={}",
+                        projectId, run.taskId(), shortened(reviewKey), e.toString());
+                }
+            }
+
+            @Override
+            public void checkpoint(ArticleAutoContent.AuditCheckpoint cp) {
+                try {
+                    ObjectNode row = rounds.addObject();
+                    row.put("round", cp.round()).put("action", cp.action())
+                        .put("failureCode", cp.failureCode() == null ? "" : cp.failureCode());
+                    String draftSha = sha(cp.draft().toString());
+                    row.put("draftSha256", draftSha).put("eligible", cp.eligible());
+                    if (cp.review() != null) {
+                        HeronArticleArtifact reviewArtifact = artifacts.storeText(projectId, null, run.taskId(), null,
+                            "AUDIT_REVIEW", cp.review().toString(), "{\"schema\":\"heron-article-review/1\"}", actor);
+                        row.put("reviewArtifactId", reviewArtifact.getId()).put("reviewSha256", reviewArtifact.getSha256())
+                            .put("reviewPass", cp.review().path("pass").asBoolean(false));
+                        row.put("factFindingCount", cp.review().path("fact_findings").size());
+                        row.put("reviewReason", clipped(cp.review().path("reason").asString(""), 200));
+                        JsonNode quality = cp.review().path("quality");
+                        if (quality.isObject()) {
+                            ObjectNode summary = row.putObject("reviewQuality");
+                            for (String dim : List.of("hook", "clarity", "specificity", "insight", "information_gain",
+                                "emotional_pull", "readability", "platform_fit", "ai_smell", "weakest_paragraph")) {
+                                if (quality.has(dim)) summary.set(dim, quality.get(dim));
+                            }
+                            for (String list : List.of("must_fix", "polish")) {
+                                if (quality.path(list).isArray()) summary.set(list, quality.path(list));
+                            }
+                            for (String text : List.of("one_line_upgrade", "comment")) {
+                                if (quality.has(text)) summary.set(text, quality.get(text));
+                            }
+                        }
+                    }
+                    if (cp.report() != null) {
+                        row.put("combined", cp.report().combinedScore())
+                            .put("deterministic", cp.report().deterministicScore())
+                            .put("editorial", cp.report().editorialScore())
+                            .put("pass", cp.report().pass()).put("summary", cp.report().summary());
+                        row.put("hardViolationCount", cp.report().hardViolations().size())
+                            .put("mustFixCount", cp.report().mustFix().size())
+                            .put("repairHintCount", cp.report().repairHints().size());
+                    }
+                    if (cp.compiled() != null) row.put("claimPass", cp.compiled().pass());
+                    if (!cp.issues().isEmpty()) {
+                        ArrayNode issueRows = row.putArray("issues");
+                        cp.issues().stream().limit(8).forEach(item -> issueRows.add(clipped(item, 240)));
+                    }
+                    if (cp.result() != null && cp.report() != null && cp.review() != null && cp.compiled() != null) {
+                        ObjectNode candidateQuality = ArticleAuditor.qualityReport(cp.result().article(), plan,
+                            cp.review(), cp.report(), body, title, cp.compiled(), cp.visualAudit());
+                        candidateQuality.put("candidate_round", cp.round());
+                        HeronArticleArtifact qualityCandidate = artifacts.storeText(projectId, null, run.taskId(), null,
+                            "QUALITY_CANDIDATE", candidateQuality.toString(),
+                            "{\"schema\":\"heron-article-quality/1\",\"round\":" + cp.round() + "}", actor);
+                        row.put("qualityCandidateArtifactId", qualityCandidate.getId())
+                            .put("qualityCandidateSha256", qualityCandidate.getSha256());
+                    }
+                    if (cp.eligible() && cp.report() != null) {
+                        int score = cp.report().combinedScore();
+                        // 只在分数严格更高（或本轮就是终态候选）时覆盖最佳候选，保证持久化的是最高分候选。
+                        if (score > bestScore[0]
+                            || (score == bestScore[0] && "provisional_candidate".equals(cp.action()))) {
+                            String draftJson = cp.draft().toString();
+                            HeronArticleArtifact candidate = artifacts.storeText(projectId, null, run.taskId(), null,
+                                "AUDIT_CANDIDATE", draftJson, JSON.createObjectNode().put("round", cp.round())
+                                    .put("action", cp.action()).put("combined", score).toString(), actor);
+                            String visualJson = offersJson(cp.offers());
+                            HeronArticleArtifact candidateVisual = artifacts.storeText(projectId, null, run.taskId(), null,
+                                "AUDIT_VISUAL", visualJson, JSON.createObjectNode().put("round", cp.round())
+                                    .put("offerCount", cp.offers().size()).toString(), actor);
+                            ObjectNode state = JSON.createObjectNode();
+                            state.put("draftArtifactId", candidate.getId()).put("draftSha256", candidate.getSha256())
+                                .put("visualArtifactId", candidateVisual.getId()).put("visualSha256", candidateVisual.getSha256())
+                                .put("offerCount", cp.offers().size()).put("round", cp.round())
+                                .put("combined", score).put("editorial", cp.report().editorialScore())
+                                .put("originalDraftSha256", lineageDraftSha)
+                                .put("taskId", run.taskId()).put("attemptNo", run.attemptNo());
+                            stageCache.put(projectId, AUDIT_CANDIDATE, inputHash, configHash, candidate.getId(),
+                                state.toString(), actor);
+                            bestScore[0] = score;
+                            row.put("candidateArtifactId", candidate.getId()).put("candidateSha256", candidate.getSha256())
+                                .put("visualCandidateArtifactId", candidateVisual.getId());
+                            log.info("图文审核候选检查点已落盘 projectId={} taskId={} round={} combined={} draftSha={}",
+                                projectId, run.taskId(), cp.round(), score, shortened(candidate.getSha256()));
+                        }
+                    }
+                } catch (RuntimeException e) {
+                    // 检查点写入失败不能吞掉审核主流程，但必须留日志定位缺失的轨迹。
+                    log.warn("图文审核检查点写入失败 projectId={} taskId={} round={} reason={}",
+                        projectId, run.taskId(), cp.round(), e.toString());
+                }
+            }
+        };
     }
 
     /** 生成：过渡图 article-legacy 的一次性生成阶段；新图不再使用。 */

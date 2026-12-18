@@ -390,6 +390,12 @@ heron:
     quality:
       # 图文独立语义审稿；须与作者模型（heron.model.name / HERON_REAL_MODEL）不同厂商或型号
       reviewer-model: ${HERON_REVIEW_MODEL:z-ai/glm-5.3-flash}
+    sandbox:
+      # 本地发布沙箱只演练冻结包与账本，不发真实平台；账号白名单按项目账号小规模灰度。
+      # 来源 ID 是项目 2133495508642291712 冻结取证 RAW_SOURCE 产物 ID，非选题预留来源。
+      enabled: true
+      accounts:
+        test: [2133512409422405632]
   production:
     # PATH 上没有 python3.exe；监护脚本只在 Linux 生效，开发机显式关闭而不是自动降级
     python: python
