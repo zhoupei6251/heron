@@ -594,6 +594,11 @@ public class OpenAiModelClient {
         return usage == null || taskId <= 0 ? 0 : usage.totalCalls(taskId);
     }
 
+    /** 非 OpenAiModelClient 路径（如 AgentScope 模型 Bean）复用同一份模型白名单。 */
+    public boolean isApprovedModel(String model) {
+        return model != null && approvedModels().contains(model);
+    }
+
     /** 生效的已批准模型集合：内置白名单 + 运维显式配置项，空白配置不放宽。 */
     private Set<String> approvedModels() {
         String configured = setting(APPROVED_MODELS_KEY);

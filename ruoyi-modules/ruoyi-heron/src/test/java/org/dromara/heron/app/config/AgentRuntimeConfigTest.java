@@ -51,9 +51,12 @@ class AgentRuntimeConfigTest {
         .withBean(HeronVideoVersionMapper.class, () -> mock(HeronVideoVersionMapper.class))
         .withBean(HeronAgentToolCallMapper.class, () -> mock(HeronAgentToolCallMapper.class))
         .withBean(HeronResearchSnapshotMapper.class, () -> mock(HeronResearchSnapshotMapper.class))
-        // L1 档走轻量模型客户端，装配时需要有这个 Bean
-        .withBean(OpenAiModelClient.class,
-            () -> mock(OpenAiModelClient.class, org.mockito.Mockito.withSettings().lenient()))
+        // L1 档走轻量模型客户端，装配时需要有这个 Bean；装配时校验模型白名单
+        .withBean(OpenAiModelClient.class, () -> {
+            OpenAiModelClient client = mock(OpenAiModelClient.class);
+            when(client.isApprovedModel(org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
+            return client;
+        })
         // 存储换成内存实现：MySQL 那个构造时要校验表，单测不该连库
         .withBean(AgentStateStore.class, InMemoryAgentStateStore::new);
 

@@ -1,6 +1,7 @@
 package org.dromara.heron.app.config;
 
 import io.agentscope.core.model.Model;
+import lombok.extern.slf4j.Slf4j;
 import io.agentscope.core.state.AgentStateStore;
 import io.agentscope.extensions.model.openai.OpenAIChatModel;
 import io.agentscope.extensions.mysql.state.MysqlAgentStateStore;
@@ -38,6 +39,7 @@ import java.time.Duration;
  * {@code docs/plans/obsolete/plan.md} §6.3 的安全边界：shell、文件系统、联网、记忆、会话落盘、工作区、
  * 子 Agent、外部工具配置。少关一项就等于给模型留了一个越权入口，所以那里逐项列出而不是依赖默认值。
  */
+@Slf4j
 @Configuration
 @ConditionalOnProperty(prefix = "heron.agent", name = "enabled", havingValue = "true")
 public class AgentRuntimeConfig {
@@ -52,12 +54,16 @@ public class AgentRuntimeConfig {
      * @throws HeronBusinessException base-url / name / api-key 缺一时抛 503
      */
     @Bean
-    public Model heronAgentModel(ConfigService config, Environment environment) {
+    public Model heronAgentModel(ConfigService config, Environment environment, OpenAiModelClient modelClient) {
         String baseUrl = setting(config, environment, "heron.model.base-url");
         String name = setting(config, environment, "heron.model.name");
         String apiKey = setting(config, environment, "heron.model.api-key");
         if (baseUrl == null || name == null || apiKey == null) {
             throw new HeronBusinessException(503, "model_not_configured", "模型配置不完整");
+        }
+        if (!modelClient.isApprovedModel(name)) {
+            log.warn("Agent 模型未在白名单，拒绝装配 model={}", name);
+            throw new HeronBusinessException(503, "model_not_approved", "Agent 模型未获批准：" + name);
         }
         return OpenAIChatModel.builder()
             .baseUrl(baseUrl)
